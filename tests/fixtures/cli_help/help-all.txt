@@ -76,6 +76,7 @@ Release and evidence:
   digest            Bounded host digest of pulled sheets + check report
   query             Host connectivity query over the mirror + compiled contract
   review-queue      Build a hash-bound agent review queue from native design...
+  plan-copper       Three-way copper plan
 
 Lab and internal:
   ibis-check        Check an IBIS file on this machine: components, models,...

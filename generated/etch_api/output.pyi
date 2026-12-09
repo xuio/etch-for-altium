@@ -78,7 +78,7 @@ def outjob_attach(*, expected_project_sha256: str, path: str, project_path: str 
 
 # outjob.compatibility_probe  effect=read
 def outjob_compatibility_probe(*, path: str, artifact_path: str = ..., project_path: str = ...) -> dict[str, Any]:
-    """Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating..."""
+    """OutJob compatibility probe: Read native OutJob source, page-options and output-container compatibility state without..."""
 
 
 # outjob.discover  effect=read

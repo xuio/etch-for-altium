@@ -29,6 +29,14 @@ internal static class NativeProcessPolicy
         "PCB:ManualRoute", "PCB:Fanout", "ActiveRouteOptions:ActiveRouteCmd", "PCB:Gloss", "PCB:Retrace"
     };
 
+    /// <summary>Commands that open a modal dialog even with Silent=True (live 1.8.7: Sch:RemoveTemplate raised its
+    /// document-scope dialog; Sch:UpdateCurrentTemplate opens the template-update form). Never dispatched; the sheet
+    /// template path uses Sch:ChangeCurrentTemplate and object-API removal instead.</summary>
+    private static readonly HashSet<string> DialogBoundProcesses = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Sch:RemoveTemplate", "Sch:UpdateCurrentTemplate"
+    };
+
     private static readonly HashSet<string> ExcludedActions = new(StringComparer.Ordinal)
     {
         "pcb.route.manual", "pcb.route.interactive", "pcb.diff_pair.route.interactive",
@@ -86,6 +94,13 @@ internal static class NativeProcessPolicy
             {
                 process,
                 policy = "native-process-policy-v1"
+            });
+        if (DialogBoundProcesses.Contains(process))
+            throw new ApiException(409, "DIALOG_BOUND_PROCESS_EXCLUDED", "The requested native process opens a modal dialog even when Silent and is excluded before invocation.", new
+            {
+                process,
+                policy = "native-process-policy-v1",
+                declared_dialog_bound_processes = DialogBoundProcesses.Order(StringComparer.OrdinalIgnoreCase).ToArray()
             });
         if (!InteractiveProcesses.Contains(process))
             return;

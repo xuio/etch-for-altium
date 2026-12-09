@@ -13,6 +13,153 @@ which always share one version number.
   both surfaces; the hint names the describe call neutrally (`describe <action>`), the `next` field keeps the exact
   MCP and CLI twins. MCP capped replies now carry the hint too, not only compact `etch_exec` replies.
 
+## 1.8.9 - 2026-12-09
+
+### Added
+
+- Copper desired state (preview): per-net copper resources at
+  `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
+  (length per layer, counts, hash). Editor-only changes (a split track or arc,
+  reordering, reversed endpoints, new object ids) keep the hash. Scoped pull:
+  `design.pcb.pull` `select`, `etch pull --scope pcb.copper --select ...` and
+  `etch_pull` `scope`/`select` return only the chosen nets (summary by
+  default, `members` for the full list); net names match case-insensitively
+  as in Altium (`SELECT_AMBIGUOUS` when two nets differ only by case).
+  `etch plan-copper`, MCP `etch_plan_copper` and `altium-ir plan-copper`
+  build the same three-way plan (last applied / desired / actual); out-of-band edits show as
+  drift with adopt or revert and block the plan until resolved. Plan output
+  only; no copper is written yet.
+- Copper plan normalizes every input on load with the pull normalizer, so a
+  hand-written or LLM-edited desired state (split pieces, reversed ends, any
+  order) plans as noop against the pulled copper; unknown member kinds and
+  summary-only resources fail with `COPPER_RESOURCE_INVALID`.
+- Scoped copper pull reply is compact by default: the board-wide
+  `dirty_addresses` list becomes `dirty_address_count`; `etch pull --full` /
+  `etch_pull` `full=true` returns the list (and members).
+- `schematic.sheets.inspect/apply` `template_mode: "redraw"`: set, replace or remove a sheet's local `.SchDot` template so
+  the drawn title block and sheet size follow (Altium's `Sch:ChangeCurrentTemplate`, silent, this document; removal through
+  the object API). Inspect reports `template_objects`; default `reference` keeps the old file-reference-only behaviour.
+- Process policy: `Sch:RemoveTemplate` and `Sch:UpdateCurrentTemplate` (modal even when Silent) are refused before
+  invocation (`DIALOG_BOUND_PROCESS_EXCLUDED`). `schematic.sheets.apply` takes a test-only `fault_after` (`template`|`save`).
+- `pcb.xsignals.plan` / `pcb.xsignals.apply`: list native xSignals and xSignal classes; create xSignals from
+  explicit pins or between two components, rename, replace or delete them and set xSignal class members, hash-bound
+  with save, reopen and re-plan. Classic and Constraint Manager boards, never converted.
+- `pcb.room.plan` (read-only): computes room edits from the board. `op: "wrap"` fits an existing room to its class
+  members or plans a new room (and, from `designators`, a new component class), as a rectangle or a convex hull with a
+  margin; `op: "slice"` splits a room along a line into a new room and class. The edits go into a `design.pcb.pull`
+  bundle (`etch_for_altium.room_edits.apply_room_plan`) and are written by `design.pcb.apply`, so they get its backup,
+  receipt, rollback and second-plan check. Stale class members are skipped and listed in `members_not_on_board`.
+- `pcb.routing.fanout.plan` (read-only): pads per net of 1..16 components with and without copper, pads joined by a same-net
+  pour (`poured`, `pads_poured`, not pending), the Fanout Control rules in force and the options an apply would set; `noop`
+  when no selected pad lacks copper.
+- `pcb.routing.fanout.apply` is declared (options, scoped rule override with restore, the Fanout Options dialog, net filter,
+  readback, DRC delta) but refuses up front with `FANOUT_APPLY_NO_COPPER`: in live Altium 26.10 runs the fanout command
+  created no copper. Place fanout copper with `pcb.routing.topology.apply`.
+- Router failures (`ROUTER_CREATED_NO_COPPER`, `ROUTER_CHANGED_OTHER_COPPER`) carry the dialog events and the net filter.
+- `design.snippet.*`: local snippets (a snippet is a SchDoc or PcbDoc file in a
+  local snippet folder; Workspace snippets are not used).
+  `design.snippet.inspect` lists a folder (`snippet_dir`) (kind, size, SHA-256, no document
+  opened). `design.snippet.create.plan` / `.apply` write a schematic snippet
+  from named components through Altium's own snippet writer
+  (`IServerDocumentHelper.CreateSnippetFile`, selection mode), hash-bound on
+  the source, selection restored, source verified unchanged, native readback.
+  PcbDoc sources: Altium's writer refuses them (`CanCreateSnippet` false), so
+  the plan carries a warning and the apply fails closed with
+  `SNIPPET_CREATE_UNSUPPORTED` and leaves no file.
+  `design.snippet.place.plan` / `.apply` (experimental, not yet proven on a
+  live host) copy the snippet's objects natively into a SchDoc/PcbDoc at
+  `at_mm` (hash-bound, backup, save/reopen readback, byte-exact rollback;
+  `designators=keep|reset`, reset schematic-only; PCB nets rebound by name).
+  A snippet etch opens for a plan, readback or apply is closed again even when
+  the step fails, and a snippet the caller had open stays open.
+  CLI: `etch call design.snippet.<verb> --params '{...}'`.
+- `system.script.plan` / `system.script.apply` (experimental): run one
+  DelphiScript, VBScript or JScript entry procedure inside Altium. A script
+  runs only when its SHA-256 is on the host's `script-allowlist.json` (no list:
+  every script is refused). Apply needs a sealed approval on every target. Its
+  receipt holds the script hash, the entry and a diff of the open documents.
+  Hidden from a default MCP search; refused in read-only access; the user's
+  step in restricted access.
+
+### Fixed
+
+- design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
+- design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.
+- Design content store (Python twin): object bytes now equal the plugin's for escaped text (controls, DEL and C1, non-BMP as uppercase surrogate pairs, unassigned and private-use code points, U+2028/2029, U+FEFF, non-ASCII spaces); keys sort in UTF-16 order like the plugin. Bundles holding such text get the plugin's object hashes.
+- `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
+  the plain address, later ones add the member kind and then a counter.
+- `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
+  own numbering); priorities are checked after all room writes instead of after each one.
+- `etch pcb route apply` saved a write whose DRC got worse (5 -> 182 rows on a 4-layer board) and only reported the delta;
+  it also repoured every polygon on the board, so stale inner-plane pours the plan never touched were refreshed and saved.
+  The repour and a DRC gate now run inside the one `pcb.routing.topology.apply` write (new optional params `repour`
+  none/touched/all, `drc`, `drc_allowed_new`; direct callers keep the old behaviour by default): only the pours the
+  written copper overlaps are repoured (receipt `repour` lists repoured/skipped pours, or says nothing was touched),
+  `--repour-all` keeps the whole-board repour as an opt-in, and new DRC rows the plan did not declare restore the
+  original file byte-exactly and fail with `ROUTING_DRC_REGRESSION` (inside `PCB_ROUTING_TOPOLOGY_ROLLED_BACK`).
+- `pcb.routing.context` (and so `etch pcb route plan`) failed with `PCB_LAYER_NOT_FOUND "Top Layer"` on boards whose copper
+  layers are renamed: the routing-via rule probe used the default "Top Layer"/"Bottom Layer" span and the stack lookup matched
+  names only. One shared stack-layer lookup now serves via and test-point spans, via-span matching, drill pairs, plane-layer
+  edits, the routing-context probes and the via-fence through-via test: the board's own layer name first, then the V6 names
+  (Top Layer, Bottom Layer, Mid-Layer n, Internal Plane n) by layer id. `PCB_LAYER_NOT_FOUND` now lists the board's copper layer names.
+- `pcb.drill_pairs.apply` on boards with renamed outer layers: the kept top-to-bottom platform pair is found by layer id,
+  and a pair spec naming "Top Layer"/"Bottom Layer" matches the board's own layer names on readback. Stack layer kinds
+  (signal/plane/other) now come from the layer id instead of an interface type test that always answers yes.
+- `design.pcb.pull`: a board with two identical keepouts (same shape and layer, no native UniqueID, e.g. inside one
+  footprint) no longer fails with "An item with the same key has already been added". Each later occurrence gets a
+  deterministic, stable address (same in any input order and on every re-pull of an unchanged board), is reported as
+  `KEEPOUT_DUPLICATE_DISAMBIGUATED` in `reviewed_observe_only`, and is never dropped. A copied etch-written keepout
+  keeps one managed address; the copy is observed. The keepout writer uses the same joint address rule as the pull.
+- `design.pcb.pull`: identical dimensions, guides and polygons (same row hash, no native UniqueID to tell them
+  apart) get the same shared address rule as keepouts (one helper, C# `PcbMirrorCodec.DistinctAddresses` + Python twin,
+  same canonical order in both): later occurrences are reported as `DIMENSION_`/`GUIDE_`/`POLYGON_DUPLICATE_DISAMBIGUATED`.
+  The dimension writer uses the joint rule too.
+- `design.pcb.pull`: the Python twin now builds row-hash address seeds (keepout `k-`, dimension `d-`, polygon fallback,
+  duplicate occurrence mints, canonical row order) exactly like the plugin: compact JSON in source key order, strings
+  escaped as the System.Text.Json default encoder does (non-ASCII, `"&'+<>` and backtick as uppercase `\uXXXX`). Rows
+  with umlauts, CJK or HTML-sensitive text (e.g. net `+3V3`) now get the same address in both engines. Plugin
+  addresses are unchanged; plain printable-ASCII rows keep their address in both.
+
+### Changed
+
+- `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
+  is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
+- `design.annotation_swap.inspect` (and plan/apply, which read the same state) reads board-wide pad ownership in one
+  board walk instead of one walk per component (24 min on a 1046-component board before); rows and order are
+  unchanged, and boards with empty or duplicate pad/component unique ids keep the per-component scan.
+- `design.annotation_swap.inspect` no longer caches board pad ownership across calls (the cache was keyed on the saved
+  PcbDoc hash and missed unsaved edits); every inspect reads the open board, and plans drop `pad_state_cache_key`.
+
+### Known issues
+
+- `project.documents.compare` can report "Changed Simulation Model" differences
+  (`ComponentSimulationModel`) between schematics that are identical, so a compare of two copies of the same
+  project is not reported as identical. Check other difference kinds before trusting the result.
+  `pcb.eco.describe` lists the same simulation-model differences on an unmodified copy.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
+- `etch_cancel` stops a job only while its host job is still queued; a running job is refused with
+  `JOB_NOT_CANCELLABLE`.
+- `multiboard.assembly.export` writes a 3D PDF only through Altium's 'Export File' save dialog, so `format: pdf3d`
+  is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND`. Use STEP or Parasolid.
+- `multiboard.erc.check` on Altium's Mini PC multi-board example returns status `errors`: the example's child
+  projects use net names that do not match across boards (for example the DDR4 data nets). These are findings in the
+  example, not a fault of the action.
+- `multiboard.erc.check` can leave Altium's modified flag set on the system document (`modified_flag_restored: false`
+  in the reply). The file on disk is unchanged; close the document without saving.
+
 ## 1.8.8 - 2026-12-09
 
 ### Added

@@ -132,6 +132,7 @@
     <Compile Include="..\Etch.Plugin\NativeUnits.cs" Link="NativeUnits.cs" />
     <Compile Include="..\Etch.Plugin\ObjectRecords.cs" Link="ObjectRecords.cs" />
     <Compile Include="..\Etch.Plugin\ShowActions.cs" Link="ShowActions.cs" />
+    <Compile Include="..\Etch.Plugin\SnippetActions.cs" Link="SnippetActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionActions.cs" Link="SelectionActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionMapping.cs" Link="SelectionMapping.cs" />
     <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />
@@ -210,7 +211,9 @@
     <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
     <Compile Include="..\Etch.Plugin\PanelActions.cs" Link="PanelActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbXSignalActions.cs" Link="PcbXSignalActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbInteractiveRouteActions.cs" Link="PcbInteractiveRouteActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbFanoutActions.cs" Link="PcbFanoutActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
     <Compile Include="..\Etch.Plugin\Movie3dProbeActions.cs" Link="Movie3dProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
@@ -224,6 +227,7 @@
     <Compile Include="..\Etch.Plugin\RenderStyle.cs" Link="RenderStyle.cs" />
     <Compile Include="..\Etch.Plugin\RenderLayerMapping.cs" Link="RenderLayerMapping.cs" />
     <Compile Include="..\Etch.Plugin\RenderLayerResolver.cs" Link="RenderLayerResolver.cs" />
+    <Compile Include="..\Etch.Plugin\RouteApplyGuard.cs" Link="RouteApplyGuard.cs" />
     <Compile Include="..\Etch.Plugin\ProjectParameterActions.cs" Link="ProjectParameterActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectSnapshotActions.cs" Link="ProjectSnapshotActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectReviewActions.cs" Link="ProjectReviewActions.cs" />
@@ -240,6 +244,7 @@
     <Compile Include="..\Etch.Plugin\PcbPrimitiveActions.cs" Link="PcbPrimitiveActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbLayerActions.cs" Link="PcbLayerActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\RoomPlanActions.cs" Link="RoomPlanActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
     <Compile Include="..\Etch.Plugin\ReadOnlyDocumentGuard.cs" Link="ReadOnlyDocumentGuard.cs" />
@@ -270,6 +275,7 @@
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantMirrorActions.cs" Link="VariantMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantStateActions.cs" Link="VariantStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\SystemScriptActions.cs" Link="SystemScriptActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantDeleteActions.cs" Link="VariantDeleteActions.cs" />
     <Compile Include="..\Etch.Plugin\VisualInspectionActions.cs" Link="VisualInspectionActions.cs" />
     <Compile Include="..\Etch.Plugin\WorkspaceActions.cs" Link="WorkspaceActions.cs" />

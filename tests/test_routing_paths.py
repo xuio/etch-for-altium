@@ -269,11 +269,12 @@ def test_apply_is_bound_to_the_board_hash(monkeypatch):
     Stager.digest = "sha256:" + "ab" * 32
     bridge = _Bridge()
     done = rp.host_apply(bridge, plan)
-    assert bridge.calls == ["pcb.drc", "pcb.routing.topology.apply", "pcb.maintenance.run", "pcb.drc", "pcb.routing.quality"] and done["changes"]["create"] == 1
-    assert done["drc"]["added_count"] == 0 and "quality" in done
+    # repour (touched pours) and the DRC gate run inside the one native write
+    assert bridge.calls == ["pcb.routing.topology.apply", "pcb.routing.quality"] and done["changes"]["create"] == 1
+    assert "quality" in done
     bridge = _Bridge()
     rp.host_apply(bridge, plan, drc=False, quality=False)
-    assert bridge.calls == ["pcb.routing.topology.apply", "pcb.maintenance.run"]
+    assert bridge.calls == ["pcb.routing.topology.apply"]
 
 
 # ----------------------------------------------------------------------------------------------- host source

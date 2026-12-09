@@ -1,4 +1,4 @@
-"""etch API stubs, family routing (32 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family routing (36 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -124,6 +124,49 @@ def pcb_routing_corridors(
     """Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to..."""
 
 
+# pcb.routing.fanout.apply  effect=write-design
+def pcb_routing_fanout_apply(
+    *,
+    expected_sha256: str,
+    id: str,
+    managed_prefix: str,
+    allow_drc_delta: bool = False,
+    allow_other_copper_changes: bool = False,
+    bga_direction: Any = ...,
+    components: list[Any] = ...,
+    diff_pairs_first: Any = ...,
+    direction: str = ...,
+    escape_routes: Any = ...,
+    nets: list[Any] = ...,
+    no_blind_vias: Any = ...,
+    outer_two_rows: Any = ...,
+    pads_without_nets: Any = ...,
+    path: str = ...,
+    style: str = ...,
+    via_placement: Any = ...,
+) -> dict[str, Any]:
+    """Refused for now: FANOUT_APPLY_NO_COPPER"""
+
+
+# pcb.routing.fanout.plan  effect=read
+def pcb_routing_fanout_plan(
+    *,
+    path: str,
+    bga_direction: Any = ...,
+    components: list[Any] = ...,
+    diff_pairs_first: Any = ...,
+    direction: str = ...,
+    escape_routes: Any = ...,
+    nets: list[Any] = ...,
+    no_blind_vias: Any = ...,
+    outer_two_rows: Any = ...,
+    pads_without_nets: Any = ...,
+    style: str = ...,
+    via_placement: Any = ...,
+) -> dict[str, Any]:
+    """Fanout plan for 1..16 components; optionally 1..32 of their nets: pads per net with and without copper, the Fanout..."""
+
+
 # pcb.routing.inspect  effect=read
 def pcb_routing_inspect(
     *,
@@ -161,11 +204,11 @@ def pcb_routing_process_apply(
     id: str,
     managed_prefix: str,
     operation: str,
-    path: str,
     allow_drc_delta: bool = False,
     allow_other_copper_changes: bool = False,
     component: str = ...,
     nets: list[Any] = ...,
+    path: str = ...,
     route_id: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:
@@ -192,7 +235,10 @@ def pcb_routing_topology_apply(
     expected_sha256: str,
     managed_prefix: str,
     path: str,
+    drc: bool = False,
+    drc_allowed_new: int = 0,
     reconnect: list[Any] = ...,
+    repour: str = "none",
     routes: list[Any] = ...,
 ) -> dict[str, Any]:
     """Hash-bound desired-state route create/update/delete and native primitive net reconnect while preserving unowned copper."""
@@ -371,3 +417,30 @@ def pcb_via_fence_plan(
     generators: list[Any] = ...,
 ) -> dict[str, Any]:
     """Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one..."""
+
+
+# pcb.xsignals.apply  effect=write-design
+def pcb_xsignals_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    between_components: list[Any] = ...,
+    classes: list[Any] = ...,
+    limit: int = 200,
+    xsignals: list[Any] = ...,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Hash-bound xSignals: create from pins or between components, rename, replace or delete native xSignals (board pin..."""
+
+
+# pcb.xsignals.plan  effect=read
+def pcb_xsignals_plan(
+    *,
+    path: str,
+    between_components: list[Any] = ...,
+    classes: list[Any] = ...,
+    limit: int = 200,
+    xsignals: list[Any] = ...,
+    **extra: Any,
+) -> dict[str, Any]:
+    """xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and xSignal class"""

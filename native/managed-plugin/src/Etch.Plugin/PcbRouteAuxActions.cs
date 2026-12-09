@@ -523,7 +523,7 @@ internal static partial class PcbRoutingPathActions
                 var solids = all.Where(s => s.Copper.Net is null || !Eq(s.Copper.Net, spec.Net)).ToArray();
                 // Drilled / mask-opened neighbours of any net: Altium hole-to-hole and solder-mask-sliver rules.
                 var drilled = all.Where(s => s.Copper.Kind is "via" or "pad").ToArray();
-                var through = Eq(spec.StartLayer, "Top Layer") && Eq(spec.StopLayer, "Bottom Layer");
+                var through = Eq(RoomActions.StackLayerName(board, spec.StartLayer), RoomActions.StackLayerName(board, "Top Layer")) && Eq(RoomActions.StackLayerName(board, spec.StopLayer), RoomActions.StackLayerName(board, "Bottom Layer"));
                 var mates = all.Where(s => s.Copper.Kind != "keepout" && Eq(s.Copper.Net, spec.Net)
                     && (through || s.AllLayers || Eq(s.Copper.Layer, spec.StartLayer) || Eq(s.Copper.Layer, spec.StopLayer))).ToArray();
                 var plane = through && planeNets.Any(net => Eq(net, spec.Net));

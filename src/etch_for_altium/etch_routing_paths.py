@@ -636,12 +636,16 @@ def plan_nets(plan_value: dict[str, Any]) -> list[str]:
     return sorted({r["properties"]["net_name"] for r in plan_value.get("routes") or [] if (r.get("properties") or {}).get("net_name")})
 
 
-def _drc(bridge: Any, path: str) -> dict[str, Any]:
-    return _result(bridge.call("pcb.drc", {"path": path, "collision_check": False}))
-
-
 def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: bool = False, replace: bool = False,
-               drc: bool = True, repour: bool = True, quality: bool = True) -> dict[str, Any]:
+               drc: bool = True, repour: bool | str = True, quality: bool = True) -> dict[str, Any]:
+    """Write a plan through pcb.routing.topology.apply. The repour and the DRC gate run inside that one native write:
+    repour True/"touched" (default) repours only the pours the written copper overlaps, "all" the whole board, False
+    none; with drc the write is rolled back and refused (ROUTING_DRC_REGRESSION) when the DRC after it has more new
+    rows than the plan declared (its violation_count, only with allow_violations)."""
+    mode = {True: "touched", False: "none"}.get(repour, repour) if isinstance(repour, bool) else str(repour)
+    if mode not in ("touched", "all", "none"):
+        raise RouteError(f"repour must be touched, all or none, not {repour!r}")
+    repour = mode != "none"
     if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
         raise RouteError("not an unmodified routing-paths plan (plan_sha256 does not match its content)")
     if plan_value.get("violation_count") and not allow_violations:
@@ -657,12 +661,18 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: boo
     current = (etch_daily.Stager(bridge, etch_daily.load_settings()).remote_sha256(path) or "").lower().removeprefix("sha256:")
     if current != str(sha).lower().removeprefix("sha256:"):
         raise RouteError(f"the PcbDoc changed since the plan (plan {str(sha)[:12]}, now {current[:12]}): plan again")
-    before = _drc(bridge, path) if drc else None
+    allowed = int(plan_value.get("violation_count") or 0) if allow_violations else 0
     applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": current, "managed_prefix": plan_value["managed_prefix"],
-                                                                 "routes": plan_value["routes"], "reconnect": []}))
+                                                                 "routes": plan_value["routes"], "reconnect": [], "repour": mode,
+                                                                 "drc": bool(drc), "drc_allowed_new": allowed}))
     out = {"status": "applied", "path": path, "batch": plan_value["batch"], "plan_sha256": plan_value["plan_sha256"],
            "counts": plan_value["counts"], "backup": applied.get("backup"), "output_sha256": applied.get("output_sha256"),
            "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop", "migrate")}}
+    if applied.get("repour") is not None:
+        out["repour"] = applied["repour"]
+        out["repoured"] = bool(applied["repour"].get("repoured_count"))
+    if applied.get("drc") is not None:
+        out["drc"] = applied["drc"]
     crossed = plan_value.get("pours_crossed") or []
     out["pours_crossed"] = crossed
     out["warnings"] = [f"polygon {c.get('name')} ({c.get('net')}, {c.get('layer')}) is "
@@ -679,16 +689,6 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: boo
         except Exception as exc:  # noqa: BLE001 - reported, the write above stands
             errors.append({"step": name, "error": f"{type(exc).__name__}: {exc}"})
             return None
-    if repour:
-        poured = step("repour", lambda: _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": applied.get("output_sha256"),
-                                                                                    "operation": "repour-all"})))
-        if poured is not None:
-            out["output_sha256"] = poured.get("after_sha256") or out["output_sha256"]
-            out["repoured"] = True
-    if before is not None:
-        after = step("drc", lambda: _drc(bridge, path))
-        if after is not None:
-            out["drc"] = drc_delta(before, after)
     nets = plan_nets(plan_value)
     if quality and nets:
         q = step("quality", lambda: host_quality(bridge, path, nets=nets, include_rules=True))
@@ -777,7 +777,10 @@ def quality_lines(value: dict[str, Any]) -> list[str]:
 
 
 def apply_lines(value: dict[str, Any]) -> list[str]:
-    lines = [f"{value['batch']}: applied {value['changes']} -> {str(value.get('output_sha256'))[:12]}" + (" (repoured)" if value.get("repoured") else "")
+    r = value.get("repour") or {}
+    lines = [f"{value['batch']}: applied {value['changes']} -> {str(value.get('output_sha256'))[:12]}"
+             + (f" (repour {r.get('mode')}: {r.get('repoured_count', 0)} repoured" + (f", {len(r['skipped'])} skipped" if r.get("skipped") else "") + ")" if r
+                else " (repoured)" if value.get("repoured") else "")
              + (f", backup {value.get('backup')}" if value.get("post_write_errors") else "")]
     lines += [f"warning: {w}" for w in value.get("warnings") or []]
     lines += [f"error after the write ({e['step']}): {e['error']}" for e in value.get("post_write_errors") or []]
@@ -789,7 +792,7 @@ def apply_lines(value: dict[str, Any]) -> list[str]:
         lines += [f"  + {rule}: {text}" + (f" (x{n})" if n > 1 else "") for (rule, text), n in grouped.items()]
         if d["added_count"] > len(d["added"]):
             lines.append(f"  + ... {d['added_count'] - len(d['added'])} more; added by rule: {d.get('added_by_rule')}")
-        lines += [f"  unrouted {net}: {a} -> {b}" for net, (a, b) in d["unrouted_by_net"].items()]
+        lines += [f"  unrouted {net}: {a} -> {b}" for net, (a, b) in (d.get("unrouted_by_net") or {}).items()]
     q = value.get("quality")
     if q:
         lines += _table_lines("quality", q.get("nets"))
@@ -884,7 +887,8 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
             raise RouteError("etch pcb route apply needs --plan (the file etch pcb route plan wrote)")
         value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")),
                            allow_violations=args.allow_violations, replace=args.replace, drc=not getattr(args, "no_drc", False),
-                           repour=not getattr(args, "no_repour", False), quality=not getattr(args, "no_quality", False))
+                           repour="none" if getattr(args, "no_repour", False) else "all" if getattr(args, "repour_all", False) else "touched",
+                           quality=not getattr(args, "no_quality", False))
         lines = apply_lines(value)
     if getattr(args, "out", None):
         Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")

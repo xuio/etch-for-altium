@@ -17,4 +17,4 @@ def sync_mutation_guard_probe(*, path: str = ...) -> dict[str, Any]:
 
 # sync.self_write_guard.probe  effect=read
 def sync_self_write_guard_probe(*, path: str = ...) -> dict[str, Any]:
-    """Prove the cross-assembly self-write lease and exact file-hash suppression state without modifying the candidate document"""
+    """Self-write guard probe: Prove the cross-assembly self-write lease and exact file-hash suppression state without..."""
