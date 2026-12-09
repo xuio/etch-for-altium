@@ -606,12 +606,13 @@ CODE_TOOLS = [
                                          "etch_api.<family>.<function>(**params) runs one read-only catalogue action "
                                          "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
                                          "full (never a result_file); etch_api.gather(f.defer(**p), ...) runs "
-                                         "independent reads concurrently; set `result` to answer. Writes are refused "
+                                         "independent reads concurrently (plans one at a time, not in gather); set `result` to answer. Writes are refused "
                                          "(CODE_WRITE_REFUSED). Find actions INSIDE the script, no extra tool call: "
                                          "etch_api.search('words', family=None, detail='desc') and "
                                          "etch_api.help(name) (signature, return format; local, not counted); every "
                                          "function also has __signature__/__doc__. " + _code_family_map() + " "
                                          "For one lookup use etch_find, etch_show, etch_summary or etch_exec_read. "
+                                         "Keep output small: filter in code, print etch_api.summarize(obj), fields=[...] on big reads. "
                                          "Caps: max_calls (default 64, max 200), 120 s, 64 KB output; reply: ok, result, stdout, "
                                          "error, calls, trace.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,

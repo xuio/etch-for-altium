@@ -14,8 +14,18 @@ which always share one version number.
   catalogue and the parameter hints, same rules as the typed stubs). An unknown function names the three closest
   actions; a bad-argument error adds the expected signature. The `etch_code` description points to these helpers
   and lists the action families.
+- Code mode output budget: `etch_api.summarize(obj, depth=3, items=1, chars=1000)` returns a short shape summary
+  (keys, list lengths, first item, long strings cut). `fields=[...]` on `pcb.inspect`, `pcb.copper.inspect` and
+  `altium.selection.get` inside a script keeps only those reply keys (names from the recorded reply schemas, listed
+  by `etch_api.help`); an unknown name is `UNKNOWN_FIELD` naming the valid fields. Safety keys are still lifted from
+  the full reply.
 
 ### Changed
+
+- Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
+  to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
+  `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
+  at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
 
 - Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
   still accepts 1..200. The tool description and `etch run --help` give both numbers.
