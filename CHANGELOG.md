@@ -3,7 +3,7 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.6 - 2026-12-09
 
 ### Added
 
@@ -136,6 +136,8 @@ which always share one version number.
   (`OUTPUT_PATH_RESERVED_NAME`, `PATH_NOT_ALLOWED`) before any backup or write, instead of `OUTJOB_APPLY_ROLLED_BACK`.
 - `outjob.outputs.apply` no longer reports `UNEXPECTED_DOCUMENT_OPENED` when it adds a new OutJob to a project: the
   project's `.Annotation` file that the native project save opens is closed as part of the job.
+- A refused `outjob.run` (for example `OUTJOB_OUTPUT_NOT_RUNNABLE`) no longer leaves an empty output folder: the
+  folder is created only after every refusal.
 
 ### Changed
 
@@ -162,6 +164,20 @@ which always share one version number.
 - `outjob.apply` `output_path`: Altium's object API does not save a new container output folder (the saved OutJob
   keeps Altium's own folder), so the apply fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the original.
   Use `outjob.run` `output_directory` for a per-run folder.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
 
 ## 1.8.5 - 2026-12-09
 
