@@ -41,6 +41,8 @@ which always share one version number.
   layer plus the layers of the owned regions it may replace or delete), the pours on them are repoured
   before the write for the baseline and again after it. The `drc` block adds `violations_repoured_baseline`
   and `compared_against`.
+  Checked live on the NodeMCU fixture: teardrops and length tuning keep the DRC count, a repeat
+  teardrop apply is a no-op that keeps the file, the tuning re-plan has no changes.
 - `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
   priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
   `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
