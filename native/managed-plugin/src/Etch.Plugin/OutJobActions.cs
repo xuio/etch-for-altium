@@ -965,7 +965,6 @@ internal static class OutJobActions
         if (!File.Exists(path) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var outputDirectory = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "output_directory"));
-        Directory.CreateDirectory(outputDirectory);
         var kind = (JsonFields.String(parameters, "output_kind") ?? "folder").ToLowerInvariant();
         if (kind is not ("folder" or "pdf" or "multimedia" or "hard-copy"))
             throw new ApiException(400, "OUTPUT_KIND_INVALID", kind);
@@ -1020,6 +1019,8 @@ internal static class OutJobActions
                 declared = declaredKind,
                 output_medium = medium
             });
+        // Created only after every refusal above (kind, medium, not-runnable output), so a refused run leaves no empty folder.
+        Directory.CreateDirectory(outputDirectory);
         var profBefore = Prof.Span("outjob.fingerprint_before");
         var before = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, path => FileFingerprint(path), StringComparer.OrdinalIgnoreCase);
