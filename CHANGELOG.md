@@ -116,6 +116,7 @@ which always share one version number.
   (`close_sent`, `graceful`). After a force-kill the next X2 reopened a project closed before the recycle (Altium's
   per-user `LastWorkspace` still listed it); a normal exit gives Altium the chance to update that state.
 
+- `etch dev install --instance <id>` refuses before stopping anything when the instance's registered shared build predates the host pin load-context fix and Altium loads it outside the default load context: that build never loads a host pin (health showed `source: instance-pin`, no registered build, the new pin `loaded: false` with no error), so the install used to restart Altium and then time out. The message asks for one shared install of a current build first.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
