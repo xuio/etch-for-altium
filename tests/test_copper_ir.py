@@ -196,3 +196,49 @@ def test_plan_is_deterministic():
     one = plan([B, A2], [A], last_applied=[A])
     two = plan([A2, B], copy.deepcopy([A]), last_applied=[A])
     assert one == two
+
+
+class _Bridge:
+    def __init__(self, reply):
+        self.reply, self.calls = reply, []
+
+    def call(self, action, params):
+        self.calls.append((action, params)); return dict(self.reply)
+
+
+_RAW = {"status": "cache-hit", "copper_scope": "pcb.copper", "copper_missing": ["NOPE"],
+        "copper_routes": [{"net": "GND", "segments": [track(0, 0, 50 * NM, 0), track(50 * NM, 0, 100 * NM, 0)]}]}
+
+
+def test_scoped_pull_mcp_and_cli_twins_send_select_and_return_compact_copper(capsys):
+    import json as _json
+    from etch_for_altium import mcp_server, etch_cli
+    from unittest.mock import patch
+    bridge = _Bridge(_RAW)
+    value = mcp_server._etch_pull(bridge, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper",
+                                           "select": ['pcb.copper.net["GND"]', 'pcb.copper.net["NOPE"]']})
+    assert bridge.calls[0] == ("design.pcb.pull", {"path": "C:/w/B.PcbDoc", "output_directory": "C:/w/b",
+                                                   "select": ['pcb.copper.net["GND"]', 'pcb.copper.net["NOPE"]']})
+    gnd = value["copper"]["resources"][0]
+    assert gnd["address"] == 'pcb.copper.net["GND"]' and "members" not in gnd and gnd["summary"]["track_count"] == 1
+    assert value["copper"]["missing"] == ['pcb.copper.net["NOPE"]'] and "copper_routes" not in value
+    full = mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper",
+                                                 "members": True})
+    assert len(full["copper"]["resources"][0]["members"]) == 1
+    plain = _Bridge({"status": "pulled"})
+    assert mcp_server._etch_pull(plain, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b"}) == {"status": "pulled"}
+    assert "select" not in plain.calls[0][1]
+    with pytest.raises(CopperInputError):
+        mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "select": ["GND"]})
+    with pytest.raises(Exception):
+        mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/M.MbaDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper"})
+    with pytest.raises(CopperInputError) as error:
+        mcp_server._etch_pull(_Bridge({"status": "pulled"}), {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper"})
+    assert error.value.code == "SCOPED_PULL_UNSUPPORTED"
+    cli_bridge = _Bridge(_RAW)
+    with patch.object(etch_cli, "_bridge", return_value=cli_bridge):
+        code = etch_cli.main(["pull", "C:/w/B.PcbDoc", "--bundle", "C:/w/b", "--scope", "pcb.copper",
+                              "--select", 'pcb.copper.net["GND"]'])
+    assert code == 0 and cli_bridge.calls[0][1]["select"] == ['pcb.copper.net["GND"]']
+    out = capsys.readouterr().out
+    assert 'pcb.copper.net[\\"GND\\"]' in out and "members" not in out

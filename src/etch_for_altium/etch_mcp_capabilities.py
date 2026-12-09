@@ -236,7 +236,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'design.pcb.pull': _d('read', {
         "force_refresh": "value", "identity_seed_bundle_path": "output-path", "output_directory": "output-path",
-        "path": "design-doc", "policy_hash": "handle", "snapshot_path": "output-path",
+        "path": "design-doc", "policy_hash": "handle", "select": "value", "snapshot_path": "output-path",
     }),
     'design.pin_swap_option.set': _d('write-design', {
         "artifact_path": "output-path", "checked": "value", "component_designators": "value",

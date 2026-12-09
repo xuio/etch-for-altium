@@ -16,6 +16,7 @@ import re
 from typing import Any, Iterable
 
 from .design_merkle import qualified_hash
+from .etch_daily import InputError
 
 SCHEMA = "org.etch.pcb-copper-net"
 PLAN_SCHEMA = "org.etch.pcb-copper-plan"
@@ -28,10 +29,8 @@ RESOLUTIONS = ("adopt", "revert")
 _ADDRESS = re.compile(r'^pcb\.copper\.net\[("(?:[^"\\]|\\.)*")\]$')
 
 
-class CopperInputError(ValueError):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
+class CopperInputError(InputError):
+    """A refused copper input with a stable product code (CLI and MCP error envelopes read ``code``)."""
 
 
 def address(net: str) -> str:
@@ -325,3 +324,27 @@ def compact_plan(value: dict[str, Any]) -> dict[str, Any]:
 def compact_pull(value: dict[str, Any]) -> dict[str, Any]:
     """Scoped pull with members dropped (summary only)."""
     return {**value, "resources": [{k: v for k, v in r.items() if k != "members"} for r in value.get("resources", [])]}
+
+
+def pull_select(scope: str | None, select: Iterable[str] | None) -> list[str] | None:
+    """The design.pcb.pull ``select`` param for a scoped copper pull, or None when no scope was asked for."""
+    if scope is None and not select:
+        return None
+    if scope not in (None, SCOPE):
+        raise CopperInputError("SCOPE_UNSUPPORTED", f"pull scope must be {SCOPE}")
+    items = list(select or []) or [SCOPE]
+    parse_select(items)
+    return items
+
+
+def pull_reply(value: dict[str, Any], select: list[str], members: bool = False,
+               grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
+    """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members)."""
+    if "copper_routes" not in value:
+        raise CopperInputError("SCOPED_PULL_UNSUPPORTED", "the host plugin returned no copper rows; update the host plugin")
+    value = dict(value)
+    rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
+    copper = from_route_rows(rows, select, grid_nm)
+    copper["missing"] = [address(name) for name in missing]
+    value["copper"] = copper if members else compact_pull(copper)
+    return value

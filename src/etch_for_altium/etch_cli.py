@@ -1635,6 +1635,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
+    pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
+    pull.add_argument("--select", action="append", help='PcbDoc copper address, e.g. pcb.copper.net["GND"] (repeatable)')
+    pull.add_argument("--members", action="store_true", help="Scoped copper pull: include normalized members, not only summaries")
+    pull.add_argument("--grid-nm", type=int, default=10, help="Scoped copper pull: coordinate rounding grid in nm")
     pull.add_argument(
         "--background",
         action="store_true",
@@ -2686,9 +2690,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 dump(args.bundle, index)
                 value = {**value, "index_hash": index["content_hash"], "capture_directory": index.get("capture_directory")}
             elif kind == "pcb":
+                from . import copper_ir
+                select = copper_ir.pull_select(args.scope, args.select)
                 value = bridge.call("design.pcb.pull", {
-                    "path": args.path, "output_directory": args.bundle, **options,
+                    "path": args.path, "output_directory": args.bundle, **options, **({"select": select} if select else {}),
                 })
+                if select:
+                    value = copper_ir.pull_reply(value, select, members=args.members, grid_nm=args.grid_nm)
             elif kind == "mba":
                 value = bridge.call("design.mba.pull", {
                     "path": args.path, "output_directory": args.bundle, **options,
