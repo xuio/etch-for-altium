@@ -51,6 +51,15 @@ public static class DraftsmanDrawingCore
         ["projection-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a projection-view is not placed by this route: its projection is not computed, so the drawing does not save."),
     };
 
+    /// <summary>Draftsman view kinds Altium 26.12 has but this route cannot place at all: their public classes offer no
+    /// (document, board) constructor, so they are refused by name with the same code instead of an unknown-kind error.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Code, string Reason)> NoConstructor = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    {
+        ["section-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a section-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+        ["detail-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a detail-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+        ["region-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a region-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+    };
+
     /// <summary>A linear dimension's start_mm/end_mm snap to the closest point snap (outline vertex, pad or hole centre)
     /// of a board view within this distance; the readback reports the snapped points, and the planner treats points
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
@@ -88,6 +97,8 @@ public static class DraftsmanDrawingCore
                 var item = items[i] as JsonObject ?? throw Invalid(where + " must be an object.");
                 Only(item, where, ItemFields);
                 var kind = Text(item["kind"]) ?? throw Invalid(where + ".kind is required.");
+                if (NoConstructor.TryGetValue(kind, out var noConstructor))
+                    throw new DraftsmanDrawingRefusal(noConstructor.Code, $"{where}: {noConstructor.Reason}");
                 if (!Kinds.TryGetValue(kind, out var sides))
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
                 if (NotOffered.TryGetValue(kind, out var notOffered))
