@@ -33,6 +33,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_design_review_queue", "render_result_paths"): _SPELLING,
     ("etch_dialog", "action"): _SPELLING,
     ("etch_eco", "deny_kinds"): _SPELLING,
+    ("etch_code", "session"): "etch run is stateless until its --session twin (file-backed sessions) lands; delete then",
     ("etch_open", "compile"): "CLI has the inverse flag --no-compile",
     ("etch_process_policy_inspect", "artifact_path"): _POLICY, ("etch_process_policy_inspect", "probe_action"): _POLICY,
     ("etch_process_policy_inspect", "probe_process"): _POLICY,
