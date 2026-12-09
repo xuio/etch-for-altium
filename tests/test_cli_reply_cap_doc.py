@@ -10,8 +10,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _unreleased() -> str:
+    # Newest section: "## Unreleased" during development, "## <version>" once the release bump renames it.
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    return text[text.index("## Unreleased"):text.index("\n## ", text.index("## Unreleased") + 5)]
+    start = text.index("\n## ") + 1
+    return text[start:text.index("\n## ", start + 3)]
 
 
 def test_changelog_names_the_cap_migration_and_exit_codes() -> None:
