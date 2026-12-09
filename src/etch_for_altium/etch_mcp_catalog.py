@@ -936,16 +936,61 @@ def signature(kind: str, name: str, tools: list[dict[str, Any]]) -> str:
     return f"{name}({'?' if names is None else ', '.join(names)})"
 
 
-def hidden_reason(row: dict[str, Any]) -> str | None:
-    """Why a search row is not callable here (hidden unless include_hidden): a native action whose canary is not
-    promoted (MCP refuses it), or one that needs the private overlay when this build has none."""
+#: Legacy direct writers kept as aliases for one release: search hides them unless include_legacy, describe names the
+#: replacement, and a call carries an ACTION_DEPRECATED warning. Each replacement is a promoted plan/apply (IR) route.
+LEGACY_ACTIONS: dict[str, dict[str, str]] = {
+    "outjob.apply": {"replacement": "design.outjob.plan", "then": "design.outjob.apply"},
+    "variant.apply": {"replacement": "design.variant.plan", "then": "design.variant.apply"},
+    "draftsman.apply": {"replacement": "design.draftsman.plan", "then": "design.draftsman.apply"},
+    "library.plan": {"replacement": "library.state.plan", "then": "library.state.apply"},
+}
+LEGACY_REMOVAL = "next minor"
+
+#: Hidden-row reason codes (the `hidden` breakdown keys) and the text a row carries.
+HIDDEN_TEXT = {"not_promoted": "not promoted", "overlay_absent": "needs the private overlay (not in this build)",
+               "legacy": "legacy alias"}
+
+
+def deprecation(name: str) -> dict[str, str] | None:
+    """describe's `deprecated` block of a legacy alias, or None."""
+    legacy = LEGACY_ACTIONS.get(name)
+    return None if legacy is None else {"replacement": legacy["replacement"], "then": legacy["then"],
+                                        "removal": LEGACY_REMOVAL}
+
+
+def deprecation_warning(name: str) -> dict[str, Any] | None:
+    """The ACTION_DEPRECATED warning a call of a legacy alias carries (MCP and `etch call` alike), or None."""
+    legacy = LEGACY_ACTIONS.get(name)
+    if legacy is None:
+        return None
+    step = legacy["replacement"]
+    return {"code": "ACTION_DEPRECATED",
+            "message": f"{name} is a legacy alias, removed in the {LEGACY_REMOVAL} release: use {step} "
+                       f"then {legacy['then']}",
+            "replacement": step, "removal": LEGACY_REMOVAL,
+            "next": {"mcp": f"etch_exec name={step}", "cli": f"etch call {step}"}}
+
+
+def hidden_code(row: dict[str, Any]) -> str | None:
+    """Why a search row is hidden by default (a HIDDEN_TEXT key): a native action whose canary is not promoted (MCP
+    refuses it), one that needs the private overlay when this build has none, or a legacy alias (LEGACY_ACTIONS)."""
     if row["kind"] != "action":
         return None
     if not str((_catalogue_rows().get(row["name"]) or {}).get("maturity", "")).startswith("available"):
-        return "not promoted"
+        return "not_promoted"
     if row["name"] in etch_actions.overlay_requirements()["unavailable"] and not _overlay_build():
-        return "needs the private overlay (not in this build)"
+        return "overlay_absent"
+    if row["name"] in LEGACY_ACTIONS:
+        return "legacy"
     return None
+
+
+def hidden_reason(row: dict[str, Any]) -> str | None:
+    """The text of :func:`hidden_code` a hidden row carries (a legacy row names its replacement)."""
+    code = hidden_code(row)
+    if code == "legacy":
+        return f"legacy alias: use {LEGACY_ACTIONS[row['name']]['replacement']}"
+    return HIDDEN_TEXT.get(code) if code else None
 
 
 @functools.lru_cache(maxsize=1)
@@ -982,7 +1027,11 @@ def _collapse(rows: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list[d
         base = key[0].split(":", 1)[1]
         out.append({"name": base, "kind": row["kind"], "read_only": all(item["read_only"] for item in members),
                     "members": [signature(item["kind"], item["name"], tools)[len(base) + 1:] for item in members],
-                    "summary": lead["summary"], **({"hidden": lead["hidden"]} if lead.get("hidden") else {})})
+                    "summary": lead["summary"],
+                    **({"hidden": lead["hidden"]} if all(item.get("hidden") for item in members) else
+                       {"hidden_members": {_triad_base(item)[1]: item["hidden"]   # type: ignore[index]
+                                           for item in members if item.get("hidden")}}
+                       if any(item.get("hidden") for item in members) else {})})
     return out
 
 
@@ -995,11 +1044,13 @@ def triad_members(name: str, tools: list[dict[str, Any]]) -> list[str]:
 
 
 def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: bool | None = None,
-           kind: str | None = None, limit: int = 12, include_hidden: bool = False) -> dict[str, Any]:
+           kind: str | None = None, limit: int = 12, include_hidden: bool = False,
+           include_legacy: bool = False) -> dict[str, Any]:
     """Rows whose name, summary, description or option help hold every query word (or a synonym of it), name hits
     first. With no row holding every word, the rows holding the most words come back with match = partial.
     Each row carries the required-param signature; a pull/plan/apply set is one row with its members. Rows that
-    are not callable here (hidden_reason) are left out and counted unless include_hidden. The reply stays under
+    are hidden by default (hidden_code) are left out and counted per reason in `hidden`; include_legacy shows the
+    legacy aliases, include_hidden every row. The reply stays under
     the inline cap: rows beyond it count as truncated."""
     from . import etch_ops
     words = (query or "").lower().split()
@@ -1007,8 +1058,8 @@ def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: 
     for row in entries(tools):
         if (read_only is not None and row["read_only"] != read_only) or (kind and row["kind"] != kind):
             continue
-        reason = hidden_reason(row)
-        pool.append({**row, "hidden": reason} if reason else row)
+        code = hidden_code(row)
+        pool.append({**row, "hidden": hidden_reason(row), "_hidden": code} if code else row)
 
     def text(row: dict[str, Any]) -> str:
         return (f"{row['name']} {row['summary']} {(RECIPES.get(row['name']) or {}).get('keywords', '')} ".lower()
@@ -1029,8 +1080,13 @@ def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: 
         rows = [row for score, _, row in sorted(scored, key=lambda item: (-item[0], item[1])) if score > 0]
         if rows:
             value["match"] = "partial"
-    hidden = sum(1 for row in rows if row.get("hidden"))
-    rows = _collapse(rows if include_hidden else [row for row in rows if not row.get("hidden")], tools)
+    shown = set(HIDDEN_TEXT) if include_hidden else {"legacy"} if include_legacy else set()
+    hidden: dict[str, int] = {}
+    for row in rows:
+        if row.get("_hidden") and row["_hidden"] not in shown:
+            hidden[row["_hidden"]] = hidden.get(row["_hidden"], 0) + 1
+    rows = _collapse([{key: item for key, item in row.items() if key != "_hidden"} for row in rows
+                      if not row.get("_hidden") or row["_hidden"] in shown], tools)
     limit = max(1, int(limit))
     value = {"count": len(rows), "results": rows[:limit], **value}
     budget = etch_ops.reply_inline_max_bytes() - 512
@@ -1041,9 +1097,10 @@ def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: 
         value["truncated"] = len(rows) - len(value["results"])
         if len(value["results"]) < limit:
             value["truncated_by"] = "reply cap: narrow with query or kind"
-    if hidden and not include_hidden:
-        value["hidden"] = hidden
-        value["hidden_hint"] = "not callable here (not promoted, or needs the private overlay): include_hidden=true"
+    if hidden:
+        value["hidden"] = dict(sorted(hidden.items()))
+        value["hidden_hint"] = ("legacy aliases: include_legacy=true; " if "legacy" in hidden else "") + \
+            "every row (also not callable here): include_hidden=true"
     if not rows:
         value["hint"] = "no match: try one word, a family (pcb, schematic, library, outjob) or etch_search with no query"
     return value
@@ -1109,6 +1166,8 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
         if shared:
             value["paging"] = {"params": {key: f"alias of {native}" for key, native in shared.items()},
                                "reply": "result.paging: limit, page (0-based), truncated, next_page, hint"}
+        if name in LEGACY_ACTIONS:
+            value["deprecated"] = deprecation(name)
         return value
     if entry["kind"] == "tool":
         tool = next(tool for tool in tools if tool["name"] == name)

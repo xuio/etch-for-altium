@@ -918,7 +918,7 @@ def test_search_hides_rows_that_are_not_callable_here_and_counts_them(monkeypatc
     unpromoted = next(row["action"] for row in etch_actions.catalogue()
                       if not row["maturity"].startswith("available") and not row["action"].endswith(("plan", "apply", "pull")))
     shown = mcp_server.search_reply({"query": unpromoted})
-    assert unpromoted not in {row["name"] for row in shown["results"]} and shown["hidden"] >= 1
+    assert unpromoted not in {row["name"] for row in shown["results"]} and shown["hidden"]["not_promoted"] >= 1
     every = mcp_server.search_reply({"query": unpromoted, "include_hidden": True})
     row = next(row for row in every["results"] if row["name"] == unpromoted)
     assert row["hidden"] == "not promoted" and "hidden" not in every

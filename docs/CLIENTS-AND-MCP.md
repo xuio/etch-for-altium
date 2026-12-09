@@ -138,7 +138,7 @@ keeps these figures within 10 % of the measured size):
   the cancel closed), and a handle without a host job (a client-side step is
   running) refuses with `JOB_NOT_CANCELLABLE`. Writes keep their approvals and
   receipts: the call runs exactly as it would synchronously.
-- `etch_search {query, read_only?, kind?, limit?, include_hidden?}`: one catalog over the client verbs
+- `etch_search {query, read_only?, kind?, limit?, include_legacy?, include_hidden?}`: one catalog over the client verbs
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,
   replay, artifacts, UI captures). Rows are name, kind (`verb`, `action`, `tool`),
@@ -146,8 +146,12 @@ keeps these figures within 10 % of the measured size):
   characters; 12 rows unless `limit` says otherwise. A pull/plan/apply set is one
   row with `members` (`pull(path)`, `plan(...)`, `apply(...)`); call
   `<name>.<member>` (verbs `<name> <member>`). Rows not callable here (not
-  promoted, or needing the private overlay) are left out and counted in `hidden`
-  unless `include_hidden`. Rows beyond the 32 KiB reply cap count in `truncated`.
+  promoted, or needing the private overlay) and legacy aliases are left out and
+  counted per reason in `hidden` (`not_promoted`, `overlay_absent`, `legacy`);
+  `include_legacy` shows the legacy aliases, `include_hidden` every row. A legacy
+  alias (`outjob.apply`, `variant.apply`, `draftsman.apply`, `library.plan`) still
+  runs for one release; its reply starts `warnings` with `{code: ACTION_DEPRECATED,
+  replacement, removal, next: {mcp, cli}}` and `etch_describe` shows `deprecated`. Rows beyond the 32 KiB reply cap count in `truncated`.
   Every query word must appear in the name, summary, description or option help,
   or a listed synonym of it (`gerber` also matches `outputs`, `graph` matches
   `netlist`, `place` matches `placement`); rows with the words in their name come

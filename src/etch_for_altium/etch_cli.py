@@ -962,6 +962,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     search_p.add_argument("--limit", type=int, default=12, help="rows (default 12)")
     search_p.add_argument("--include-hidden", action="store_true",
                           help="also rows not callable here (not promoted, or needing the private overlay)")
+    search_p.add_argument("--include-legacy", action="store_true",
+                          help="also the legacy aliases (old direct writers kept for one release)")
     search_ro = search_p.add_mutually_exclusive_group()
     search_ro.add_argument("--read-only", dest="read_only", action="store_const", const=True, default=None,
                            help="only read-only rows")
@@ -2167,13 +2169,18 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if args.command == "search":
                     value = mcp_server.search_reply({"query": " ".join(args.query) or None, "kind": args.kind,
                                                      "limit": args.limit, "read_only": args.read_only,
-                                                     "include_hidden": args.include_hidden})
+                                                     "include_hidden": args.include_hidden,
+                                                     "include_legacy": args.include_legacy})
                     lines = [f"{row.get('sig') or row['name'] + ' ' + '|'.join(row['members'])}  {row['kind']}  "
                              f"{'read' if row['read_only'] else 'write'}  {row['summary']}"
                              + (f"  [hidden: {row['hidden']}]" if row.get("hidden") else "")
                              for row in value.get("results", [])]
                     lines += [f"... {value['truncated']} more (--limit)"] if value.get("truncated") else []
-                    lines += [f"({value['hidden']} hidden: --include-hidden)"] if value.get("hidden") else []
+                    hidden = value.get("hidden") or {}
+                    lines += [f"({sum(hidden.values())} hidden: "
+                              + ", ".join(f"{count} {code.replace('_', ' ')}" for code, count in hidden.items())
+                              + ("; --include-legacy, " if "legacy" in hidden else "; ")
+                              + "--include-hidden)"] if hidden else []
                 else:
                     one = {"name": args.name[0]} if len(args.name) == 1 else {"names": args.name}
                     value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": args.sections})
@@ -2482,6 +2489,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
+                for warning in job.get("warnings") or []:
+                    if isinstance(warning, dict) and warning.get("code") == "ACTION_DEPRECATED":
+                        print(f"etch call: {warning['code']}: {warning['message']}", file=sys.stderr)
                 return _print_capped(job, args.inline)
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
             if args.json or not sys.stdout.isatty():

@@ -168,6 +168,11 @@ which always share one version number.
 - `project.options.apply` on a project in a canaries folder applies without a sealed approval (same
   candidate-target rule as `design.pcb.apply`; receipt `approval: "candidate-target"`). A supplied
   `approval_path` is still checked; projects outside a canaries folder stay refused.
+- Search hides the legacy direct writers (`outjob.apply`, `variant.apply`, `draftsman.apply`, `library.plan`) unless
+  `include_legacy` (CLI `etch search --include-legacy`); `hidden` is now a count per reason (`not_promoted`,
+  `overlay_absent`, `legacy`) instead of one number. A call of a legacy alias still works and its reply starts
+  `warnings` with `ACTION_DEPRECATED` (`replacement`, `removal`, `next`), on MCP and `etch call` alike (the CLI also
+  prints it on stderr); describe shows `deprecated: {replacement, then, removal: "next minor"}`.
 
 ## 1.8.6 - 2026-12-09
 
