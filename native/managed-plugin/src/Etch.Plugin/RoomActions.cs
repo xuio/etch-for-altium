@@ -625,6 +625,16 @@ internal static partial class RoomActions
         var dimensionKind = family == "dimension" ? DimensionKind(RequiredString(props, "kind")) : AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension");
         var primitive = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, objectId, dimensionKind, AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) ?? throw new ApiException(422, "ROOM_PRIMITIVE_CREATE_FAILED", family);
         primitive.SetState_UniqueID(uniqueId);
+        ConfigureGeometry(server, board, primitive, family, uniqueId, props, nets);
+        return primitive;
+    }
+
+    /// <summary>The typed setters of <see cref="CreateGeometry"/> on an existing primitive of that family (layer, geometry, net,
+    /// lock). An in-place update keeps everything the props do not name (UniqueID, font, mirror, justification).</summary>
+    internal static void ConfigureGeometry(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string family, string uniqueId,
+        JsonElement props, Dictionary<string, PCB.IPCB_Net> nets)
+    {
+        var dimensionKind = family == "dimension" ? DimensionKind(RequiredString(props, "kind")) : AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension");
         var layer = JsonFields.String(props, "layer");
         if (layer is not null)
             SetLayer(board, primitive, layer);
@@ -735,7 +745,6 @@ internal static partial class RoomActions
             primitive.SetState_Net(net);
         }
         primitive.SetState_Moveable(!JsonFields.Bool(props, "locked", false));
-        return primitive;
     }
 
     /// <summary>

@@ -36,6 +36,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
+| `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |

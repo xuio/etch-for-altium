@@ -21,7 +21,7 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.6.0",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.0",
     "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
@@ -36,6 +36,7 @@ PROVIDER_FINGERPRINT = qualified_hash({
     "keepouts": "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
     "dimensions": "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
     "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
+    "free_primitives": "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
 })
 DURABLE_RULE_FIELDS = {
     "eRule_MaxMinWidth": {"min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"},
@@ -204,6 +205,26 @@ def _dimension_ownership_index(address: str) -> int:
     return 0x644D0000 | item
 
 
+# Free board text, fill and region (C04): one provider UnionIndex namespace per family (the C# twin
+# PcbMirrorCodec.FreePrimitiveOwnershipIndex agrees). "TX", "FL", "RG" in the high word.
+FREE_PRIMITIVE_NAMESPACES = {"text": 0x54580000, "fill": 0x464C0000, "region": 0x52470000}
+FREE_PRIMITIVE_MINTS = {"text": "t-", "fill": "f-", "region": "r-"}
+
+
+def _free_primitive_ownership_index(family: str, address: str) -> int:
+    namespace = FREE_PRIMITIVE_NAMESPACES[family]
+    derived = f"pcb/{family}/u-"
+    if address.startswith(derived):
+        try:
+            encoded = int(address.removeprefix(derived), 16)
+            if encoded & 0x7fff0000 == namespace:
+                return encoded
+        except ValueError:
+            pass
+    item = int.from_bytes(hashlib.sha256((f"pcb-{family}-item:" + address).encode()).digest()[:2], "little") or 1
+    return namespace | item
+
+
 def _resource(address: str, kind: str, spec: dict[str, Any], object_kind: str, properties: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema": "org.etch.pcb-resource", "version": VERSION, "address": address,
@@ -242,6 +263,15 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         if resource.get("resource_type") == "dimension":
             prior_dimension_groups[_dimension_ownership_index(resource["address"])].append(resource["address"])
     prior_dimension_ownership = {key: values[0] for key, values in prior_dimension_groups.items() if len(values) == 1}
+    prior_free: dict[str, dict[str, str]] = {}
+    prior_free_ownership: dict[str, dict[int, str]] = {}
+    for family in FREE_PRIMITIVE_NAMESPACES:
+        prior_free[family] = prior_index(family, lambda r: r.get("altium", {}).get("properties", {}).get("native_unique_id"))
+        groups: dict[int, list[str]] = defaultdict(list)
+        for resource in prior.values():
+            if resource.get("resource_type") == family:
+                groups[_free_primitive_ownership_index(family, resource["address"])].append(resource["address"])
+        prior_free_ownership[family] = {key: values[0] for key, values in groups.items() if len(values) == 1}
     prior_net_groups: dict[str, list[str]] = defaultdict(list)
     for resource in prior.values():
         if resource.get("resource_type") == "net" and (key := _endpoint_key(resource.get("spec", {}).get("endpoint_addresses", []))):
@@ -655,6 +685,37 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             resource["altium"]["component_key"] = dimension["component_key"]
         resource["ownership"] = "managed" if managed_address and not dimension.get("component_key") else "observe"
         resources.append(resource)
+
+    # Free board text, fill and region (C04): same identity rules as dimensions, one namespace per family. A provider-
+    # written one is managed; every other one is observed until a desired state names it managed (then the writer
+    # updates it in place and gives it the provider UnionIndex). The net is readback only (altium.properties.net_name).
+    for family in ("text", "fill", "region"):
+        namespace = FREE_PRIMITIVE_NAMESPACES[family]
+        mint = f"pcb/{family}/{FREE_PRIMITIVE_MINTS[family]}"
+
+        def free_address(row: dict, family=family, namespace=namespace, mint=mint) -> tuple[str, bool]:
+            index = row.get("ownership_index", 0)
+            owned = prior_free_ownership[family].get(index) or (f"pcb/{family}/u-{index:08x}" if index & 0x7fff0000 == namespace else None)
+            return (owned, True) if owned else (prior_free[family].get(row.get("unique_id", "")) or _mint(mint, _canonical_seed(row)), False)
+
+        free_rows = [row for row in snapshot.get("free_primitives", []) if row.get("family") == family]
+        free_addresses = _distinct_addresses(free_rows, free_address, mint)
+        for free_index in sorted(range(len(free_rows)), key=lambda i: qualified_hash(free_rows[i])):
+            row = free_rows[free_index]
+            address, owned, occurrence = free_addresses[free_index]
+            if occurrence > 1:
+                review(address, "FREE_PRIMITIVE_DUPLICATE_DISAMBIGUATED",
+                       f"Native {family} repeats an earlier {family}'s identity; occurrence {occurrence} got its own stable address.")
+            resource = _resource(address, family, {
+                "layer_name": row.get("layer_name"), "locked": row.get("locked"), "geometry": deepcopy(row.get("geometry")),
+            }, "IPCB_" + family.capitalize(), {
+                "identity": "provider-owned durable UnionIndex correlated from prior state" if owned else "native UniqueID correlated from prior observation; semantic mint fallback",
+                "ownership_index": row.get("ownership_index", 0),
+                "native_unique_id": None if owned else row.get("unique_id", ""),
+                "net_name": row.get("net_name"),
+            })
+            resource["ownership"] = "managed" if owned else "observe"
+            resources.append(resource)
 
     for route in sorted(snapshot.get("routes", []), key=lambda r: r.get("net_name", "").lower()):
         name = route.get("net_name", ""); net_address = next((v for k, v in net_addresses.items() if k.lower() == name.lower()), None)

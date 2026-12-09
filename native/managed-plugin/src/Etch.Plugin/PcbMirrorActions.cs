@@ -237,6 +237,7 @@ internal static class PcbMirrorActions
         var polygons = new List<JsonObject>();
         var keepouts = new List<JsonObject>();
         var dimensions = new List<JsonObject>();
+        var freePrimitives = new List<JsonObject>();
         var endpoints = new Dictionary<string, List<JsonObject>>(StringComparer.OrdinalIgnoreCase);
         var routes = new Dictionary<string, List<JsonObject>>(StringComparer.OrdinalIgnoreCase);
         var observedOnly = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -256,6 +257,12 @@ internal static class PcbMirrorActions
                     if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } keepoutOwner)
                         keepout["component_key"] = ComponentKey(keepoutOwner);
                     keepouts.Add(keepout);
+                    continue;
+                }
+                // Free board text/fill/region (C04) are design.pcb resources; owned ones stay counted below.
+                if (PcbFreePrimitiveState.IsFree(primitive))
+                {
+                    freePrimitives.Add(PcbFreePrimitiveState.Snapshot(board, primitive));
                     continue;
                 }
                 switch (AltiumEnum.NameOf(objectId))
@@ -415,6 +422,7 @@ internal static class PcbMirrorActions
             ["polygons"] = new JsonArray(polygons.OrderBy(item => item["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["dimensions"] = new JsonArray(dimensions.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["keepouts"] = new JsonArray(keepouts.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
+            ["free_primitives"] = new JsonArray(freePrimitives.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["routes"] = routeRows,
             ["reviewed_observe_only"] = reviewed,
             ["loss_blockers"] = blockers,

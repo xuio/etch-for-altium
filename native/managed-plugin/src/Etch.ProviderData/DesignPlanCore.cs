@@ -8,7 +8,7 @@ public static class DesignPlanCore
     public const string PlanSchema = "org.etch.design-plan";
     public const string ApprovalRequestSchema = "org.etch.design-approval-request";
     public const string ApprovalLedgerSchema = "org.etch.design-approval-ledger";
-    private static readonly HashSet<string> Promoted = ["layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set"];
+    private static readonly HashSet<string> Promoted = ["layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"];
     private static readonly HashSet<string> PromotedRuleKinds =
     [
         "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
@@ -98,7 +98,7 @@ public static class DesignPlanCore
         {
             var resourceType = before["resource_type"]?.GetValue<string>() ?? "";
             var managedOwned = before["ownership"]?.GetValue<string>() == "managed"
-                && resourceType is "polygon" or "room" or "class" or "keepout" or "dimension";
+                && resourceType is "polygon" or "room" or "class" or "keepout" or "dimension" or "text" or "fill" or "region";
             if ((!replaceCollections.Contains(resourceType) && !managedOwned) || desired.ContainsKey(address))
                 continue;
             // A footprint's own keepout belongs to its component; the keepout writer never removes it.
@@ -339,7 +339,8 @@ public static class DesignPlanCore
             ignored.Add("/spec/layer_kind");
         }
         // A dimension's native identity (UnionIndex/UniqueID provenance) is provider-owned like a keepout's.
-        if (after["resource_type"]?.GetValue<string>() == "dimension")
+        // Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
+        if (after["resource_type"]?.GetValue<string>() is "dimension" or "text" or "fill" or "region")
             ignored.Add("/altium/properties");
         var changes = new JsonArray();
         Walk("/spec", before?["spec"], after["spec"], ignored, changes);
@@ -408,9 +409,9 @@ public static class DesignPlanCore
     private static string Risk(string resourceType) => resourceType switch
     {
         "layer-stack" or "via-profile" or "impedance-profile" => "top",
-        "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" => "electrical-risk",
+        "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" or "fill" or "region" => "electrical-risk",
         "room" or "component" => "layout-risk",
-        "document" or "grid" or "guide" or "layer-set" or "dimension" => "low",
+        "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low",
         _ => "observe"
     };
     private static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);

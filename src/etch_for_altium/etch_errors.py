@@ -83,6 +83,9 @@ CODES: dict[str, Entry] = {
     "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
                                          "cannot delete one; keep every set in the desired root (an observe set "
                                          "is kept as is), delete it in Altium by hand"),
+    "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
+                                     "union or another etch feature); leave it observed, or remove it from that union "
+                                     "in Altium first (details.address, details.union_index)"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

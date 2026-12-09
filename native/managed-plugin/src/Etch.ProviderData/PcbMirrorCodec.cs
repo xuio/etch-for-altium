@@ -26,7 +26,7 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.6.0",
+        ["version"] = "2.7.0",
         ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
@@ -41,7 +41,8 @@ public static class PcbMirrorCodec
         ["document_resources"] = "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
         ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
         ["dimensions"] = "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
-        ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived"
+        ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
+        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed"
     });
 
     public sealed record Projection(JsonObject BundleInput, string[] DirtyAddresses, string[] ReusedAddresses, string[] RemovedAddresses);
@@ -61,6 +62,7 @@ public static class PcbMirrorCodec
         var priorRoom = IndexPrior(prior.Values, "room", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
         var keepoutPrior = KeepoutPrior(prior.Values);
         var dimensionPrior = DimensionPrior(prior.Values);
+        var freePrior = FreePrimitiveFamilies.ToDictionary(family => family, family => FreePrimitivePrior(family, prior.Values), StringComparer.Ordinal);
         var ambiguousPriorNetKeys = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "net")
             .Select(resource => EndpointKey(resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()) ?? []))
             .Where(key => key.Length > 0).GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() > 1)
@@ -608,6 +610,35 @@ public static class PcbMirrorCodec
                 dimensionResource["altium"]!["component_key"] = componentKey;
             resources.Add(dimensionResource);
         }
+        // Free board text, fill and region (C04): same identity rules as dimensions, one UnionIndex namespace per family.
+        // A provider-written one is managed; every other one is observed until a desired state names it managed (the
+        // writer then updates it in place and gives it the provider UnionIndex). The net is readback only.
+        foreach (var family in FreePrimitiveFamilies)
+        {
+            var freeRows = Items(snapshot, "free_primitives").Where(row => row["family"]?.GetValue<string>() == family).ToArray();
+            var freeAddresses = FreePrimitiveAddresses(family, freeRows, freePrior[family]);
+            foreach (var freeIndex in Enumerable.Range(0, freeRows.Length).OrderBy(index => CanonicalSeed(freeRows[index]), StringComparer.Ordinal))
+            {
+                var row = freeRows[freeIndex];
+                var (address, providerOwned, occurrence) = freeAddresses[freeIndex];
+                if (occurrence > 1)
+                    AddReviewed(reviewed, address, "FREE_PRIMITIVE_DUPLICATE_DISAMBIGUATED",
+                        $"Native {family} repeats an earlier {family}'s identity; occurrence {occurrence} got its own stable address.");
+                var freeResource = Resource(address, family, providerOwned ? "managed" : "observe", new JsonObject
+                {
+                    ["layer_name"] = row["layer_name"]?.DeepClone(),
+                    ["locked"] = row["locked"]?.DeepClone(),
+                    ["geometry"] = row["geometry"]?.DeepClone()
+                }, "IPCB_" + char.ToUpperInvariant(family[0]) + family[1..], new JsonObject
+                {
+                    ["identity"] = providerOwned ? "provider-owned durable UnionIndex correlated from prior state" : "native UniqueID correlated from prior observation; semantic mint fallback",
+                    ["ownership_index"] = row["ownership_index"]?.GetValue<int>() ?? 0,
+                    ["native_unique_id"] = providerOwned ? null : row["unique_id"]?.GetValue<string>() ?? "",
+                    ["net_name"] = row["net_name"]?.DeepClone()
+                });
+                resources.Add(freeResource);
+            }
+        }
         foreach (var route in Items(snapshot, "routes").OrderBy(item => item["net_name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
             var netName = route["net_name"]?.GetValue<string>() ?? "";
@@ -893,6 +924,53 @@ public static class PcbMirrorCodec
             return (managed, true);
         return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/dimension/d-", CanonicalSeed(dimension)), false);
     }
+    /// <summary>Free board primitive families (C04) and their provider UnionIndex namespaces ("TX", "FL", "RG"). Python twin:
+    /// pcb_mirror.FREE_PRIMITIVE_NAMESPACES.</summary>
+    public static readonly string[] FreePrimitiveFamilies = ["text", "fill", "region"];
+    private static int FreePrimitiveNamespace(string family) => family switch
+    {
+        "text" => 0x54580000,
+        "fill" => 0x464C0000,
+        "region" => 0x52470000,
+        _ => throw new InvalidDataException("Not a free primitive family: " + family)
+    };
+    private static string FreePrimitiveMint(string family) => "pcb/" + family + "/" + family[0] + "-";
+    public static bool IsFreePrimitiveOwnershipIndex(string family, int value) => (value & 0x7fff0000) == FreePrimitiveNamespace(family);
+    public static int FreePrimitiveOwnershipIndex(string family, string address)
+    {
+        var derived = "pcb/" + family + "/u-";
+        if (address.StartsWith(derived, StringComparison.Ordinal) && int.TryParse(address[derived.Length..], System.Globalization.NumberStyles.HexNumber, null, out var encoded)
+            && IsFreePrimitiveOwnershipIndex(family, encoded))
+            return encoded;
+        var item = BitConverter.ToUInt16(SHA256.HashData(Encoding.UTF8.GetBytes("pcb-" + family + "-item:" + address)));
+        if (item == 0)
+            item = 1;
+        return FreePrimitiveNamespace(family) | item;
+    }
+    /// <summary>Prior identities of one free primitive family: the provider UnionIndex each prior address owns (unambiguous ones only) and native UniqueIDs.</summary>
+    public static (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) FreePrimitivePrior(string family, IEnumerable<JsonObject> prior)
+    {
+        var rows = prior.Where(resource => resource["resource_type"]?.GetValue<string>() == family && resource["address"] is JsonValue).ToArray();
+        var ownership = rows.GroupBy(resource => FreePrimitiveOwnershipIndex(family, resource["address"]!.GetValue<string>()))
+            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single()["address"]!.GetValue<string>());
+        return (ownership, IndexPrior(rows, family, resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>()));
+    }
+    /// <summary>The mirror address of a free primitive snapshot row (same identity rules as <see cref="DimensionAddress"/>).</summary>
+    public static (string Address, bool ProviderOwned) FreePrimitiveAddress(string family, JsonObject row, (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior)
+    {
+        var uniqueId = row["unique_id"]?.GetValue<string>() ?? "";
+        var ownershipIndex = row["ownership_index"]?.GetValue<int>() ?? 0;
+        var managed = prior.Ownership.GetValueOrDefault(ownershipIndex)
+            ?? (IsFreePrimitiveOwnershipIndex(family, ownershipIndex) ? "pcb/" + family + "/u-" + ownershipIndex.ToString("x8") : null);
+        if (managed is not null)
+            return (managed, true);
+        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint(FreePrimitiveMint(family), CanonicalSeed(row)), false);
+    }
+    /// <summary>The mirror addresses of one family's free primitive rows (joint rule of <see cref="DistinctAddresses"/>); the
+    /// projector and the host writer both use this, so the plan and the apply agree.</summary>
+    public static (string Address, bool ProviderOwned, int Occurrence)[] FreePrimitiveAddresses(string family, IReadOnlyList<JsonObject> rows,
+        (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior) =>
+        DistinctAddresses(rows, row => FreePrimitiveAddress(family, row, prior), FreePrimitiveMint(family));
     public static bool IsDimensionOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x644D0000);
     private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
     private static string Escape(string value) => Uri.EscapeDataString(value.Normalize(NormalizationForm.FormC)).Replace("%", "~", StringComparison.Ordinal).ToLowerInvariant();
