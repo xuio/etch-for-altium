@@ -1,0 +1,64 @@
+{
+ "_recording": {
+  "action": "pcb.constraints.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "open_schematic_manager": false
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "9fc076ce4c9641dd94393e6602a54d72",
+  "action": "pcb.constraints.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:39.2144755+00:00",
+  "completedUtc": "2026-12-09T16:23:44.1755495+00:00",
+  "result": {
+   "schema": "org.etch.pcb-constraints-inspect",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "rule_system": "classic",
+   "board_migration_pending": false,
+   "board_constraint_data": {
+    "length": 0,
+    "sha256": null,
+    "data": null,
+    "truncated": false
+   },
+   "classic_rule_count": 38,
+   "project": null,
+   "schematic_manager": null,
+   "document_modified_before": null,
+   "document_modified_after": false,
+   "authority": "IPCB_BoardEx.GetState_UseConstraintManager/GetState_ConstraintManagerData, IProjectProperties.DM_ConstraintManagerFlow and IDocument.DM_GetSchConstraintsManager; read-only"
+  },
+  "resultBytes": 671,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 494.677,
+   "lifecycle_initial_census": 1.034,
+   "queue_wait": 180.551,
+   "dispatch_preflight": 11.383,
+   "native_action": 4443.47,
+   "main_thread_total": 4959.938,
+   "messages_after_and_diff": 0.152,
+   "lifecycle_finish_receipt": 1.577,
+   "lifecycle_finish": 504.562,
+   "lifecycle_finish_census_before_close": 8.26,
+   "messages_before": 0.107,
+   "action_total": 4959.938
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

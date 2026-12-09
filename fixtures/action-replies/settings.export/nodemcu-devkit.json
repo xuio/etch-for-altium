@@ -1,0 +1,90 @@
+{
+ "_recording": {
+  "action": "settings.export",
+  "args": {},
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.profile.settings": 450
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "4a7890045b9b47f6880cbd37469df035",
+  "action": "settings.export",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:22:46.5180846+00:00",
+  "completedUtc": "2026-12-09T16:22:46.6997643+00:00",
+  "result": {
+   "profile_id": "8d2df373319f-20261209-162246",
+   "count": 450,
+   "profile": {
+    "schema": "org.etch.settings-profile",
+    "version": "1.0.0",
+    "altium_version": "26.12.2.9",
+    "settings": [
+     {
+      "section": "advanced",
+      "key": "3DLayout.AutoRoute",
+      "type": "bool",
+      "current": false
+     },
+     {
+      "section": "advanced",
+      "key": "3DLayout.ChangingSubstrate.MaxDistance",
+      "type": "int",
+      "current": 2000
+     },
+     {
+      "section": "advanced",
+      "key": "3DLayout.ComponentDrag.DrawShapesPinsLimit",
+      "type": "int",
+      "current": 15
+     },
+     {
+      "section": "advanced",
+      "key": "3DLayout.ComponentDrag.KeepOrientation",
+      "type": "bool",
+      "current": true
+     },
+     {
+      "section": "advanced",
+      "key": "3DLayout.DRC",
+      "type": "bool",
+      "current": false
+     }
+    ],
+    "content_hash": "sha256:8d2df373319fd36b16434dd59a666c943f6c78d8e2f32f27253fdede549898a3"
+   }
+  },
+  "resultBytes": 38699,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.209,
+   "lifecycle_initial_census": 1.765,
+   "queue_wait": 38.785,
+   "dispatch_preflight": 16.291,
+   "native_action": 150.75,
+   "main_thread_total": 180.226,
+   "messages_after_and_diff": 0.168,
+   "lifecycle_finish_receipt": 2.748,
+   "lifecycle_finish": 12.896,
+   "lifecycle_finish_census_before_close": 6.817,
+   "messages_before": 0.116,
+   "action_total": 180.226
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

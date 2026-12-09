@@ -1,0 +1,93 @@
+{
+ "_recording": {
+  "action": "schematic.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+   "page_limit": 20
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.primitive_counts": 21
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "c1d0c81d1e624d36ae9c198827ae4ef8",
+  "action": "schematic.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:14.6352157+00:00",
+  "completedUtc": "2026-12-09T16:23:15.4079384+00:00",
+  "result": {
+   "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+   "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+   "document_modified_before_inspection": false,
+   "primitive_count": 790,
+   "primitive_counts": [
+    {
+     "object_id": 4,
+     "count": 8
+    },
+    {
+     "object_id": 5,
+     "count": 117
+    },
+    {
+     "object_id": 8,
+     "count": 2
+    },
+    {
+     "object_id": 9,
+     "count": 4
+    },
+    {
+     "object_id": 11,
+     "count": 1
+    }
+   ],
+   "primitive_details_included": false,
+   "primitive_page": null,
+   "primitives": [],
+   "authority": "ISch_Document typed container iteration",
+   "read_only_unchanged": true,
+   "paging": {
+    "limit": 20,
+    "page": 0,
+    "truncated": false,
+    "next_page": null,
+    "aliases": {
+     "page_limit": "limit (the old name works for one release)"
+    }
+   }
+  },
+  "resultBytes": 978,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 234.524,
+   "lifecycle_initial_census": 2.052,
+   "queue_wait": 55.04,
+   "dispatch_preflight": 19.82,
+   "native_action": 498.358,
+   "main_thread_total": 770.366,
+   "messages_after_and_diff": 0.142,
+   "lifecycle_finish_receipt": 1.619,
+   "lifecycle_finish": 251.514,
+   "lifecycle_finish_census_before_close": 15.328,
+   "messages_before": 0.26,
+   "action_total": 770.366
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

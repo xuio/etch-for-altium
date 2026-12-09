@@ -1,0 +1,79 @@
+{
+ "_recording": {
+  "action": "pcb.constraints.clearance.plan",
+  "args": {
+   "path": "cm\\Board.PcbDoc",
+   "project_path": "cm\\RulesClassic.PrjPcb",
+   "minimum_mm": 0.2,
+   "rule_name": "Clearance"
+  },
+  "fixture": "etch/cm-rules (classic RulesClassic migrated to Constraint Manager, project + board)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "d5167920f4ba46f0b1e4ee8f1d31361a",
+  "action": "pcb.constraints.clearance.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:55:09.5093755+00:00",
+  "completedUtc": "2026-12-09T16:55:15.0920782+00:00",
+  "result": {
+   "status": "planned",
+   "path": "cm\\Board.PcbDoc",
+   "project_path": "cm\\RulesClassic.PrjPcb",
+   "rule_name": "Clearance",
+   "rule_system": "constraint_manager",
+   "current_minimum_nm": 254000,
+   "planned_minimum_nm": 200000,
+   "is_matrix": false,
+   "expected_sha256": "sha256:13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+   "board_was_open": false,
+   "unsaved_changes": false,
+   "apply": "pcb.constraints.clearance.apply with the same params and expected_sha256",
+   "authority": "IPCB_BoardEx.GetState_UseConstraintManager, IPCB_ClearanceConstraint.GetState_Gap; read-only",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "cm\\RulesClassic.PrjPcb",
+      "sha256_before_open": "sha256:8c70c88e9fc95634ed9d7ccaece3d8fc46f9183ac829073b9d9beeda3e6a9bb9",
+      "fingerprint_at_open": "docn=2;doc=1f4e7c88303217ee;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=956dcc4aa2f59288",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 995,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1131.173,
+   "lifecycle_initial_census": 2.681,
+   "queue_wait": 22.254,
+   "dispatch_preflight": 19.138,
+   "native_action": 4418.682,
+   "main_thread_total": 5580.916,
+   "messages_after_and_diff": 0.248,
+   "lifecycle_finish_receipt": 2.509,
+   "lifecycle_finish": 1141.853,
+   "lifecycle_finish_census_before_close": 8.063,
+   "messages_before": 0.226,
+   "action_total": 5580.916
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
