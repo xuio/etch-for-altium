@@ -398,7 +398,7 @@
  "vcs.initialize":{},
  "vcs.inspect":{},
  "vcs.push":{},
- "vcs.refs.apply":{"if_hash":"<expected_plan_hash>"},
+ "vcs.refs.apply":{"if_hash":"<expected_plan_hash>","name":"rev-b","operation":"branch.create"},
  "vcs.refs.plan":{"name":"rev-b","operation":"branch.create"},
  "vcs.revert":{},
  "vcs.stage":{},
