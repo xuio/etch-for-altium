@@ -186,6 +186,8 @@ which always share one version number.
   extension it got (a `.SchDot` sheet template is not accepted) and reports a missing file separately.
 - `project.parameters.apply`: an `expected_sha256` that is not a SHA-256 (64 hex characters, bare or `sha256:<hex>`)
   is refused with `HASH_INVALID` (400) naming that form, instead of a misleading `NATIVE_STATE_STALE`.
+- The lifecycle receipt of a job that opened documents records `advisory.memory_census` (Altium private memory after
+  the job's documents are closed, and the managed heap), so repeated large jobs show their memory floor per run.
 
 ## 1.8.10 - 2026-12-09
 
