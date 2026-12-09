@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `pcb.board_shape.apply` writes arcs: new `segments_nm` (ordered line/arc outline segments with centre, radius and
+  start/end angles) next to `vertices_nm`, checked by exact close/reopen read-back with rollback. Changing straight
+  edges of a filleted board keeps its fillets (before, every apply wrote straight edges only and dropped them). An
+  outline equal to the current one is a no-op (`status: "unchanged"`). `board_outline.segments_from_readback` orders
+  a `board_outline` read-back into `segments_nm`.
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
   detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
   signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count

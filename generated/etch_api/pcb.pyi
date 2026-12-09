@@ -44,7 +44,8 @@ def pcb_board_shape_apply(
     path: str,
     allow_content_outside_board: bool = False,
     allow_large_board: bool = False,
-    vertices_nm: list[Any] = ...,
+    segments_nm: Any = ...,
+    vertices_nm: Any = ...,
 ) -> dict[str, Any]:
     """Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back..."""
 
@@ -369,7 +370,7 @@ def pcb_initialize(
     allow_content_outside_board: bool = False,
     overwrite: bool = False,
     template_path: str = ...,
-    vertices_nm: list[Any] = ...,
+    vertices_nm: Any = ...,
 ) -> dict[str, Any]:
     """Create a clean PcbDoc from a native stackup/rule template or, without template_path, through Altium's own..."""
 

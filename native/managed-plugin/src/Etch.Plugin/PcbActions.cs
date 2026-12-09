@@ -647,7 +647,7 @@ internal static class PcbActions
 
     internal static object ApplyBoardShape(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.board_shape.apply params", "path", "expected_native_hash", "vertices_nm", "allow_large_board", "allow_content_outside_board");
+        JsonFields.Only(parameters, "pcb.board_shape.apply params", "path", "expected_native_hash", "vertices_nm", "segments_nm", "allow_large_board", "allow_content_outside_board");
         if (parameters.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "INVALID_PARAMS", "pcb.board_shape.apply requires an object.");
         var config = ServerConfig.Load();
@@ -655,21 +655,42 @@ internal static class PcbActions
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         var expected = RequiredString(parameters, "expected_native_hash");
-        if (!parameters.TryGetProperty("vertices_nm", out var verticesValue) || verticesValue.ValueKind != JsonValueKind.Array)
-            throw new ApiException(400, "VERTICES_REQUIRED", "vertices_nm must be a closed polygon.");
-        var vertices = verticesValue.EnumerateArray().Select(value =>
+        var hasVertices = parameters.TryGetProperty("vertices_nm", out var verticesValue);
+        var hasSegments = parameters.TryGetProperty("segments_nm", out var segmentsValue);
+        if (hasVertices && hasSegments)
+            throw new ApiException(400, "BOARD_SHAPE_INPUT_AMBIGUOUS", "Send either vertices_nm (straight edges) or segments_nm (lines and arcs), not both.");
+        PCB.PolySegment[] requested;
+        (int x, int y)[] vertices;
+        if (hasSegments)
         {
-            if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
-                throw new ApiException(400, "INVALID_POINT", "Each board vertex must contain x/y nanometres.");
-            return (x: NativeUnits.NanometersToCoord(value[0], "vertices_nm.x"), y: NativeUnits.NanometersToCoord(value[1], "vertices_nm.y"));
-        }).ToArray();
-        if (vertices.Length < 4 || vertices[0] != vertices[^1])
-            throw new ApiException(400, "BOARD_SHAPE_NOT_CLOSED", "Board shape needs at least three vertices plus repeated first vertex.");
+            // Ordered outline segments (line or arc). Each segment starts at
+            // its vertex and ends at the next segment's vertex, as AD26 stores
+            // IPCB_BoardOutline poly segments; arcs keep center/radius/angles.
+            requested = BoardShapeSegments(segmentsValue);
+            vertices = [.. requested.Select(value => (x: value.Vx, y: value.Vy)), (requested[0].Vx, requested[0].Vy)];
+        }
+        else
+        {
+            if (!hasVertices || verticesValue.ValueKind != JsonValueKind.Array)
+                throw new ApiException(400, "VERTICES_REQUIRED", "vertices_nm must be a closed polygon (or send segments_nm).");
+            vertices = verticesValue.EnumerateArray().Select(value =>
+            {
+                if (value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2)
+                    throw new ApiException(400, "INVALID_POINT", "Each board vertex must contain x/y nanometres.");
+                return (x: NativeUnits.NanometersToCoord(value[0], "vertices_nm.x"), y: NativeUnits.NanometersToCoord(value[1], "vertices_nm.y"));
+            }).ToArray();
+            if (vertices.Length < 4 || vertices[0] != vertices[^1])
+                throw new ApiException(400, "BOARD_SHAPE_NOT_CLOSED", "Board shape needs at least three vertices plus repeated first vertex.");
+            requested = [.. vertices.Take(vertices.Length - 1).Select(value => new PCB.PolySegment { Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"), Vx = value.x, Vy = value.y })];
+        }
+        var arcCount = requested.Count(IsArcSegment);
         if (vertices.Zip(vertices.Skip(1)).Any(pair => pair.First == pair.Second))
             throw new ApiException(400, "ZERO_LENGTH_EDGE", "Board shape contains a zero-length edge.");
-        if (HasSelfIntersection(vertices))
+        // Arcs are checked on their chord polygon: a fillet replaces a corner
+        // inside the chords, so a simple chord polygon stays simple.
+        if (vertices.Length >= 4 && HasSelfIntersection(vertices))
             throw new ApiException(400, "BOARD_SHAPE_SELF_INTERSECTS", "Board shape must be a simple polygon.");
-        if (SignedDoubleArea(vertices) == 0)
+        if (arcCount == 0 && SignedDoubleArea(vertices) == 0)
             throw new ApiException(400, "BOARD_SHAPE_ZERO_AREA", "Board shape must enclose a non-zero area.");
         var requestedWidth = (long)vertices.Max(value => value.x) - vertices.Min(value => value.x);
         var requestedHeight = (long)vertices.Max(value => value.y) - vertices.Min(value => value.y);
@@ -705,6 +726,23 @@ internal static class PcbActions
                 expected,
                 actual = before.native_state_hash
             });
+        if (hasSegments && PCB.IPCB_BoardHelper.GetState_BoardOutline(board) is { } currentOutline && OutlineSegmentsMatch(ReadOutlineSegments(currentOutline), requested, allowRotation: true))
+        {
+            // Same outline (any start segment): write nothing, so a pull/apply
+            // round trip is a true no-op and keeps every fillet as it is.
+            return new
+            {
+                status = "unchanged",
+                path,
+                before_hash = before.native_state_hash,
+                after_hash = before.native_state_hash,
+                edge_count = requested.Length,
+                arc_count = arcCount,
+                readback = before.board_outline,
+                segments_nm = SegmentsNm(ReadOutlineSegments(currentOutline)),
+                authority = "AD26 typed IPCB_BoardOutline segment read-back; no write needed"
+            };
+        }
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
@@ -726,17 +764,9 @@ internal static class PcbActions
                     board.RemovePCBObject(region);
                 foreach (var region in redundantStackRegions)
                     board.RemovePCBObject(region);
-                outline.SetState_PointCount(vertices.Length - 1);
-                for (var index = 0; index < vertices.Length - 1; index++)
-                {
-                    var segment = new PCB.PolySegment
-                    {
-                        Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
-                        Vx = vertices[index].x,
-                        Vy = vertices[index].y
-                    };
-                    PCB.IPCB_PolygonHelper.SetState_Segments(outline, index, segment);
-                }
+                outline.SetState_PointCount(requested.Length);
+                for (var index = 0; index < requested.Length; index++)
+                    PCB.IPCB_PolygonHelper.SetState_Segments(outline, index, requested[index]);
                 // Segment setters alone leave AD's derived MultiLayer board
                 // region at the template geometry. Native DRC then checks
                 // pads against that stale PolyRegion. Rebuild both outline
@@ -751,11 +781,15 @@ internal static class PcbActions
             var reopened = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(500, "PCBDOC_REOPEN_FAILED", path);
             var reopenedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(500, "PCBDOC_READBACK_FAILED", path);
             var after = BuildSnapshot(path, reopenedBoard);
-            var expectedEdges = vertices.Length - 1;
-            if (after.board_outline.track_count != expectedEdges || after.board_outline.arc_count != 0 || !OutlineMatches(after.board_outline, vertices))
-                throw new ApiException(422, "BOARD_SHAPE_READBACK_MISMATCH", "Native board outline does not exactly match the requested polygon.", new
+            var expectedEdges = requested.Length;
+            var readSegments = PCB.IPCB_BoardHelper.GetState_BoardOutline(reopenedBoard) is { } reopenedOutline ? ReadOutlineSegments(reopenedOutline) : [];
+            if (after.board_outline.track_count != expectedEdges - arcCount || after.board_outline.arc_count != arcCount
+                || (arcCount == 0 && !OutlineMatches(after.board_outline, vertices)) || !OutlineSegmentsMatch(readSegments, requested, allowRotation: false))
+                throw new ApiException(422, "BOARD_SHAPE_READBACK_MISMATCH", "Native board outline does not exactly match the requested outline.", new
                 {
                     expected_vertices_internal = vertices.Select(value => new[] { value.x, value.y }).ToArray(),
+                    expected_segments_nm = SegmentsNm(requested),
+                    actual_segments_nm = SegmentsNm(readSegments),
                     actual = after.board_outline
                 });
             if (!allowContentOutsideBoard && after.physical_plausibility.warnings.Contains("BOARD_CONTENT_OUTSIDE_OUTLINE", StringComparer.Ordinal))
@@ -772,6 +806,8 @@ internal static class PcbActions
                 before_hash = before.native_state_hash,
                 after_hash = after.native_state_hash,
                 edge_count = expectedEdges,
+                arc_count = arcCount,
+                segments_nm = SegmentsNm(readSegments),
                 removed_orphaned_polygon_region_count = orphanedPolygonRegions.Length,
                 removed_redundant_stack_region_count = redundantStackRegions.Length,
                 readback = after.board_outline,
@@ -997,6 +1033,143 @@ internal static class PcbActions
     }
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+
+    // Arc angles round-trip through integer micro-degrees; AD26 stores doubles.
+    private const double BoardArcAngleToleranceDeg = 2e-6;
+
+    private static bool IsArcSegment(PCB.PolySegment segment) => segment.Kind == AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentArc");
+
+    /// <summary>Parses pcb.board_shape.apply segments_nm: ordered line/arc rows in the AD26 poly-segment form.</summary>
+    private static PCB.PolySegment[] BoardShapeSegments(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "SEGMENTS_REQUIRED", "segments_nm must be an array of outline segments.");
+        var rows = value.EnumerateArray().ToArray();
+        var segments = new PCB.PolySegment[rows.Length];
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var row = rows[index];
+            if (row.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_SEGMENT", $"segments_nm[{index}] must be an object.");
+            JsonFields.Only(row, $"segments_nm[{index}]", "kind", "vertex_nm", "center_nm", "radius_nm", "start_angle_udeg", "end_angle_udeg");
+            var kind = JsonFields.String(row, "kind") ?? "line";
+            if (kind is not ("line" or "arc"))
+                throw new ApiException(400, "OUTLINE_SEGMENT_KIND_INVALID", $"segments_nm[{index}].kind must be line or arc.", new { kind });
+            (int x, int y) Point(string name)
+            {
+                if (!row.TryGetProperty(name, out var point) || point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2)
+                    throw new ApiException(400, "INVALID_POINT", $"segments_nm[{index}].{name} must contain x/y nanometres.");
+                return (NativeUnits.NanometersToCoord(point[0], $"segments_nm[{index}].{name}.x"), NativeUnits.NanometersToCoord(point[1], $"segments_nm[{index}].{name}.y"));
+            }
+            var vertex = Point("vertex_nm");
+            var segment = new PCB.PolySegment
+            {
+                Kind = AltiumEnum.Value<PCB.TPolySegmentType>(kind == "arc" ? "ePolySegmentArc" : "ePolySegmentLine"),
+                Vx = vertex.x,
+                Vy = vertex.y
+            };
+            if (kind == "arc")
+            {
+                var center = Point("center_nm");
+                if (!row.TryGetProperty("radius_nm", out var radiusValue))
+                    throw new ApiException(400, "ARC_RADIUS_REQUIRED", $"segments_nm[{index}].radius_nm is required for an arc.");
+                var radius = NativeUnits.NanometersToCoord(radiusValue, $"segments_nm[{index}].radius_nm");
+                if (radius <= 0)
+                    throw new ApiException(400, "ARC_RADIUS_INVALID", $"segments_nm[{index}].radius_nm must be positive.");
+                double Angle(string name) => row.TryGetProperty(name, out var angle) && angle.ValueKind == JsonValueKind.Number && angle.TryGetInt64(out var udeg) && Math.Abs(udeg) <= 720_000_000
+                    ? udeg / 1_000_000d
+                    : throw new ApiException(400, "ARC_ANGLE_INVALID", $"segments_nm[{index}].{name} must be integer micro-degrees within +/-720 degrees.");
+                segment.Cx = center.x;
+                segment.Cy = center.y;
+                segment.Radius = radius;
+                segment.Angle1 = Angle("start_angle_udeg");
+                segment.Angle2 = Angle("end_angle_udeg");
+            }
+            else if (row.TryGetProperty("center_nm", out _) || row.TryGetProperty("radius_nm", out _) || row.TryGetProperty("start_angle_udeg", out _) || row.TryGetProperty("end_angle_udeg", out _))
+                throw new ApiException(400, "LINE_SEGMENT_ARC_FIELDS", $"segments_nm[{index}] is a line but carries arc fields.");
+            segments[index] = segment;
+        }
+        var arcs = segments.Count(IsArcSegment);
+        if (segments.Length < 3 && !(segments.Length == 2 && arcs > 0))
+            throw new ApiException(400, "BOARD_SHAPE_NOT_CLOSED", "Board shape needs at least three segments (two when arcs close it).");
+        // Both ends of an arc lie on its circle: its own vertex and the next
+        // segment's vertex. Allow 1 um for the integer grid of the readback.
+        var tolerance = NativeUnits.NanometersToCoord(1000);
+        for (var index = 0; index < segments.Length; index++)
+        {
+            var segment = segments[index];
+            if (!IsArcSegment(segment))
+                continue;
+            var next = segments[(index + 1) % segments.Length];
+            double Off(int x, int y) => Math.Abs(Math.Sqrt(Math.Pow((double)x - segment.Cx, 2) + Math.Pow((double)y - segment.Cy, 2)) - segment.Radius);
+            if (Off(segment.Vx, segment.Vy) > tolerance || Off(next.Vx, next.Vy) > tolerance)
+                throw new ApiException(400, "ARC_ENDPOINT_OFF_CIRCLE", $"segments_nm[{index}]: the arc vertex and the next segment's vertex must lie on the arc circle.", new
+                {
+                    index,
+                    vertex_off_nm = NativeUnits.CoordToNanometers((int)Math.Round(Off(segment.Vx, segment.Vy))),
+                    next_vertex_off_nm = NativeUnits.CoordToNanometers((int)Math.Round(Off(next.Vx, next.Vy)))
+                });
+        }
+        return segments;
+    }
+
+    private static PCB.PolySegment[] ReadOutlineSegments(PCB.IPCB_BoardOutline outline)
+    {
+        var count = outline.GetState_PointCount();
+        var segments = new PCB.PolySegment[count];
+        for (var index = 0; index < count; index++)
+            segments[index] = PCB.IPCB_PolygonHelper.GetState_Segments(outline, index);
+        return segments;
+    }
+
+    private static bool AnglesClose(double left, double right)
+    {
+        var delta = (left - right) % 360d;
+        if (delta < 0)
+            delta += 360d;
+        return Math.Min(delta, 360d - delta) <= BoardArcAngleToleranceDeg;
+    }
+
+    private static bool SegmentEquals(PCB.PolySegment actual, PCB.PolySegment wanted)
+    {
+        if (IsArcSegment(actual) != IsArcSegment(wanted) || actual.Vx != wanted.Vx || actual.Vy != wanted.Vy)
+            return false;
+        return !IsArcSegment(wanted) || (actual.Cx == wanted.Cx && actual.Cy == wanted.Cy && actual.Radius == wanted.Radius
+            && AnglesClose(actual.Angle1, wanted.Angle1) && AnglesClose(actual.Angle2, wanted.Angle2));
+    }
+
+    /// <summary>Exact segment comparison (coordinates exact, arc angles within 2 micro-degrees); rotation allows another start segment.</summary>
+    private static bool OutlineSegmentsMatch(PCB.PolySegment[] actual, PCB.PolySegment[] wanted, bool allowRotation)
+    {
+        if (actual.Length != wanted.Length || wanted.Length == 0)
+            return false;
+        for (var shift = 0; shift < (allowRotation ? actual.Length : 1); shift++)
+        {
+            var all = true;
+            for (var index = 0; index < wanted.Length && all; index++)
+                all = SegmentEquals(actual[(index + shift) % actual.Length], wanted[index]);
+            if (all)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Outline segments in the segments_nm input form, so a read-back can be sent back unchanged.</summary>
+    private static object[] SegmentsNm(PCB.PolySegment[] segments) => [.. segments.Select(segment => IsArcSegment(segment)
+        ? (object)new
+        {
+            kind = "arc",
+            vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) },
+            center_nm = new[] { NativeUnits.CoordToNanometers(segment.Cx), NativeUnits.CoordToNanometers(segment.Cy) },
+            radius_nm = NativeUnits.CoordToNanometers(segment.Radius),
+            start_angle_udeg = (long)Math.Round(segment.Angle1 * 1_000_000d, MidpointRounding.AwayFromZero),
+            end_angle_udeg = (long)Math.Round(segment.Angle2 * 1_000_000d, MidpointRounding.AwayFromZero)
+        }
+        : new
+        {
+            kind = "line",
+            vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }
+        })];
 
     private static bool HasSelfIntersection((int x, int y)[] closed)
     {

@@ -2459,6 +2459,7 @@
         "allow_large_board": "value",
         "expected_native_hash": "handle",
         "path": "design-doc",
+        "segments_nm": "value",
         "vertices_nm": "value"
       }
     },

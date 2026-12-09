@@ -917,6 +917,21 @@ widen what a request may do.
   reviewer, reason, optional expiry and threshold. Validation reports every
   disposition and passes only when there are zero unwaived or expired
   collisions.
+- `pcb.board_shape.apply`: set the board outline, bound to `expected_native_hash`,
+  with backup, safe save, close/reopen read-back and rollback. Send either
+  `vertices_nm` (a closed polygon of straight edges) or `segments_nm`, an ordered
+  list of outline segments in the native poly-segment form:
+  `{"kind": "line", "vertex_nm": [x, y]}` or `{"kind": "arc", "vertex_nm": [x, y],
+  "center_nm": [x, y], "radius_nm": r, "start_angle_udeg": a1, "end_angle_udeg": a2}`.
+  Each segment starts at its vertex and ends at the next segment's vertex; both
+  ends of an arc must lie on its circle (1 um). Read-back must match exactly
+  (coordinates exact, arc angles within 2 micro-degrees), otherwise the file is
+  restored. An outline equal to the current one (any start segment) returns
+  `status: "unchanged"` and writes nothing. The reply carries `segments_nm` in
+  the same form; `etch_for_altium.board_outline.segments_from_readback` turns a
+  `board_outline` read-back (tracks + arcs) into ordered `segments_nm`, so an
+  outline can be pulled, edited (for example one corner chamfered) and applied
+  with its fillets kept.
 - `pcb.initialize`: create a clean PcbDoc from a native Altium template, remove
   inherited placed/routed geometry, and install a hash-bound board outline.
   Initialization is transactional and requires native close/reopen physical
