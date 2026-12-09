@@ -408,6 +408,8 @@
               "schematic.block.plan",
               "schematic.block.sheet_from_symbol.apply",
               "schematic.block.sheet_from_symbol.plan",
+              "schematic.block.sync.apply",
+              "schematic.block.sync.plan",
               "schematic.channels.apply",
               "schematic.channels.inspect",
               "schematic.channels.plan",

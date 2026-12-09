@@ -3,6 +3,17 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `schematic.block.sync.plan/apply`: synchronize the entries of a sheet symbol with the ports of its existing
+  child sheet. Renames an entry or a port from an explicit `{entry, port, keep}` pair, fixes I/O types from the
+  side you choose (`io_from`, or the side `direction` names), adds a port for each entry without one and an
+  entry for each port without one (`direction` both / to_sheet / to_symbol). Nothing is deleted. Apply is bound
+  to both file hashes, backs up and restores both sheets, re-plans as `unchanged` after close/reopen, and a
+  repeat apply returns `unchanged`.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

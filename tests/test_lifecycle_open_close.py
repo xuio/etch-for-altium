@@ -307,6 +307,10 @@ def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
     assert closer.index("OpenedModifiedRefusal(false, false, hash, DocumentLifecycleCore.TryFileSha256(path), fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path))") < closer.index("document.SetModified(false)")
     assert "kept-modified" in closer and "DoSafeFileSave" not in closer
     # Reads of the parent and of child sheets never open a document outside the tracker.
-    for signature in ("private static object SheetFromSymbolCore(", "private static (string Name, int IoType)[] ReadPorts("):
+    for signature in ("private static object SheetFromSymbolCore(", "private static (string Name, int IoType)[] ReadPorts(",
+                      "private static object SyncCore(", "private static SyncRead ReadSync("):
         assert "GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument" not in body(source, signature)
-    assert source.count("finally { sheets.CloseAll(); }") == 2
+    for signature in ("private static object SyncCore(", "private static SyncRead ReadSync("):
+        assert "IClientHelper.OpenDocument" not in body(source, signature)
+    # sheet_from_symbol (plan/apply), from_sheet and block.sync (plan/apply) each close what they opened.
+    assert source.count("finally { sheets.CloseAll(); }") == 3
