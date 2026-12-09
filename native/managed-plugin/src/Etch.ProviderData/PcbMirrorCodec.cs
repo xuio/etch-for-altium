@@ -110,7 +110,10 @@ public static class PcbMirrorCodec
                 AddBlocker(blockers, "PCB_LAYER_SET_NAME_EMPTY", "pcb/layer-set/unresolved", "A native layer set has no stable name.", "layer-set", layerSet);
                 continue;
             }
-            resources.Add(Resource("pcb/layer-set/" + Escape(name), "layer-set", "observe", layerSet.DeepClone().AsObject(), "IPCB_BoardLayerSet",
+            // Hosts up to 1.8.9 sent the board's current layer as a per-set active_layer_id; Altium has no such read.
+            var layerSetSpec = layerSet.DeepClone().AsObject();
+            layerSetSpec.Remove("active_layer_id");
+            resources.Add(Resource("pcb/layer-set/" + Escape(name), "layer-set", "observe", layerSetSpec, "IPCB_BoardLayerSet",
                 new JsonObject { ["identity"] = "case-insensitive native layer-set name", ["delete"] = "native-api-unavailable" }));
         }
         resources.Add(Resource("pcb/board-geometry/main", "board-geometry", "observe", new JsonObject

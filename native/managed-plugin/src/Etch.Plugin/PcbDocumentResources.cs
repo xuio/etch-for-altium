@@ -44,7 +44,7 @@ internal static class PcbDocumentResources
     }
 
     internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject document,
-        JsonObject[] grids, JsonObject[] guides, JsonObject[] layerSets, bool documentAffected, bool gridsAffected,
+        JsonObject[] grids, JsonObject[] guides, JsonObject[] layerSets, IReadOnlyCollection<string> desiredLayerSetNames, bool documentAffected, bool gridsAffected,
         bool guidesAffected, bool layerSetsAffected, Action changed)
     {
         var manager = PCB.IPCB_BoardExHelper.GetState_GridManager((PCB.IPCB_BoardEx)(object)board)
@@ -56,7 +56,7 @@ internal static class PcbDocumentResources
         if (guidesAffected)
             ApplyGuides(manager, guides, changed);
         if (layerSetsAffected)
-            ApplyLayerSets(board, server, layerSets, changed);
+            ApplyLayerSets(board, server, layerSets, desiredLayerSetNames, changed);
     }
 
     private static void ApplyDocument(PCB.IPCB_Board board, JsonObject spec, Action changed)
@@ -208,12 +208,15 @@ internal static class PcbDocumentResources
         finally { manager.EndUpdate(); }
     }
 
-    private static void ApplyLayerSets(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, Action changed)
+    // resources: the managed sets to write (updated in place by name, created when new). desiredNames: every set the
+    // desired root names, observed ones included, so a sparse patch that manages one set deletes none of the others.
+    private static void ApplyLayerSets(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources,
+        IReadOnlyCollection<string> desiredNames, Action changed)
     {
         var manager = PCB.IPCB_BoardHelper.GetState_BoardLayerSetManager(board) ?? throw new ApiException(422, "PCB_LAYER_SET_MANAGER_UNAVAILABLE", "board");
         var nativeNames = Enumerable.Range(0, manager.GetState_Count()).Select(i => PCB.IPCB_BoardLayerSetManagerHelper.GetState_LayerSetByIndex(manager, i)?.GetName() ?? "").Where(v => v.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var desiredNames = resources.Select(r => Required(r["spec"]!.AsObject(), "name")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var removals = nativeNames.Except(desiredNames, StringComparer.OrdinalIgnoreCase).ToArray();
+        var removals = nativeNames.Except(desiredNames.Concat(resources.Select(r => Required(r["spec"]!.AsObject(), "name"))),
+            StringComparer.OrdinalIgnoreCase).ToArray();
         if (removals.Length > 0)
             throw new ApiException(422, "PCB_LAYER_SET_DELETE_UNAVAILABLE", "Native API cannot delete named layer sets.", removals);
         var active = resources.Where(r => Bool(r["spec"]!.AsObject(), "active")).ToArray();
@@ -222,6 +225,20 @@ internal static class PcbDocumentResources
         // save/reopen), so a desired state with no active set must be writable.
         if (active.Length > 1)
             throw new ApiException(422, "PCB_LAYER_SET_ACTIVE_INVALID", "At most one desired layer set may be active.");
+        // Altium's built-in sets ("&All Layers", "&Signal Layers", "&Mechanical Layers", ...) are regenerated from the
+        // layer stack on save/reopen (live 2026-12-09: an in-place membership update did not survive and the apply
+        // rolled back on convergence). Refuse before any write instead of failing late.
+        var builtIn = resources.Select(r => Required(r["spec"]!.AsObject(), "name"))
+            .Where(name => name.StartsWith('&') && nativeNames.Contains(name)).Order(StringComparer.Ordinal).ToArray();
+        if (builtIn.Length > 0)
+            throw new ApiException(422, "PCB_LAYER_SET_BUILTIN_READONLY",
+                "Altium regenerates its built-in layer sets from the layer stack; change the stack or a user layer set instead.", builtIn);
+        // A per-set active layer cannot be read back, so a desired value could never converge on re-plan.
+        var unreadable = resources.Where(r => r["spec"]!.AsObject().ContainsKey("active_layer_id"))
+            .Select(r => Required(r["spec"]!.AsObject(), "name")).Order(StringComparer.Ordinal).ToArray();
+        if (unreadable.Length > 0)
+            throw new ApiException(422, "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE",
+                "Altium reads no per-set active layer back; drop active_layer_id from the layer-set spec.", unreadable);
         var utils = PCB.IPCB_ServerInterfaceHelper.LayerSet(server);
         foreach (var resource in resources.OrderBy(r => NonNegative(r["spec"]!.AsObject(), "position")))
         {
@@ -231,7 +248,11 @@ internal static class PcbDocumentResources
             foreach (var id in spec["layer_ids"]?.AsArray().Select(v => v!.GetValue<uint>()) ?? [])
                 PCB.IPCB_LayerSetHelper.Include(set, new PCB.V7_LayerBase { ID = id });
             var current = Bool(spec, "active");
-            var activeLayer = new PCB.V7_LayerBase { ID = (uint)NonNegative(spec, "active_layer_id") };
+            // Altium reads no per-set active layer back (IPCB_BoardLayerSet exposes GetName + GetLayers only), so the
+            // write argument is derived: the board's current layer when the set includes it, else the set's first layer.
+            var memberIds = spec["layer_ids"]?.AsArray().Select(v => v!.GetValue<uint>()).ToArray() ?? [];
+            var boardLayer = PCB.IPCB_BoardHelper.GetState_CurrentLayerV7(board).ID;
+            var activeLayer = new PCB.V7_LayerBase { ID = memberIds.Length == 0 || memberIds.Contains(boardLayer) ? boardLayer : memberIds[0] };
             int nativeIndex;
             if (nativeNames.Contains(name))
             {
@@ -327,7 +348,7 @@ internal static class PcbDocumentResources
             var ids = LayerIds(set);
             if (ids.Intersect(physicalIds).Order().SequenceEqual(visiblePhysical))
                 matches.Add(i);
-            rows.Add(new JsonObject { ["name"] = native.GetName(), ["position"] = i, ["layer_ids"] = new JsonArray(ids.Select(v => (JsonNode?)(long)v).ToArray()), ["active"] = false, ["active_layer_id"] = (long)PCB.IPCB_BoardHelper.GetState_CurrentLayerV7(board).ID });
+            rows.Add(new JsonObject { ["name"] = native.GetName(), ["position"] = i, ["layer_ids"] = new JsonArray(ids.Select(v => (JsonNode?)(long)v).ToArray()), ["active"] = false });
         }
         // Multiple presets may legitimately carry the same physical-layer
         // membership. In that state the object model exposes no durable

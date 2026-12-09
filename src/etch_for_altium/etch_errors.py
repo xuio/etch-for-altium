@@ -76,6 +76,13 @@ CODES: dict[str, Entry] = {
                                "offset_x_internal/offset_y_internal"),
     "PAD_STACK_MID_LAYER1_IS_SUMMARY": (False, None, "in a full stack MidLayer1 is the mid summary: set "
                                         "mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row"),
+    "PCB_LAYER_SET_BUILTIN_READONLY": (False, None, "Altium regenerates its built-in layer sets (names starting "
+                                       "with '&') from the layer stack; edit the layer stack or a user layer set"),
+    "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE": (False, None, "Altium reads no per-set active layer back, so it cannot be "
+                                              "a desired value; drop active_layer_id from the layer-set spec"),
+    "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
+                                         "cannot delete one; keep every set in the desired root (an observe set "
+                                         "is kept as is), delete it in Altium by hand"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

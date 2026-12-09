@@ -145,6 +145,9 @@ internal static class DesignPcbStateActions
         var gridResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "grid" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
         var guideResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "guide" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
         var layerSetResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "layer-set" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
+        // Every layer set the desired root still names, observed or managed: only a set missing from it is a delete.
+        var desiredLayerSetNames = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "layer-set")
+            .Select(resource => resource["spec"]?["name"]?.GetValue<string>() ?? "").Where(name => name.Length > 0).ToArray();
         var stackResource = desiredIndex.GetValueOrDefault("pcb/layer-stack/physical");
         var desiredLayers = stackResource?["spec"]?["layers"]?.AsArray().OfType<JsonObject>().ToArray();
         if (operationAddresses.Contains("pcb/layer-stack/physical") && desiredLayers is null)
@@ -232,7 +235,7 @@ internal static class DesignPcbStateActions
             try
             {
                 PcbDocumentResources.Apply(board, server, documentResource ?? new JsonObject(), gridResources, guideResources, layerSetResources,
-                    documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
+                    desiredLayerSetNames, documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));

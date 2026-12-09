@@ -45,6 +45,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` | no | none: Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec |
+| `PCB_LAYER_SET_BUILTIN_READONLY` | no | none: Altium regenerates its built-in layer sets (names starting with '&') from the layer stack; edit the layer stack or a user layer set |
+| `PCB_LAYER_SET_DELETE_UNAVAILABLE` | no | none: the desired root drops a named layer set and the native API cannot delete one; keep every set in the desired root (an observe set is kept as is), delete it in Altium by hand |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |

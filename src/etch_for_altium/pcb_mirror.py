@@ -291,7 +291,10 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         if not name:
             blocker("PCB_LAYER_SET_NAME_EMPTY", "pcb/layer-set/unresolved", "A native layer set has no stable name.", "layer-set", layer_set)
             continue
-        resources.append(_resource("pcb/layer-set/" + _escape(name), "layer-set", deepcopy(layer_set), "IPCB_BoardLayerSet",
+        # Hosts up to 1.8.9 sent the board's current layer as a per-set active_layer_id; Altium has no such read.
+        spec = deepcopy(layer_set)
+        spec.pop("active_layer_id", None)
+        resources.append(_resource("pcb/layer-set/" + _escape(name), "layer-set", spec, "IPCB_BoardLayerSet",
                                    {"identity": "case-insensitive native layer-set name", "delete": "native-api-unavailable"}))
     component_addresses: dict[str, str] = {}
     component_by_designator: dict[str, str] = {}

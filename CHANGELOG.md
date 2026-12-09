@@ -127,6 +127,24 @@ which always share one version number.
   `FIELD_REQUIRED`).
 - `design.snippet.place.apply`: a failed apply also removes the copies it had added to the open document
   before the file is restored.
+- `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
+  required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
+  and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
+  refused the plan with `FIELD_REQUIRED` unless both were passed by hand.
+- PcbDoc apply of a sparse layer-set patch (B09): the host counted every observe-only layer set as a removal
+  and refused with `PCB_LAYER_SET_DELETE_UNAVAILABLE` (byte-exact rollback). Only a set missing from the desired
+  root is a removal now; the managed set is updated in place by name (`UpdateLayerSetV7`, no delete + create).
+  An edit to one of Altium's built-in sets (`&All Layers`, `&Mechanical Layers`, ...), which Altium regenerates
+  from the layer stack on save/reopen, is refused before any write with `PCB_LAYER_SET_BUILTIN_READONLY` (live: the
+  in-place update did not survive reopen and failed late with `DESIGN_CONVERGENCE_FAILED`). Both codes are in
+  ERROR-CODES.
+- PCB layer-set resources no longer carry `active_layer_id`. Altium reads no per-set active layer back
+  (`IPCB_BoardLayerSet` has only a name and a layer list); the host reported the board's current layer on every
+  row, so an edit of that field could never read back. Pull drops it (also from older hosts' snapshots), and a
+  desired spec that still sets it is refused with `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE`. The write argument is
+  derived: the board's current layer when the set includes it, else the set's first layer.
+- A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
+  `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
 
 ### Changed
 

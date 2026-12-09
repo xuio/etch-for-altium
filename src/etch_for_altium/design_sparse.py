@@ -216,6 +216,9 @@ def pull_extras(root: Path, selectors: Iterable[str] | None, only: Path | None, 
     value: dict = {"selected": {"document_kind": "pcbdoc",
                                 "resource_count": sum(len(items) for items in collections.values()),
                                 "selected_count": len(picked), "resources": [item for _, item in picked]}}
+    hint = ownership_hint([item for _, item in picked])
+    if hint:
+        value["hint"] = hint
     if only is not None:
         only = Path(only).expanduser()
         manifest = _manifest(root)
@@ -277,6 +280,35 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
     source["loss_report"] = read_root_document(manifest_path, base_root, "loss")
     source["assets"] = read_root_document(manifest_path, base_root, "assets")
     return build_bundle(source, Path(output))["manifest"]
+
+
+def ownership_hint(resources: Iterable[dict]) -> str | None:
+    """Pull reply hint: plan skips edits to ``observe`` resources silently, so say how to make an edit count."""
+    resources = [item for item in resources if isinstance(item, dict)]
+    observed = sum(1 for item in resources if item.get("ownership") == "observe")
+    if not observed:
+        return None
+    return (f'{observed} of {len(resources)} selected resources are "ownership": "observe"; plan ignores edits to '
+            'them. Set "ownership": "managed" on each resource you edit in the patch.')
+
+
+def plan_options(desired: str | os.PathLike, options: dict) -> dict:
+    """Host plan fields a patch implies, under the caller's options (explicit options win).
+
+    ``design.pcb.plan`` requires ``observed_bundle_path`` and ``migration_registry_fingerprint``. For a patch the
+    observed root is the one it was pulled from: ``host_base`` (remote mode) or its ``base`` (local mode); the
+    fingerprint is this client's migration registry. A plain desired root is left to the caller."""
+    path = Path(desired).expanduser()
+    patch = _load_patch(path)
+    if patch is None:
+        return options
+    observed = patch[PATCH_KEY].get("host_base")
+    if not observed and patch[PATCH_KEY].get("base"):
+        base = Path(str(patch[PATCH_KEY]["base"]))
+        observed = str(base if base.is_absolute() else path.parent / base)
+    from .schema_migrations import REGISTRY_FINGERPRINT
+    return {**({"observed_bundle_path": observed} if observed else {}),
+            "migration_registry_fingerprint": REGISTRY_FINGERPRINT, **options}
 
 
 def _load_patch(path: Path) -> dict | None:
