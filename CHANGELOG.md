@@ -34,6 +34,12 @@ which always share one version number.
 - Logical connectivity (`logical.connectivity.apply`): ports now resolve their size through the same rule, so a
   port with `width_internal` above 1,000,000 and no `auto_size` is placed as a fixed-width port instead of being
   refused with `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`; a port without a width keeps `auto_size: true`.
+### Fixed
+
+- Copper apply safety: the candidate rule (canary or daily work root) now runs before any document work.
+  `design.pcb.copper.apply` checks the allowed path and candidate rule before it opens the PcbDoc, and its new
+  `preflight: true` mode runs only that check. `etch apply-copper` / `etch_apply_copper` call the preflight
+  first, so a refused board (403 `COPPER_APPLY_CANDIDATE_ONLY`) is never opened, re-pulled or given a pull bundle.
 
 ## 1.8.10 - 2026-12-09
 
