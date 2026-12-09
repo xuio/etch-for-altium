@@ -220,7 +220,7 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_import': {'desired': _VERB_ROUTE},
     'etch_ipc': {'csv': _OPEN, 'pad_shape': _VERB_ROUTE},
     'etch_islands': {'key[,key]': _OPEN},
-    'etch_job': {'cancel': _VERB_ROUTE, 'id': _VERB_ROUTE, 'wait': _VERB_ROUTE},
+    'etch_job': {'cancel': _VERB_ROUTE, 'id': _VERB_ROUTE, 'job_timeout': _VERB_ROUTE, 'timeout': _SPELLING, 'wait': _VERB_ROUTE},
     'etch_mcad': {'exchange_json': _OPEN, 'no_step': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'vias': _VERB_ROUTE},
     'etch_open': {'no_compile': _VERB_ROUTE},
     'etch_outputs': {'dir': _OPEN, 'strict_outputs': _VERB_ROUTE},

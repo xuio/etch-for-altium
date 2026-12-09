@@ -105,7 +105,7 @@ Without these variables the server uses the same etch configuration as the CLI
 (local mode: the plugin's own `server.json`), for the direct tools and the raw
 host tools alike.
 
-The default **hybrid** surface lists 14 tools (about 1.9k tokens of tool
+The default **hybrid** surface lists 16 tools (about 2.2k tokens of tool
 definitions instead of about 14.7k for the full set; `test_mcp_hybrid_surface.py`
 keeps these figures within 10 % of the measured size):
 
@@ -123,6 +123,21 @@ keeps these figures within 10 % of the measured size):
   hint) and `etch_exec_read {name: "erc-config", params: {project}}` (ERC levels and
   the connection matrix, no compile). With `--all-tools` they are the direct tools
   `etch_ask` and `etch_erc_config`.
+- Long calls: every tool call accepts `wait_seconds` (default 25, `0` = answer at
+  once, at most 600). A call still running after that answers
+  `{job_id, status: "running", eta_s?, progress?, elapsed_s, next}` and keeps
+  running in the server; `job_status: "queued"` says the host has not started it.
+  `etch_job {job_id, wait_seconds?}` follows it: once the call has finished it
+  returns the call's own reply (the same shape and the same inline cap as a
+  synchronous reply), before that the running handle again (`wait_seconds`
+  defaults to 0 here: look, do not wait). `job_id` is the host job id when the
+  call has submitted one (so `etch job <id> --wait` works from a shell too),
+  else the call's own id. `etch_job` also reads any host job (with
+  `wait_seconds`, it waits for it). `etch_cancel` (`{job_id}`) cancels a queued job,
+  also behind a handle; a running native call is not cancelled (the host fails
+  the cancel closed), and a handle without a host job (a client-side step is
+  running) refuses with `JOB_NOT_CANCELLABLE`. Writes keep their approvals and
+  receipts: the call runs exactly as it would synchronously.
 - `etch_search {query, read_only?, kind?}`: one catalog over the client verbs
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,
@@ -142,8 +157,8 @@ keeps these figures within 10 % of the measured size):
   Actions whose parameters are nested recipes carry a worked `recipe` (for example
   `symbol.placement.apply`, which places a SchLib symbol on a sheet). A direct
   tool (`etch_pull`, `etch_check`, ...) is described too, as `kind: "direct-tool"`.
-- `etch_exec_read {name, params, fields?, verbose?}` (read-only) and `etch_exec {name, params,
-  idempotency_key?, fields?, verbose?}` (may change documents). Replies are compact by
+- `etch_exec_read {name, params, fields?, verbose?, wait_seconds?}` (read-only) and `etch_exec {name, params,
+  idempotency_key?, fields?, verbose?, wait_seconds?}` (may change documents). Replies are compact by
   default: a native action's job reply leaves out host bookkeeping (`instance_id`,
   `process_id`, start/end times, timings, result size) and lists it in `omitted`; a
   verb's file lists longer than 8 entries become `{count, dir, bytes, first}` and

@@ -14,7 +14,7 @@ from typing import Any
 
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
-from . import etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from . import etch_async, etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
 from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
@@ -34,6 +34,17 @@ def _error_code(exc: BaseException) -> str:
 
 #: `etch --inline` for this run (set by main); ETCH_REPLY_INLINE=1 does the same for every run.
 _INLINE_RUN = [False]
+
+
+def _wait_limit(args: argparse.Namespace) -> float | None:
+    """The client's job-wait limit: --wait-seconds (handle on timeout) or --wait-timeout (error on timeout)."""
+    seconds = getattr(args, "wait_seconds", None)
+    if seconds is None:
+        return getattr(args, "wait_timeout", None)
+    if getattr(args, "wait_timeout", None) is not None:
+        raise etch_daily.InputError("ARGUMENT_INVALID", "--wait-seconds and --wait-timeout exclude each other")
+    args.wait_seconds = etch_async.wait_seconds(seconds)
+    return args.wait_seconds
 
 
 def _print(value: object) -> None:
@@ -430,7 +441,7 @@ def _bridge(args: argparse.Namespace):
     def announce(job: dict) -> None:
         print(f"etch: job {job.get('id')} {job.get('action') or ''} {job.get('status') or ''}".rstrip(), file=sys.stderr)
 
-    bridge = etch_daily.configured_bridge(args, wait_timeout_s=getattr(args, "wait_timeout", None),
+    bridge = etch_daily.configured_bridge(args, wait_timeout_s=_wait_limit(args),
                                           cancel_on_interrupt=True, detach=bool(getattr(args, "detach", False)),
                                           on_submit=announce,
                                           on_warning=lambda text: print(f"etch: WARNING: {text}", file=sys.stderr))
@@ -896,6 +907,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="Stop waiting for a job after this many seconds (default: wait until it finishes)")
     parser.add_argument("--detach", action="store_true",
                         help="Submit the (final) job, print its id and return without waiting")
+    parser.add_argument("--wait-seconds", type=float, default=None,
+                        help="Wait at most this many seconds (0 = none, max 600), then print a running job handle "
+                             "{job_id, status: running, eta_s} and exit 0; the job goes on (`etch job <id> --wait`)")
     parser.add_argument("--profile", action="store_true",
                         help="Profile this command in the plugin and print where the time went on stderr (also after the "
                              "command; docs/PROFILING.md)")
@@ -1535,6 +1549,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     job_mode = job.add_mutually_exclusive_group()
     job_mode.add_argument("--wait", action="store_true")
     job_mode.add_argument("--cancel", action="store_true")
+    job.add_argument("--timeout", dest="job_timeout", type=float, default=None,
+                     help="With --wait: wait at most this many seconds (max 600), then print the running handle again")
 
     evidence = sub.add_parser("evidence", help="Lean release evidence: plan, build, lock, replay, budget; hash-bound checks; sync artifacts")
     evidence_sub = evidence.add_subparsers(dest="evidence_command", required=True)
@@ -1835,6 +1851,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         # Let the wait flags follow the verb too (`etch apply ... --detach`).
         subparser.add_argument("--wait-timeout", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         subparser.add_argument("--detach", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        subparser.add_argument("--wait-seconds", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         # Global output flags after the verb too (`etch render X --color never`); a verb's own --json wins.
         subparser.add_argument("--color", choices=("auto", "always", "never"), default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         # --profile / --profile-trace are taken out of argv by main() before parsing; declared so help and docs know them.
@@ -2536,6 +2553,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.cancel:
                 value = bridge.cancel_job(args.id)
             elif args.wait:
+                if args.job_timeout is not None:
+                    args.wait_seconds = etch_async.wait_seconds(args.job_timeout)
+                    bridge = _with(bridge, wait_timeout_s=args.wait_seconds)
                 value = bridge.wait_job(args.id)
                 _print(value)
                 return 0 if value.get("status") == "succeeded" else 1
@@ -2781,6 +2801,11 @@ def _report_error(exc: BaseException, args: argparse.Namespace) -> int:
     payload = exc.payload if isinstance(exc, ManagedBridgeError) else {
         "error": {"code": _error_code(exc), "message": str(exc)}
     }
+    if isinstance(exc, JobWaitTimeout) and getattr(args, "wait_seconds", None) is not None:
+        # --wait-seconds: the running handle is the answer, not a failure (the job goes on on the host).
+        _print(etch_async.running_handle(exc.job_id, exc.job, elapsed_s=exc.waited_s,
+                                         next_hint=f"etch job {exc.job_id} --wait"))
+        return 0
     if isinstance(exc, JobWaitTimeout):
         payload = {"error": {"code": "JOB_WAIT_TIMEOUT", "message": str(exc), "job_id": exc.job_id,
                              "job_status": exc.job.get("status")}}

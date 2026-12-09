@@ -1,6 +1,7 @@
 from __future__ import annotations
 import contextlib as _contextlib
 from .dialog_privacy import scrub as scrub_dialog_text
+from . import etch_async
 from .etch_product import env_get
 
 """Authenticated client for the HTTP server hosted inside the Altium extension."""
@@ -890,6 +891,7 @@ class ManagedBridge:
             self.dialog_handler(True)
             job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
         _note_profiled_job(job)
+        etch_async.note_submitted(job)   # an MCP call that outlives its wait names this job in its handle
         return job
 
     def get_job(self, job_id: str, *, compact: bool = False, wait_ms: int = 0) -> dict:

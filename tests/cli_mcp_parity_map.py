@@ -96,7 +96,7 @@ def gaps() -> dict[tuple[str, str], str]:
 
 
 #: CLI flags every client verb may carry that are client transport, not tool params (MCP has its own transport).
-CLI_TRANSPORT = {"help", "json", "color", "detach", "instance", "json_errors", "profile", "profile_trace", "wait_timeout",
+CLI_TRANSPORT = {"help", "json", "color", "detach", "wait_seconds", "instance", "json_errors", "profile", "profile_trace", "wait_timeout",
                  "command", "options_file", "snapshot_handle"}
 
 
