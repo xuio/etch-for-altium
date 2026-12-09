@@ -2846,8 +2846,21 @@ row) and leaves it out of every via list and count. Apply repours the polygons w
 the board has any, then compares DRC before and after save/reopen: a new violation
 rolls back byte-exact (`PCB_COUNTERHOLES_ROLLED_BACK`, native code
 `COUNTERHOLE_DRC_REGRESSION`, counts in `native_details.drc`). On boards whose pours
-do not clear pads, the repour alone can add shorts, so apply refuses there. The
-receipt carries `repoured`, `drc` and `native.counterhole_list_from`.
+do not clear pads, a repour alone adds shorts, so apply compares against a repoured
+baseline: it repours the open board before the edit (in memory; the file stays the
+backup), runs DRC there and refuses only on violations above that baseline. The
+receipt carries `repoured`, `drc` (`violations_before`, `violations_repoured_baseline`,
+`violations_after`, `compared_against`, `repour_only_by_violation`, `new_by_violation`)
+and `native.counterhole_list_from`.
+
+`pcb.board_regions.inspect` reads rigid-flex board regions (name, layer sub-stack,
+flex, priority, 3D lock, bending lines), the outline split lines and the layer
+sub-stacks. `pcb.board_regions.plan/apply` take `split_lines` (the full desired set,
+board-origin `from_mm`/`to_mm`) and/or `regions` `[{at_mm, layer_stack}]` (sub-stack
+name or id); apply creates/deletes split lines, rebuilds the board regions, assigns
+sub-stacks, then saves, reopens and re-plans to empty. Known limit: on AD26 a split
+line created through the object API does not survive save/reopen in live tests, so
+apply refuses with `BOARD_REGIONS_READBACK_MISMATCH` and restores the original.
 
 `pcb.eco.preview` assigns a content-derived `difference_id` to every native
 comparator result. Apply accepts stable IDs or indices plus allow/deny kind

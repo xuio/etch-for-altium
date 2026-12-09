@@ -30,9 +30,18 @@ which always share one version number.
   objects are not vias: via lists and counts in `pcb.copper.inspect`, `pcb.via_types.*` (including
   `from_used`) and `pcb.holes.inspect` leave them out, and `pcb.holes.inspect` reports them per pad as
   `counterhole_drill`.
-- On boards whose pours do not clear pads, repouring alone can add short-circuit violations; counterhole
-  apply then refuses with `COUNTERHOLE_DRC_REGRESSION` even when the counterholes themselves add none.
-  Check `native_details.drc` and the board's pour clearances.
+- Counterhole apply compares DRC against a repoured baseline: it repours the open board before the edit
+  (in memory; the file stays the backup), runs DRC on that, and refuses with `COUNTERHOLE_DRC_REGRESSION`
+  only on violations above it. So boards whose pours do not clear pads (a repour alone adds shorts) can
+  take counterholes. The receipt `drc` block reports `violations_before`, `violations_repoured_baseline`,
+  `violations_after`, `compared_against`, `repour_only_by_violation` and `new_by_violation`. Tuning,
+  teardrops and hole actions share one DRC-delta helper.
+- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
+  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
+  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
+  `[{at_mm, layer_stack}]`. Known limit: in live tests on AD26 a split line created through the object
+  API does not survive save/reopen, so apply refuses (`BOARD_REGIONS_READBACK_MISMATCH`, original
+  restored). Bending lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ## 1.8.6 - 2026-12-09
 
