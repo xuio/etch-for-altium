@@ -5,10 +5,22 @@ which always share one version number.
 
 ## Unreleased
 
+Migration (search and describe shapes): search rows gain `sig`; pull/plan/apply sets come back as one row named by
+their prefix with `members` instead of one row per member (describe the prefix, or call `<prefix>.<member>`);
+unpromoted and overlay-only rows need `include_hidden`; a reply over the 32 KiB cap returns fewer rows with
+`truncated_by`. The short describe clips texts to 120 characters and no longer carries the shared `note` (in the MCP
+instructions); a verbose entry over about 4 KB names what it left out in `omitted`. Summaries of user steps start
+with `user step:`.
+
 ### Added
 
 - `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
 - `etch describe` takes any verb, action, raw host tool or direct tool name and `--verbose`.
+- Search rows carry `sig`, the name with its required params; a pull/plan/apply set is one row with `members`.
+- `etch_describe names=[...]` and `sections=[...]` (CLI: `etch describe a b --sections KEY ...`); a set's prefix
+  describes its members.
+- `etch_search include_hidden` (CLI `--include-hidden`): rows not callable here (not promoted, or needing the
+  private overlay) are hidden by default and counted in `hidden`.
 - `etch status --input/--output/--cached-only` gives the offline drift report, like MCP `etch_status input_path`.
 - `release plan/review` and `import`/`adopt` accept `--desired-bundle-path`; `release review` accepts `--output-directory`.
 - MCP `etch_apply` takes `release`, `no_restamp`, `full` and `options` (as `etch apply`).
