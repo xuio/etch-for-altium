@@ -1,0 +1,113 @@
+{
+ "_recording": {
+  "action": "pcb.components.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "designators": [
+    "U1",
+    "U2"
+   ]
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.exact_fields": 6
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "2d86acc5689348e1b2b137a882dd01d4",
+  "action": "pcb.components.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:24.2825695+00:00",
+  "completedUtc": "2026-12-09T16:23:31.2790922+00:00",
+  "result": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "native_sha256": "sha256:5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "component_count": 2,
+   "components": [
+    {
+     "correlation_key": "source-ui<host>/BTHYXGCL",
+     "designator": "U2",
+     "comment": "CH340G",
+     "source_designator": "U2",
+     "source_unique_id": "\\BTHYXGCL",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_library": "Vowstar_IC_General.IntLib",
+     "source_reference": "CH340G",
+     "library_address": "library/component/ch340g",
+     "side": "top",
+     "at_nm": [
+      82294999,
+      70442501
+     ],
+     "rotation_udeg": 270000000,
+     "locked": true,
+     "unique_id": "WCEEJTMW",
+     "default_address": "pcb/component/c-61b785b552fa21f78766",
+     "room_addresses": []
+    },
+    {
+     "correlation_key": "source-ui<host>/LXDPUJLR",
+     "designator": "U1",
+     "comment": "ESP_12",
+     "source_designator": "U1",
+     "source_unique_id": "\\LXDPUJLR",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_library": "Vowstar_Module.IntLib",
+     "source_reference": "ESP_12",
+     "library_address": "library/component/esp_12",
+     "side": "top",
+     "at_nm": [
+      70231000,
+      93091000
+     ],
+     "rotation_udeg": 0,
+     "locked": true,
+     "unique_id": "BUKVUVIK",
+     "default_address": "pcb/component/c-b42d04b0a1d466d9d2e0",
+     "room_addresses": []
+    }
+   ],
+   "exact_fields": [
+    "at_nm",
+    "rotation_udeg",
+    "side",
+    "locked",
+    "room_addresses"
+   ],
+   "view_focus_required": false,
+   "authority": "typed IPCB_Component/IPCB_Group placement state plus native confinement-rule and component-class membership",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 1424,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 474.124,
+   "lifecycle_initial_census": 1.241,
+   "queue_wait": 26.056,
+   "dispatch_preflight": 13.222,
+   "native_action": 6497.928,
+   "main_thread_total": 6994.9,
+   "messages_after_and_diff": 0.225,
+   "lifecycle_finish_receipt": 2.582,
+   "lifecycle_finish": 482.922,
+   "lifecycle_finish_census_before_close": 6.142,
+   "messages_before": 0.19,
+   "action_total": 6994.9
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -1,0 +1,70 @@
+{
+ "_recording": {
+  "action": "pcb.routing.paths.check",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "primitives": [],
+   "max_violations": 20
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "af250356826641e584f05b00a83ee52c",
+  "action": "pcb.routing.paths.check",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:28:45.1067047+00:00",
+  "completedUtc": "2026-12-09T16:28:47.3501732+00:00",
+  "result": {
+   "schema": "org.etch.pcb-routing-paths-check",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "planned": 0,
+   "board_copper": 973,
+   "checked_pairs": 0,
+   "violation_count": 0,
+   "truncated": false,
+   "include_pours": false,
+   "pours_crossed": [],
+   "violations": [],
+   "authority": "IPCB_Board.Internal_FindDominantRuleForObject(Pair) on unattached probe primitives (PCBObjectFactory, never AddPCBObject); IPCB_Connection ratsnest after the in-memory connectivity refresh; GatedActualCheck (enabled + CheckBinaryScope + ActualCheck) for planned copper",
+   "read_only_unchanged": true,
+   "paging": {
+    "limit": 20,
+    "page": 0,
+    "truncated": false,
+    "next_page": null,
+    "aliases": {
+     "max_violations": "limit (the old name works for one release)"
+    }
+   }
+  },
+  "resultBytes": 684,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.212,
+   "lifecycle_initial_census": 1.199,
+   "queue_wait": 116.659,
+   "dispatch_preflight": 13.004,
+   "native_action": 2215.202,
+   "main_thread_total": 2242.318,
+   "messages_after_and_diff": 0.296,
+   "lifecycle_finish_receipt": 2.59,
+   "lifecycle_finish": 13.082,
+   "lifecycle_finish_census_before_close": 7.181,
+   "messages_before": 0.169,
+   "action_total": 2242.318
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

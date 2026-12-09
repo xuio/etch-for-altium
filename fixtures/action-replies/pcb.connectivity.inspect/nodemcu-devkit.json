@@ -1,0 +1,277 @@
+{
+ "_recording": {
+  "action": "pcb.connectivity.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.classes": 18,
+    "reply.result.components": 38,
+    "reply.result.net_assignments": 961,
+    "reply.result.nets": 35
+   },
+   "array_count": 4
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "9245f9d7606b4444ab1e895d1bd3b207",
+  "action": "pcb.connectivity.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:31.6518726+00:00",
+  "completedUtc": "2026-12-09T16:23:38.6757161+00:00",
+  "result": {
+   "schema": "org.etch.pcb-connectivity-inspect",
+   "version": "1.1.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "board_origin_nm": [
+    78230999,
+    89492501
+   ],
+   "connectivity_state": {
+    "refresh": "IPCB_Board.ConnectivelyValidateNets",
+    "refresh_error": null,
+    "invalid_before_refresh": 35,
+    "invalid_after_refresh": 0,
+    "modified_flag_before": false,
+    "modified_flag_after_refresh": false,
+    "on_disk_file_unchanged": true,
+    "meaning": "connectively_invalid is AD26's IPCB_Net flag for connectivity not yet computed; it is read after the in-memory refresh; on_disk_file_unchanged covers only the saved file"
+   },
+   "net_count": 35,
+   "nets": [
+    {
+     "name": "ADC",
+     "unique_id": "KLLCXUOJ",
+     "unique_id_reason": null,
+     "color": 7709086,
+     "pin_count": 4,
+     "via_count": 0,
+     "routed_length_mm": 8.40131924,
+     "routed_length_reason": null,
+     "track_length_mm": 13.17163,
+     "connectively_invalid": false,
+     "in_differential_pair": false
+    },
+    {
+     "name": "ADC_EX",
+     "unique_id": "COLCDFXP",
+     "unique_id_reason": null,
+     "color": 7709086,
+     "pin_count": 2,
+     "via_count": 0,
+     "routed_length_mm": 3.06605178,
+     "routed_length_reason": null,
+     "track_length_mm": 4.715756,
+     "connectively_invalid": false,
+     "in_differential_pair": false
+    },
+    {
+     "name": "D_N",
+     "unique_id": "OEHLKEEW",
+     "unique_id_reason": null,
+     "color": 7709086,
+     "pin_count": 2,
+     "via_count": 0,
+     "routed_length_mm": 19.13446008,
+     "routed_length_reason": null,
+     "track_length_mm": 20.732318,
+     "connectively_invalid": false,
+     "in_differential_pair": true
+    },
+    {
+     "name": "D_P",
+     "unique_id": "IJBFDLOW",
+     "unique_id_reason": null,
+     "color": 7709086,
+     "pin_count": 2,
+     "via_count": 0,
+     "routed_length_mm": 19.15242296,
+     "routed_length_reason": null,
+     "track_length_mm": 20.750279,
+     "connectively_invalid": false,
+     "in_differential_pair": true
+    },
+    {
+     "name": "EN",
+     "unique_id": "BTIQXVQA",
+     "unique_id_reason": null,
+     "color": 7709086,
+     "pin_count": 3,
+     "via_count": 2,
+     "routed_length_mm": 26.774871519999998,
+     "routed_length_reason": null,
+     "track_length_mm": 33.75091,
+     "connectively_invalid": false,
+     "in_differential_pair": false
+    }
+   ],
+   "class_count": 18,
+   "classes": [
+    {
+     "name": "All Components",
+     "member_kind": 1,
+     "members": [],
+     "unique_id": "TMCLKYYO"
+    },
+    {
+     "name": "All Differential Pairs",
+     "member_kind": 6,
+     "members": [],
+     "unique_id": "BSBVRPIX"
+    },
+    {
+     "name": "All From-Tos",
+     "member_kind": 2,
+     "members": [],
+     "unique_id": "VOFGWRSY"
+    },
+    {
+     "name": "All Layers",
+     "member_kind": 4,
+     "members": [],
+     "unique_id": "KIUBWPMG"
+    },
+    {
+     "name": "All Nets",
+     "member_kind": 11,
+     "members": [],
+     "unique_id": "builtin:11:All Nets"
+    }
+   ],
+   "component_count": 38,
+   "components": [
+    {
+     "designator": "C1",
+     "unique_id": "AEQNDCLG",
+     "source_designator": "C1",
+     "source_unique_id": "\\GOMNBIAW",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+     "source_component_library": "Vowstar_Basic_Device.IntLib",
+     "source_lib_reference": "SMT_C_Tantalum_B",
+     "source_description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false,
+     "unavailable_fields": []
+    },
+    {
+     "designator": "C10",
+     "unique_id": "OYXXRXXG",
+     "source_designator": "C10",
+     "source_unique_id": "\\XYGAJIUP",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+     "source_component_library": "Vowstar_Basic_Device.IntLib",
+     "source_lib_reference": "SMT_C_0402",
+     "source_description": "Surface mount capacitor 0402",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false,
+     "unavailable_fields": []
+    },
+    {
+     "designator": "C11",
+     "unique_id": "VLCDDPRV",
+     "source_designator": "C11",
+     "source_unique_id": "\\IPOCYOVM",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+     "source_component_library": "Vowstar_Basic_Device.IntLib",
+     "source_lib_reference": "SMT_C_0402",
+     "source_description": "Surface mount capacitor 0402",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false,
+     "unavailable_fields": []
+    },
+    {
+     "designator": "C2",
+     "unique_id": "EQYBSJRD",
+     "source_designator": "C2",
+     "source_unique_id": "\\LMHAQRLA",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+     "source_component_library": "Vowstar_Basic_Device.IntLib",
+     "source_lib_reference": "SMT_C_0402",
+     "source_description": "Surface mount capacitor 0402",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false,
+     "unavailable_fields": []
+    },
+    {
+     "designator": "C4",
+     "unique_id": "IHBWDTRS",
+     "source_designator": "C4",
+     "source_unique_id": "\\DBJDGVPK",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+     "source_component_library": "Vowstar_Basic_Device.IntLib",
+     "source_lib_reference": "SMT_C_0402",
+     "source_description": "Surface mount capacitor 0402",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false,
+     "unavailable_fields": []
+    }
+   ],
+   "net_assignment_count": 961,
+   "net_assignments": [
+    {
+     "unique_id": null,
+     "object_id": 1,
+     "net_name": "NRST"
+    },
+    {
+     "unique_id": null,
+     "object_id": 1,
+     "net_name": "NRST"
+    },
+    {
+     "unique_id": null,
+     "object_id": 1,
+     "net_name": "NRST"
+    },
+    {
+     "unique_id": null,
+     "object_id": 1,
+     "net_name": "NRST"
+    },
+    {
+     "unique_id": null,
+     "object_id": 1,
+     "net_name": "NRST"
+    }
+   ],
+   "authority": "AD26 typed IPCB_Net/IPCB_ObjectClass/IPCB_Component and primitive net bindings",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 78161,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 367.176,
+   "lifecycle_initial_census": 1.001,
+   "queue_wait": 42.695,
+   "dispatch_preflight": 11.238,
+   "native_action": 6635.489,
+   "main_thread_total": 7022.28,
+   "messages_after_and_diff": 0.18,
+   "lifecycle_finish_receipt": 2.556,
+   "lifecycle_finish": 374.994,
+   "lifecycle_finish_census_before_close": 5.218,
+   "messages_before": 0.136,
+   "action_total": 7022.28
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

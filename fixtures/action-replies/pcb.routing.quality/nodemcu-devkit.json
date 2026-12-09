@@ -1,0 +1,349 @@
+{
+ "_recording": {
+  "action": "pcb.routing.quality",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "max_rows": 20
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.classes.columns": 13,
+    "reply.result.classes.rows[]": 13,
+    "reply.result.nets.columns": 18,
+    "reply.result.nets.rows": 20,
+    "reply.result.nets.rows[]": 18,
+    "reply.result.pairs.columns": 10,
+    "reply.result.pairs.rows[]": 10,
+    "reply.result.rules.clearance.rows": 35,
+    "reply.result.rules.diff_pair.columns": 6,
+    "reply.result.rules.diff_pair.rows": 35,
+    "reply.result.rules.diff_pair.rows[]": 6,
+    "reply.result.rules.via.columns": 8,
+    "reply.result.rules.via.rows": 35,
+    "reply.result.rules.via.rows[]": 8,
+    "reply.result.rules.width.columns": 6,
+    "reply.result.rules.width.rows": 33,
+    "reply.result.rules.width.rows[]": 6
+   },
+   "array_count": 17
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "34612ec16d3d4ae9b04c40b26f3a5c45",
+  "action": "pcb.routing.quality",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:24:17.7399385+00:00",
+  "completedUtc": "2026-12-09T16:24:25.5950857+00:00",
+  "result": {
+   "schema": "org.etch.pcb-routing-quality",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "frame": "board",
+   "units": "mm",
+   "area_mm": null,
+   "nets": {
+    "columns": [
+     "net",
+     "class",
+     "tracks",
+     "arcs",
+     "vias"
+    ],
+    "rows": [
+     [
+      "ADC",
+      null,
+      5,
+      4,
+      0
+     ],
+     [
+      "ADC_EX",
+      null,
+      2,
+      2,
+      0
+     ],
+     [
+      "D_N",
+      null,
+      13,
+      5,
+      0
+     ],
+     [
+      "D_P",
+      null,
+      13,
+      5,
+      0
+     ],
+     [
+      "EN",
+      null,
+      8,
+      12,
+      2
+     ]
+    ],
+    "total": 35
+   },
+   "classes": {
+    "columns": [
+     "class",
+     "nets",
+     "routed_nets",
+     "length",
+     "manhattan"
+    ],
+    "rows": [
+     [
+      "(selection)",
+      35,
+      35,
+      880.1944,
+      792.7639
+     ]
+    ]
+   },
+   "pairs": {
+    "columns": [
+     "pair",
+     "positive",
+     "negative",
+     "length_p",
+     "length_n"
+    ],
+    "rows": [
+     [
+      "D",
+      "D_P",
+      "D_N",
+      20.7503,
+      20.7323
+     ]
+    ]
+   },
+   "not_computed": [
+    "return_path_plane_gap_crossings"
+   ],
+   "definitions": "length = tracks + arcs of the net (pours, planes excluded); manhattan = L1 minimum spanning tree over the net's pad centres; ratio = length / manhattan; corner = a join of two segment ends on one layer whose direction turns by more than 0.5 degrees (acute: inside angle below 89.5); stub = a track or arc end whose copper overlaps no other track, arc, via or pad of the net on its layer; neckdown = a join between different widths; width_out_of_rule = segments outside the dominant width rule's min..max; unrouted = ratsnest connections after a connectivity refresh; gaps are edge to edge; with area_mm only copper whose midpoint lies inside is measured, manhattan/ratio are null and a segment cut at the area edge can count as a stub.",
+   "rules": {
+    "width": {
+     "columns": [
+      "net",
+      "layer",
+      "min",
+      "preferred",
+      "max"
+     ],
+     "rows": [
+      [
+       "ADC",
+       "*",
+       0.1778,
+       0.254,
+       7.62
+      ],
+      [
+       "ADC_EX",
+       "*",
+       0.1778,
+       0.254,
+       7.62
+      ],
+      [
+       "EN",
+       "*",
+       0.1778,
+       0.254,
+       7.62
+      ],
+      [
+       "GND",
+       "*",
+       0.1778,
+       0.254,
+       7.62
+      ],
+      [
+       "GPIO0",
+       "*",
+       0.1778,
+       0.254,
+       7.62
+      ]
+     ]
+    },
+    "clearance": {
+     "columns": [
+      "net",
+      "gap",
+      "rule"
+     ],
+     "rows": [
+      [
+       "ADC",
+       0.1778,
+       "Clearance"
+      ],
+      [
+       "ADC_EX",
+       0.1778,
+       "Clearance"
+      ],
+      [
+       "D_N",
+       0.1778,
+       "Clearance"
+      ],
+      [
+       "D_P",
+       0.1778,
+       "Clearance"
+      ],
+      [
+       "EN",
+       0.1778,
+       "Clearance"
+      ]
+     ]
+    },
+    "via": {
+     "columns": [
+      "net",
+      "min_d",
+      "preferred_d",
+      "max_d",
+      "min_hole"
+     ],
+     "rows": [
+      [
+       "ADC",
+       1.27,
+       1.27,
+       1.27,
+       0.7112
+      ],
+      [
+       "ADC_EX",
+       1.27,
+       1.27,
+       1.27,
+       0.7112
+      ],
+      [
+       "D_N",
+       1.27,
+       1.27,
+       1.27,
+       0.7112
+      ],
+      [
+       "D_P",
+       1.27,
+       1.27,
+       1.27,
+       0.7112
+      ],
+      [
+       "EN",
+       1.27,
+       1.27,
+       1.27,
+       0.7112
+      ]
+     ]
+    },
+    "diff_pair": {
+     "columns": [
+      "net",
+      "min_width",
+      "preferred_width",
+      "min_gap",
+      "preferred_gap"
+     ],
+     "rows": [
+      [
+       "ADC",
+       0.1778,
+       0.1778,
+       0.1778,
+       0.1778
+      ],
+      [
+       "ADC_EX",
+       0.1778,
+       0.1778,
+       0.1778,
+       0.1778
+      ],
+      [
+       "D_N",
+       0.1778,
+       0.1778,
+       0.1778,
+       0.1778
+      ],
+      [
+       "D_P",
+       0.1778,
+       0.1778,
+       0.1778,
+       0.1778
+      ],
+      [
+       "EN",
+       0.1778,
+       0.1778,
+       0.1778,
+       0.1778
+      ]
+     ]
+    }
+   },
+   "authority": "Board iterator copper per net after the in-memory connectivity refresh; dominant width rules from IPCB_Board.Internal_FindDominantRuleForObject on unattached probe primitives; read-only",
+   "read_only_unchanged": true,
+   "paging": {
+    "limit": 20,
+    "page": 0,
+    "truncated": true,
+    "next_page": null,
+    "hint": "more rows than limit: narrow the read with nets, net_class or area_mm or raise limit",
+    "aliases": {
+     "max_rows": "limit (the old name works for one release)"
+    }
+   }
+  },
+  "resultBytes": 10537,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 571.104,
+   "lifecycle_initial_census": 1.652,
+   "queue_wait": 32.765,
+   "dispatch_preflight": 17.028,
+   "native_action": 7253.978,
+   "main_thread_total": 7853.205,
+   "messages_after_and_diff": 0.279,
+   "lifecycle_finish_receipt": 2.52,
+   "lifecycle_finish": 581.252,
+   "lifecycle_finish_census_before_close": 7.532,
+   "messages_before": 0.228,
+   "action_total": 7853.205
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

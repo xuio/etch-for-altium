@@ -1,0 +1,75 @@
+{
+ "_recording": {
+  "action": "system.upgrade_gate.status",
+  "args": {},
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "cc3bbdaee4074e1aa6702ebca460617b",
+  "action": "system.upgrade_gate.status",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:22:30.8026536+00:00",
+  "completedUtc": "2026-12-09T16:22:32.0122401+00:00",
+  "result": {
+   "status": "unconfirmed",
+   "warning": "Altium version not confirmed by the behavioral canary (run `etch upgrade check`); check this result.",
+   "daily": {
+    "status": "unconfirmed",
+    "code": "UPGRADE_GATE_CANARY_STALE",
+    "message": "The behavioral canary receipt does not cover the installed Altium.",
+    "detail": {
+     "native_modules_sha256": "sha256:a841ead44246c6aae5281a80ceb1ed41fb9269aede7b39a727ced11d9aa3ac3a",
+     "error": "Behavioral canary receipt was produced on different Altium modules."
+    },
+    "recovery": "etch upgrade check",
+    "native_modules_sha256": "sha256:a841ead44246c6aae5281a80ceb1ed41fb9269aede7b39a727ced11d9aa3ac3a",
+    "canary_path": "<host>/canary.json"
+   },
+   "release": {
+    "status": "not-run-for-this-build",
+    "current_fingerprint": "sha256:c9f1f1365d14e9b8ca3be9b4c1fcc4b1a2e6a4d53f7b444fd4c3300b0d2be85a",
+    "accepted_fingerprint": null,
+    "status_path": "<host>/status.json"
+   },
+   "authority": "daily: per-action Altium surface probe and per-family qualification records (GET /v1/altium-compat); release: exact provider fingerprint bound to upgrade-gate-run"
+  },
+  "resultBytes": 1138,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "system.upgrade_gate.status is an old name, removed in the next minor release: use system.upgrade_gate.inspect",
+    "replacement": "system.upgrade_gate.inspect",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=system.upgrade_gate.inspect",
+     "cli": "etch call system.upgrade_gate.inspect"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.065,
+   "lifecycle_initial_census": 1.66,
+   "queue_wait": 51.07,
+   "dispatch_preflight": 16.95,
+   "native_action": 1180.224,
+   "main_thread_total": 1207.658,
+   "messages_after_and_diff": 0.106,
+   "lifecycle_finish_receipt": 1.616,
+   "lifecycle_finish": 10.206,
+   "lifecycle_finish_census_before_close": 5.474,
+   "messages_before": 0.167,
+   "action_total": 1207.658
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

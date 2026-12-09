@@ -1,0 +1,80 @@
+{
+ "_recording": {
+  "action": "bom.export",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "output_directory": "out\\bom.export",
+   "output_path": "out\\bom.export\\bom.csv"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "9c2cc8a611ff4f7b96eeb5368d36c390",
+  "action": "bom.export",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:29:43.5542219+00:00",
+  "completedUtc": "2026-12-09T16:29:44.1392477+00:00",
+  "result": {
+   "status": "exported",
+   "format": "csv",
+   "output_path": "out\\bom.export\\bom.csv",
+   "bytes": 1557,
+   "sha256": "2d3ad570d8742a30a1df6a1f952d0352a7c24ad04dc86bd80e5b718119cfafcf",
+   "variant_name": null,
+   "authority": "canonical BOM JSON/CSV export; native XLSX/PDF remains delegated to OutJob",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=83f05ec800317b90;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=1a97b87edb97485e",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 685,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param output_directory is an old name, removed in the next minor release: use out_dir",
+    "param": "output_directory",
+    "replacement": "out_dir",
+    "removal": "next minor"
+   },
+   "Altium 26.12.2.9 is new for etch: run `etch upgrade check` (self test) or `etch upgrade qualify --manual --family variant-bom --reason \"...\"`, or wait for the maintainer list (`etch update check`)"
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 271.287,
+   "lifecycle_initial_census": 1.213,
+   "queue_wait": 152.564,
+   "dispatch_preflight": 14.779,
+   "native_action": 289.788,
+   "main_thread_total": 583.082,
+   "messages_after_and_diff": 0.199,
+   "lifecycle_finish_receipt": 1.374,
+   "lifecycle_finish": 277.641,
+   "lifecycle_finish_census_before_close": 4.92,
+   "messages_before": 0.239,
+   "action_total": 583.082
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

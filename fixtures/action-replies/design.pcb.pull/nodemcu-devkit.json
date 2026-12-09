@@ -1,0 +1,91 @@
+{
+ "_recording": {
+  "action": "design.pcb.pull",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "output_directory": "out\\design.pcb.pull"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.dirty_addresses": 341
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "e9ef33ef93814b93a5656292f5387793",
+  "action": "design.pcb.pull",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:45.7559627+00:00",
+  "completedUtc": "2026-12-09T16:25:47.3022279+00:00",
+  "result": {
+   "status": "pulled",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "output_directory": "out\\design.pcb.pull",
+   "native_sha256": "sha256:5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "manifest_hash": "sha256:edd47292535d907f50b0e1da9096ebea0cb55d74d2262dfd322bd79fe07dafa6",
+   "provider_fingerprint": "sha256:0a15facfe2983541d52deaaaab949808400f8f0402697153a27fdf23d8093541",
+   "dirty_resource_count": 341,
+   "dirty_addresses": [
+    "pcb/board-geometry/main",
+    "pcb/class/0e772281b96f2a846e2b",
+    "pcb/class/1a007c4edc35f279d666",
+    "pcb/class/2452e99d918ea4d208dd",
+    "pcb/class/2474e242f3e6a05bce4c"
+   ],
+   "reused_resource_count": 0,
+   "reused_addresses": [],
+   "removed_resource_count": 0,
+   "removed_addresses": [],
+   "loss_complete": true,
+   "loss_blocker_count": 0,
+   "object_count": 451,
+   "verified": {
+    "status": "verified",
+    "manifest_hash": "sha256:edd47292535d907f50b0e1da9096ebea0cb55d74d2262dfd322bd79fe07dafa6",
+    "object_count": 451,
+    "authority": "shared .NET canonical bytes plus recursive content-address verification"
+   },
+   "altium_object_model_touched": true,
+   "read_only_unchanged": true,
+   "authority": "single serial native board iterator plus shared .NET identity projection and recursively verified IR-v2 Merkle publication"
+  },
+  "resultBytes": 13074,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param output_directory is an old name, removed in the next minor release: use out_dir",
+    "param": "output_directory",
+    "replacement": "out_dir",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1.579,
+   "lifecycle_initial_census": 2.219,
+   "queue_wait": 20.274,
+   "dispatch_preflight": 17.696,
+   "native_action": 1517.031,
+   "main_thread_total": 1544.596,
+   "messages_after_and_diff": 0.266,
+   "lifecycle_finish_receipt": 2.087,
+   "lifecycle_finish": 8.79,
+   "lifecycle_finish_census_before_close": 5.032,
+   "messages_before": 0.215,
+   "action_total": 1544.596
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -1,0 +1,443 @@
+{
+ "_recording": {
+  "action": "bom.inspect",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.groups": 22,
+    "reply.result.parts": 38
+   },
+   "array_count": 2
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "1ec631964e18415c9300dc444f3d8204",
+  "action": "bom.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:43.8983352+00:00",
+  "completedUtc": "2026-12-09T16:25:44.4793908+00:00",
+  "result": {
+   "schema": "org.etch.bom",
+   "version": "2.0.0",
+   "content_sha256": "5d274ea42579d173c084b7dcf1b8a148a4c3c4faf77c8b9a86025a47cd85a20a",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "variant_name": null,
+   "generated_utc": "2026-12-09T16:25:44.2119904+00:00",
+   "compiled": true,
+   "violation_count": 1,
+   "native_source_hashes": [
+    {
+     "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2"
+    },
+    {
+     "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d"
+    }
+   ],
+   "component_count": 38,
+   "fitted_count": 38,
+   "parts": [
+    {
+     "designator": "C1",
+     "logicalDesignator": "C1",
+     "uniqueId": "\\GOMNBIAW",
+     "uniqueIdPath": "",
+     "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "sourceUniqueId": "",
+     "sourceDesignator": "",
+     "libraryReference": "SMT_C_Tantalum_B",
+     "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+     "footprint": "SMT_C_Tantalum_B",
+     "description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+     "fitted": true,
+     "alternate": "",
+     "parameters": {
+      "Comment": "100uF TAJB107M006RNJ",
+      "Component Kind": "Standard",
+      "Description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+      "Footprint": "SMT_C_Tantalum_B",
+      "Ibis Model": "",
+      "Library Name": "Vowstar_Basic_Device.IntLib",
+      "Library Reference": "SMT_C_Tantalum_B",
+      "PCB3D": "",
+      "Pin Info": "",
+      "Signal Integrity": "",
+      "Simulation": ""
+     }
+    },
+    {
+     "designator": "C10",
+     "logicalDesignator": "C10",
+     "uniqueId": "\\XYGAJIUP",
+     "uniqueIdPath": "",
+     "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "sourceUniqueId": "",
+     "sourceDesignator": "",
+     "libraryReference": "SMT_C_0402",
+     "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+     "footprint": "SMT_C_0402",
+     "description": "Surface mount capacitor 0402",
+     "fitted": true,
+     "alternate": "",
+     "parameters": {
+      "Comment": "470pF",
+      "Component Kind": "Standard",
+      "Description": "Surface mount capacitor 0402",
+      "Footprint": "SMT_C_0402",
+      "Ibis Model": "",
+      "Library Name": "Vowstar_Basic_Device.IntLib",
+      "Library Reference": "SMT_C_0402",
+      "PCB3D": "",
+      "Pin Info": "",
+      "Signal Integrity": "",
+      "Simulation": ""
+     }
+    },
+    {
+     "designator": "C11",
+     "logicalDesignator": "C11",
+     "uniqueId": "\\IPOCYOVM",
+     "uniqueIdPath": "",
+     "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "sourceUniqueId": "",
+     "sourceDesignator": "",
+     "libraryReference": "SMT_C_0402",
+     "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+     "footprint": "SMT_C_0402",
+     "description": "Surface mount capacitor 0402",
+     "fitted": true,
+     "alternate": "",
+     "parameters": {
+      "Comment": "10uF",
+      "Component Kind": "Standard",
+      "Description": "Surface mount capacitor 0402",
+      "Footprint": "SMT_C_0402",
+      "Ibis Model": "",
+      "Library Name": "Vowstar_Basic_Device.IntLib",
+      "Library Reference": "SMT_C_0402",
+      "PCB3D": "",
+      "Pin Info": "",
+      "Signal Integrity": "",
+      "Simulation": ""
+     }
+    },
+    {
+     "designator": "C2",
+     "logicalDesignator": "C2",
+     "uniqueId": "\\LMHAQRLA",
+     "uniqueIdPath": "",
+     "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "sourceUniqueId": "",
+     "sourceDesignator": "",
+     "libraryReference": "SMT_C_0402",
+     "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+     "footprint": "SMT_C_0402",
+     "description": "Surface mount capacitor 0402",
+     "fitted": true,
+     "alternate": "",
+     "parameters": {
+      "Comment": "470pF",
+      "Component Kind": "Standard",
+      "Description": "Surface mount capacitor 0402",
+      "Footprint": "SMT_C_0402",
+      "Ibis Model": "",
+      "Library Name": "Vowstar_Basic_Device.IntLib",
+      "Library Reference": "SMT_C_0402",
+      "PCB3D": "",
+      "Pin Info": "",
+      "Signal Integrity": "",
+      "Simulation": ""
+     }
+    },
+    {
+     "designator": "C4",
+     "logicalDesignator": "C4",
+     "uniqueId": "\\DBJDGVPK",
+     "uniqueIdPath": "",
+     "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "sourceUniqueId": "",
+     "sourceDesignator": "",
+     "libraryReference": "SMT_C_0402",
+     "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+     "footprint": "SMT_C_0402",
+     "description": "Surface mount capacitor 0402",
+     "fitted": true,
+     "alternate": "",
+     "parameters": {
+      "Comment": "22pF",
+      "Component Kind": "Standard",
+      "Description": "Surface mount capacitor 0402",
+      "Footprint": "SMT_C_0402",
+      "Ibis Model": "",
+      "Library Name": "Vowstar_Basic_Device.IntLib",
+      "Library Reference": "SMT_C_0402",
+      "PCB3D": "",
+      "Pin Info": "",
+      "Signal Integrity": "",
+      "Simulation": ""
+     }
+    }
+   ],
+   "groups": [
+    {
+     "group_id": "08eca3be634aa5c78e677725cd275810cbe682a5910d7bd9e5c337bed2584214",
+     "quantity": 1,
+     "designators": [
+      "C1"
+     ],
+     "fitted_quantity": 1,
+     "item": {
+      "designator": "C1",
+      "logicalDesignator": "C1",
+      "uniqueId": "\\GOMNBIAW",
+      "uniqueIdPath": "",
+      "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "sourceUniqueId": "",
+      "sourceDesignator": "",
+      "libraryReference": "SMT_C_Tantalum_B",
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+      "footprint": "SMT_C_Tantalum_B",
+      "description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+      "fitted": true,
+      "alternate": "",
+      "parameters": {
+       "Comment": "100uF TAJB107M006RNJ",
+       "Component Kind": "Standard",
+       "Description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+       "Footprint": "SMT_C_Tantalum_B",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_Tantalum_B",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      }
+     }
+    },
+    {
+     "group_id": "61ac862126f6d7c8ef7dd644238d31987a064b5245f59ee73854f0252cabc779",
+     "quantity": 2,
+     "designators": [
+      "C10",
+      "C2"
+     ],
+     "fitted_quantity": 2,
+     "item": {
+      "designator": "C10",
+      "logicalDesignator": "C10",
+      "uniqueId": "\\XYGAJIUP",
+      "uniqueIdPath": "",
+      "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "sourceUniqueId": "",
+      "sourceDesignator": "",
+      "libraryReference": "SMT_C_0402",
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+      "footprint": "SMT_C_0402",
+      "description": "Surface mount capacitor 0402",
+      "fitted": true,
+      "alternate": "",
+      "parameters": {
+       "Comment": "470pF",
+       "Component Kind": "Standard",
+       "Description": "Surface mount capacitor 0402",
+       "Footprint": "SMT_C_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      }
+     }
+    },
+    {
+     "group_id": "9477cbfc410f7934783d33286a0dcd8d80b79069d7b9f4cca66c51f8dba80867",
+     "quantity": 2,
+     "designators": [
+      "C11",
+      "C7"
+     ],
+     "fitted_quantity": 2,
+     "item": {
+      "designator": "C11",
+      "logicalDesignator": "C11",
+      "uniqueId": "\\IPOCYOVM",
+      "uniqueIdPath": "",
+      "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "sourceUniqueId": "",
+      "sourceDesignator": "",
+      "libraryReference": "SMT_C_0402",
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+      "footprint": "SMT_C_0402",
+      "description": "Surface mount capacitor 0402",
+      "fitted": true,
+      "alternate": "",
+      "parameters": {
+       "Comment": "10uF",
+       "Component Kind": "Standard",
+       "Description": "Surface mount capacitor 0402",
+       "Footprint": "SMT_C_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      }
+     }
+    },
+    {
+     "group_id": "d6f78414853842a77d386bcbef7b9a27bd43f17d5cbfa91615bf635b87442dc2",
+     "quantity": 2,
+     "designators": [
+      "C4",
+      "C5"
+     ],
+     "fitted_quantity": 2,
+     "item": {
+      "designator": "C4",
+      "logicalDesignator": "C4",
+      "uniqueId": "\\DBJDGVPK",
+      "uniqueIdPath": "",
+      "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "sourceUniqueId": "",
+      "sourceDesignator": "",
+      "libraryReference": "SMT_C_0402",
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+      "footprint": "SMT_C_0402",
+      "description": "Surface mount capacitor 0402",
+      "fitted": true,
+      "alternate": "",
+      "parameters": {
+       "Comment": "22pF",
+       "Component Kind": "Standard",
+       "Description": "Surface mount capacitor 0402",
+       "Footprint": "SMT_C_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      }
+     }
+    },
+    {
+     "group_id": "7a6afbe30ee71f0b4ede5d35c3e10699f031ae3480e998512e80ea0d32633480",
+     "quantity": 2,
+     "designators": [
+      "C6",
+      "C8"
+     ],
+     "fitted_quantity": 2,
+     "item": {
+      "designator": "C6",
+      "logicalDesignator": "C6",
+      "uniqueId": "\\HBCSTFNX",
+      "uniqueIdPath": "",
+      "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "sourceUniqueId": "",
+      "sourceDesignator": "",
+      "libraryReference": "SMT_C_0402",
+      "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+      "footprint": "SMT_C_0402",
+      "description": "Surface mount capacitor 0402",
+      "fitted": true,
+      "alternate": "",
+      "parameters": {
+       "Comment": "100nF",
+       "Component Kind": "Standard",
+       "Description": "Surface mount capacitor 0402",
+       "Footprint": "SMT_C_0402",
+       "Ibis Model": "",
+       "Library Name": "Vowstar_Basic_Device.IntLib",
+       "Library Reference": "SMT_C_0402",
+       "PCB3D": "",
+       "Pin Info": "",
+       "Signal Integrity": "",
+       "Simulation": ""
+      }
+     }
+    }
+   ],
+   "parameter_aliases": {
+    "manufacturer": [
+     "Manufacturer",
+     "Manufacturer Name",
+     "Mfr"
+    ],
+    "manufacturer_part_number": [
+     "Manufacturer Part Number",
+     "MPN",
+     "Part Number"
+    ],
+    "supplier": [
+     "Supplier",
+     "Supplier Name"
+    ],
+    "supplier_part_number": [
+     "Supplier Part Number",
+     "Supplier Part",
+     "LCSC Part #",
+     "JLCPCB Part #"
+    ]
+   },
+   "authority": "AD26 compiled EDP parts, parameters and native project variants",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=83f05ec800317b90;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=1a97b87edb97485e",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 46342,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   },
+   "Altium 26.12.2.9 is new for etch: run `etch upgrade check` (self test) or `etch upgrade qualify --manual --family variant-bom --reason \"...\"`, or wait for the maintainer list (`etch update check`)"
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 255.78,
+   "lifecycle_initial_census": 2.171,
+   "queue_wait": 75.984,
+   "dispatch_preflight": 18.306,
+   "native_action": 294.902,
+   "main_thread_total": 579.094,
+   "messages_after_and_diff": 0.298,
+   "lifecycle_finish_receipt": 2.126,
+   "lifecycle_finish": 264.456,
+   "lifecycle_finish_census_before_close": 6.467,
+   "messages_before": 0.566,
+   "action_total": 579.094
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

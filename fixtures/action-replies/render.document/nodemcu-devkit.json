@@ -1,0 +1,99 @@
+{
+ "_recording": {
+  "action": "render.document",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "output_directory": "out\\render.document",
+   "width": 800,
+   "height": 600
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "5877937d9ae74f03b464466fae145d23",
+  "action": "render.document",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:47.6834943+00:00",
+  "completedUtc": "2026-12-09T16:25:49.5036074+00:00",
+  "result": {
+   "status": "succeeded",
+   "kind": "PcbDoc",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "source_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "focus": "document",
+   "selected_unique_ids": [],
+   "capture_count": 1,
+   "captures": [
+    {
+     "name": "NODEMCU_ESP12",
+     "part": 0,
+     "view": "2d",
+     "layer": null,
+     "path": "out\\render.document\\NODEMCU_ESP12--2d.png",
+     "sha256": "49007f95212fd9e641d2cc9724b7f83387300a9eff0c0db378d09d45fd0507d5",
+     "cache": "miss",
+     "stable": true,
+     "stable_frames": 2,
+     "sampled_frames": 2,
+     "width": 800,
+     "height": 600,
+     "editor_bounds": {
+      "typed_destination_bounds": true,
+      "typed_source_bounds": true,
+      "retry_policy": "native-render-v19-one-frame-fit-underfill",
+      "max_attempts": 8
+     },
+     "camera_state": null,
+     "render_backend": "IPCB_GraphicalView.RenderToDC",
+     "cold_visual_comparison": null,
+     "pixel_mapping": null
+    }
+   ],
+   "pixel_mapping": null,
+   "layers_resolved": null,
+   "panel_suppression": {
+    "sdk_panels": [],
+    "floating_window_count": 0,
+    "restored_on_scope_exit": true
+   },
+   "layer_render_mode": null,
+   "capture_backend": "IPCB_GraphicalView.RenderToDC",
+   "authority": "Altium exact-resolution temporary viewport and typed native selection"
+  },
+  "resultBytes": 1168,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param output_directory is an old name, removed in the next minor release: use out_dir",
+    "param": "output_directory",
+    "replacement": "out_dir",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.02,
+   "lifecycle_initial_census": 1.612,
+   "queue_wait": 69.395,
+   "dispatch_preflight": 15.146,
+   "native_action": 1784.924,
+   "main_thread_total": 1818.514,
+   "messages_after_and_diff": 0.233,
+   "lifecycle_finish_receipt": 2.428,
+   "lifecycle_finish": 17.625,
+   "lifecycle_finish_census_before_close": 12.104,
+   "messages_before": 0.149,
+   "action_total": 1818.514
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -1,0 +1,127 @@
+{
+ "_recording": {
+  "action": "project.compile_diagnostics",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "page_limit": 50
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "a6fe665b05e844ce9f5751402d3bc1f8",
+  "action": "project.compile_diagnostics",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:28:43.5562053+00:00",
+  "completedUtc": "2026-12-09T16:28:44.15447+00:00",
+  "result": {
+   "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "load_mode": "hidden",
+   "native_census": null,
+   "connectivity": null,
+   "harness_definitions": null,
+   "candidate_compile_transient_cleanup": [],
+   "success": true,
+   "started_utc": "2026-12-09T16:28:43.6956416+00:00",
+   "completed_utc": "2026-12-09T16:28:43.8619096+00:00",
+   "violation_count": 1,
+   "message_count": 2,
+   "diagnostics_page": {
+    "offset": 0,
+    "limit": 50,
+    "violations_returned": 1,
+    "violations_next_offset": null,
+    "messages_returned": 2,
+    "messages_next_offset": null
+   },
+   "violations": [
+    {
+     "index": 0,
+     "error_kind": 13,
+     "error_kind_name": "eError_MultipleNamesForNet",
+     "error_level": 1,
+     "compilation_stage": 0,
+     "descriptor": "Nets with multiple names",
+     "detail": "Nets Wire POWEN has multiple names (Net Label POWEN, Power Object VDD5V (3))",
+     "suppressed": false,
+     "related_object_count": 5
+    }
+   ],
+   "messages": [
+    {
+     "index": 0,
+     "message_class": "[Warning]",
+     "text": "Nets Wire POWEN has multiple names (Net Label POWEN, Power Object VDD5V (3))",
+     "source": "Compiler",
+     "document": "NODEMCU_ESP12.SchDoc",
+     "image_index": 72,
+     "callback_process": "WorkspaceManager:View",
+     "callback_parameters": "CrossProbeNotifySCH=ObjectKind=Net|PrimaryId=NetD1_2|LocX=75000000|LocY=43000000|SchHandle=|Kind=ERCObject|TargetFilename=NODEMCU_ESP12.SchDoc|FullDocumentPath=nodemcu\\NODEMCU_ESP12.SchDoc"
+    },
+    {
+     "index": 1,
+     "message_class": "[Info]",
+     "text": "Compile successful, no errors found.",
+     "source": "Compiler",
+     "document": "NODEMCU_ESP12.PrjPCB",
+     "image_index": 71,
+     "callback_process": null,
+     "callback_parameters": null
+    }
+   ],
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=83f05ec800317b90;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=1a97b87edb97485e",
+      "modified_at_open": true
+     }
+    ]
+   },
+   "paging": {
+    "limit": 50,
+    "page": 0,
+    "truncated": false,
+    "next_page": null,
+    "aliases": {
+     "page_limit": "limit (the old name works for one release)"
+    }
+   }
+  },
+  "resultBytes": 1909,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 282.208,
+   "lifecycle_initial_census": 1.953,
+   "queue_wait": 42.078,
+   "dispatch_preflight": 17.155,
+   "native_action": 289.412,
+   "main_thread_total": 596.215,
+   "messages_after_and_diff": 0.275,
+   "lifecycle_finish_receipt": 1.452,
+   "lifecycle_finish": 288.745,
+   "lifecycle_finish_census_before_close": 5.04,
+   "messages_before": 0.362,
+   "action_total": 596.215
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
