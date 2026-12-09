@@ -120,15 +120,19 @@ public static class EtchPinnedProbe
             using (var reader = new StreamReader(response.GetResponseStream()))
                 return reader.ReadToEnd();
         }
-        catch (WebException e) when (e.Response is HttpWebResponse refused)
+        catch (WebException e)
         {
+            // C# 5 (Windows PowerShell's Add-Type): no exception filters or pattern matching here.
+            var refused = e.Response as HttpWebResponse;
+            if (refused == null) throw;
+            var status = (int)refused.StatusCode;   // read before the response is disposed
             // The host answered with an error status: report it with its (bounded) error body, never as "no answer".
             string body;
             using (refused)
             using (var reader = new StreamReader(refused.GetResponseStream()))
                 body = reader.ReadToEnd();
             if (body.Length > 300) body = body.Substring(0, 300);
-            throw new WebException("HTTP " + (int)refused.StatusCode + " " + body.Trim(), e, e.Status, null);
+            throw new WebException("HTTP " + status + " " + body.Trim(), null, e.Status, null);   // no inner: GetBaseException() must return this message
         }
     }
 }
@@ -187,7 +191,7 @@ if ($InstanceId) {
         # Only a pin-aware registered build reports host_build and honours a pin (install-plugin.ps1 checks it again).
         if (-not $Previous -and $null -eq $before.PSObject.Properties['host_build']) { throw "Instance '$InstanceId' runs a host build without per-instance pins (no host_build in $BaseUri/v1/health), so the registered shared build would ignore a pin; do one shared install of a pin-aware build first. No process was stopped." }
     } elseif ((Get-ScheduledTask -TaskName $launchTask).State -eq 'Running') {
-        throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health failed: $probeError. Its X2 process is unknown; no process was stopped. Restart its scheduled task $launchTask (Stop-ScheduledTask, then Start-ScheduledTask), wait for $BaseUri/v1/health, then re-run."
+        throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health failed ($probeError), so its X2 process is unknown; no process was stopped. Restart its scheduled task $launchTask (Stop-ScheduledTask, then Start-ScheduledTask), wait for $BaseUri/v1/health, then re-run."
     }
     if ($Previous) {
         $pinFolder = Join-Path $programDataEtch 'host-pins'
