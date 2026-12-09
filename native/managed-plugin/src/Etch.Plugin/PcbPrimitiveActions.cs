@@ -486,8 +486,10 @@ internal static class PcbPrimitiveActions
         for (var ok = iterator.First(); ok; ok = iterator.Next())
         {
             var layer = PCB.IPCB_LayerObjectIteratorHelper.LayerObject(iterator);
-            if (layer is not PCB.IPCB_MechanicalLayer mechanical)
+            // MechanicalLayerIterator yields mechanical layers only; a COM type test would always succeed.
+            if (layer is null)
                 continue;
+            var mechanical = (PCB.IPCB_MechanicalLayer)layer;
             rows.Add(new Mech(PCB.IPCB_LayerObjectHelper.V7_LayerID(layer), layer.GetState_LayerName() ?? "", AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "", mechanical.GetState_MechLayerEnabled()));
         }
         return [.. rows];

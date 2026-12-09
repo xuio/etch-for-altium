@@ -1195,8 +1195,9 @@ internal static class RoomActions
             Step("text.position", () => dimension.SetState_TextPosition(positionValue));
         if (props.TryGetProperty("arrow_position", out var arrow) && arrow.TryGetInt32(out var arrowValue))
             Step("arrow.position", () => dimension.SetState_ArrowPosition(arrowValue));
-        if (dimension is PCB.IPCB_AngularDimension angular)
+        if (kind == AltiumEnum.Value<PCB.TDimensionKind>("eAngularDimension"))
         {
+            var angular = (PCB.IPCB_AngularDimension)dimension;
             // Without an explicit radius AD26 draws the arc with its default (tiny) radius, which renders as a
             // degenerate sliver next to the vertex; the sector picks which of the four angles between the lines is measured.
             if (props.TryGetProperty("radius_nm", out _))
@@ -1344,7 +1345,8 @@ internal static class RoomActions
             return false;
         if (!Integer("precision", dimension.GetState_TextPrecision()) || !Integer("unit", (int)PCB.IPCB_DimensionHelper.GetState_TextDimensionUnit(dimension)) || !Integer("style", (int)PCB.IPCB_DimensionHelper.GetState_Style(dimension)) || !Integer("text_position", (int)PCB.IPCB_DimensionHelper.GetState_TextPosition(dimension)) || !Integer("arrow_position", (int)PCB.IPCB_DimensionHelper.GetState_ArrowPosition(dimension)))
             return false;
-        if (dimension is PCB.IPCB_AngularDimension angularDimension && (!Coord("radius_nm", angularDimension.GetState_Radius()) || !Integer("sector", (int)angularDimension.GetState_Sector())))
+        if (PCB.IPCB_DimensionHelper.GetState_DimensionKind(dimension) == AltiumEnum.Value<PCB.TDimensionKind>("eAngularDimension")
+            && (!Coord("radius_nm", ((PCB.IPCB_AngularDimension)dimension).GetState_Radius()) || !Integer("sector", (int)((PCB.IPCB_AngularDimension)dimension).GetState_Sector())))
             return false;
         if (props.TryGetProperty("prefix", out _) && !string.Equals(JsonFields.String(props, "prefix") ?? "", dimension.GetState_TextPrefix() ?? "", StringComparison.Ordinal))
             return false;
@@ -1501,7 +1503,7 @@ internal static class RoomActions
     /// <summary>The native layer a requested name resolves to: a V6 layer id (fixed layers and stack layers) or a V7 mechanical
     /// layer id. Readback compares this identity, never the display name, so a board-renamed layer (Mechanical 1 shown as
     /// "Outline") still matches.</summary>
-    internal readonly record struct LayerTarget(int Legacy, PCB.V7_LayerBase? Mechanical);
+    internal readonly record struct LayerTarget(int LayerId, PCB.V7_LayerBase? Mechanical);
 
     internal static void SetLayer(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string requested)
     {
@@ -1509,7 +1511,7 @@ internal static class RoomActions
         if (target.Mechanical is not null)
             PCB.IPCB_PrimitiveHelper.SetState_V7Layer(primitive, target.Mechanical);
         else
-            primitive.SetState_Layer(target.Legacy);
+            primitive.SetState_Layer(target.LayerId);
     }
 
     internal static bool OnLayer(PCB.IPCB_Primitive primitive, LayerTarget target)
@@ -1518,7 +1520,7 @@ internal static class RoomActions
         {
             return target.Mechanical is not null
                 ? PCB.IPCB_PrimitiveHelper.GetState_V7Layer(primitive)?.ID == target.Mechanical.ID
-                : primitive.Internal_GetState_Layer() == target.Legacy;
+                : primitive.Internal_GetState_Layer() == target.LayerId;
         }
         catch (COMException) { return false; }
     }

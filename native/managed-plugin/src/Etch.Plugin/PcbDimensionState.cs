@@ -60,8 +60,9 @@ internal static class PcbDimensionState
             ["text_position"] = (int)PCB.IPCB_DimensionHelper.GetState_TextPosition(dimension),
             ["arrow_position"] = (int)PCB.IPCB_DimensionHelper.GetState_ArrowPosition(dimension)
         };
-        if (value is PCB.IPCB_AngularDimension angular && kindName == "eAngularDimension")
+        if (kindName == "eAngularDimension")
         {
+            var angular = (PCB.IPCB_AngularDimension)value;
             geometry["radius_nm"] = NativeUnits.CoordToNanometers(angular.GetState_Radius());
             geometry["sector"] = (int)angular.GetState_Sector();
         }
