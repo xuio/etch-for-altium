@@ -203,7 +203,7 @@ DAILY_TOOLS = [
         "Like `etch summary`: one-call orientation - sheet hierarchy, component/net/pin counts, a part-kind histogram "
         "with the reasons, power rails, net/component classes, diff pairs, variants, parameter names, compile state "
         "(stale = Altium reported the project needs a compile) and, for a live project, the ERC configuration counts. "
-        "Call it before etch_ask." + _SNAPSHOT_READ + _LOCAL_PATHS),
+        "Call it first, then ask (etch_ask; hybrid: etch_exec_read name=ask)." + _SNAPSHOT_READ + _LOCAL_PATHS),
      "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
@@ -520,6 +520,10 @@ HYBRID_TOOLS = [
                                                           "output_directory"])},
 ]
 
+# Compiled-design orientation is the one direct read beyond the daily verbs (about 0.3k tokens); ask (about 0.6k)
+# and erc-config stay in the catalog (etch_exec_read name=ask / erc-config) to keep the default surface small.
+HYBRID_TOOLS.insert(1, next(tool for tool in DAILY_TOOLS if tool["name"] == "etch_summary"))
+
 META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
@@ -564,8 +568,8 @@ def _all_tools() -> list[dict[str, Any]]:
 #: Every profile's hints come from the declarations (_annotated), never from hand-written literals (quality 5).
 PROFILES = {"hybrid": [_annotated(tool) for tool in HYBRID_TOOLS + META_TOOLS], "all": _all_tools()}
 INSTRUCTIONS = (
-    "etch drives Altium on a host. The direct tools cover daily work (etch_status first; pull/apply libraries, check, "
-    "render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
+    "etch drives Altium on a host. The direct tools cover daily work (etch_status first; etch_summary first for a project's "
+    "design questions, then etch_exec_read name=ask; pull/apply libraries, check, render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
     "then etch_describe, then etch_exec_read (read-only, writes no file) or etch_exec (writes files or changes "
     "documents; keep idempotency keys). A USER_STEP refusal (restricted access) means the user runs that step: "
     "ask them to run the etch command the refusal names. A READ_ONLY refusal means the user set read-only access: "
@@ -865,9 +869,15 @@ def _daily_check(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
     etch_ops.require_resolvable(project)
     pcbs = _strings(arguments.get("pcb")) or None
     summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")), pcbs=pcbs)
+    return shape_check(summary, limit=arguments.get("limit"), full=bool(arguments.get("full")))
+
+
+def shape_check(summary: dict[str, Any], *, limit: int | None = None, full: bool = False) -> dict[str, Any]:
+    """The compact check reply of etch_check and `etch check --json`: first `limit` rows (40 messages, 20 DRC rows per
+    board by default) plus counts and hints; full keeps every row."""
     value = {**summary, "message_count": len(summary["messages"]), "exit_code": 0 if summary["passed"] else 3}
-    if not arguments.get("full"):
-        limit = int(arguments.get("limit") or 0)
+    if not full:
+        limit = int(limit or 0)
         _cap(value, "messages", limit or 40)
         if value.get("messages_truncated"):
             value["messages_hint"] = "full=true (or a larger limit) returns every message"
@@ -970,11 +980,15 @@ def _daily_export(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
         document, extras = etch_ops.export(bridge, _stager(bridge, log), project), {"exit_code": 0}
     if arguments.get("out"):
         Path(arguments["out"]).expanduser().write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    sections = _strings(arguments.get("sections"))
+    return {**export_sections(document, arguments.get("sections")), **extras}
+
+
+def export_sections(document: dict[str, Any], sections: Any) -> dict[str, Any]:
+    """The sections filter of etch_export and `etch export --sections` (no sections = the whole document)."""
+    sections = _strings(sections)
     # partial/failed_scopes always survive the sections filter: a filtered partial export must not read as complete.
-    value = {key: item for key, item in document.items()
-             if not sections or key in sections or key in ("schema", "version", "content_sha256", "partial", "failed_scopes")}
-    return {**value, **extras}
+    return {key: item for key, item in document.items()
+            if not sections or key in sections or key in ("schema", "version", "content_sha256", "partial", "failed_scopes")}
 
 
 def _daily_ask(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -1020,17 +1034,23 @@ def _daily_islands(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str
         [(str(key), str(value).strip().lower()) for key, value in (arguments.get("rules") or {}).items()]
     report = etch_islands.analyse(document, r_bridge=etch_islands.parse_threshold(arguments.get("r_bridge") or "1M"),
                                   rules=rules, main=arguments.get("main"))
-    sections = _strings(arguments.get("sections"))
+    value = island_sections(report, arguments.get("sections"))
+    if extras.get("warnings"):
+        value["warnings"] = list(value.get("warnings") or []) + extras["warnings"]
+    return {**value, "text": etch_islands.format_text(report), "snapshot": extras.get("snapshot"),
+            "exit_code": extras["exit_code"]}
+
+
+def island_sections(report: dict[str, Any], sections: Any) -> dict[str, Any]:
+    """The sections filter of etch_islands and `etch islands --sections` (no sections = the whole report)."""
+    sections = _strings(sections)
     # warnings and ground-merge review rows (hidden merges across a barrier) survive every sections filter.
     value = {key: item for key, item in report.items()
              if not sections or key in sections or key in ("schema", "version", "main_island", "partial", "failed_scopes",
                                                             "warnings")}
     if sections and "review" not in sections:
         value["review"] = [row for row in report["review"] if row.get("ground_merge")]
-    if extras.get("warnings"):
-        value["warnings"] = list(value.get("warnings") or []) + extras["warnings"]
-    return {**value, "text": etch_islands.format_text(report), "snapshot": extras.get("snapshot"),
-            "exit_code": extras["exit_code"]}
+    return value
 
 
 def _trace_args(arguments: dict[str, Any]) -> dict:
@@ -1422,12 +1442,14 @@ _KEPT_FIELDS = ("exit_code", "status", "id", "action", "partial", "failed_scopes
 
 
 def _summary(value: dict[str, Any]) -> dict[str, Any]:
-    """Shape of an over-size reply: list -> item count, object -> key count, long text -> length, else the value."""
+    """Shape of an over-size reply: list -> item count + the first rows (each small), object -> key count + key names,
+    long text -> length, else the value."""
     def shape(item: Any) -> Any:
         if isinstance(item, list):
-            return {"items": len(item)}
+            head = [row for row in item[:3] if len(json.dumps(row, default=str)) <= 400]
+            return {"items": len(item), **({"first": head} if head else {})}
         if isinstance(item, dict):
-            return {"keys": len(item)}
+            return {"keys": len(item), "names": list(item)[:_LIST_LIMIT]}
         if isinstance(item, str) and len(item) > 200:
             return {"chars": len(item)}
         return item
@@ -1435,10 +1457,9 @@ def _summary(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def _file_reference(text: str) -> dict[str, Any] | None:
-    """A reply over etch_ops.INLINE_RESULT_MAX_BYTES (16 MiB, the bound of ``etch_call``'s file results) stays on disk:
-    written once to ``<state_dir>/results/mcp/<sha256[:12]>.json`` and named by path, bytes and sha256. None when it
-    fits inline."""
-    limit = etch_ops.INLINE_RESULT_MAX_BYTES
+    """A reply over etch_ops.reply_inline_max_bytes() (32 KiB) stays on disk: written once to
+    ``<state_dir>/results/mcp/<sha256[:12]>.json`` and named by path, bytes and sha256. None when it fits inline."""
+    limit = etch_ops.reply_inline_max_bytes()
     if len(text) <= limit // 4:                       # at most 4 UTF-8 bytes per character: fits without encoding
         return None
     data = text.encode("utf-8")
@@ -1454,19 +1475,18 @@ def _file_reference(text: str) -> dict[str, Any] | None:
     return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
 
 
-def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
-
-    A reply over 16 MiB (a large board's etch_export, etch_exec_read of a big inspection, a spilled job result) is
-    not sent inline: the text names the local file (result_file: local_path, bytes, sha256), says result_inline
-    false, and carries a short summary plus the small outcome fields (exit_code, warnings, partial, ...)."""
+def capped_reply(value: Any) -> tuple[str, bool]:
+    """(JSON text, failed) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
+    becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
+    reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
+    failed = False
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
     except (OSError, ValueError) as exc:          # fail closed: never send the over-size reply inline
         reference, failed = None, True
         value = {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
-                           f"{etch_ops.INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB and could not be written to the "
+                           f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())} and could not be written to the "
                            f"etch state folder: {exc}"}}
         text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
     if reference is not None:
@@ -1477,8 +1497,20 @@ def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any
         text = json.dumps({**kept, "result_file": reference, "result_inline": False,
                            "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
                            "hint": f"the reply is {reference['bytes']} bytes (over "
-                                   f"{etch_ops.INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB); read "
-                                   "result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
+                                   f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())}); page it with "
+                                   "etch_exec_read name=result params={path: result_file.local_path} (`etch result "
+                                   "<path>`; key, cursor, limit) or read result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
+    return text, failed
+
+
+def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
+
+    A reply over 16 MiB (a large board's etch_export, etch_exec_read of a big inspection, a spilled job result) is
+    not sent inline: the text names the local file (result_file: local_path, bytes, sha256), says result_inline
+    false, and carries a short summary plus the small outcome fields (exit_code, warnings, partial, ...)."""
+    text, capped_failed = capped_reply(value)
+    failed = failed or capped_failed
     result: dict[str, Any] = {"content": [{"type": "text", "text": text}, *(images or [])]}
     if failed:
         result["isError"] = True
@@ -1829,6 +1861,20 @@ class McpServer:
         route=DAILY_ROUTES.get(name)
         if route is not None and route[0](arguments):
             return self._call_daily(route[1], arguments)
+        handlers = self._host_handlers(arguments)
+        if name not in handlers:
+            raise KeyError(f"unknown tool {name}")
+        try:
+            return _text_result(handlers[name]())
+        except etch_mcp_catalog.PolicyRefusal as exc:
+            return _refused(exc)
+        except etch_daily.InputError as exc:
+            return _refusal_result(exc.code, str(exc))
+        except ManagedBridgeError as exc:
+            return _text_result({"status": exc.status, **exc.payload}, failed=True)
+
+    def _host_handlers(self, arguments: dict[str, Any]) -> dict[str, Callable[[], Any]]:
+        """Handlers of the hand-written tools; MCP (_call_tool) and `etch host` (run_host_tool) share them."""
         def compile_release():
             from .library_release import compile_manifest
             from .library_state import dump
@@ -1837,7 +1883,7 @@ class McpServer:
             from .library_release import execute
             from .library_state import load
             return execute(load(arguments["manifest"]),self.bridge.call_job,journal_path=Path(arguments["journal"]))
-        handlers: dict[str, Callable[[], Any]]={
+        return {
             "etch_health": self.bridge.health,
             "etch_profile": lambda: self.bridge.profile_status(top=int(arguments.get("top") or 30), jobs=arguments.get("job") or None),
             "etch_profile_control": lambda: (self.bridge.profile_start(scope=arguments.get("scope"), max_events=arguments.get("max_events"),
@@ -1885,16 +1931,20 @@ class McpServer:
             "etch_release": compile_release,
             "etch_apply_release": apply_release,
         }
-        if name not in handlers:
-            raise KeyError(f"unknown tool {name}")
-        try:
-            return _text_result(handlers[name]())
-        except etch_mcp_catalog.PolicyRefusal as exc:
-            return _refused(exc)
-        except etch_daily.InputError as exc:
-            return _refusal_result(exc.code, str(exc))
-        except ManagedBridgeError as exc:
-            return _text_result({"status": exc.status, **exc.payload}, failed=True)
+
+    def run_host_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        """`etch host <tool>`: one raw host tool with the MCP tool's exact parameters (its CLI twin). The CLI user
+        is the person, so the MCP access mode does not apply; unknown or missing arguments fail as over MCP."""
+        tool = next((tool for tool in PROFILES["all"] if tool["name"] == name), None)
+        if tool is None or name not in etch_mcp_catalog.RAW_TOOLS:
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"unknown host tool {name}")
+        schema = tool.get("inputSchema") or {}
+        unknown = sorted(set(arguments) - set(schema.get("properties") or {}))
+        missing = sorted(set(schema.get("required") or []) - set(arguments))
+        if unknown or missing:
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"{name}: unknown {', '.join(unknown) or '-'}; missing "
+                                        f"{', '.join(missing) or '-'}; accepted: {', '.join(sorted(schema.get('properties') or {}))}")
+        return self._host_handlers(arguments)[name]()
 
     def _guarded_replay(self, arguments: dict[str, Any]) -> Any:
         """A replay re-runs the journal's action: the same authorize as submitting it."""

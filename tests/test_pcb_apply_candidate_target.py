@@ -126,10 +126,12 @@ def test_annotation_swap_apply_takes_the_same_candidate_rule_for_every_resource(
     # The sealed route stays for everything else; a supplied approval is always checked.
     assert ("var attribution = candidateTarget ? null : testOnly ? TestHostApproval.Require(parameters, saved) "
             ": ApprovalAttributionActions.Require(parameters, saved);") in apply
-    # Every derived resource (schematics, .Annotation) must itself be a candidate, before RequireClean/backup.
-    assert apply.index("RequireCandidateResources(resources);") < apply.index("RequireClean(client, resources);")
+    # Every derived resource (schematics, .Annotation) must itself be a candidate, before the clean checks
+    # (unsaved user edits, etch's own compile effect) and the backup.
+    assert (apply.index("RequireCandidateResources(resources);") < apply.index("RequireUserClean(initial);")
+            < apply.index('RequireCompileUnchanged(initial, "initial-compile");') < apply.index("var backups = Backup(resources);"))
     helper = source[source.index("private static void RequireCandidateResources("):]
-    helper = helper[:helper.index("private static void RequireClean(")]
+    helper = helper[:helper.index("private static BackupEntry[] Backup(")]
     assert "!ServerConfig.IsCandidateOrDaily(path)" in helper and '"ANNOTATION_SWAP_APPROVAL_REQUIRED"' in helper
     # The receipt names the exception; attribution is attached and committed only on the sealed route.
     assert 'receipt["approval"] = "candidate-target";' in apply

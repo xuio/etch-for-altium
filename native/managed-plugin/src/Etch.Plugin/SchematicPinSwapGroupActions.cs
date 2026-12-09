@@ -21,8 +21,7 @@ internal static class SchematicPinSwapGroupActions
         var before = Hash(path);
         var wasOpen = IClientHelper.GetDocumentByPath(client, path) is not null;
         _ = Open(client, path);
-        var filter = parameters.TryGetProperty("stable_ids", out var ids) && ids.ValueKind == JsonValueKind.Array
-            ? ids.EnumerateArray().Select(value => value.GetString() ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        var filter = parameters.TryGetProperty("stable_ids", out _) ? JsonFields.Strings(parameters, "stable_ids").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
         var rows = Read(path, filter);
         if (!wasOpen)
             Close(client, path);
@@ -50,7 +49,7 @@ internal static class SchematicPinSwapGroupActions
             foreach (var pin in pins.EnumerateArray())
             {
                 JsonFields.Only(pin, "pin swap group entry", ["designator", .. Fields]);
-                var key = (uid, Required(pin, "designator"));
+                var key = (uid.ToUpperInvariant(), Required(pin, "designator"));
                 var values = Fields.Where(field => pin.TryGetProperty(field, out _)).ToDictionary(field => field, field => JsonFields.String(pin, field) ?? "");
                 if (values.Count == 0)
                     throw new ApiException(400, "PIN_SWAP_GROUP_FIELDS_REQUIRED", $"{uid}/{key.Item2}");
@@ -111,6 +110,8 @@ internal static class SchematicPinSwapGroupActions
         {
             try
             {
+                // Clear the flag first: closing a modified document raises Altium's save prompt.
+                IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!Hash(path).Equals(expected, StringComparison.Ordinal))
@@ -147,7 +148,7 @@ internal static class SchematicPinSwapGroupActions
         var duplicates = new List<string>();
         foreach (var component in Components(path).Where(value => uids.Contains(value.GetState_UniqueId() ?? "")))
             foreach (var pin in Pins(component))
-                if (!result.TryAdd((component.GetState_UniqueId()!, pin.GetState_Designator() ?? ""), pin))
+                if (!result.TryAdd((component.GetState_UniqueId()!.ToUpperInvariant(), pin.GetState_Designator() ?? ""), pin))
                     duplicates.Add($"{component.GetState_UniqueId()}/{pin.GetState_Designator()}");
         if (duplicates.Count > 0)
             throw new ApiException(422, "PIN_SWAP_GROUP_PIN_AMBIGUOUS", "A pin number occurs more than once on one placed part.", new { duplicates });

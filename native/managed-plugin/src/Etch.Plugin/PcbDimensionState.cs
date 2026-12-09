@@ -1,0 +1,138 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
+
+namespace Etch.Plugin;
+
+/// <summary>Typed native dimension projection and mutation (design.pcb desired state, resource type "dimension").</summary>
+internal static class PcbDimensionState
+{
+    private static readonly int DimensionObject = (int)AltiumEnum.Value<PCB.TObjectId>("eDimensionObject");
+    private static readonly Dictionary<string, string> KindNames = new(StringComparer.Ordinal)
+    {
+        ["eLinearDimension"] = "linear", ["eAngularDimension"] = "angular", ["eRadialDimension"] = "radial",
+        ["eLeaderDimension"] = "leader", ["eDatumDimension"] = "datum", ["eBaselineDimension"] = "baseline",
+        ["eCenterDimension"] = "center", ["eLinearDiameterDimension"] = "linear-diameter", ["eRadialDiameterDimension"] = "radial-diameter"
+    };
+    private static readonly HashSet<string> Kinds = [.. KindNames.Values];
+    // Geometry fields the writer (RoomActions.ConfigureDimension) accepts besides layer/locked/kind.
+    private static readonly string[] GeometryFields =
+    [
+        "references_nm", "text_at_nm", "line_width_nm", "text_height_nm", "text_width_nm", "text_line_width_nm", "text_gap_nm", "precision",
+        "prefix", "suffix", "arrow_size_nm", "arrow_line_width_nm", "arrow_length_nm", "extension_offset_nm", "extension_line_width_nm",
+        "extension_pick_gap_nm", "unit", "style", "text_position", "arrow_position", "radius_nm", "sector"
+    ];
+    // Angular-only geometry: the arc radius around the vertex and the quadrant (sector) the angle is measured in.
+    private static readonly string[] AngularFields = ["radius_nm", "sector"];
+
+    internal static bool IsDimension(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == DimensionObject;
+
+    internal static JsonObject Snapshot(PCB.IPCB_Board board, PCB.IPCB_Primitive value)
+    {
+        var dimension = (PCB.IPCB_Dimension)value;
+        var detail = JsonSerializer.SerializeToNode(RoomActions.PrimitiveDetail(board, value), JsonOptions.Default)!.AsObject();
+        var kindName = AltiumEnum.NameOf(PCB.IPCB_DimensionHelper.GetState_DimensionKind(dimension));
+        var references = new JsonArray(Enumerable.Range(0, dimension.GetState_References_Count()).Select(index =>
+        {
+            var reference = PCB.IPCB_DimensionHelper.GetState_References(dimension, index);
+            return (JsonNode?)new JsonArray(NativeUnits.CoordToNanometers(reference.Point.X), NativeUnits.CoordToNanometers(reference.Point.Y));
+        }).ToArray());
+        var geometry = new JsonObject
+        {
+            ["references_nm"] = references,
+            ["text_at_nm"] = new JsonArray(NativeUnits.CoordToNanometers(dimension.GetState_TextX()), NativeUnits.CoordToNanometers(dimension.GetState_TextY())),
+            ["line_width_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_LineWidth()),
+            ["text_height_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_TextHeight()),
+            ["text_width_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_TextWidth()),
+            ["text_line_width_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_TextLineWidth()),
+            ["text_gap_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_TextGap()),
+            ["precision"] = dimension.GetState_TextPrecision(),
+            ["prefix"] = dimension.GetState_TextPrefix() ?? "",
+            ["suffix"] = dimension.GetState_TextSuffix() ?? "",
+            ["arrow_size_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_ArrowSize()),
+            ["arrow_line_width_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_ArrowLineWidth()),
+            ["arrow_length_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_ArrowLength()),
+            ["extension_offset_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_ExtensionOffset()),
+            ["extension_line_width_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_ExtensionLineWidth()),
+            ["extension_pick_gap_nm"] = NativeUnits.CoordToNanometers(dimension.GetState_ExtensionPickGap()),
+            ["unit"] = (int)PCB.IPCB_DimensionHelper.GetState_TextDimensionUnit(dimension),
+            ["style"] = (int)PCB.IPCB_DimensionHelper.GetState_Style(dimension),
+            ["text_position"] = (int)PCB.IPCB_DimensionHelper.GetState_TextPosition(dimension),
+            ["arrow_position"] = (int)PCB.IPCB_DimensionHelper.GetState_ArrowPosition(dimension)
+        };
+        if (kindName == "eAngularDimension")
+        {
+            var angular = (PCB.IPCB_AngularDimension)value;
+            geometry["radius_nm"] = NativeUnits.CoordToNanometers(angular.GetState_Radius());
+            geometry["sector"] = (int)angular.GetState_Sector();
+        }
+        return new JsonObject
+        {
+            ["unique_id"] = value.GetState_UniqueId() ?? "",
+            ["ownership_index"] = value.GetState_UnionIndex(),
+            ["kind"] = KindNames.TryGetValue(kindName ?? "", out var kind) ? kind : kindName,
+            ["layer_name"] = detail["layer"]?.DeepClone(),
+            ["locked"] = !value.GetState_Moveable(),
+            ["geometry"] = geometry
+        };
+    }
+
+    internal static void Validate(JsonObject[] resources)
+    {
+        foreach (var resource in resources)
+        {
+            var address = Required(resource, "address");
+            if (!address.StartsWith("pcb/dimension/", StringComparison.Ordinal))
+                throw new ApiException(422, "DIMENSION_ADDRESS_INVALID", address);
+            var spec = resource["spec"] as JsonObject ?? throw new ApiException(422, "DIMENSION_SPEC_INVALID", address);
+            var kind = Required(spec, "kind");
+            if (!Kinds.Contains(kind))
+                throw new ApiException(422, "DIMENSION_KIND_INVALID", "kind must be one of " + string.Join(", ", Kinds.Order(StringComparer.Ordinal)), new { address, kind });
+            _ = Required(spec, "layer_name");
+            _ = spec["locked"]?.GetValue<bool>() ?? throw new ApiException(422, "DIMENSION_LOCKED_INVALID", address);
+            var geometry = spec["geometry"] as JsonObject ?? throw new ApiException(422, "DIMENSION_GEOMETRY_INVALID", address);
+            var unknown = geometry.Select(pair => pair.Key).Where(key => !GeometryFields.Contains(key)).ToArray();
+            if (unknown.Length > 0)
+                throw new ApiException(422, "DIMENSION_GEOMETRY_FIELD_UNKNOWN", string.Join(", ", unknown), new { address, allowed = GeometryFields });
+            var angularOnly = kind == "angular" ? [] : geometry.Select(pair => pair.Key).Where(AngularFields.Contains).ToArray();
+            if (angularOnly.Length > 0)
+                throw new ApiException(422, "DIMENSION_GEOMETRY_FIELD_UNKNOWN", string.Join(", ", angularOnly) + " apply to angular dimensions only.", new { address, kind });
+            if (geometry["references_nm"] is not JsonArray { Count: > 0 } references
+                || references.Any(point => point is not JsonArray { Count: 2 } pair || pair.Any(axis => axis is not JsonValue)))
+                throw new ApiException(422, "DIMENSION_REFERENCES_REQUIRED", "geometry.references_nm must be a non-empty list of [x_nm, y_nm].", new { address });
+        }
+    }
+
+    internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, IReadOnlySet<string> deleteAddresses,
+        IEnumerable<JsonObject> observed, Action setter)
+    {
+        var managed = resources.Select(resource => Required(resource, "address")).ToHashSet(StringComparer.Ordinal);
+        // Each native board dimension gets the address the plan saw (the observed pull's identity rules). A managed one is
+        // rewritten and a planned delete is removed; every other dimension (observed only) stays exactly as it is.
+        var prior = PcbMirrorCodec.DimensionPrior(observed);
+        var existing = PcbRuleActions.Objects(board).Where(value => IsDimension(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null)
+            .Where(value => PcbMirrorCodec.DimensionAddress(Snapshot(board, value), prior).Address is var address
+                && (managed.Contains(address) || deleteAddresses.Contains(address))).ToArray();
+        foreach (var stale in existing)
+        {
+            board.RemovePCBObject(stale);
+            setter();
+        }
+        foreach (var resource in resources.OrderBy(resource => Required(resource, "address"), StringComparer.Ordinal))
+        {
+            var spec = resource["spec"]!.AsObject();
+            var props = spec["geometry"]!.DeepClone().AsObject();
+            props["layer"] = spec["layer_name"]?.DeepClone();
+            props["locked"] = spec["locked"]?.DeepClone();
+            props["kind"] = spec["kind"]?.DeepClone();
+            var created = RoomActions.CreateGeometry(server, board, "dimension", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(),
+                JsonSerializer.SerializeToElement(props, JsonOptions.Default), new Dictionary<string, PCB.IPCB_Net>(StringComparer.OrdinalIgnoreCase));
+            created.SetState_UnionIndex(PcbMirrorCodec.DimensionOwnershipIndex(Required(resource, "address")));
+            board.AddPCBObject(created);
+            setter();
+        }
+    }
+
+    private static string Required(JsonObject value, string name) => value[name]?.GetValue<string>() is string result && result.Length > 0
+        ? result : throw new ApiException(422, "DIMENSION_FIELD_REQUIRED", name);
+}

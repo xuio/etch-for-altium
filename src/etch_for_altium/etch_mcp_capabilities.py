@@ -142,6 +142,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "expected_netlist_delta": "value", "expected_pcb_sha256": "handle",
         "expected_project_sha256": "handle", "operations": "value", "pcb_path": "design-doc",
         "plan_path": "output-path", "project_path": "design-doc", "schematic_update_method": "value",
+        "sync_preflight": "value",
     }),
     'design.annotation_swap.trial': _d('write-design', {
         "artifact_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
@@ -356,6 +357,8 @@ ACTIONS: dict[str, dict] = {
         "allow_delete": "value", "expected_sha256": "handle", "operations": "value", "path": "design-doc",
     }),
     'library.component_rule_check': _d('read', {"mode": "value", "path": "design-doc"}),
+    'library.make_from_board': _d('write-design', {"mode": "value", "overwrite": "value", "path": "design-doc"}),
+    'library.report': _d('write-artifact', {"mode": "value", "output_path": "output-path", "overwrite": "value", "path": "design-doc", "style": "value"}),
     'library.converge': _d('write-design', {
         "allow_delete": "value", "approval_output_path": "output-path", "approval_path": "output-path",
         "approvals": "value", "approvals_path": "output-path", "approve_electrical_risks": "value",
@@ -569,6 +572,10 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "differential_constraints": "value", "net_constraints": "value",
         "path": "design-doc", "project_path": "design-doc", "sample_limit": "value",
     }),
+    'pcb.assembly_designators.apply': _d('write-design', {
+        "designators": "value", "dry_run": "value", "expected_sha256": "handle", "layer_bottom": "value",
+        "layer_top": "value", "path": "design-doc", "refit": "value",
+    }),
     'pcb.board_setup.inspect': _d('read', {"path": "design-doc"}),
     'pcb.board_shape.apply': _d('write-design', {
         "allow_content_outside_board": "value", "allow_large_board": "value", "expected_native_hash": "handle",
@@ -736,6 +743,12 @@ ACTIONS: dict[str, dict] = {
         "split_planes": "value", "split_region_nets": "value", "teardrops": "value",
     }),
     'pcb.planes.inspect': _d('read', {"artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc"}),
+    'pcb.primitives.apply': _d('write-design', {
+        "dry_run": "value", "expected_sha256": "handle", "path": "design-doc", "place": "value", "remove": "value",
+    }),
+    'pcb.primitives.inspect': _d('read', {
+        "full": "value", "kinds": "value", "layer": "value", "owned_only": "value", "path": "design-doc",
+    }),
     'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
     'pcb.room.apply': _d('write-design', {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
@@ -774,6 +787,10 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
     'pcb.constraints.inspect': _d('read', {"include_data": "value", "path": "design-doc", "project_path": "design-doc"}),
+    'pcb.constraints.clearance.plan': _d('read', {"minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value"}),
+    'pcb.constraints.clearance.apply': _d('write-design', {
+        "expected_sha256": "handle", "minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value",
+    }),
     'pcb.routing.tuning.apply': _d('write-design', {
         "clearance_nm": "value", "drc": "value", "expected_sha256": "handle", "path": "design-doc", "repour": "value",
         "targets": "value",
@@ -825,7 +842,8 @@ ACTIONS: dict[str, dict] = {
     'pcb.stitching.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.stitching.plan': _d('read', {"path": "design-doc", "stitching": "value"}),
     'pcb.teardrops.apply': _d('write-design', {
-        "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "teardrops": "value",
+        "drc": "value", "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc",
+        "repour": "value", "teardrops": "value",
     }),
     'pcb.teardrops.inspect': _d('read', {
         "artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc",
@@ -835,6 +853,9 @@ ACTIONS: dict[str, dict] = {
         "minimum_diameter_nm": "value", "net_names": "value", "path": "design-doc", "side": "value",
     }),
     'pcb.testpoints.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.testpoints.release': _d('write-design', {
+        "expected_sha256": "handle", "path": "design-doc", "testpoints": "value",
+    }),
     'pcb.testpoints.validate': _d('read', {
         "artifact_path": "output-path", "assembly": "value", "drc_report_path": "output-path",
         "minimum_diameter_nm": "value", "net_names": "value", "path": "design-doc", "require_style_rule": "value",
@@ -987,6 +1008,14 @@ ACTIONS: dict[str, dict] = {
         "instances": "value", "path": "design-doc",
     }),
     'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.block.plan': _d('read', {"allow_update": "value", "delete_stable_ids": "value", "instances": "value",
+                                        "path": "design-doc"}),
+    'schematic.block.from_sheet': _d('read', {"at_nm": "value", "child_path": "design-doc", "mode": "value", "name": "value",
+                                              "stable_id": "value"}),
+    'schematic.block.sheet_from_symbol.plan': _d('read', {"expected_sha256": "handle", "path": "design-doc",
+                                                          "project_path": "design-doc", "stable_id": "value"}),
+    'schematic.block.sheet_from_symbol.apply': _d('write-design', {"expected_sha256": "handle", "path": "design-doc",
+                                                                   "project_path": "design-doc", "stable_id": "value"}),
     'schematic.channels.apply': _d('write-design', {
         "desired": "value", "expected_plan_hash": "handle", "project_path": "design-doc",
     }),
@@ -1255,7 +1284,7 @@ VERBS: dict[str, dict] = {
         "outputs": "value", "project": "input-path",
     }),
     'check': _d('read', {
-        "drc": "write-flag", "limit": "value", "path": "input-path", "pcb": "value",
+        "drc": "write-flag", "full": "value", "limit": "value", "path": "input-path", "pcb": "value",
     }, reaches=[["pcb.drc", "if:drc"]]),
     'evidence check': _d('read', {
         "contract": "input-path", "design": "value", "drc": "value", "index": "input-path",
@@ -1282,7 +1311,8 @@ VERBS: dict[str, dict] = {
         "project": "input-path", "review": "output-path", "review_size": "value",
     }),
     'export': _d('read', {
-        "no_cache": "value", "out": "output-path", "project": "input-path", "snapshot_handle": "value",
+        "no_cache": "value", "out": "output-path", "project": "input-path", "sections": "value",
+        "snapshot_handle": "value",
     }),
     'view': _d('read', {
         "fitted_only": "value", "kind": "value", "net_glob": "value", "no_cache": "value",
@@ -1365,7 +1395,7 @@ VERBS: dict[str, dict] = {
     'dialog clear': _d('write-host', {}),
     'islands': _d('read', {
         "main": "value", "no_cache": "value", "project": "input-path", "r_bridge": "value",
-        "rules": "input-path", "snapshot_handle": "value",
+        "rules": "input-path", "sections": "value", "snapshot_handle": "value",
     }),
     'ask': _d('read', {
         "group_by": "value", "limit": "value", "no_cache": "value", "project": "input-path",
@@ -1377,6 +1407,8 @@ VERBS: dict[str, dict] = {
         "snapshot_handle": "value",
     }),
     'erc-config': _d('read', {"all": "value", "project": "input-path"}),
+    # path: confined to <state_dir>/results alone (etch_mcp_catalog.OWN_ROOTS), never to the MCP roots.
+    'result': _d('read', {"cursor": "value", "key": "value", "limit": "value", "path": "input-path"}),
     'trace': _d('read', {
         "depth": "value", "max_fanout": "value", "net": "value", "no_cache": "value", "part": "value",
         "project": "input-path", "snapshot_handle": "value", "stop": "value", "stop_kinds": "value",
@@ -1445,7 +1477,7 @@ VERBS: dict[str, dict] = {
     'show': _d('write-host', {
         "designator": "value", "document": "input-path", "drc_result": "input-path", "index": "input-path",
         "keep_open": "value", "kind": "value", "net": "value", "pad": "value", "pin": "value", "record": "input-path",
-        "uid": "handle",
+        "uid": "handle", "violation": "input-path",
     }),
     'open': _d('write-host', {"close": "value", "no_compile": "value", "project": "input-path"}),
     'model inspect': _d('read', {

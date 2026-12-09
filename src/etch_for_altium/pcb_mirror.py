@@ -19,7 +19,7 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.5.5",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.6.0",
     "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
@@ -32,6 +32,7 @@ PROVIDER_FINGERPRINT = qualified_hash({
     "polygons": "native-outline-net-layer-settings-intent; poured-copper-derived",
     "document_resources": "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
     "keepouts": "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
+    "dimensions": "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
     "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
 })
 DURABLE_RULE_FIELDS = {
@@ -93,6 +94,18 @@ def _keepout_ownership_index(address: str) -> int:
     return 0x6B4F0000 | item
 
 
+def _dimension_ownership_index(address: str) -> int:
+    if address.startswith("pcb/dimension/u-"):
+        try:
+            encoded = int(address.removeprefix("pcb/dimension/u-"), 16)
+            if encoded & 0x7fff0000 == 0x644D0000:
+                return encoded
+        except ValueError:
+            pass
+    item = int.from_bytes(hashlib.sha256(("pcb-dimension-item:" + address).encode()).digest()[:2], "little") or 1
+    return 0x644D0000 | item
+
+
 def _resource(address: str, kind: str, spec: dict[str, Any], object_kind: str, properties: dict[str, Any]) -> dict[str, Any]:
     return {
         "schema": "org.etch.pcb-resource", "version": VERSION, "address": address,
@@ -125,6 +138,12 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             prior_keepout_ownership_groups[_keepout_ownership_index(resource["address"])].append(resource["address"])
     prior_keepout_ownership = {key: values[0] for key, values in prior_keepout_ownership_groups.items()
                                if len(values) == 1}
+    prior_dimension = prior_index("dimension", lambda r: r.get("altium", {}).get("properties", {}).get("native_unique_id"))
+    prior_dimension_groups: dict[int, list[str]] = defaultdict(list)
+    for resource in prior.values():
+        if resource.get("resource_type") == "dimension":
+            prior_dimension_groups[_dimension_ownership_index(resource["address"])].append(resource["address"])
+    prior_dimension_ownership = {key: values[0] for key, values in prior_dimension_groups.items() if len(values) == 1}
     prior_net_groups: dict[str, list[str]] = defaultdict(list)
     for resource in prior.values():
         if resource.get("resource_type") == "net" and (key := _endpoint_key(resource.get("spec", {}).get("endpoint_addresses", []))):
@@ -465,6 +484,26 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         if keepout.get("component_key"):
             resource["altium"]["component_key"] = keepout["component_key"]
         resource["ownership"] = ownership
+        resources.append(resource)
+
+    for dimension in sorted(snapshot.get("dimensions", []), key=lambda row: qualified_hash(row)):
+        unique_id = dimension.get("unique_id", "")
+        ownership_index = dimension.get("ownership_index", 0)
+        # Same identity rules as keepouts (the C# twin PcbMirrorCodec.DimensionAddress agrees).
+        managed_address = prior_dimension_ownership.get(ownership_index) or (
+            f"pcb/dimension/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x644D0000 else None)
+        address = managed_address or prior_dimension.get(unique_id) or _mint("pcb/dimension/d-", _canonical_seed(dimension))
+        resource = _resource(address, "dimension", {
+            "kind": dimension.get("kind"), "layer_name": dimension.get("layer_name"), "locked": dimension.get("locked"),
+            "geometry": deepcopy(dimension.get("geometry")),
+        }, "IPCB_Dimension", {
+            "identity": "provider-owned durable UnionIndex correlated from prior state" if managed_address else "native UniqueID correlated from prior observation; semantic mint fallback",
+            "ownership_index": ownership_index,
+            "native_unique_id": None if managed_address else unique_id,
+        })
+        if dimension.get("component_key"):
+            resource["altium"]["component_key"] = dimension["component_key"]
+        resource["ownership"] = "managed" if managed_address and not dimension.get("component_key") else "observe"
         resources.append(resource)
 
     for route in sorted(snapshot.get("routes", []), key=lambda r: r.get("net_name", "").lower()):

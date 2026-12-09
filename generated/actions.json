@@ -336,7 +336,8 @@
         "pcb_path": "design-doc",
         "plan_path": "output-path",
         "project_path": "design-doc",
-        "schematic_update_method": "value"
+        "schematic_update_method": "value",
+        "sync_preflight": "value"
       }
     },
     {
@@ -1358,6 +1359,19 @@
       }
     },
     {
+      "action": "library.make_from_board",
+      "description": "Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an etch-chosen path; refuses an existing output unless overwrite is set; probe mode fingerprints and cancels every dialog.",
+      "effect": "write-design",
+      "family": "library",
+      "maturity": "canary-required",
+      "mutating": true,
+      "params": {
+        "mode": "value",
+        "overwrite": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "library.model.normalize",
       "description": "Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed.",
       "effect": "read",
@@ -1568,6 +1582,21 @@
         "release_id": "handle"
       },
       "restricted": "release apply"
+    },
+    {
+      "action": "library.report",
+      "description": "Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog.",
+      "effect": "write-artifact",
+      "family": "library",
+      "maturity": "canary-required",
+      "mutating": false,
+      "params": {
+        "mode": "value",
+        "output_path": "output-path",
+        "overwrite": "value",
+        "path": "design-doc",
+        "style": "value"
+      }
     },
     {
       "action": "library.schdoc_symbols.inspect",
@@ -2208,6 +2237,23 @@
       }
     },
     {
+      "action": "pcb.assembly_designators.apply",
+      "description": "Add a centred, body-fitted .Designator string on the assembly mechanical layer for all or selected components (object API); idempotent, refit option, save/reopen readback, rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "designators": "value",
+        "dry_run": "value",
+        "expected_sha256": "handle",
+        "layer_bottom": "value",
+        "layer_top": "value",
+        "path": "design-doc",
+        "refit": "value"
+      }
+    },
+    {
       "action": "pcb.board_setup.inspect",
       "description": "Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers.",
       "effect": "read",
@@ -2372,6 +2418,35 @@
         "expected_sha256": "handle",
         "operations": "value",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.constraints.clearance.apply",
+      "description": "Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "minimum_mm": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "rule_name": "value"
+      }
+    },
+    {
+      "action": "pcb.constraints.clearance.plan",
+      "description": "Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "minimum_mm": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "rule_name": "value"
       }
     },
     {
@@ -3086,6 +3161,36 @@
       }
     },
     {
+      "action": "pcb.primitives.apply",
+      "description": "Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional; layer matched by native identity, so renamed layers work) through the object API (coordinates get Altium default sizes unless given); key ledger refuses unproven keys; save/reopen readback, rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "dry_run": "value",
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "place": "value",
+        "remove": "value"
+      }
+    },
+    {
+      "action": "pcb.primitives.inspect",
+      "description": "List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "full": "value",
+        "kinds": "value",
+        "layer": "value",
+        "owned_only": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.query",
       "description": "Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
       "effect": "read",
@@ -3535,15 +3640,17 @@
     },
     {
       "action": "pcb.teardrops.apply",
-      "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership and exact save/reopen verification.",
+      "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "drc": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
         "path": "design-doc",
+        "repour": "value",
         "teardrops": "value"
       }
     },
@@ -3587,6 +3694,19 @@
       "params": {
         "artifact_path": "output-path",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.testpoints.release",
+      "description": "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too.",
+      "effect": "write-design",
+      "family": "validation",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "testpoints": "value"
       }
     },
     {
@@ -4310,7 +4430,7 @@
     },
     {
       "action": "schematic.block.apply",
-      "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback.",
+      "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback; instances equal to the SchDoc are skipped and an all-equal apply returns unchanged without saving.",
       "effect": "write-design",
       "family": "schematic",
       "maturity": "available",
@@ -4325,6 +4445,21 @@
       }
     },
     {
+      "action": "schematic.block.from_sheet",
+      "description": "Create sheet symbol from sheet: read a child SchDoc's ports and return a block instance (entries on the 100 mil grid, outputs right) for schematic.block.plan/apply.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "at_nm": "value",
+        "child_path": "design-doc",
+        "mode": "value",
+        "name": "value",
+        "stable_id": "value"
+      }
+    },
+    {
       "action": "schematic.block.inspect",
       "description": "Inspect native reusable and hierarchical sheet symbols, entries and parameters.",
       "effect": "read",
@@ -4334,6 +4469,48 @@
       "params": {
         "artifact_path": "output-path",
         "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.block.plan",
+      "description": "Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "allow_update": "value",
+        "delete_stable_ids": "value",
+        "instances": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "schematic.block.sheet_from_symbol.apply",
+      "description": "Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "stable_id": "value"
+      }
+    },
+    {
+      "action": "schematic.block.sheet_from_symbol.plan",
+      "description": "Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict).",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "stable_id": "value"
       }
     },
     {

@@ -1,0 +1,221 @@
+using System.Collections.Concurrent;
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Altium.WorkspaceManager.Core;
+using Altium.WorkspaceManager.DataModel;
+using Etch.ProviderData;
+using DXP;
+using EDP;
+
+namespace Etch.Plugin;
+
+/// <summary>Who made a document modified, and what etch's own compile changed in the schematic sheets.
+/// The clean-document check guards the user's unsaved work: its snapshot is taken before etch resolves or compiles
+/// anything. A sheet that etch's compile left modified is recorded with its object-state hash, so a later job sees it
+/// as etch's (same hash) or as the user's (hash moved on). Object level: every schematic object's ObjectRecords
+/// fingerprint (kind, text, location, bounds, owner, pin/parameter detail), keyed by unique id.</summary>
+internal static partial class AnnotationSwapActions
+{
+    internal sealed record SheetObject(string Kind, string? UniqueId, string Fingerprint, string? Text);
+    internal sealed record SheetState(string Path, bool Loaded, bool Modified, string Hash, IReadOnlyDictionary<string, SheetObject> Objects);
+
+    /// <summary>Sheets left modified by etch's own compile: path -> (object-state hash after that compile, real object changes it made).</summary>
+    private static readonly ConcurrentDictionary<string, (string Hash, JsonArray Changes)> EtchCompileDirty = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Schematic object kinds a pin swap may change on the sheets (net-label update method); annotation also
+    /// changes designators and component/parameter text.</summary>
+    private static readonly string[] SwapSheetKinds = ["net-label", "wire", "junction"];
+    private static readonly string[] ReidentifiableSheetKinds = ["template"];
+    private static readonly string[] AnnotationSheetKinds = ["net-label", "wire", "junction", "designator", "parameter", "component"];
+
+    private static HashSet<string> OpenModifiedPaths(IClient client)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            if (module is null)
+                continue;
+            for (var documentIndex = 0; documentIndex < module.GetDocumentCount(); documentIndex++)
+            {
+                var document = module.GetDocuments(documentIndex);
+                var path = document?.GetFileName();
+                if (document is null || string.IsNullOrWhiteSpace(path) || !document.GetModified())
+                    continue;
+                try { result.Add(Path.GetFullPath(path)); }
+                catch (Exception) { result.Add(path); }
+            }
+        }
+        return result;
+    }
+
+    private static SheetState ReadSheet(IClient client, string path)
+    {
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var sheet = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path);
+        if (sheet is null)
+            return new SheetState(path, false, false, "", new Dictionary<string, SheetObject>());
+        var owners = new Dictionary<object, SCH.ISch_BasicContainer>(ReferenceEqualityComparer.Instance);
+        var objects = new Dictionary<string, SheetObject>(StringComparer.Ordinal);
+        // Implementation/model-map records are not graphical objects (same exclusion as the selection readback).
+        foreach (var value in ObjectRecords.SchObjects(sheet, owners).Where(ObjectRecords.IsSchSelectable).Cast<SCH.ISch_GraphicalObject>())
+        {
+            ObjectRecords.Record record;
+            try { record = ObjectRecords.Sch(value, owners.GetValueOrDefault(value), path, ""); }
+            catch (Exception error)
+            {
+                // Kept in the comparison: an unreadable object that appears or disappears still counts as a change.
+                var kind = AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) ?? "unknown";
+                var bad = "unreadable:" + kind;
+                for (var n = 2; objects.ContainsKey(bad); n++)
+                    bad = "unreadable:" + kind + "#" + n;
+                objects[bad] = new SheetObject(kind, null, "unreadable:" + error.Message, null);
+                continue;
+            }
+            var key = record.unique_id ?? "fp:" + record.locator.fingerprint_sha256;
+            for (var n = 2; objects.ContainsKey(key); n++)
+                key = (record.unique_id ?? "fp:" + record.locator.fingerprint_sha256) + "#" + n;
+            objects[key] = new SheetObject(record.kind, record.unique_id, record.locator.fingerprint_sha256, value.GetState_Text());
+        }
+        var hash = CanonicalJson.Hash(objects.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new[] { pair.Key, pair.Value.Fingerprint }).ToArray());
+        return new SheetState(path, true, IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true, hash, objects);
+    }
+
+    private static Dictionary<string, SheetState> ReadSheets(IClient client, IEnumerable<string> paths, bool openMissing)
+    {
+        var result = new Dictionary<string, SheetState>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            // A sheet that is not loaded yet holds no unsaved edits; load it from disk so the pre-compile readback exists.
+            if (openMissing && File.Exists(path) && IClientHelper.GetDocumentByPath(client, path) is null)
+                _ = IClientHelper.OpenDocument(client, "SCH", path);
+            result[path] = ReadSheet(client, path);
+        }
+        return result;
+    }
+
+    /// <summary>Object-level difference of one sheet (added / removed / changed, by unique id or fingerprint).</summary>
+    private static JsonArray SheetDiff(SheetState before, SheetState after)
+    {
+        var changes = new JsonArray();
+        // A sheet template Altium re-instantiates on save/reopen comes back under a new unique id with the same
+        // fingerprint (kind, text = template path, location, bounds, owner): one "reidentified" row, not a loss.
+        // Only the template kind (no cross-document link); every other kind keeps its unique-id identity.
+        var paired = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, old) in before.Objects.Where(pair => ReidentifiableSheetKinds.Contains(pair.Value.Kind) && !after.Objects.ContainsKey(pair.Key)).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            var match = after.Objects.Where(pair => !before.Objects.ContainsKey(pair.Key) && !paired.Contains(pair.Key) && pair.Value.Kind == old.Kind && pair.Value.Fingerprint == old.Fingerprint && pair.Value.Text == old.Text).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key).FirstOrDefault();
+            if (match is null)
+                continue;
+            paired.Add(key);
+            paired.Add(match);
+            changes.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", "reidentified" }, { "kind", old.Kind }, { "unique_id", after.Objects[match].UniqueId }, { "unique_id_before", old.UniqueId }, { "text_before", old.Text }, { "text_after", after.Objects[match].Text } });
+        }
+        foreach (var key in before.Objects.Keys.Union(after.Objects.Keys).Order(StringComparer.Ordinal))
+        {
+            if (paired.Contains(key))
+                continue;
+            var had = before.Objects.TryGetValue(key, out var old);
+            var has = after.Objects.TryGetValue(key, out var now);
+            if (had && has && old!.Fingerprint == now!.Fingerprint)
+                continue;
+            var item = (now ?? old)!;
+            changes.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", !had ? "added" : !has ? "removed" : "changed" }, { "kind", item.Kind }, { "unique_id", item.UniqueId }, { "text_before", old?.Text }, { "text_after", now?.Text } });
+        }
+        return changes;
+    }
+
+    /// <summary>Compile effect of one Context: per sheet the modified flag before/after etch's compile and the
+    /// object-level changes the compile made (also those an earlier etch compile made and left unsaved).</summary>
+    private static (string[] UserModified, JsonObject Effect) CompileEffect(HashSet<string> modifiedBefore, string[] projectDocuments, Dictionary<string, SheetState> pre, Dictionary<string, SheetState> post)
+    {
+        var user = new List<string>();
+        foreach (var path in projectDocuments.Where(modifiedBefore.Contains))
+        {
+            var etch = pre.TryGetValue(path, out var sheet) && EtchCompileDirty.TryGetValue(path, out var entry) && entry.Hash == sheet.Hash;
+            if (!etch)
+                user.Add(path);
+        }
+        var sheets = new JsonArray();
+        var real = 0;
+        foreach (var (path, before) in pre.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            var after = post[path];
+            // Not loaded before the compile: no unsaved state existed; the guarded compile's census compared it.
+            var changes = before.Loaded ? SheetDiff(before, after) : new JsonArray();
+            if (modifiedBefore.Contains(path) && !user.Contains(path, StringComparer.OrdinalIgnoreCase) && EtchCompileDirty.TryGetValue(path, out var earlier))
+                foreach (var change in earlier.Changes)
+                    changes.Add(change!.DeepClone());
+            real += changes.Count;
+            if (after.Modified && !user.Contains(path, StringComparer.OrdinalIgnoreCase))
+                EtchCompileDirty[path] = (after.Hash, (JsonArray)changes.DeepClone());
+            else if (!after.Modified)
+                EtchCompileDirty.TryRemove(path, out _);
+            sheets.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "loaded_before_compile", before.Loaded }, { "modified_before_etch", modifiedBefore.Contains(path) }, { "modified_by", user.Contains(path, StringComparer.OrdinalIgnoreCase) ? "user" : modifiedBefore.Contains(path) ? "earlier-etch-compile" : after.Modified ? "this-compile" : "none" }, { "modified_after_compile", after.Modified }, { "object_count", after.Objects.Count }, { "compared_by", before.Loaded ? "object-records" : "guarded-compile-census" }, { "object_state_unchanged", before.Hash == after.Hash }, { "changes", changes } });
+        }
+        return (user.ToArray(), new JsonObject { { "comparison", "ObjectRecords fingerprint per schematic object, before vs after etch's compile" }, { "real_object_change_count", real }, { "sheets", sheets } });
+    }
+
+    /// <summary>etch's compile ran but the run failed before its effect was recorded (post-compile readback or
+    /// effect threw). Register every sheet this run found clean and the compile left modified as etch's own, so the
+    /// failed run never looks like a user edit later. Sheets modified before etch opened the project stay out (they
+    /// keep refusing as user work). A sheet that cannot be read stays unregistered: it refuses later (safe side).</summary>
+    private static void RecordInterruptedCompile(IClient client, HashSet<string> modifiedBefore, Dictionary<string, SheetState> pre)
+    {
+        foreach (var (path, before) in pre)
+        {
+            if (modifiedBefore.Contains(path))
+                continue;
+            try
+            {
+                var after = ReadSheet(client, path);
+                if (!after.Modified)
+                    continue;
+                // A sheet loaded by this run has no pre-compile readback: record an unknown change so a later apply
+                // refuses (ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS) instead of saving it, while it never counts as user work.
+                EtchCompileDirty[path] = (after.Hash, before.Loaded ? SheetDiff(before, after) : new JsonArray(new JsonObject { { "document", Path.GetFileName(path) }, { "change", "unknown" }, { "kind", "sheet" }, { "note", "loaded by a run that failed after etch's compile; no pre-compile readback" } }));
+            }
+            catch (Exception)
+            {
+                // Unreadable after the failure: leave it unregistered, a later run refuses it as unsaved work.
+            }
+        }
+    }
+
+    private static void RequireUserClean(NativeContext context)
+    {
+        if (context.UserModified.Length > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing annotation/swap with documents that were modified before etch touched them (unsaved user edits).", context.UserModified);
+    }
+
+    /// <summary>Etch's compile must not change real schematic objects; such changes are never saved silently.</summary>
+    private static void RequireCompileUnchanged(NativeContext context, string phase)
+    {
+        if (context.CompileEffect?["real_object_change_count"]?.GetValue<int>() is > 0)
+            throw new ApiException(409, "ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS", "Etch's own project compile changed schematic objects; refusing to save them.", new JsonObject { { "phase", phase }, { "compile_effect", context.CompileEffect!.DeepClone() } });
+    }
+
+    /// <summary>Post-apply proof: the reopened sheets differ from the pre-apply (pre-compile) readback only in object
+    /// kinds the declared transaction may change.</summary>
+    private static JsonObject SheetReadback(Dictionary<string, SheetState> before, Dictionary<string, SheetState> after, bool swapOnly)
+    {
+        var allowed = swapOnly ? SwapSheetKinds : AnnotationSheetKinds;
+        var changes = new JsonArray();
+        foreach (var (path, old) in before.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!after.TryGetValue(path, out var now))
+            {
+                changes.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "change", "sheet-missing" }, { "kind", "sheet" } });
+                continue;
+            }
+            foreach (var change in SheetDiff(old, now))
+                changes.Add(change!.DeepClone());
+        }
+        var unintended = new JsonArray(changes.OfType<JsonObject>().Where(change => change["change"]?.GetValue<string>() != "reidentified" && !allowed.Contains(change["kind"]?.GetValue<string>() ?? "")).Select(change => (JsonNode?)change.DeepClone()).ToArray());
+        var result = new JsonObject { { "comparison", "reopened sheets vs pre-apply pre-compile readback (ObjectRecords fingerprints)" }, { "allowed_kinds", new JsonArray(allowed.Select(kind => (JsonNode?)kind).ToArray()) }, { "compared_object_count", before.Values.Sum(sheet => sheet.Objects.Count) }, { "changes", changes }, { "unintended", unintended } };
+        if (unintended.Count > 0)
+            throw new ApiException(422, "ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE", "Reopened schematic differs from the pre-apply readback beyond the declared transaction.", result);
+        return result;
+    }
+}

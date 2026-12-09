@@ -165,6 +165,7 @@ internal static class PcbMirrorActions
         var impedanceProfiles = ImpedanceProfiles(board);
         var polygons = new List<JsonObject>();
         var keepouts = new List<JsonObject>();
+        var dimensions = new List<JsonObject>();
         var endpoints = new Dictionary<string, List<JsonObject>>(StringComparer.OrdinalIgnoreCase);
         var routes = new Dictionary<string, List<JsonObject>>(StringComparer.OrdinalIgnoreCase);
         var observedOnly = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -256,7 +257,10 @@ internal static class PcbMirrorActions
                         observedOnly["region"] = observedOnly.GetValueOrDefault("region") + 1;
                         break;
                     case "eDimensionObject":
-                        observedOnly["dimension"] = observedOnly.GetValueOrDefault("dimension") + 1;
+                        var dimension = PcbDimensionState.Snapshot(board, primitive);
+                        if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } dimensionOwner)
+                            dimension["component_key"] = ComponentKey(dimensionOwner);
+                        dimensions.Add(dimension);
                         break;
                     case "eDifferentialPairObject":
                         differentialPairs.Add(DifferentialPair((PCB.IPCB_DifferentialPair)primitive));
@@ -338,6 +342,7 @@ internal static class PcbMirrorActions
             ["rules"] = new JsonArray(rules.OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase).Select(item => (JsonNode?)item).ToArray()),
             ["rooms"] = new JsonArray(rooms.OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase).Select(item => (JsonNode?)item).ToArray()),
             ["polygons"] = new JsonArray(polygons.OrderBy(item => item["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
+            ["dimensions"] = new JsonArray(dimensions.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["keepouts"] = new JsonArray(keepouts.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["routes"] = routeRows,
             ["reviewed_observe_only"] = reviewed,

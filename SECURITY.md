@@ -376,8 +376,8 @@ Every release asset has a GitHub artifact attestation, made by the repository's 
 (`.github/workflows/release.yml`). Check a download with the GitHub CLI:
 
 ```sh
-gh attestation verify etch_for_altium-1.8.5-py3-none-any.whl --repo xuio/etch-for-altium
-gh attestation verify etch-plugin-1.8.5.zip --repo xuio/etch-for-altium
+gh attestation verify etch_for_altium-1.8.6-py3-none-any.whl --repo xuio/etch-for-altium
+gh attestation verify etch-plugin-1.8.6.zip --repo xuio/etch-for-altium
 ```
 
 What that proves: the wheel was built by the release workflow from the tagged commit of this repository.

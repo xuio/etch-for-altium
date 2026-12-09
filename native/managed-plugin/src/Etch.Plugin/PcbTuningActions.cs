@@ -132,9 +132,9 @@ internal static class PcbTuningActions
 
     internal sealed record DrcSummary(int Total, Dictionary<string, int> Rules);
 
-    internal static DrcSummary DrcCounts(IClient client, string path, string tag, string prefix = "tuning")
+    internal static DrcSummary DrcCounts(IClient client, string path, string tag, string kind = "tuning")
     {
-        var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-" + prefix + "-drc-" + tag + ".html");
+        var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-" + kind + "-drc-" + tag + ".html");
         var result = JsonSerializer.SerializeToElement(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, report_path = report, collision_check = false }, JsonOptions.Default)), JsonOptions.Default);
         var rules = new Dictionary<string, int>(StringComparer.Ordinal);
         var total = 0;

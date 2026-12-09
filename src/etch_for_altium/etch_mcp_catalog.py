@@ -22,7 +22,7 @@ import os
 import re
 import uuid
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import Any, Callable
 
 from . import etch_actions, etch_platform
 from . import etch_mcp_capabilities as caps
@@ -490,7 +490,7 @@ def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict
     if mode == "read-only":
         params = _read_only_outputs(kind, name, decl, by_role, params)
     if kind != "action":
-        _confine(name, roles, params)
+        _confine_declared(kind, name, roles, params)
         _reached(call, decl, keys, params, mode, read_only_route, depth)
     for embedded in _embedded_actions(list(params.values())):
         _nested_refusal(embedded, mode, name)
@@ -1373,6 +1373,30 @@ def _confine(name: str, roles: dict[str, Any], params: dict[str, Any], path_list
         elif isinstance(spec, dict) and spec.get("pointers"):
             inner += _embedded_values(name, key, spec, params)
     _refuse_bad(inner, roots)
+
+
+#: Verbs whose path params may reach one etch-owned folder only, instead of the MCP roots (read-only verbs).
+def _results_root() -> str:
+    from .etch_result_pages import results_root
+    return str(results_root())
+
+
+OWN_ROOTS: dict[str, Callable[[], str]] = {"result": _results_root}
+
+
+def _confine_declared(kind: str, name: str, roles: dict[str, Any], params: dict[str, Any]) -> None:
+    """:func:`_confine` against the MCP roots, or for a verb in :data:`OWN_ROOTS` against its own folder alone
+    (PATH_NOT_ALLOWED outside it; protected folders still win)."""
+    own = OWN_ROOTS.get(name) if kind == "verb" else None
+    if own is None:
+        _confine(name, roles, params)
+        return
+    root = own()
+    try:
+        _confine(name, roles, params, [root])
+    except PolicyRefusal as exc:
+        raise PolicyRefusal(f"{name} reads only files etch wrote under {root}: {exc.text.split('. MCP reads')[0]}",
+                            "PATH_NOT_ALLOWED") from None
 
 
 def confine_paths(params: Any, roots: list[str] | None = None, *, verb: str | None = None,
