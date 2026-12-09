@@ -3,6 +3,19 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `outjob.outputs.plan`/`apply` family `mcad`: Parasolid, VRML, IDF and board DXF/DWG outputs in a `Folder Structure`
+  container; `pcb.export` runs Parasolid, VRML and IDF through such an OutJob.
+- `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog (not yet live-proven).
+
+### Changed
+
+- `outjob.run` refuses a container holding a 3D PDF (`PDF3D`) output with `OUTJOB_OUTPUT_NOT_RUNNABLE`: run live it
+  raised a blocking Altium error box. The board DXF refusal now names the `mcad`/`dxf` output that creates the route.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added

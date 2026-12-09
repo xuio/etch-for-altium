@@ -340,3 +340,25 @@ def test_a_blocked_print_counts_whatever_its_global_enable_flag_says():
     text = _outjob([("Plane", "Power-Plane Prints", 0, (0, 7, 0))])
     assert _check(blocked=[{"text": text, "medium": "PDF"}])["blocked"] == [
         [{"index": 1, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set"}]]
+
+
+def test_mcad_exchange_outputs_are_folder_files_with_their_readback_names():
+    members = _members()
+    mcad = {t: m for (f, t), m in members.items() if f == "mcad"}
+    assert set(mcad) == {"parasolid", "vrml", "idf", "dxf"}
+    assert {m["medium"] for m in mcad.values()} == {"Folder Structure"}
+    # 26.12 reads a new Parasolid/VRML output back as ExportSTEP and a DXF output as "AutoCAD PCB".
+    rows = _check(cases=[
+        {"family": "mcad", "type": "parasolid", "natives": ["ExportPARASOLID", "ExportSTEP", "ExportIDF"]},
+        {"family": "mcad", "type": "vrml", "natives": ["ExportVRML", "ExportSTEP"]},
+        {"family": "mcad", "type": "dxf", "natives": ["AutoCAD dwg/dxf PCB", "AutoCAD PCB", "ExportSTEP"]},
+    ])["cases"]
+    assert [r["same_generator"] for r in rows] == [[True, True, False], [True, True], [True, True, False]]
+
+
+def test_pdf3d_is_not_offered_and_a_run_holding_it_is_refused():
+    # Run live in a PDF container, PDF3D raised a blocking Altium "Error" box.
+    assert ("print", "pdf3d") not in _members()
+    text = _outjob([("PDF3D", "PDF3D", 1, (0, 1, 0)), ("ExportIDF", "Export IDF", 1, (0, 0, 1))])
+    assert _check(blocked=[{"text": text, "medium": "PDF"}, {"text": text, "medium": "Folder Structure"}])["blocked"] == [
+        [{"index": 1, "name": "PDF3D", "native_type": "PDF3D", "type": "pdf3d"}], []]

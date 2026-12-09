@@ -35,7 +35,7 @@ internal static class PcbExchangeActions
         ["kicad"] = "KiCad", ["eagle"] = "EAGLE", ["orcad"] = "Orcad", ["pads"] = "PADS", ["allegro"] = "AllegroPCB",
         ["pcad"] = "PCAD", ["p-cad"] = "PCAD", ["cadstar"] = "CADSTAR", ["expedition"] = "Expedition", ["dxdesigner"] = "DxDesigner"
     };
-    private static readonly string[] OutJobFormats = ["gerber", "gerber-x2", "nc-drill", "odb++", "ipc-2581", "pick-place", "test-point", "bom"];
+    private static readonly string[] OutJobFormats = ["gerber", "gerber-x2", "nc-drill", "odb++", "ipc-2581", "pick-place", "test-point", "bom", "parasolid", "vrml", "idf"];
 
     internal static object Discover(IClient client, JsonElement parameters)
     {
@@ -245,7 +245,7 @@ internal static class PcbExchangeActions
             throw new ApiException(409, "DXF_EXPORT_NEEDS_OUTJOB", "This Altium registers no direct DXF export command; board DXF/DWG is exported by a project OutJob's 'Export AutoCAD dwg/dxf PCB' output. The board was not opened.", new
             {
                 aliases,
-                route = "add an 'Export AutoCAD dwg/dxf PCB' output to a project OutJob in Altium's OutJob editor (outjob.outputs.apply cannot create this outputer yet), then pcb.export format=dxf with project_path, outjob_path, output_directory and output_medium"
+                route = "outjob.outputs.apply outputs [{kind: \"mcad\", type: \"dxf\"}] adds the 'Export AutoCAD dwg/dxf PCB' output to a project OutJob; then pcb.export format=dxf with project_path, outjob_path, output_directory and output_medium"
             });
         }
         catch (ApiException error) when (format == "step" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")

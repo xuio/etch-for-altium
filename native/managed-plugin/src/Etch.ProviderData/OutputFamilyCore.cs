@@ -91,8 +91,8 @@ public static class OutputFamilyCore
         new("print", "mask-set", "Fabrication", "Mask", "Solder/Paste Mask Prints", "pcb", Pdf, Pdf, Aliases: ["PCB Print"]),
         new("print", "pcb-3d-print", "Documentation", "PCB 3D Print", "PCB 3D Print", "pcb", Pdf, Pdf),
         new("print", "harness-wiring-diagram", "Documentation", "Harness Wiring Diagram Print", "Harness Wiring Diagram Prints", ".WirDoc", Pdf, Pdf),
-        // PDF3D (EXPORT3D extension, OUT_Job3D): a Documentation outputer that only makes meta pages, so it publishes into a PDF container.
-        new("print", "pdf3d", "Documentation", "PDF3D", "PDF3D", "pcb", Pdf, Pdf),
+        // PDF3D (EXPORT3D extension, OUT_Job3D) is not offered: run in a PDF container on 26.12 it raised a blocking
+        // Altium "Error" box (see NotRunnable).
         // MCAD exchange outputers (ExportSTEP.OUT, ExportIDF.OUT and SaveDXF.out on 26.12). A new outputer runs with
         // Altium's own defaults. Altium reads Parasolid and VRML
         // back as their parent generator ExportSTEP and the DXF/DWG output as AutoCAD PCB (26.12 readback).
@@ -177,6 +177,7 @@ public static class OutputFamilyCore
     {
         ["Plane"] = "power-plane-set",
         ["Harness Layout Drawing Print"] = "harness-layout-drawing",
+        ["PDF3D"] = "pdf3d",
     };
 
     /// <summary>One <see cref="NotRunnable"/> output found in a container: its OutJob index, name and native type.</summary>
