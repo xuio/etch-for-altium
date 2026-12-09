@@ -14,6 +14,9 @@ which always share one version number.
   catalogue and the parameter hints, same rules as the typed stubs). An unknown function names the three closest
   actions; a bad-argument error adds the expected signature. The `etch_code` description points to these helpers
   and lists the action families.
+- Maintainer list: the `system` hand proof now records its live job (`proof_job` =
+  `1f42b6fa4c164534a4007914663bb7a8`, a sealed-approval no-op script apply on the 1.8.9 build), so
+  `make_altium_compat_list.py --proven system` succeeds and writes `hand_proven.system.proof_job`.
 
 ### Changed
 
