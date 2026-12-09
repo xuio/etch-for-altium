@@ -196,6 +196,7 @@
     "pcb.planes.apply",
     "pcb.planes.inspect",
     "pcb.primitives.apply",
+    "pcb.primitives.inspect",
     "pcb.query",
     "pcb.reannotate.apply",
     "pcb.reannotate.plan",
