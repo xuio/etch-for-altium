@@ -23,6 +23,17 @@ which always share one version number.
   callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
+### Fixed
+
+- Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
+  fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
+  no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native
+  auto-size size (1,000,000 internal = 100 mil) instead of 100 (a flat sliver). `auto_size: true` with a
+  `width_internal` above 1,000,000 (the readback floor seed) is refused at plan time with
+  `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`. Plan, apply and readback use one rule (`SchematicDirectivePlan.PortGeometry`).
+- Logical connectivity (`logical.connectivity.apply`): ports now resolve their size through the same rule, so a
+  port with `width_internal` above 1,000,000 and no `auto_size` is placed as a fixed-width port instead of being
+  refused with `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`; a port without a width keeps `auto_size: true`.
 
 ## 1.8.10 - 2026-12-09
 

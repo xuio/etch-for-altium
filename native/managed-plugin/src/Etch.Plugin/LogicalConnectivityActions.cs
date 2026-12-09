@@ -285,9 +285,12 @@ internal static class LogicalConnectivityActions
         if (kind == "port")
         {
             var at = ToInternal(item.GetProperty("at_nm"));
-            var portWidth = item.TryGetProperty("width_internal", out var widthValue) && widthValue.ValueKind == JsonValueKind.Number ? widthValue.GetInt32() : 1000000;
-            var portHeight = item.TryGetProperty("height_internal", out var heightValue) && heightValue.ValueKind == JsonValueKind.Number ? heightValue.GetInt32() : 1000000;
-            var autoSize = !item.TryGetProperty("auto_size", out var autoValue) || autoValue.ValueKind != JsonValueKind.False;
+            // One port size rule (SchematicDirectivePlan.PortGeometry): a width without auto_size is a
+            // fixed width, no width keeps auto_size; auto_size is always sent explicitly.
+            var (autoSize, portWidth, portHeight) = SchematicDirectivePlan.PortGeometry(
+                item.TryGetProperty("auto_size", out var autoValue) && autoValue.ValueKind is JsonValueKind.True or JsonValueKind.False ? autoValue.GetBoolean() : null,
+                item.TryGetProperty("width_internal", out var widthValue) && widthValue.ValueKind == JsonValueKind.Number ? widthValue.GetInt32() : null,
+                item.TryGetProperty("height_internal", out var heightValue) && heightValue.ValueKind == JsonValueKind.Number ? heightValue.GetInt32() : null);
             return new
             {
                 name = Required(item, "name"),
