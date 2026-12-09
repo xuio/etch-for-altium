@@ -1731,7 +1731,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
     pull.add_argument("--scope", choices=("pcb.copper", "schematic"),
-                      help="pcb.copper: PcbDoc scoped copper pull (preview); returns copper resources; schematic: SchDoc/PrjPcb observe bundle only")
+                      help="PcbDoc: scoped copper pull (preview), returns copper resources; schematic: SchDoc/PrjPcb observe bundle only")
     pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "
                       "Local library, or host PcbDoc dimensions/keepouts/text/fill/region/board-setup layers/rules/classes/xsignals: "
                       "a resource address, name or glob (repeatable); the reply lists just those resources")

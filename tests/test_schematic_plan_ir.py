@@ -333,3 +333,34 @@ def test_routed_apply_adopt_rewrites_the_record_without_writing():
     assert calls == [] and reply["status"] == "adopted"
     again = ir.plan(ir.desired_from_operations(SHEET, [LABEL], reply["applied"]), edited, reply["applied"])
     assert again["blockers"] == [] and again["summary"]["change_count"] == 0
+
+
+def test_cli_pull_scope_schematic_with_select_or_only_keeps_the_sparse_pull_error_order(tmp_path, monkeypatch, capsys):
+    """--scope schematic + --select/--only: the sparse-pull checks run first (SELECT_UNSUPPORTED / ARGUMENT_INVALID as
+    without --scope), then the schematic scope check; one error code per case and no bridge call."""
+    import json
+    from etch_for_altium import etch_cli
+
+    class _NoBridge:
+        calls: list = []
+
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: _NoBridge())
+    sheet = tmp_path / "A.SchDoc"; sheet.write_bytes(b"x")
+    lib = tmp_path / "L.PcbLib"; lib.write_bytes(b"x")
+    pcb = tmp_path / "B.PcbDoc"; pcb.write_bytes(b"x")
+    cases = [
+        (["pull", str(sheet), "--scope", "schematic", "--select", "U1"], "SELECT_UNSUPPORTED"),
+        (["pull", str(sheet), "--scope", "schematic", "--only", "p.json"], "ARGUMENT_INVALID"),
+        (["pull", "C:\\W\\B.SchDoc", "--bundle", "C:\\W\\o.json", "--scope", "schematic", "--select", "x"], "SELECT_UNSUPPORTED"),
+        (["pull", "C:\\W\\B.SchDoc", "--bundle", "C:\\W\\o.json", "--scope", "schematic", "--only", "p.json"], "SELECT_UNSUPPORTED"),
+        (["pull", "C:\\W\\B.PcbDoc", "--bundle", "C:\\W\\o.json", "--scope", "schematic", "--select", "x"], "ARGUMENT_INVALID"),
+        (["pull", str(lib), "--scope", "schematic", "--select", "x"], "ARGUMENT_INVALID"),
+        # both checks would refuse these: the sparse-pull code wins (main's order)
+        (["pull", str(pcb), "--scope", "schematic", "--select", "x"], "SELECT_UNSUPPORTED"),
+        (["pull", "C:\\W\\L.PcbLib", "--bundle", "C:\\W\\o.json", "--scope", "schematic", "--select", "x"], "SELECT_UNSUPPORTED"),
+    ]
+    for argv, code in cases:
+        rc = etch_cli._main(argv)
+        err = capsys.readouterr().err
+        assert rc and json.loads(err)["error"]["code"] == code, (argv, err[:200])
+    assert _NoBridge.calls == []
