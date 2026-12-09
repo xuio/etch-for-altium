@@ -1252,6 +1252,19 @@ widen what a request may do.
   `pcb.primitives.inspect` with `kinds: ["dimension"]` lists board dimensions compactly (kind, layer, references,
   measured `value` in the dimension unit and `value_nm` for lengths, angles in degrees, `text`, `unit`, `unit_style`,
   `locked`, `owned`); `full=true` returns the same snapshot `design.pcb.pull` reads.
+  The `texts`, `fills` and `regions` collections (resource types `text`, `fill`, `region`) cover free board
+  primitives: not inside a component, polygon or dimension, and not a keepout (keepouts stay in `keepouts`).
+  The spec is `layer_name`, `locked` and `geometry` (text: `at_nm`, `text`, `text_height_nm`, `stroke_width_nm`,
+  `rotation_udeg`; fill: `at_nm`, `width_nm`, `height_nm`, `rotation_udeg`; region: `contours` with one outer
+  contour and optional `hole` contours). The net name is read back in `altium.properties` only and is never a plan
+  change. Identity follows the keepout rule with its own reserved `UnionIndex` namespaces (addresses
+  `pcb/<type>/u-<UnionIndex>` for etch-written ones, else the native UniqueID, else minted `t-`/`f-`/`r-`;
+  identical rows report `FREE_PRIMITIVE_DUPLICATE_DISAMBIGUATED`). A pulled primitive stays observed until adopted;
+  only managed ones are written and only planned deletes of managed ones are removed (an observed primitive
+  missing from desired is never deleted). Apply updates an existing primitive in place, so its UniqueID, font,
+  mirror, justification and net are kept; a new address is created. A primitive in a union etch does not own (a
+  user union or another etch feature) is refused with `FREE_PRIMITIVE_UNION_FOREIGN` before any change. Text
+  is low approval tier; fills and regions are copper-capable and planned with electrical risk.
   Mechanical bodies and
   back-drill definitions remain reviewable observe-only resources. The common
   `etch release plan`

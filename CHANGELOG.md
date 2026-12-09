@@ -3,6 +3,16 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `design.pcb.pull` / `etch release plan` / `etch release apply`: free board text, fills and regions are now
+  resources (`texts`, `fills`, `regions`; types `text`, `fill`, `region`) next to keepouts and dimensions.
+  Pulled ones stay observed until adopted; managed ones are updated in place (UniqueID, font, mirror,
+  justification and net kept), created, or deleted when planned; an observed one missing from desired is never
+  deleted. The net is readback only. Text is low risk, fills and regions electrical risk. The PCB mirror codec
+  moves to 2.7.0. New error `FREE_PRIMITIVE_UNION_FOREIGN`: the primitive sits in a union etch does not own.
+
 ## 1.8.9 - 2026-12-09
 
 ### Added
