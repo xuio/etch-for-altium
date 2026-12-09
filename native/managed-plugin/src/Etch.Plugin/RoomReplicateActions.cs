@@ -80,6 +80,7 @@ internal static partial class RoomActions
                     operations.Add(Op("component-placement", $"replicate/{targetName}/component/{now.designator}", targetName, new()
                     {
                         ["designator"] = now.designator,
+                        ["source_hierarchical_path"] = to.GetState_SourceHierarchicalPath() ?? "",
                         ["at_nm"] = at,
                         ["rotation_udeg"] = rotation,
                         ["side"] = detail.bottom_side ? "bottom" : "top",
