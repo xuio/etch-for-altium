@@ -50,7 +50,7 @@ which always share one version number.
   private overlay) are hidden by default and counted in `hidden`.
 - `outjob.outputs.plan`/`apply` family `mcad`: Parasolid, VRML, IDF and board DXF/DWG outputs in a `Folder Structure`
   container; `pcb.export` runs Parasolid, VRML and IDF through such an OutJob.
-- `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog (3D PDF not yet live-proven).
+- `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog.
 - `pcb.via_types.inspect/plan/apply`: read via types (drill pairs) with their via counts, create types
   (regular, microvia, backdrill), create one type per used via span without one (`from_used`), and assign
   vias by net or `at_mm` to a span. Apply is hash-bound, saves, reopens and re-plans to empty.
@@ -87,6 +87,9 @@ which always share one version number.
   (diff schema version 2.1.0).
 - `multiboard.assembly.export` leases the MbaDoc before it opens it: the export wrote its file but the job failed with
   `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` because `.MbaDoc` paths were not counted as the call's own documents.
+- `multiboard.assembly.export` refuses `format: pdf3d` with `MBA_EXPORT_FORMAT_DIALOG_BOUND` before any process call:
+  Altium writes a 3D PDF of an assembly only through its 'Export File' save dialog, which the call used to open and
+  leave waiting. Use STEP or Parasolid.
 - `project.options.plan` failed with "The node must be of type 'JsonValue'" whenever a family with a table or
   nested object changed (for example the ERC severity table): changed families are now hashed as a neutral node,
   key-order independent.

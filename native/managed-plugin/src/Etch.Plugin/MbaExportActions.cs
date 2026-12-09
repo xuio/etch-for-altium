@@ -9,10 +9,11 @@ using MBA2 = RT_MBA2.SDK;
 
 namespace Etch.Plugin;
 
-/// <summary><c>multiboard.assembly.export</c>: a STEP, Parasolid or 3D PDF file of a MbaDoc, written without a dialog.
-/// STEP goes through the object API (<c>IMBA2_SDK_Document.Export3DStep</c>); Parasolid and 3D PDF go through Altium's
-/// own menu process <c>MultiBoardAssembly:ExportPart</c> with the target file name. The MbaDoc is read only: its hash
-/// must not change and its modified flag is restored.</summary>
+/// <summary><c>multiboard.assembly.export</c>: a STEP or Parasolid file of a MbaDoc, written without a dialog.
+/// STEP goes through the object API (<c>IMBA2_SDK_Document.Export3DStep</c>); Parasolid goes through Altium's own menu
+/// process <c>MultiBoardAssembly:ExportPart</c> with the target file name. 3D PDF is refused before any process call:
+/// Altium writes it only through its 'Export File' save dialog. The MbaDoc is read only: its hash must not change and
+/// its modified flag is restored.</summary>
 internal static class MbaExportActions
 {
     internal const string Action = "multiboard.assembly.export";
@@ -20,8 +21,7 @@ internal static class MbaExportActions
     private static readonly Dictionary<string, (string Process, string[] Extensions)> Formats = new(StringComparer.OrdinalIgnoreCase)
     {
         ["step"] = ("ExportToSTEP", [".step", ".stp"]),
-        ["parasolid"] = ("ExportToXT", [".x_t"]),
-        ["pdf3d"] = ("ExportToPDF3D", [".pdf"])
+        ["parasolid"] = ("ExportToXT", [".x_t"])
     };
 
     internal static object Export(IClient client, JsonElement parameters)
@@ -30,6 +30,12 @@ internal static class MbaExportActions
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
         var format = Required(parameters, "format").ToLowerInvariant();
+        // Live 26.12: Action=ExportToPDF3D ignores FileName and opens Altium's 'Export File' save dialog (it delegates to
+        // Export3D:Export3D_PDF, the process behind the board 3D PDF error box), so refuse before any file or process work.
+        if (format == "pdf3d")
+            throw new ApiException(422, "MBA_EXPORT_FORMAT_DIALOG_BOUND",
+                "Altium writes a 3D PDF of a multi-board assembly only through its 'Export File' save dialog; use format step or parasolid.",
+                new { format, supported = Formats.Keys.ToArray() });
         if (!Formats.TryGetValue(format, out var spec))
             throw new ApiException(400, "MBA_EXPORT_FORMAT_UNSUPPORTED", format, new { supported = Formats.Keys.ToArray() });
         var output = config.RequireAllowedPath(Required(parameters, "output_path"));

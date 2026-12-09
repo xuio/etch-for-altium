@@ -41,3 +41,21 @@ def test_mba_export_leases_the_assembly_before_opening_it():
     body = _text("MbaExportActions.cs")
     body = body[body.index("internal static object Export("):]
     assert body.index("AutomationModule.LeaseDocumentPaths([path])") < body.index("MbaMirrorActions.Open(")
+
+
+def test_mba_export_refuses_pdf3d_before_any_file_or_process_work():
+    # Live 2026-12-09: ExportToPDF3D ignored FileName and opened Altium's 'Export File' save dialog.
+    text = _text("MbaExportActions.cs")
+    body = text[text.index("internal static object Export("):]
+    refused = body.index('"MBA_EXPORT_FORMAT_DIALOG_BOUND"')
+    assert body.index('if (format == "pdf3d")') < refused
+    for later in ("Formats.TryGetValue(", "File.Delete(", "Directory.CreateDirectory(", "LeaseDocumentPaths(",
+                  "MbaMirrorActions.Open(", "NativeProcessPolicy.Dispatch(", "Export3DStep("):
+        assert refused < body.index(later), later
+    assert "(\"ExportToPDF3D\"" not in text and '["pdf3d"]' not in text
+
+
+def test_mba_export_dialog_bound_code_has_a_registry_entry():
+    from etch_for_altium import etch_errors
+    retryable, kind, reason = etch_errors.CODES["MBA_EXPORT_FORMAT_DIALOG_BOUND"]
+    assert not retryable and kind is None and "step" in reason and "parasolid" in reason

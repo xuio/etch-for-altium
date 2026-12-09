@@ -50,6 +50,7 @@ CODES: dict[str, Entry] = {
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
     "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
     "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION": (False, None, _STATE),
+    "MBA_EXPORT_FORMAT_DIALOG_BOUND": (False, None, "Altium writes this format only through its save dialog; use format step or parasolid"),
     "ETCH_PAUSED": (True, "wait", ""),
     "HOST_SLOT_OCCUPIED": (True, "wait", ""),
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),

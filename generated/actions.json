@@ -1895,7 +1895,7 @@
     },
     {
       "action": "multiboard.assembly.export",
-      "description": "Write a STEP, Parasolid or 3D PDF file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid and 3D PDF through MultiBoardAssembly:ExportPart with the file name; the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
+      "description": "Write a STEP or Parasolid file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid through MultiBoardAssembly:ExportPart with the file name; format pdf3d is refused with MBA_EXPORT_FORMAT_DIALOG_BOUND (Altium writes 3D PDF only through its save dialog); the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
