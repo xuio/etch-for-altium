@@ -424,8 +424,8 @@ def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
     data = (root / "config" / compat.LIST_ASSET).read_bytes()
     signature = (root / "config" / (compat.LIST_ASSET + ".sig")).read_bytes()
     doc = compat.verify_list(data, compat._signature_bytes(signature), etch_update.load_public_key(key_text))
-    assert doc["serial"] == 11
-    assert hashlib.sha256(data).hexdigest() == "e08cf936057a5bc03be34989576fec5a55db942c7841567e9311b73d57b2eb93"
+    assert doc["serial"] == 12
+    assert hashlib.sha256(data).hexdigest() == "bfe4347accbee46e3abbb66885b583767c4d6c9429c4307256498562f55b573b"
 
 
 # --------------------------------------------------------------------------- client and plugin agree (one answer)
