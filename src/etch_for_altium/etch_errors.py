@@ -22,7 +22,7 @@ NEXT: dict[str, tuple[str, str]] = {
     "status": ("etch_status", "etch status"),
     "doctor": ("etch_doctor", "etch doctor"),
     "job": ("etch_job job_id={job}", "etch job {job} --wait"),
-    "wait": ("etch_wait_idle", "etch host wait_idle"),
+    "wait": ("etch_wait_idle", "etch host wait-idle"),
     "search": ("etch_search query={name}", "etch search {name}"),
 }
 
@@ -54,6 +54,8 @@ CODES: dict[str, Entry] = {
                                    "hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet"),
     "MBA_EXPORT_FORMAT_DIALOG_BOUND": (False, None, "Altium writes this format only through its save dialog; use format step or parasolid"),
     "ETCH_PAUSED": (True, "wait", ""),
+    "REPLAY_CACHE_FULL": (True, None, "too many signed requests inside the host's replay window (default 60 s); "
+                          "retry after the window ends, wait-idle does not clear it"),
     "HOST_SLOT_OCCUPIED": (True, "wait", ""),
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
     "FENCE_SITES_SKIPPED": (False, None, "strict: some fence sites fail the clearance or outline check; read details.changes, "
