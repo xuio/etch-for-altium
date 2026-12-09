@@ -29,16 +29,18 @@ def design_show(
 # design.workspace.apply  effect=write-design
 def design_workspace_apply(
     *,
-    desired_bundle_path: str,
-    expected_plan_hash: str,
-    journal_path: str,
-    observed_bundle_path: str,
-    path: str,
-    plan_path: str,
-    receipt_path: str,
     approval_path: str = ...,
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
+    desired_bundle_path: str = ...,
+    expected_plan_hash: str = ...,
+    journal_path: str = ...,
+    observed_bundle_path: str = ...,
+    path: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
+    receipt_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Apply an approved candidate DsnWrk plan; native live-workspace import/export with byte-exact operator-state..."""
 
@@ -49,10 +51,11 @@ def design_workspace_plan(
     desired_bundle_path: str,
     observed_bundle_path: str,
     path: str,
-    plan_path: str,
     artifact_path: str = ...,
+    plan_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards."""
+    """Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards"""
 
 
 # design.workspace.pull  effect=read

@@ -124,7 +124,10 @@ def test_worker_records_opened_modified_at_the_open_site_only() -> None:
     assert "DocumentLifecycleCore.HandoffCandidate(owned, openedModified, state.Modified, IsFileBackedPath(state.Path))" in lifecycle
     assert "DocumentLifecycleCore.ToOpenedModifiedRule(openedModified, state.Modified)" in lifecycle
     actions = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
-    assert "result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));" in actions
+    # Track wraps the whole plan-handle run; every (resolved) inner call is re-checked, then dispatched inside it.
+    tracked = actions[actions.index("result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>"):]
+    tracked = tracked[:tracked.index("}));") + 4]
+    assert tracked.index("OutputFolders.RefuseDesignOutputs(inner, innerParameters);") < tracked.index("return Dispatch(client, inner, innerParameters);")
     observe = body((PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8"), "private static Observation ObserveSheet(IClient client, string path)")
     assert 'OpenedModifiedDocuments.Open(client, "SCH", path)' in observe
     capture = body((PLUGIN / "RenderActions.cs").read_text(encoding="utf-8"), "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")

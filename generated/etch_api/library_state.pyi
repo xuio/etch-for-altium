@@ -139,11 +139,13 @@ def library_state_apply(
     desired_bundle_path: str = ...,
     layer_profile: Any = ...,
     path: str = ...,
+    plan_id: str = ...,
     plan_path: str = ...,
     prior_state_path: str = ...,
     receipt_path: str = ...,
     require_layer_profile: bool = False,
     state_path: str = ...,
+    strict: bool = False,
     summary_path: str = ...,
 ) -> dict[str, Any]:
     """Apply a reviewed lifecycle-aware plan through the kind-specific backup-first transaction, preserve ignored state..."""
@@ -175,6 +177,7 @@ def library_state_plan(
     prior_state_path: str = ...,
     require_layer_profile: bool = False,
     response_mode: str = "full",
+    strict: bool = False,
     summary_path: str = ...,
 ) -> dict[str, Any]:
     """Refresh native library state; create an immutable whole-library semantic plan with prevent_destroy, ignore_changes..."""

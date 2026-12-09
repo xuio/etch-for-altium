@@ -324,8 +324,10 @@ def test_plan_flag_keeps_the_audited_apply_chain(host, env, capsys):
     params = host.calls[0][1]
     assert params["plan_path"] == WORK + "\\p.json" and params["approval_path"] == WORK + "\\a.json"
     assert params["attribution_ledger_path"] == WORK + "\\l.json" and "approvals" not in params
-    with pytest.raises(SystemExit):
-        run(host, env, "release", "apply", WORK + "\\lib.PcbLib", WORK + "\\d.json", "--plan", WORK + "\\p.json")
+    capsys.readouterr()
+    # Without --plan-id the audited chain still needs the approval and the ledger: refused before any host call.
+    assert run(host, env, "release", "apply", WORK + "\\lib.PcbLib", WORK + "\\d.json", "--plan", WORK + "\\p.json") != 0
+    assert "ARGUMENT_INVALID" in capsys.readouterr().err and actions(host) == ["library.state.apply"]
     with pytest.raises(SystemExit):     # the daily apply has no release mode any more
         run(host, env, "apply", WORK + "\\lib.PcbLib", WORK + "\\d.json", "--plan", WORK + "\\p.json")
 

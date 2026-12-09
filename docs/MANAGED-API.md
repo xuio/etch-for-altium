@@ -3722,6 +3722,53 @@ carrying `testOnlyHostApprovals` is ignored with one
 markers (`test_only`, the `org.etch.test-only-*` schemas) is refused on the
 operator path with the same code.
 
+### Plan handles (`plan_id`)
+
+Every IR plan action (`design.pcb.plan`, `design.outjob.plan`,
+`design.draftsman.plan`, `design.workspace.plan`, `design.variant.plan`,
+`library.state.plan`, `design.state.plan`) returns a `plan_id`
+(`pl-<family>-<yyyymmddThhmmss>-<hex8>`, families `pcb`, `outjob`,
+`draftsman`, `workspace`, `variant`, `library`, `state`) and a compact
+`plan_summary` (operations per action and per type, blockers, plan hash,
+plan path) plus `next`. The full plan stays in its file. Without `plan_path`
+(and `approval_request_path` where the action has one) the plan files land in
+the handle folder `<instance work root>\_plans\<plan_id>\` beside `handle.json`,
+which records the plan parameters, the plan hash and the binding.
+
+- Apply by id: `design.*.apply` / `library.state.apply` with `plan_id` alone
+  resolves the path, the bundles, the plan file and the expected hash from the
+  handle. Explicit params still work (the old `plan_path` + hash shape stays);
+  a value that differs from the bound one refuses 400
+  `PLAN_ID_PARAM_CONFLICT`, a param the apply does not take 400
+  `PLAN_ID_PARAM_UNKNOWN`, a plan id of another family 400
+  `PLAN_ID_FAMILY_MISMATCH`, an unknown id 404 `PLAN_ID_NOT_FOUND`, a
+  malformed id 400 `PLAN_ID_INVALID`, a plan param named `plan_id` 400
+  `PLAN_ID_NOT_A_PLAN_PARAM`.
+- Review, approve, reject by id: `plan.review`, `plan.approve` and
+  `plan.reject` take `plan_id`; `review.json`, `approval.json` and
+  `rejection.json` default into the handle folder (400
+  `PLAN_ID_NO_PLAN_FILE` when the handle has no plan file).
+- Binding (scope hash): the board, OutJob, Draftsman, workspace and variant
+  families bind the plan to a hash over every object the plan reads or
+  writes. When the document changed outside that scope since the plan, apply
+  re-observes, re-plans with the same operations and applies the rebased plan:
+  the reply says `plan_binding: "rebased"` with `rebase.from_plan_hash`,
+  `to_plan_hash`, `scope_hash`. A change inside the scope refuses 409
+  `PLAN_SCOPE_STALE` with `expected_scope_hash`, `fresh_scope_hash`,
+  `fresh_observed_bundle_path` and the re-plan call as `next`.
+- `strict: true` (plan or apply) keeps the whole-document hash: any document
+  change since the plan refuses with the action's own stale code, no rebase.
+- A rebased plan has a new plan hash, so an approval sealed for the old hash
+  no longer matches and apply refuses: outside canary and candidate targets a
+  rebased plan needs a fresh review and approval.
+- `library.state` and `design.state` keep the whole-document binding (they
+  have no IR-v2 bundles yet); `plan_id` still resolves their params.
+
+CLI: `etch release plan ... [--strict]` prints the reply with `plan_id`;
+`etch release apply --plan-id ID [--strict]` (and `etch apply --plan-id ID`);
+`etch release review-plan --plan-id ID` runs `plan.review`. MCP: `etch_plan` `strict`, `etch_apply` `plan_id` +
+`strict`, `etch_review_plan` `plan_id`.
+
 ### Plan-input refusals (`PLAN_INPUT_INVALID`)
 
 Every apply action reads its saved plan (`plan_path`) through the same shared

@@ -97,6 +97,20 @@ which always share one version number.
   entry for each port without one (`direction` both / to_sheet / to_symbol). Nothing is deleted. Apply is bound
   to both file hashes, backs up and restores both sheets, re-plans as `unchanged` after close/reopen, and a
   repeat apply returns `unchanged`.
+- Plan handles: every IR plan (`design.pcb`, `design.outjob`,
+  `design.draftsman`, `design.workspace`, `design.variant`, `library.state`,
+  `design.state`) returns a `plan_id` and a compact `plan_summary`; plan,
+  review, approval and rejection files default into a server-side handle
+  folder. Apply, `plan.review`, `plan.approve` and `plan.reject` take
+  `plan_id` alone; the old `plan_path` + hash params keep working. Board,
+  OutJob, Draftsman, workspace and variant plans bind to a scope hash over the
+  objects they read or write: an edit outside that scope rebases the plan
+  (new plan hash, so a sealed approval needs a fresh review), an edit inside
+  refuses `PLAN_SCOPE_STALE` with the fresh hash and the re-plan call;
+  `strict: true` keeps the whole-document hash. CLI: `etch release plan
+  --strict`, `etch apply` / `etch release apply --plan-id`, `etch release
+  review-plan --plan-id`; MCP `etch_plan`, `etch_apply`,
+  `etch_review_plan` take the same params.
 
 ### Fixed
 

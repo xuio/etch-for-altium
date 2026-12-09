@@ -267,7 +267,9 @@ def test_every_native_action_and_json_writer_refuses_design_outputs_first():
         assert f'"{key}"' in keys.splitlines()[0], key
     managed = _read(PLUGIN / "ManagedActions.cs")
     execute = managed[managed.index("internal static object Execute("):]
-    assert execute.index("OutputFolders.RefuseDesignOutputs(action, parameters);") < execute.index("Dispatch(client, action, parameters)")
+    assert execute.index("OutputFolders.RefuseDesignOutputs(action, parameters);") < execute.index("PlanHandles.Run(action, parameters")
+    # Calls resolved from a plan handle are checked again before they reach the dispatcher.
+    assert execute.index("OutputFolders.RefuseDesignOutputs(inner, innerParameters);") < execute.index("Dispatch(client, inner, innerParameters)")
     # bulk.execute steps go through Execute, so they are checked too.
     assert "var result = Execute(client, action, itemParams);" in managed
     documents = _read(PROVIDER / "ProviderDocuments.cs")

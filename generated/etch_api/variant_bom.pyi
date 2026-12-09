@@ -115,17 +115,19 @@ def bom_validate(
 def design_variant_apply(
     *,
     approval_ledger_path: str,
-    approval_request_path: str,
-    desired_bundle_path: str,
-    expected_plan_hash: str,
-    journal_path: str,
-    observed_bundle_path: str,
-    plan_path: str,
-    project_path: str,
-    receipt_path: str,
     approval_path: str = ...,
+    approval_request_path: str = ...,
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
+    desired_bundle_path: str = ...,
+    expected_plan_hash: str = ...,
+    journal_path: str = ...,
+    observed_bundle_path: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
+    project_path: str = ...,
+    receipt_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Apply an approved project-variant plan through backup-first save/reopen/compile/pull convergence and byte-exact rollback"""
 
@@ -168,14 +170,15 @@ def design_variant_plan(
     *,
     desired_bundle_path: str,
     observed_bundle_path: str,
-    plan_path: str,
     project_path: str,
     approval_ledger_path: str = ...,
     approval_request_path: str = ...,
     approval_subject_path: str = ...,
     artifact_path: str = ...,
+    plan_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Build an Altium-free electrical-risk variant plan with exact content-bound approval tuples."""
+    """Build an Altium-free electrical-risk variant plan with exact content-bound approval tuples"""
 
 
 # design.variant.pull  effect=read

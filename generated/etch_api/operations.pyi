@@ -8,13 +8,14 @@ from typing import Any, Literal
 # plan.approve  effect=approve, restricted
 def plan_approve(
     *,
-    approval_path: str,
     assertion_path: str,
-    plan_path: str,
-    review_path: str,
     tier: str,
+    approval_path: str = ...,
     artifact_path: str = ...,
     directive_ref: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
+    review_path: str = ...,
 ) -> dict[str, Any]:
     """Emit a shared-.NET exact plan/policy/provider-bound approval decision from a plugin-pinned channel principal..."""
 
@@ -27,18 +28,25 @@ def plan_attribution_query(*, receipt_path: str, artifact_path: str = ...) -> di
 # plan.reject  effect=approve, restricted
 def plan_reject(
     *,
-    plan_path: str,
-    rejection_path: str,
-    review_path: str,
     artifact_path: str = ...,
     channel: str = ...,
     directive_ref: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
     principal: str = ...,
     reason: str = ...,
+    rejection_path: str = ...,
+    review_path: str = ...,
 ) -> dict[str, Any]:
     """Emit a hash-bound headless rejection sidecar against an exact plan/review pair with principal, channel and reason."""
 
 
 # plan.review  effect=read
-def plan_review(*, plan_path: str, review_path: str, artifact_path: str = ...) -> dict[str, Any]:
+def plan_review(
+    *,
+    artifact_path: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
+    review_path: str = ...,
+) -> dict[str, Any]:
     """Review any exact hash-bound managed plan without Altium UI or object-model access and emit a durable sidecar."""

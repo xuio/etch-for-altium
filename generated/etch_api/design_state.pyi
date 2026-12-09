@@ -8,12 +8,14 @@ from typing import Any, Literal
 # design.state.apply  effect=write-design
 def design_state_apply(
     *,
-    desired_state_path: str,
-    expected_plan_hash: str,
-    project_path: str,
     change_set: dict[str, Any] = ...,
+    desired_state_path: str = ...,
+    expected_plan_hash: str = ...,
+    plan_id: str = ...,
+    project_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Apply a reviewed dependency-ordered native change set and require final no-drift convergence."""
+    """Apply a reviewed dependency-ordered native change set and require final no-drift convergence"""
 
 
 # design.state.diff  effect=read
@@ -41,8 +43,9 @@ def design_state_plan(
     desired_state_path: str,
     project_path: str,
     change_set: dict[str, Any] = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
-    """Build a side-effect-free desired-state plan backed by explicit promoted native change operations."""
+    """Build a side-effect-free desired-state plan backed by explicit promoted native change operations"""
 
 
 # state.moves.capabilities  effect=read

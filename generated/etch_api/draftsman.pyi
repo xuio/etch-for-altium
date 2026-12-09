@@ -8,17 +8,19 @@ from typing import Any, Literal
 # design.draftsman.apply  effect=write-design
 def design_draftsman_apply(
     *,
-    desired_bundle_path: str,
-    expected_plan_hash: str,
-    journal_path: str,
-    observed_bundle_path: str,
-    path: str,
     pdf_path: str,
-    plan_path: str,
-    receipt_path: str,
     approval_path: str = ...,
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
+    desired_bundle_path: str = ...,
+    expected_plan_hash: str = ...,
+    journal_path: str = ...,
+    observed_bundle_path: str = ...,
+    path: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
+    receipt_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Apply a clean candidate Draftsman plan; typed drill-documentation setters, view preflight, durable journal, byte..."""
 
@@ -92,8 +94,9 @@ def design_draftsman_plan(
     desired_bundle_path: str,
     observed_bundle_path: str,
     path: str,
-    plan_path: str,
     artifact_path: str = ...,
+    plan_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Build an Altium-free Draftsman plan; exact native, desired, observed, policy and provider guards, including typed..."""
 

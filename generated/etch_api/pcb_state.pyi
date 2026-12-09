@@ -58,19 +58,21 @@ def design_pad_ownership_probe(*, component_designator: str, pcb_path: str, arti
 # design.pcb.apply  effect=write-design
 def design_pcb_apply(
     *,
-    approval_request_path: str,
-    desired_bundle_path: str,
-    expected_plan_hash: str,
-    journal_path: str,
-    migration_registry_fingerprint: str,
-    observed_bundle_path: str,
-    path: str,
-    plan_path: str,
-    receipt_path: str,
     approval_ledger_path: str = ...,
     approval_path: str = ...,
+    approval_request_path: str = ...,
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
+    desired_bundle_path: str = ...,
+    expected_plan_hash: str = ...,
+    journal_path: str = ...,
+    migration_registry_fingerprint: str = ...,
+    observed_bundle_path: str = ...,
+    path: str = ...,
+    plan_id: str = ...,
+    plan_path: str = ...,
+    receipt_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Apply an exact approved board-state plan: stackup, rules, classes, endpoint-identified From-To/xSignal intent..."""
 
@@ -89,14 +91,15 @@ def design_pcb_census(
 # design.pcb.plan  effect=read
 def design_pcb_plan(
     *,
-    approval_request_path: str,
     desired_bundle_path: str,
     migration_registry_fingerprint: str,
     observed_bundle_path: str,
     path: str,
-    plan_path: str,
     approval_ledger_path: str = ...,
+    approval_request_path: str = ...,
     artifact_path: str = ...,
+    plan_path: str = ...,
+    strict: bool = False,
 ) -> dict[str, Any]:
     """Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed..."""
 
