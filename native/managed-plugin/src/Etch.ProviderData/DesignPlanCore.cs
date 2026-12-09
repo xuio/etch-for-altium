@@ -59,7 +59,7 @@ public static class DesignPlanCore
             var changes = Changes(before, after);
             // observe -> managed with nothing else changed is an adopt (ADOPT-NOOP): a metadata-only op that stores
             // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
-            // A declared-ownership family (component) is never an adopt: its "managed" only authorizes this plan's writes.
+            // A declared-ownership family (component, polygon, polygon-manager) is never an adopt: its "managed" only authorizes this plan's writes.
             var adopt = changes.Count == 0 && before is not null && before["ownership"]?.GetValue<string>() != "managed"
                 && !DeclaredOwnership(after["resource_type"]?.GetValue<string>() ?? "");
             if (changes.Count == 0 && !adopt)
@@ -436,9 +436,10 @@ public static class DesignPlanCore
     private static string Optional(JsonObject value, string key) => value[key] is null ? "" : ApprovalInputs.Text(value[key]) ?? throw new InvalidDataException(key + " must be a string or null.");
     /// <summary>Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.</summary>
     private static bool Adoptable(string resourceType) => resourceType is "text" or "fill" or "region" or "keepout" or "dimension";
-    // The pull reads every component as observe (no native field stores the ownership key), so "managed" on one is a
-    // declaration for this plan; with nothing else changed it is converged (twin of design_plan.DECLARED_OWNERSHIP).
-    private static bool DeclaredOwnership(string resourceType) => resourceType is "component";
+    // The pull reads every component, polygon and the polygon manager as observe (no native field stores the ownership
+    // key), so "managed" on one is a declaration for this plan; with nothing else changed it is converged (twin of
+    // design_plan.DECLARED_OWNERSHIP).
+    private static bool DeclaredOwnership(string resourceType) => resourceType is "component" or "polygon" or "polygon-manager";
     private static string Risk(string resourceType) => resourceType switch
     {
         "layer-stack" or "via-profile" or "impedance-profile" => "top",

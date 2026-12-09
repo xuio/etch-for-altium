@@ -36,12 +36,14 @@ def _row(family: str, x_nm: int, *, union_index: int = 0, unique_id: str = "", n
             "geometry": _geometry(family, x_nm)}
 
 
-def _snapshot(rows: list[dict], components: list[dict] | None = None) -> dict:
+def _snapshot(rows: list[dict], components: list[dict] | None = None, polygons: list[dict] | None = None) -> dict:
     snapshot = {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "path": "C:/lab/board.PcbDoc", "document_id": "lab-board",
-                "native_sha256": qualified_hash({"rows": rows, "components": components}),
+                "native_sha256": qualified_hash({"rows": rows, "components": components, "polygons": polygons}),
                 "provider_fingerprint": qualified_hash({"provider": 1}), "free_primitives": rows}
     if components:
         snapshot["components"] = components
+    if polygons:
+        snapshot["polygons"] = polygons
     return snapshot
 
 
@@ -63,16 +65,17 @@ class Twin:
         self.count += 1
         return self.tmp / f"{self.count:02d}-{name}"
 
-    def pull(self, rows: list[dict], prior: Path | None = None, components: list[dict] | None = None) -> Path:
+    def pull(self, rows: list[dict], prior: Path | None = None, components: list[dict] | None = None,
+             polygons: list[dict] | None = None) -> Path:
         out = self._dir("observed")
         if not self.cli:
             prior_collections = json.loads((prior / "source.json").read_text())["collections"] if prior is not None else None
-            source = project(_snapshot(rows, components), prior_collections)["bundle_input"]
+            source = project(_snapshot(rows, components, polygons), prior_collections)["bundle_input"]
             build_bundle(source, out)
             (out / "source.json").write_text(json.dumps(source))
             return out
         snapshot = self.tmp / f"snapshot-{self.count}.json"
-        snapshot.write_text(json.dumps(_snapshot(rows, components)))
+        snapshot.write_text(json.dumps(_snapshot(rows, components, polygons)))
         args = ["project-pcb-snapshot", "--snapshot", snapshot, "--output", out]
         if prior is not None:
             args += ["--prior-manifest", prior / "manifest.json", "--prior-objects", prior]
@@ -232,6 +235,42 @@ def test_a_declared_managed_component_move_is_an_update_not_an_adopt_blocker(twi
     plan = twin.plan(twin.desired(observed, edit), observed)
     assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
         == [(address, "update", ["/spec/at_nm/0"])]
+    assert not any("ADOPT_NOT_STORABLE" in row["reason"] for row in plan["blockers"])
+
+
+_POLYGON = {"name": "GND_TOP", "unique_id": "etch:pcb/polygon/gnd-top", "semantic_key": "gnd-top", "layer_id": 1,
+            "layer_name": "Top Layer", "net_name": "", "enabled": True, "locked": False, "shelved": False,
+            "boundary": [[0, 0], [10_000_000, 0], [10_000_000, 10_000_000], [0, 10_000_000]],
+            "pour_settings": {"pour_index": 1}}
+
+
+def test_a_declared_managed_polygon_and_manager_with_no_change_are_converged_not_adopts(twin: Twin):
+    # POLYGON-ADOPT-NOT-STORABLE: the pull reads every polygon and the polygon manager as observe, so "managed" on them is
+    # declared per plan (like components); after a pour apply the second plan must stay empty.
+    observed = twin.pull([], polygons=[_POLYGON])
+    rows = twin.collections(observed)["polygons"]
+    assert sorted((row["resource_type"], row["ownership"]) for row in rows) \
+        == [("polygon", "observe"), ("polygon-manager", "observe")]
+
+    def edit(collections):
+        for row in collections["polygons"]:
+            row["ownership"] = "managed"
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert (plan["operations"], plan["blockers"]) == ([], [])
+
+
+def test_a_declared_managed_polygon_edit_is_an_update_not_an_adopt_blocker(twin: Twin):
+    observed = twin.pull([], polygons=[_POLYGON])
+    polygon = next(row for row in twin.collections(observed)["polygons"] if row["resource_type"] == "polygon")
+
+    def edit(collections):
+        for row in collections["polygons"]:
+            row["ownership"] = "managed"
+            if row["resource_type"] == "polygon":
+                row["spec"]["locked"] = True
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
+        == [(polygon["address"], "update", ["/spec/locked"])]
     assert not any("ADOPT_NOT_STORABLE" in row["reason"] for row in plan["blockers"])
 
 

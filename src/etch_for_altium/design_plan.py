@@ -52,7 +52,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             continue
         changes = _changes(before, after)
         # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
-        # A declared-ownership family (component) is never an adopt: its "managed" only authorizes this plan's writes.
+        # A declared-ownership family (component, polygon, polygon-manager) is never an adopt: its "managed" only authorizes this plan's writes.
         adopt = (not changes and before is not None and before.get("ownership") != "managed"
                  and after.get("resource_type", "") not in DECLARED_OWNERSHIP)
         if not changes and not adopt:
@@ -252,9 +252,10 @@ def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str
 
 # Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.
 ADOPTABLE = frozenset({"text", "fill", "region", "keepout", "dimension"})
-# Families whose ownership is declared by the desired state and never stored: the pull reads every component as
-# observe, so "managed" on one only lets the writer change it; with nothing else changed it is converged, not an adopt.
-DECLARED_OWNERSHIP = frozenset({"component"})
+# Families whose ownership is declared by the desired state and never stored: the pull reads every component, polygon
+# and the polygon manager as observe, so "managed" on one only lets the writer change it; with nothing else changed it
+# is converged, not an adopt.
+DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager"})
 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:
