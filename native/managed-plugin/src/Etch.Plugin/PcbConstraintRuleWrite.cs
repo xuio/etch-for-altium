@@ -55,8 +55,10 @@ internal static class PcbConstraintRuleWrite
     {
         var rule = PcbRuleActions.Rules(board).FirstOrDefault(value => string.Equals(value.GetState_Name(), name, StringComparison.Ordinal))
             ?? throw new ApiException(404, "CONSTRAINT_RULE_NOT_FOUND", name);
-        if (rule is not PCB.IPCB_ClearanceConstraint clearance)
+        // Altium objects answer every .NET type test with yes: check the rule kind, then cast.
+        if (PCB.IPCB_RuleHelper.GetState_RuleKind(rule) != AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance"))
             throw new ApiException(409, "CONSTRAINT_RULE_KIND_MISMATCH", "The named rule is not a clearance rule.", new { rule_name = name });
+        var clearance = (PCB.IPCB_ClearanceConstraint)rule;
         return clearance;
     }
 
