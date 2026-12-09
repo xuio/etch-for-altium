@@ -903,20 +903,34 @@ internal static class DraftsmanDrawingActions
         }
     }
 
-    /// <summary>The view frame: the bounds of the board side the view shows at the view's scale, when they are finite.</summary>
+    /// <summary>The view frame at the view's scale, when finite: a component view's own part extent (as Altium's
+    /// component view renderer measures it), every other board view the bounds of the board side it shows.</summary>
     private static System.Windows.Size? Frame(BoardViewBase view)
     {
         try
         {
-            var bounds = view.GetViewSideBounds();
+            var bounds = view is ComponentView component ? ComponentExtent(component) : view.GetViewSideBounds();
             var scale = view.EffectiveScaleValue;
             if (bounds.IsEmpty || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) || !double.IsFinite(scale) || scale <= 0)
                 return null;
             var size = new System.Windows.Size(bounds.Width * scale, bounds.Height * scale);
             var mm = 96d / 25.4d;
-            return size.Width >= mm && size.Height >= mm && size.Width <= 2000 * mm && size.Height <= 2000 * mm ? size : null;
+            // Small parts (0402, SOT) are below 1 mm on a side: a component view only needs a positive extent.
+            var least = view is ComponentView ? 0.01 * mm : mm;
+            return size.Width >= least && size.Height >= least && size.Width <= 2000 * mm && size.Height <= 2000 * mm ? size : null;
         }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>A component view's extent as Altium's ComponentViewRenderer measures it: the component projection's
+    /// bound, else (top/bottom views) the bounds of the assembly's designated component; empty when unknown.</summary>
+    private static System.Windows.Rect ComponentExtent(ComponentView view)
+    {
+        if (view.ProjectionData?.Bound is { } projected)
+            return projected;
+        if (string.IsNullOrWhiteSpace(view.ComponentDesignator) || view.ComponentInfo?.GetVariantDecoratedDesignator() is not { } designator)
+            return System.Windows.Rect.Empty;
+        return view.BoardData?.Assembly?.DesignatedComponents is { } parts && parts.TryGetValue(designator, out var part) && part is not null ? part.Bounds : System.Windows.Rect.Empty;
     }
 
     /// <summary>A new arrow style with the values of Altium's own rendering default.</summary>

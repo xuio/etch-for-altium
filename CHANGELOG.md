@@ -32,6 +32,9 @@ which always share one version number.
   converged but the view rendered empty in the drawing and its PDF export; apply now gives
   each new component view Altium's display settings from the Draftsman preferences, as
   Altium's own placement does.
+- `design.draftsman.drawing.apply`: a new `component-view` without `size_mm` now takes its
+  part's own extent (as Altium's component view renderer measures it); it took the whole
+  board frame before, so the readback `size_mm` was the board size.
 
 ## 1.8.8 - 2026-12-09
 

@@ -279,6 +279,19 @@ def test_ordinate_dimension_snaps_lays_its_zero_line_and_converges():
     assert "zero.X + ordinate.ZeroLineDirection.X * ordinate.ZeroLineLength" in ACTIONS
 
 
+def test_component_view_frame_is_the_part_extent_not_the_board():
+    # Altium's ComponentViewRenderer sizes a component view from ProjectionData.Bound, else the component's own bounds
+    # (top/bottom: the assembly's designated component), at the view's scale; the board side is only the fallback for
+    # the other board views. DRAFT14 read back the board frame (30.684 x 46.997 mm) for a 16 x 24 mm module.
+    frame = ACTIONS[ACTIONS.index("private static System.Windows.Size? Frame(BoardViewBase view)"):]
+    frame = frame[:frame.index("catch (Exception)")]
+    assert "view is ComponentView component ? ComponentExtent(component) : view.GetViewSideBounds()" in frame
+    extent = ACTIONS[ACTIONS.index("private static System.Windows.Rect ComponentExtent(ComponentView view)"):]
+    extent = extent[:extent.index("\n    }\n")]
+    assert "view.ProjectionData?.Bound" in extent and "Assembly?.DesignatedComponents" in extent and "TryGetValue(designator" in extent
+    assert "GetViewSideBounds" not in extent
+
+
 def test_new_component_views_get_altium_display_settings_after_finish():
     # Altium's ComponentViewCreator initialises a new component view from the Draftsman preferences once it knows its
     # component; a view constructed without that draws nothing (DR2).
