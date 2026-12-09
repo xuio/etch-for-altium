@@ -456,7 +456,7 @@ process or environment access; `etch_api` is pre-bound (no import needed) and
 read-only catalogue action and returns its compact reply in full: a large reply is never replaced by a
 `result_file` inside the sandbox; only the script's own reply follows the normal inline cap. A refused or failed
 call raises `etch_api.EtchCallError` with the etch code. Set `result` to answer. Write effects are refused (`CODE_WRITE_REFUSED`); writes stay direct
-plan/apply calls. Caps: `max_calls` (default 32), 120 s wall clock, 64 KB script and output. The reply is
+plan/apply calls. Caps: `max_calls` (default 64, max 200), 120 s wall clock, 64 KB script and output. The reply is
 `{ok, result, stdout, error, calls, trace, safety?}`.
 
 Finding actions inside the script (no extra tool call): `etch_api.search(query, family=None, limit=5,

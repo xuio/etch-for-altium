@@ -3,7 +3,7 @@ WebAssembly sandbox (Pyodide on Deno, code_sandbox/runner.mjs) whose only way ou
 back to this host, which counts it, refuses anything that is not a read (code mode is READ-ONLY: CODE_WRITE_REFUSED),
 and only then hands it to ``call_host`` (the MCP/CLI side runs authorize() + the ordinary job there).
 
-Caps: 120 s wall (the runner is killed), 32 calls by default (max 200), 64 KB script and 64 KB output. One runner per run:
+Caps: 120 s wall (the runner is killed), 64 calls by default (max 200), 64 KB script and 64 KB output. One runner per run:
 a refused runtime effect is fatal to Pyodide, and a script can write protocol lines itself, so the host closes the
 runner after the first ``done`` and never trusts the runner's own counts. The reply always carries a compact call trace
 and lifts safety keys (partial, warnings, failed_scopes, receipts, hashes, command) out of the call results so a script
@@ -22,7 +22,7 @@ from typing import Any, Callable
 
 PROFILE = "hybrid+code"
 DEFAULT_TIMEOUT_S = 120.0
-DEFAULT_MAX_CALLS = 32
+DEFAULT_MAX_CALLS = 64
 MAX_CALLS_LIMIT = 200
 SCRIPT_CAP_BYTES = 64 * 1024
 OUTPUT_CAP_BYTES = 64 * 1024

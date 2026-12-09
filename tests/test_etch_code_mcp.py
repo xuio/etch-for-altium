@@ -185,3 +185,12 @@ def test_etch_run_help_names_the_discovery_helpers():
     parser = etch_cli.build_parser()
     run_help = next(a for a in parser._subparsers._group_actions[0].choices["run"]._actions if a.dest == "script").help
     assert "etch_api.search(" in run_help and "etch_api.help(" in run_help
+
+
+def test_call_cap_default_is_64_on_mcp_and_cli():
+    """MCP etch_code and `etch run` both default to 64 calls (max 200) and say so."""
+    tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
+    schema = tool["inputSchema"]["properties"]["max_calls"]
+    assert "max_calls (default 64, max 200)" in tool["description"]
+    assert schema["maximum"] == 200 and "default 64" in schema["description"]
+    assert etch_cli.build_parser().parse_args(["run", "s.py"]).max_calls == 64
