@@ -1,4 +1,4 @@
-"""Post-apply untouched-resource guard (LIBEDGE7): the native PcbLib save rewrites every footprint, so a
+"""Post-apply untouched-resource guard: the native PcbLib save rewrites every footprint, so a
 converge must refuse when a footprint the plan did not touch reads back differently (live: a legacy-format
 example library re-tessellated the extruded 3D bodies of 3 untouched footprints)."""
 from __future__ import annotations
@@ -48,7 +48,7 @@ def test_move_and_delete_addresses_count_as_touched():
 
 
 def test_hydrated_body_raw_hash_follows_the_imported_file():
-    # Live LIBEDGE7 (job bb2d06b8): the apply's own observation re-exported the asset under the same semantic
+    # Live (job bb2d06b8): the apply's own observation re-exported the asset under the same semantic
     # name with a different writer counter, and the pulled raw hash then failed MODEL_HASH_MISMATCH.
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/LibraryStateActions.cs").read_text(encoding="utf-8")

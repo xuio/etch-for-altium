@@ -44,7 +44,7 @@ def test_apply_readback_fallback_policy(tmp_path, code, falls_back):
 
 
 def test_apply_reads_back_the_whole_staged_library_and_guards_untouched_resources():
-    # LIBEDGE7: the native save rewrites every footprint, so the readback must not reuse the prior
+    # Seen live: the native save rewrites every footprint, so the readback must not reuse the prior
     # observation for untouched resources; it observes the staged file fully and refuses before publish.
     text = source("Etch.Plugin/LibraryStateActions.cs")
     assert "ObserveApplyReadback" not in text

@@ -90,7 +90,7 @@ internal static partial class PcbRoutingPathActions
     static PCB.IPCB_Board Reopened(PcbTopologyActions.Context context) =>
         PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
 
-    // ------------------------------------------------------------------ R08 un-route
+    // ------------------------------------------------------------------ un-route
 
     static readonly string[] UnrouteKinds = ["all", "net", "connection", "component", "room"];
 
@@ -297,7 +297,7 @@ internal static partial class PcbRoutingPathActions
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_UNROUTE_ROLLED_BACK"); throw; }
     }
 
-    // ------------------------------------------------------------------ R13 via fence / shield generators
+    // ------------------------------------------------------------------ via fence / shield generators
 
     sealed record FenceSpec(string Id, string Kind, string Net, long DiameterNm, long HoleNm, long PitchNm, long OffsetNm, string? AlongNet, string? AlongLayer,
         string Sides, (double X, double Y)[]? Region, string StartLayer, string StopLayer, string ParametersSha256);
@@ -692,7 +692,7 @@ internal static partial class PcbRoutingPathActions
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_VIA_FENCE_ROLLED_BACK"); throw; }
     }
 
-    // ------------------------------------------------------------------ R17 unused pad shapes
+    // ------------------------------------------------------------------ unused pad shapes
 
     sealed record PadFlip(PCB.IPCB_Primitive Primitive, string Label, string? Net, (PCB.V7_LayerBase Layer, string Name, bool Removed)[] Set);
 

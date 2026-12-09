@@ -770,7 +770,7 @@ internal static class LibraryStateActions
             });
             // Authoritative full readback of the staged library. The native save re-serializes EVERY
             // footprint/symbol (IPCB_LibraryLoaderSaver.SaveToFile writes the whole file; a legacy-format
-            // PcbLib is upgraded and AD re-tessellates arc outlines of extruded 3D bodies, LIBEDGE7), so a
+            // PcbLib is upgraded and AD re-tessellates arc outlines of extruded 3D bodies), so a
             // readback that reuses the prior observation for untouched resources cannot see collateral
             // changes and would publish (and cache) stale state for them.
             var verifiedObservation = ObserveBundle(client, staging, executionAssetDirectory, parameters.TryGetProperty("layer_profile", out profile) ? profile : null, requireLayerProfile, allowCache: false);

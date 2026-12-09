@@ -139,7 +139,7 @@ def test_annotation_swap_apply_takes_the_same_candidate_rule_for_every_resource(
 
 
 def test_project_options_apply_takes_the_design_pcb_candidate_rule():
-    # Main ruling on PARAMS4 Flag 1: the candidate-target exception extends to project.options.apply, same check code
+    # The candidate-target exception extends to project.options.apply, same check code
     # as design.pcb.apply; RequireCandidate (canary folder only) still runs first, approvals elsewhere stay sealed.
     source = (PLUGIN / "ProjectOptionsActions.cs").read_text(encoding="utf-8")
     apply = source[source.index("internal static object Apply("):source.index("private static void Rollback(")]
@@ -156,7 +156,7 @@ def test_project_options_apply_takes_the_design_pcb_candidate_rule():
 
 @needs_cli
 def test_project_options_canary_is_a_candidate_and_other_roots_take_the_sealed_route():
-    canary = r"C:\Etch\canaries\instances\par8\params3\SL1opt\SL1.PrjPcb"
+    canary = r"C:\Etch\canaries\instances\inst1\work\SL1opt\SL1.PrjPcb"
     assert _candidate(canary)
     # A release-root project is no candidate (and RequireCandidate already refuses it: no canaries root segment).
     assert not _candidate(r"C:\Etch\release\canaries\SL1.PrjPcb")

@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace Etch;
 
 /// <summary>
-/// Post-apply guard for library.state.apply/converge (LIBEDGE7). The native save writes the whole
+/// Post-apply guard for library.state.apply/converge. The native save writes the whole
 /// library, so a resource the plan did not touch can still change (a legacy-format PcbLib is upgraded
 /// on save and AD re-tessellates the arc outlines of extruded 3D bodies). Every resource the plan did
 /// not create, update, move or delete must read back with the same semantic hash as before the apply.
