@@ -22,7 +22,6 @@ internal static class DialogRecovery
     private const int MaxTitleLength = 256;
     private const long MaxScreenshotBytes = 16L * 1024 * 1024;
     private static readonly SemaphoreSlim Busy = new(1, 1);
-    private static readonly Regex ClassPattern = new("^[A-Za-z0-9_.:#$@-]{1,128}$", RegexOptions.CultureInvariant);
     // Same deny list as dismiss-altium-dialog.ps1: account/license forms stay with the in-process deny/cancel policy.
     private static readonly Regex Denied = new(@"license|licensing|sign[\s_-]*in|signin|\blog[\s_-]*in\b|\blogin\b|\ba365\b|account|altium[\s_-]*365|enterprise[\s_-]*login|workspace[\s_-]*(login|sign)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -39,8 +38,8 @@ internal static class DialogRecovery
         var windowClass = Text(parameters, "class");
         if (string.IsNullOrWhiteSpace(title) || title.Length > MaxTitleLength || title.Any(char.IsControl))
             throw new ApiException(400, "DIALOG_RECOVERY_TITLE_INVALID", $"title must be 1-{MaxTitleLength} printable characters.");
-        if (!ClassPattern.IsMatch(windowClass))
-            throw new ApiException(400, "DIALOG_RECOVERY_CLASS_INVALID", "class must be a Win32 window class name (letters, digits, _ . : # $ @ -).");
+        if (!DialogStructuralIdentity.IsRecoveryWindowClass(windowClass))
+            throw new ApiException(400, "DIALOG_RECOVERY_CLASS_INVALID", "class must be a Win32 window class name (letters, digits, _ . : # $ @ -) or a WPF host class HwndWrapper[<app-domain>;;<guid>].");
         if (windowClass is "TDocumentForm" or "TApplication" || Denied.IsMatch(windowClass + "\n" + title))
             throw new ApiException(403, "DIALOG_RECOVERY_TARGET_DENIED", "Main-window and account/license dialogs are never closed by recovery.");
         var timeout = DefaultTimeoutSeconds;
