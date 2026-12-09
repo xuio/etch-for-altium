@@ -632,19 +632,41 @@ internal static class SchematicDocumentActions
             foreach (var row in pending)
             {
                 var document = IClientHelper.GetDocumentByPath(client, row.Sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", row.Sheet);
-                if (spec.TemplateMode == "redraw" && row.Template != "noop")
+                if (spec.TemplateMode == "redraw" && row.Template == "remove")
                 {
-                    // Altium's own template commands redraw the sheet from the .SchDot (Silent = no scope/parameter dialog,
-                    // this document only). Parameters are written after it, so requested values win over template defaults.
+                    // Object API: Sch:RemoveTemplate raises its document-scope dialog even with Silent=True (live 1.8.7), so the
+                    // drawn template objects (ISch_Template with their graphics) are removed directly and the field cleared.
+                    var native = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, row.Sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", row.Sheet);
+                    var drawnTemplates = new List<SCH.ISch_Template>();
+                    var templateIterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(native) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", row.Sheet);
+                    try
+                    {
+                        templateIterator.SetState_FilterAll();
+                        templateIterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
+                        for (var child = SCH.ISch_IteratorHelper.FirstSchObject(templateIterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(templateIterator))
+                            if (AltiumCast.Sch<SCH.ISch_Template>(child, "eTemplate") is { } drawnTemplate)
+                                drawnTemplates.Add(drawnTemplate);
+                    }
+                    finally { var owned = templateIterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(native, ref owned); }
+                    var removedFiles = drawnTemplates.Select(drawnTemplate => drawnTemplate.GetState_FileName() ?? "").ToArray();
+                    foreach (var drawnTemplate in drawnTemplates)
+                        native.RemoveSchObject(drawnTemplate);
+                    native.SetState_TemplateFileName("");
+                    native.SetState_ShowTemplateGraphics(false);
+                    native.GraphicallyInvalidate();
+                    processes.Add(new { sheet = Path.GetFileName(row.Sheet), process = "ISch_Document.RemoveSchObject(ISch_Template)", removed_template_objects = removedFiles });
+                }
+                else if (spec.TemplateMode == "redraw" && row.Template != "noop")
+                {
+                    // Altium's own template command redraws the sheet from the .SchDot (Silent = no scope/parameter dialog,
+                    // this document only; it keeps existing parameters and adds the template's new ones). Parameters are
+                    // written after it, so requested values win over template defaults.
                     var namesBefore = ReadSheetState(row.Sheet).Parameters.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
                     _ = WorkspaceActions.OpenShownDocument(client, "SCH", row.Sheet);
-                    var process = row.Template == "remove" ? "Sch:RemoveTemplate" : "Sch:ChangeCurrentTemplate";
-                    var processParameters = row.Template == "remove" ? "Silent=True" : "FileName=" + spec.TemplatePath + "|TemplateSource=Local|Silent=True";
+                    const string process = "Sch:ChangeCurrentTemplate";
+                    var processParameters = "FileName=" + spec.TemplatePath + "|TemplateSource=Local|Silent=True";
                     NativeProcessPolicy.Dispatch(client, process, ref processParameters, IClientHelper.GetCurrentView(client));
                     System.Windows.Forms.Application.DoEvents();
-                    var drawnSchematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, row.Sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", row.Sheet);
-                    if (row.Template == "remove" && !string.IsNullOrEmpty(drawnSchematic.GetState_TemplateFileName()))
-                        drawnSchematic.SetState_TemplateFileName("");
                     var drawn = ReadSheetState(row.Sheet);
                     processes.Add(new
                     {
@@ -713,7 +735,7 @@ internal static class SchematicDocumentActions
                 template_mode = spec.TemplateMode,
                 processes,
                 authority = spec.TemplateMode == "redraw"
-                    ? "Sch:ChangeCurrentTemplate / Sch:RemoveTemplate (Silent, this document) + ISch_Parameter writes, safe-save/close/reopen and native re-plan (field + drawn ISch_Template)"
+                    ? "Sch:ChangeCurrentTemplate (Silent, this document) / ISch_Template removal + ISch_Parameter writes, safe-save/close/reopen and native re-plan (field + drawn ISch_Template)"
                     : "ISch_Parameter / ISch_Document.SetState_TemplateFileName writes plus safe-save/close/reopen and native re-plan"
             };
         }
