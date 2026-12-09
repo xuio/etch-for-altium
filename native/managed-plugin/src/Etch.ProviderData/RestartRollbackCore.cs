@@ -93,7 +93,7 @@ public static class RestartRollbackCore
         var temporary = ledgerPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, ledger.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(temporary, ledger.ToJsonString(new JsonSerializerOptions { WriteIndented = true, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() }));
             File.Move(temporary, ledgerPath, true);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
