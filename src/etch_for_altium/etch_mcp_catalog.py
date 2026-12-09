@@ -989,6 +989,7 @@ def triad_members(name: str, tools: list[dict[str, Any]]) -> list[str]:
     """The full names of the pull/plan/apply set a search row named ``name`` stands for ([] when none)."""
     members = [row["name"] for row in entries(tools) if (_triad_base(row) or ("", ""))[0].split(":", 1)[-1] == name
                and row["name"] != name]
+    members.sort(key=lambda member: TRIAD.index(member.rsplit(" " if " " in member else ".", 1)[-1]))
     return members if len(members) >= 2 else []
 
 

@@ -925,7 +925,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     search_p.add_argument("--json", action="store_true")
     describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values) and an example call "
                                                 "for one verb, action or tool (the etch_describe reply); no host")
-    describe_p.add_argument("name", metavar="name", help="an etch search name or a direct tool (etch_open)")
+    describe_p.add_argument("name", metavar="name", nargs="+",
+                            help="etch search names or direct tools (etch_open); several give {count, results}")
+    describe_p.add_argument("--sections", nargs="+", metavar="KEY",
+                            help="keep only these keys of each entry (e.g. params example errors)")
     describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
     describe_p.add_argument("--json", action="store_true")
     ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
@@ -2124,8 +2127,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     lines += [f"... {value['truncated']} more (--limit)"] if value.get("truncated") else []
                     lines += [f"({value['hidden']} hidden: --include-hidden)"] if value.get("hidden") else []
                 else:
-                    value = mcp_server.describe_reply({"name": args.name, "verbose": args.verbose})
-                    lines = (etch_actions.describe_lines(etch_actions.describe(args.name)) if value.get("kind") == "action"
+                    one = {"name": args.name[0]} if len(args.name) == 1 else {"names": args.name}
+                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": args.sections})
+                    lines = (etch_actions.describe_lines(etch_actions.describe(args.name[0]))
+                             if value.get("kind") == "action" and not args.sections
                              else [json.dumps(value, indent=1, ensure_ascii=False)])
             except (KeyError, ValueError, etch_daily.InputError) as exc:
                 ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})

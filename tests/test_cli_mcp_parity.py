@@ -27,6 +27,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
     ("etch_check", "verify_native"): _ROUTE,
     ("etch_clean", "older_than_days"): _SPELLING,
+    ("etch_describe", "names"): "CLI takes several names as positionals (etch describe a b)",
     ("etch_design_review_queue", "render_result_paths"): _SPELLING,
     ("etch_dialog", "action"): _SPELLING,
     ("etch_eco", "deny_kinds"): _SPELLING,
@@ -343,3 +344,50 @@ def test_derive_maps_argparse_actions_to_json_schema_types():
     assert [cli_schema.derive(a) for a in cli_schema.actions(parser)[1:]] == [
         {"type": "boolean"}, {"type": "integer"}, {"type": "array", "items": {"enum": ["a", "b"]}},
         {"type": "array", "items": {"type": "string"}}, {"enum": ["x", "y"]}]
+
+
+def test_describe_batch_and_sections_are_the_same_json_on_both_surfaces(capsys):
+    """names=[...] (CLI: several positionals) and sections=[...] (CLI: --sections) give one reply; an unknown name
+    is an error entry, the others still come back; a triad row name describes its members."""
+    names = ["pcb.query", "sync", "etch_pull"]
+    cli = _cli_text(["describe", *names, "--sections", "params", "example", "--verbose", "--json"], capsys)
+    mcp = _mcp_text("etch_describe", {"names": names, "sections": ["params", "example"], "verbose": True})
+    assert cli == mcp
+    value = json.loads(mcp)
+    assert value["count"] == 3 and [row["name"] for row in value["results"]] == names
+    assert all(set(row) <= {"name", "kind", "read_only", "effect", "params", "example", "sections_absent"}
+               for row in value["results"])
+    mixed = mcp_server.describe_reply({"names": ["pcb.query", "zz.nope"]})
+    assert mixed["results"][1]["error"]["code"] in ("UNKNOWN_NAME", "UNDECLARED") and "params" in mixed["results"][0]
+    triad = mcp_server.describe_reply({"name": "design.pcb"})
+    assert triad["members"] == ["design.pcb.pull", "design.pcb.plan", "design.pcb.apply"]
+
+
+def test_verbose_describe_stays_near_4kb_and_names_what_it_left_out():
+    """A verbose entry over the cap drops its largest sections (omitted + a sections= hint); sections= returns one."""
+    sizes = {}
+    for row in catalog.entries(mcp_server.PROFILES["all"]):
+        value = mcp_server.describe_reply({"name": row["name"], "verbose": True})
+        sizes[row["name"]] = len(json.dumps(value, separators=(",", ":")).encode())
+        if "sections=" in str(value.get("more", "")):
+            again = mcp_server.describe_reply({"name": row["name"], "sections": [value["omitted"][0]]})
+            assert value["omitted"][0] in again or "sections_absent" in again, row["name"]
+    over = {name: size for name, size in sizes.items() if size > mcp_server.DESCRIBE_VERBOSE_CAP + 1024}
+    assert not over, over
+
+
+def test_short_describe_and_search_texts_fit_120_chars():
+    """Descriptions, summaries and param help in search rows and the short describe stay within 120 chars; the
+    full texts (and guarantees) come with verbose."""
+    long = []
+    for row in mcp_server.search_reply({"limit": 100000, "include_hidden": True})["results"]:
+        long += [row["name"]] if len(row["summary"]) > mcp_server.SHORT_TEXT_CHARS else []
+    for row in catalog.entries(mcp_server.PROFILES["all"]) + [{"name": "etch_open"}, {"name": "etch_check"}]:
+        value = mcp_server.describe_reply({"name": row["name"]})
+        texts = [value.get("description"), value.get("summary")]
+        params = value.get("params") or []
+        texts += [item.get("help") or item.get("description") for item in
+                  (params if isinstance(params, list) else params.values()) if isinstance(item, dict)]
+        long += [row["name"] for text in texts if isinstance(text, str) and len(text) > mcp_server.SHORT_TEXT_CHARS]
+        assert "guarantees" not in value, row["name"]
+    assert not long, sorted(set(long))
