@@ -46,6 +46,24 @@ def pytest_collection_modifyitems(config, items):
                 item.add_marker(no_dotnet)
 
 
+# The developer's own etch setup: the variables a user shell may export and that load_settings reads.
+_USER_SCOPE_ENV = ("ETCH_CONFIG", "ETCH_STATE_DIR", "ETCH_MODE", "ETCH_URL", "ETCH_TOKEN_FILE",
+                   "ETCH_HMAC_SECRET_FILE", "ETCH_CA_FILE", "ETCH_HOST_WORK_ROOT", "ETCH_INSTANCE")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_config(tmp_path_factory, monkeypatch):
+    """No test reads the real ~/.config/etch (config.json, token, hmac-secret, host-ca.pem, instances/),
+    ~/.cache/etch or the user's ETCH_* shell variables: every test starts from an absent config in a fresh
+    temp folder (= the built-in defaults), also in child processes, which inherit the environment. A test
+    that needs a mode, url or config sets it itself (monkeypatch.setenv or its own ETCH_CONFIG)."""
+    for name in _USER_SCOPE_ENV:
+        monkeypatch.delenv(name, raising=False)
+    root = tmp_path_factory.mktemp("etch-user")
+    monkeypatch.setenv("ETCH_CONFIG", str(root / "config.json"))
+    monkeypatch.setenv("ETCH_STATE_DIR", str(root / "state"))
+
+
 @pytest.fixture(autouse=True)
 def _server_proof_stub(request, monkeypatch):
     """Most tests fake the host with a patched urlopen that answers only the call under test, so the client's
