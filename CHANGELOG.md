@@ -49,6 +49,10 @@ which always share one version number.
 
 ### Fixed
 
+- `multiboard.system.plan`: a failing module-outline read now leaves the
+  overlap check with unlisted modules "not checked" (warning with the reason)
+  instead of failing the plan.
+
 - Tests: the `etch trace` / `etch spice` CLI subprocess tests import etch from
   the checkout (`PYTHONPATH=src`), so they pass without an installed package.
 

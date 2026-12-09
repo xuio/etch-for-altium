@@ -1536,8 +1536,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     upgrade_p.add_argument("--family", action="append", default=[], help="check: run only this family; qualify: family to qualify (repeatable)")
     upgrade_p.add_argument("--all", action="store_true", help="qualify: every family of this Altium build")
     upgrade_p.add_argument("--reason", help="qualify --manual: why you trust this Altium build (required)")
-    upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build")
-    upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: do not ask for confirmation")
+    upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build whose families are all named by --family (or every one with --all); a dry run without --yes")
+    upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: remove the listed records (without it, only list them)")
     upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON")
     update_p = sub.add_parser("update", help="Updates of the Windows installer install: check, install (verified), "
                               "auto on|off|status (daily check), skip X.Y.Z, bindings FILE (offline signed binding update)")
