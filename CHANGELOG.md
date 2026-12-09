@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `design.pcb` desired state now covers PCB dimensions: the pull reads every native dimension (linear, angular,
+  radial, leader, datum, baseline, center and both diameter kinds) into a `dimensions` collection, and
+  `design.pcb.plan`/`design.pcb.apply` (CLI `etch release plan`/`apply`) create, change and delete managed
+  dimensions on any layer with a receipt and a save/reopen readback. Pulled dimensions stay observed until adopted.
+  The PcbDoc codec version is now 2.6.0.
 - `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
   replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
   unproven or colliding key is refused; a re-run with the same geometry changes nothing; every write is read back after

@@ -150,6 +150,7 @@
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
     <Compile Include="..\Etch.Plugin\PcbKeepoutState.cs" Link="PcbKeepoutState.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDimensionState.cs" Link="PcbDimensionState.cs" />
     <Compile Include="..\Etch.Plugin\PcbConnectionLines.cs" Link="PcbConnectionLines.cs" />
     <Compile Include="..\Etch.Plugin\PcbDocumentResources.cs" Link="PcbDocumentResources.cs" />
     <Compile Include="..\Etch.Plugin\MbaMirrorActions.cs" Link="MbaMirrorActions.cs" />
