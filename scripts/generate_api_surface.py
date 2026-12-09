@@ -100,6 +100,9 @@ def action_aliases(rows: list[dict], params: dict[str, dict], root: Path) -> str
     sys.path.insert(0, str(root / "src"))
     from etch_for_altium import etch_mcp_catalog, etch_naming
     table = etch_naming.build_table([row["action"] for row in rows], params, set(etch_mcp_catalog.LEGACY_ACTIONS))
+    problems = etch_naming.check_table(table)
+    if problems:
+        raise SystemExit("naming canon:\n  " + "\n  ".join(problems))
     return json.dumps(table, indent=2, sort_keys=True) + "\n"
 
 

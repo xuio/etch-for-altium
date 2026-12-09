@@ -1320,12 +1320,15 @@ def _host_paths(arguments: dict[str, Any], *names: str) -> dict[str, Any]:
 
 def _daily_call(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     # The escape hatch returns the full job, exactly as `etch call` prints it.
-    etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(arguments["action"]), arguments.get("params") or {}))
+    if "warnings" in arguments:         # etch_exec: already mapped to the wire name (etch_naming.resolve)
+        action, params, notices = str(arguments["action"]), arguments.get("params"), arguments["warnings"]
+    else:                               # etch_call: a canonical name/param maps to the wire name first
+        action, params, notices = etch_naming.resolve(str(arguments["action"]), arguments.get("params"))
+    etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", action, params or {}))
     # Actions with very large results (etch_ops.FILE_RESULT_ACTIONS) come back as a downloaded, sha256-checked file;
     # over 16 MiB the reply names the local copy (result_file.local_path) instead of carrying the result.
-    return etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), arguments["action"], arguments.get("params"),
-                                         idempotency_key=arguments.get("idempotency_key"),
-                                         warnings=arguments.get("warnings"))
+    return etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), action, params,
+                                         idempotency_key=arguments.get("idempotency_key"), warnings=notices)
 
 
 def _daily_status(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:

@@ -152,6 +152,23 @@ def build_table(actions: list[str], params: dict[str, dict[str, Any]], legacy: s
             "pending_params": {name: sorted(fields) for name, fields in sorted(param_pending.items())}}
 
 
+def check_table(value: dict[str, Any]) -> list[str]:
+    """Why ``value`` (a :func:`build_table` result) breaks the canon: a new off-canon action name or param spelling
+    (not in PENDING_*), or a PENDING_* entry that no longer exists (shrink the list). Empty when it holds."""
+    problems = []
+    pending = set(value["pending_actions"])
+    problems += [f"action {name} is off the canon (end with one of {', '.join(CANONICAL_VERBS)}, use the domain "
+                 f"words {DOMAIN_WORDS}, or add a rename rule here)" for name in sorted(pending - PENDING_ACTIONS)]
+    problems += [f"PENDING_ACTIONS lists {name}, which is canonical, renamed or gone: drop it"
+                 for name in sorted(PENDING_ACTIONS - pending)]
+    pairs = {(name, field) for name, fields in value["pending_params"].items() for field in fields}
+    problems += [f"param {field} of {name} is off the canon (use path, project, out_dir, if_hash, <role>_path or "
+                 f"<role>_dir)" for name, field in sorted(pairs - PENDING_PARAMS)]
+    problems += [f"PENDING_PARAMS lists {name}.{field}, which is aliased or gone: drop it"
+                 for name, field in sorted(PENDING_PARAMS - pairs)]
+    return problems
+
+
 # --- runtime: the generated table -------------------------------------------------------------------------------
 
 @functools.lru_cache(maxsize=1)
