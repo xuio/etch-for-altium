@@ -155,22 +155,32 @@ def test_alias_parity_on_mcp_and_etch_call(old, canonical, monkeypatch, tmp_path
     (old, new) for aliases in json.loads((ROOT / "generated/action-aliases.json").read_text(encoding="utf-8"))
     ["params"].values() for old, new in aliases.items()}))
 def test_param_alias_parity_on_mcp_and_etch_call(old_param, canonical_param, monkeypatch, tmp_path, capsys):
-    if old_param == "scratch_directory":
-        pytest.xfail("open: MCP etch_call result differs on the renamed multiboard.assembly.validate (see notes)")
     table = naming.table()
-    names = [name for name, aliases in table["params"].items() if aliases.get(old_param) == canonical_param]
-    for name in names:          # the first action of this alias that runs with a single string param
-        ran, error, _ = _mcp("etch_exec", name, {canonical_param: "C:/w/x"})
+    # table["params"] is keyed by wire names; a renamed action (multiboard.assembly.validate -> .check) is called by
+    # its canonical name here, so only PARAM_DEPRECATED is expected (calling the wire name adds ACTION_DEPRECATED)
+    wires = [wire for wire, aliases in table["params"].items() if aliases.get(old_param) == canonical_param]
+    for wire in wires:          # the first action of this alias that runs with a single string param
+        name = naming.canonical_name(wire)
+        ran, error, codes = _mcp("etch_exec", name, {canonical_param: "C:/w/x"})
         if ran is not None:
             break
     else:
         pytest.skip(f"no action with {old_param} runs on a single param")
-    assert ran == (name, {old_param: "C:/w/x"})
+    assert ran == (wire, {old_param: "C:/w/x"}) and codes == []
     old_ran, old_error, codes = _mcp("etch_exec", name, {old_param: "C:/w/x"})
-    assert old_ran == ran and "PARAM_DEPRECATED" in codes
-    # MCP etch_call: canonical params are still refused UNDECLARED by its declared-param check (open, see notes)
-    assert _mcp("etch_call", name, {old_param: "C:/w/x"})[0] == ran
+    assert old_ran == ran and codes == ["PARAM_DEPRECATED"]
+    assert _mcp("etch_call", name, {canonical_param: "C:/w/x"}) == (ran, None, [])
+    assert _mcp("etch_call", name, {old_param: "C:/w/x"}) == (ran, None, ["PARAM_DEPRECATED"])
     cli_ran, cli_err = _cli(monkeypatch, tmp_path, capsys, name, {canonical_param: "C:/w/x"})
     assert cli_ran == ran and cli_err == []
     cli_ran, cli_err = _cli(monkeypatch, tmp_path, capsys, name, {old_param: "C:/w/x"})
     assert cli_ran == ran and cli_err == ["PARAM_DEPRECATED"]
+
+
+def test_mcp_etch_call_maps_canonical_params_before_its_declared_param_check():
+    """The etch_call tool's nested-action check sees wire names (was: canonical params refused UNDECLARED)."""
+    ran, error, _ = _mcp("etch_call", "multiboard.assembly.check", {"scratch_dir": "C:/w/x"})
+    assert (ran, error) == (("multiboard.assembly.validate", {"scratch_directory": "C:/w/x"}), None)
+    ran, error, _ = _mcp("etch_call", "multiboard.assembly.check",
+                         {"scratch_dir": "C:/w/x", "scratch_directory": "C:/w/y"})
+    assert ran is None and error == "INVALID"

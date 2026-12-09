@@ -562,8 +562,14 @@ def _reached(call: Call, decl: dict[str, Any], keys: dict[str, str], params: dic
 
 
 def _nested(call: Call, mode: str, read_only_route: bool, depth: int) -> None:
-    """A carried action gets the full authorize; its refusal keeps its own code."""
-    _authorize(call, mode, read_only_route, depth)
+    """A carried action gets the full authorize; its refusal keeps its own code. A canonical action or param name
+    maps to its wire name first (etch_naming.resolve), as the carrier's own call path does before it runs."""
+    from .etch_daily import InputError
+    try:
+        name, params, _ = etch_naming.resolve(str(call.name), call.params)
+    except InputError as error:
+        raise PolicyRefusal(f"{call.name}: {error}", "INVALID") from error
+    _authorize(Call(call.kind, name, params), mode, read_only_route, depth)
 
 
 def _host_project(text: str) -> bool:
