@@ -353,8 +353,8 @@ Total actions: **393**.
 | `pcb.unions.inspect` | `available` | no | yes | Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns. |
 | `pcb.unroute.apply` | `available` | yes | yes | Hash-bound un-route: delete the scope's track/arc/via copper through the object API, save, reopen and re-select to empty; optional DRC delta; restores the file otherwise. |
 | `pcb.unroute.plan` | `available` | no | yes | Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via copper with counts per kind and net and a selection hash; polygon, component and native smart-union copper is never selected unless asked. |
-| `pcb.via_fence.apply` | `available-experimental` | yes | yes | Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise. |
-| `pcb.via_fence.plan` | `available-experimental` | no | yes | Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator. |
+| `pcb.via_fence.apply` | `available` | yes | yes | Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise. |
+| `pcb.via_fence.plan` | `available` | no | yes | Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator. |
 
 ## schematic
 

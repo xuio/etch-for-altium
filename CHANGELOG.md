@@ -23,9 +23,15 @@ which always share one version number.
   members, re-keyed unselected differences) that only a forward ECO can take; they are reported as
   `follow_up_target_differences`. `PCB_ECO_APPLY_ROLLED_BACK` now includes the inner error's details
   (`apply_details`).
+- Routing helper copper checks (path clearance, `pcb.via_fence` sites) read the net of poured polygon copper from its polygon:
+  pour tracks, arcs and regions carry no net of their own, so same-net pour copper was treated as an obstacle and never
+  as a connection.
 
 ### Changed
 
+- `pcb.via_fence.plan` / `pcb.via_fence.apply` are no longer experimental: a DRC-clean apply is proven on a poured
+  board. Poured polygon copper counts as same-net contact, and with `drc: true` the DRC baseline runs before planning
+  and the after-DRC before the readback re-plan.
 - `schematic.plan` / `schematic.apply` documentation: a No ERC with a suppressed error subset (`suppress_all=false`,
   `error_kinds`) suppresses selectively in ERC, also after close and reload from disk, and `etch check` counts it under
   `suppressed`. The 1.8.5/1.8.6 note that subsets do not suppress selectively is withdrawn: a No ERC on a net label's
