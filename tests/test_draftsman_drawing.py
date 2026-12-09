@@ -138,3 +138,57 @@ def test_registered_in_dispatch_catalogue_worker_and_mcp():
     assert "DraftsmanDrawingActions.cs" in worker and "ETCH_DRAFTSMAN_TYPED" in worker
     mcp = (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text()
     assert "'design.draftsman.drawing.plan'" in mcp and "'design.draftsman.drawing.apply'" in mcp
+
+
+VIEWS_AND_ANNOTATIONS = {**SPEC, "pages": [{"items": [
+    {"kind": "realistic-view", "side": "Bottom", "at_mm": [40, 60]},
+    {"kind": "projection-view", "side": "ISOTop", "at_mm": [120, 60]},
+    {"kind": "component-view", "designator": "U1", "at_mm": [200, 60]},
+    {"kind": "linear-dimension", "start_mm": [20, 100], "end_mm": [70, 100], "at_mm": [45, 110]},
+    {"kind": "center-mark", "at_mm": [45, 130]},
+    {"kind": "datum-feature", "label": "A", "at_mm": [80, 130]},
+    {"kind": "surface-finish", "label": "Ra 1.6", "at_mm": [110, 130]}]}]}
+
+
+def test_more_views_and_annotations_plan_and_converge():
+    plan = _plan(desired=VIEWS_AND_ANNOTATIONS, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    adds = [op for op in plan["operations"] if op["op"] == "add_item"]
+    assert [op["kind"] for op in adds] == [item["kind"] for item in VIEWS_AND_ANNOTATIONS["pages"][0]["items"]]
+    assert adds[0]["side"] == "bottom" and adds[1]["side"] == "isotop" and adds[2]["designator"] == "U1"
+    assert adds[3]["start_mm"] == [20.0, 100.0] and adds[3]["end_mm"] == [70.0, 100.0] and adds[5]["label"] == "A"
+    # The readback reports an annotation's anchor as at_mm, so an applied spec plans nothing.
+    observed = {"source_pcb": "C:\\work\\Board.PcbDoc", "pages": [{"index": 1, "items": [
+        {"id": 10 + n, **{k: (v.lower() if k == "side" else [float(x) for x in v] if isinstance(v, list) else v) for k, v in item.items()},
+         "size_mm": [10.0, 10.0]} for n, item in enumerate(VIEWS_AND_ANNOTATIONS["pages"][0]["items"])]}]}
+    assert _plan(desired=VIEWS_AND_ANNOTATIONS, observed=observed, native_sha256="sha256:" + "0" * 64,
+                 pcb_path="C:\\work\\Board.PcbDoc")["operations"] == []
+    observed["pages"][0]["items"][3]["end_mm"] = [80.0, 100.0]
+    observed["pages"][0]["items"][2]["designator"] = "U2"
+    updates = _plan(desired=VIEWS_AND_ANNOTATIONS, observed=observed, native_sha256="sha256:" + "0" * 64,
+                    pcb_path="C:\\work\\Board.PcbDoc")["operations"]
+    assert [(op["kind"], op["set"]) for op in updates] == [("component-view", {"designator": "U1"}),
+                                                          ("linear-dimension", {"end_mm": [70.0, 100.0]})]
+
+
+def test_new_kind_fields_are_validated():
+    bad = [
+        {"kind": "component-view"},
+        {"kind": "assembly-view", "designator": "U1"},
+        {"kind": "linear-dimension", "start_mm": [0, 0]},
+        {"kind": "note", "start_mm": [0, 0], "end_mm": [1, 1]},
+        {"kind": "linear-dimension", "start_mm": [0, 0], "end_mm": [1, 1], "size_mm": [5, 5]},
+        {"kind": "center-mark", "size_mm": [5, 5]},
+        {"kind": "note", "label": "A"},
+        {"kind": "realistic-view", "side": "left"},
+    ]
+    results = run_json("draftsman-drawing-plan", [{"desired": {**SPEC, "pages": [{"items": [item]}]}} for item in bad])
+    assert all("error" in result for result in results), results
+
+
+def test_new_kinds_are_typed_public_constructors():
+    for constructor in ("new BoardRealisticView(document, board!)", "new BoardProjectionView(document, board!)",
+                        "new ComponentView(document, board!)", "new LinearDimensionDocumentItem(document)",
+                        "new CenterMarkDocumentItem(document)", "new DatumFeatureDocumentItem(document)",
+                        "new SurfaceFinishDocumentItem(document)"):
+        assert constructor in ACTIONS
+    assert '[AltiumSurface("SnapAnchorType", "PointOnPage")]' in ACTIONS

@@ -269,6 +269,13 @@ internal static class DraftsmanDrawingActions
         ("drill-table", "DrillTable"),
         ("drill-view", "BoardDrillView"),
         ("layer-stack-legend", "LayerStackLegend"),
+        ("realistic-view", "BoardRealisticView"),
+        ("projection-view", "BoardProjectionView"),
+        ("component-view", "ComponentView"),
+        ("linear-dimension", "LinearDimension"),
+        ("center-mark", "CenterMark"),
+        ("datum-feature", "DatumFeature"),
+        ("surface-finish", "SurfaceFinish"),
     ];
 
     /// <summary>The live model through the server document's own editor view: no focus, no current view. A document
@@ -320,6 +327,7 @@ internal static class DraftsmanDrawingActions
                         row["side"] = side;
                     if (item is NoteDocumentItem note)
                         row["width_mm"] = Math.Round(note.Width * 25.4d / 96d, 3);
+                    Annotation(item, row);
                     if (item is NoteDocumentItem noteLines)
                         row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
                     items.Add(row);
@@ -341,8 +349,45 @@ internal static class DraftsmanDrawingActions
         BoardAssemblyView view => view.ViewSide.ToString().ToLowerInvariant(),
         BoardFabricationView view => view.ViewSide.ToString().ToLowerInvariant(),
         BillOfMaterialsView view => view.ViewSide.ToString().ToLowerInvariant(),
+        BoardRealisticView view => view.ViewSide.ToString().ToLowerInvariant(),
+        BoardProjectionView view => view.ViewSide.ToString().ToLowerInvariant(),
         _ => null
     };
+
+    /// <summary>Readback of the fields the planner manages for component views and annotations. An annotation's at_mm is
+    /// its target anchor (a linear dimension: its dimension-line reference point), not its frame origin.</summary>
+    private static void Annotation(DrawingDocumentItem item, JsonObject row)
+    {
+        switch (item)
+        {
+            case ComponentView view:
+                row["designator"] = view.ComponentDesignator;
+                break;
+            case LinearDimensionDocumentItem dimension:
+                row["at_mm"] = Mm(dimension.DimensionReferencePoint.X, dimension.DimensionReferencePoint.Y);
+                if (dimension.StartAnchor is { } start)
+                    row["start_mm"] = Mm(start.AnchorPoint.X, start.AnchorPoint.Y);
+                if (dimension.EndAnchor is { } end)
+                    row["end_mm"] = Mm(end.AnchorPoint.X, end.AnchorPoint.Y);
+                break;
+            case CenterMarkDocumentItem mark when mark.TargetAnchor is { } anchor:
+                row["at_mm"] = Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
+                break;
+            case DatumFeatureDocumentItem datum:
+                if (datum.TargetAnchor is { } datumAnchor)
+                    row["at_mm"] = Mm(datumAnchor.AnchorPoint.X, datumAnchor.AnchorPoint.Y);
+                row["label"] = datum.Label ?? "";
+                break;
+            case SurfaceFinishDocumentItem finish:
+                if (finish.TargetAnchor is { } finishAnchor)
+                    row["at_mm"] = Mm(finishAnchor.AnchorPoint.X, finishAnchor.AnchorPoint.Y);
+                row["label"] = finish.FirstRequirement ?? "";
+                break;
+        }
+    }
+
+    [AltiumSurface("SnapAnchorType", "PointOnPage")]
+    private static SnapAnchor PagePoint(JsonNode at) => new() { AnchorType = AltiumEnum.Value<SnapAnchorType>("PointOnPage"), AnchorPoint = new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) };
 
     private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter)
     {
@@ -507,7 +552,7 @@ internal static class DraftsmanDrawingActions
     private static DrawingDocumentItem Construct(DrawingDocument document, string kind)
     {
         var board = document.BoardReference;
-        if (kind != "note" && board is null)
+        if (kind != "note" && !DraftsmanDrawingCore.Annotations.Contains(kind) && board is null)
             throw new ApiException(422, "DRAFTSMAN_BOARD_REFERENCE_UNAVAILABLE", "A board view needs a bound source PCB.", new { kind });
         DrawingDocumentItem item = kind switch
         {
@@ -518,6 +563,13 @@ internal static class DraftsmanDrawingActions
             "drill-table" => new DrillTableBoardView(document, board!),
             "drill-view" => new DrillViewView(document, board!),
             "layer-stack-legend" => new LayerStackLegendView(document, board!),
+            "realistic-view" => new BoardRealisticView(document, board!),
+            "projection-view" => new BoardProjectionView(document, board!),
+            "component-view" => new ComponentView(document, board!),
+            "linear-dimension" => new LinearDimensionDocumentItem(document),
+            "center-mark" => new CenterMarkDocumentItem(document),
+            "datum-feature" => new DatumFeatureDocumentItem(document),
+            "surface-finish" => new SurfaceFinishDocumentItem(document),
             _ => throw new ApiException(422, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED", kind)
         };
         Defaults(document, item);
@@ -554,6 +606,45 @@ internal static class DraftsmanDrawingActions
                 break;
             case DrillTableBoardView drillTable:
                 drillTable.UpdateColumns();
+                break;
+            case BoardProjectionView projection:
+                projection.BoardShapeLineStyle ??= DefaultLine(document);
+                projection.Variant ??= document.DocumentOptions.AssemblyVariant ?? "";
+                break;
+            case ComponentView component:
+                component.BoardShapeLineStyle ??= DefaultLine(document);
+                component.ComponentLineStyle ??= DefaultLine(document);
+                component.DesignatorFontStyle ??= new Altium.Designer.PcbDrawing.Contracts.FontStyle(document.DocumentOptions.FontStyle, 0.4);
+                break;
+            case BoardRealisticView realistic:
+                realistic.Variant ??= document.DocumentOptions.AssemblyVariant ?? "";
+                break;
+            case DimensionDocumentItemBase dimension:
+                dimension.DimensionLineStyle ??= DefaultLine(document);
+                dimension.ExtensionLineStyle ??= DefaultLine(document);
+                dimension.FontStyle ??= document.DocumentOptions.FontStyle;
+                dimension.UseDocumentFont = true;
+                if (dimension.TextColor == default)
+                    dimension.TextColor = System.Windows.Media.Colors.Black;
+                break;
+            case CenterMarkDocumentItem mark:
+                mark.LineStyle ??= DefaultLine(document);
+                break;
+            case DatumFeatureDocumentItem datum:
+                datum.SymbolLineStyle ??= DefaultLine(document);
+                datum.ExtensionLineStyle ??= DefaultLine(document);
+                datum.Font ??= document.DocumentOptions.FontStyle;
+                datum.UseDocumentFontForText = true;
+                if (datum.TextColor == default)
+                    datum.TextColor = System.Windows.Media.Colors.Black;
+                break;
+            case SurfaceFinishDocumentItem finish:
+                finish.SymbolLineStyle ??= DefaultLine(document);
+                finish.ExtensionLineStyle ??= DefaultLine(document);
+                finish.Font ??= document.DocumentOptions.FontStyle;
+                finish.UseDocumentFontForText = true;
+                if (finish.TextColor == default)
+                    finish.TextColor = System.Windows.Media.Colors.Black;
                 break;
             case BoardFabricationView fabrication:
                 fabrication.BoardShapeLineStyle ??= DefaultLine(document);
@@ -628,6 +719,8 @@ internal static class DraftsmanDrawingActions
                 case BoardAssemblyView view: view.ViewSide = Enum.Parse<BoardAssemblyViewSide>(side, true); break;
                 case BoardFabricationView view: view.ViewSide = Enum.Parse<BoardFabricationViewSide>(side, true); break;
                 case BillOfMaterialsView view: view.ViewSide = Enum.Parse<BomViewSide>(side, true); break;
+                case BoardRealisticView view: view.ViewSide = Enum.Parse<BoardRealisticViewSide>(side, true); break;
+                case BoardProjectionView view: view.ViewSide = Enum.Parse<BoardAssemblyProjectionSide>(side, true); break;
                 default: throw new ApiException(422, "DRAFTSMAN_SIDE_UNSUPPORTED", item.ItemType.ToString());
             }
         }
@@ -645,6 +738,30 @@ internal static class DraftsmanDrawingActions
             if (item is not NoteDocumentItem widthNote)
                 throw new ApiException(422, "DRAFTSMAN_WIDTH_UNSUPPORTED", item.ItemType.ToString());
             widthNote.Width = Dip(width);
+        }
+        if (values["designator"]?.GetValue<string>() is { } designator)
+            ((ComponentView)item).ComponentDesignator = designator;
+        if (values["label"]?.GetValue<string>() is { } label)
+        {
+            if (item is DatumFeatureDocumentItem datum)
+                datum.Label = label;
+            else
+                ((SurfaceFinishDocumentItem)item).FirstRequirement = label;
+        }
+        if (values["start_mm"] is JsonArray start)
+            ((LinearDimensionDocumentItem)item).StartAnchor = PagePoint(start);
+        if (values["end_mm"] is JsonArray end)
+            ((LinearDimensionDocumentItem)item).EndAnchor = PagePoint(end);
+        if (values["at_mm"] is JsonArray anchorAt)
+        {
+            // An annotation is placed by its anchor; Altium derives its frame from it.
+            switch (item)
+            {
+                case LinearDimensionDocumentItem dimension: dimension.DimensionReferencePoint = new System.Windows.Point(Dip(anchorAt[0]!), Dip(anchorAt[1]!)); return;
+                case CenterMarkDocumentItem mark: mark.TargetAnchor = PagePoint(anchorAt); return;
+                case DatumFeatureDocumentItem datumAt: datumAt.TargetAnchor = PagePoint(anchorAt); datumAt.FreePoint = datumAt.TargetAnchor.AnchorPoint; return;
+                case SurfaceFinishDocumentItem finishAt: finishAt.TargetAnchor = PagePoint(anchorAt); finishAt.FreePoint = finishAt.TargetAnchor.AnchorPoint; return;
+            }
         }
         if (values["size_mm"] is JsonArray size)
             item.Size = new System.Windows.Size(Dip(size[0]!), Dip(size[1]!));

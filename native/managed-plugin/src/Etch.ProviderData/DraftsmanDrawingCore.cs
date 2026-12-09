@@ -25,7 +25,18 @@ public static class DraftsmanDrawingCore
         ["drill-table"] = [],
         ["drill-view"] = [],
         ["layer-stack-legend"] = [],
+        ["realistic-view"] = ["top", "bottom"],
+        ["projection-view"] = ["top", "bottom", "left", "right", "front", "back", "isotop", "isobottom", "isofront", "isoback"],
+        ["component-view"] = [],
+        ["linear-dimension"] = [],
+        ["center-mark"] = [],
+        ["datum-feature"] = [],
+        ["surface-finish"] = [],
     };
+
+    /// <summary>Annotation kinds: placed at a page point (their target anchor; for a linear dimension the dimension-line
+    /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
+    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "center-mark", "datum-feature", "surface-finish"];
 
     /// <summary>Generated tables Altium measures against a laid-out sheet. Added to any sheet but the first through the
     /// public model, Altium raises an error dialog ("Width and Height must be non-negative") and the table loses its
@@ -33,7 +44,7 @@ public static class DraftsmanDrawingCore
     public static readonly IReadOnlyCollection<string> FirstSheetOnly = ["bom", "drill-table", "layer-stack-legend"];
     public const string FirstSheetOnlyCode = "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY";
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -77,6 +88,8 @@ public static class DraftsmanDrawingCore
                     // A note sizes itself from its width and lines; Altium keeps no frame for it.
                     if (kind == "note")
                         throw Invalid(where + ".size_mm is not managed for a note; use width_mm.");
+                    if (Annotations.Contains(kind))
+                        throw Invalid($"{where}.size_mm is not managed for a {kind}; Altium sizes it from its style.");
                     row["size_mm"] = Pair(item["size_mm"], where + ".size_mm", allowNegative: false);
                 }
                 if (item["width_mm"] is not null)
@@ -90,6 +103,25 @@ public static class DraftsmanDrawingCore
                     if (kind != "note" || item["lines"] is not JsonArray lines || lines.Count > 64 || lines.Any(line => Text(line) is null))
                         throw Invalid(where + ".lines is a list of up to 64 strings, for a note only.");
                     row["lines"] = new JsonArray(lines.Select(line => (JsonNode?)JsonValue.Create(Text(line))).ToArray());
+                }
+                if (item["designator"] is not null || kind == "component-view")
+                {
+                    if (kind != "component-view" || Text(item["designator"]) is not { Length: > 0 and <= 64 } designator)
+                        throw Invalid(where + ".designator is required for a component-view (1..64 characters) and only there.");
+                    row["designator"] = designator;
+                }
+                if (item["label"] is not null)
+                {
+                    if (kind is not ("datum-feature" or "surface-finish") || Text(item["label"]) is not { Length: <= 64 } label)
+                        throw Invalid(where + ".label is a string of up to 64 characters, for a datum-feature or surface-finish only.");
+                    row["label"] = label;
+                }
+                if (kind == "linear-dimension" || item["start_mm"] is not null || item["end_mm"] is not null)
+                {
+                    if (kind != "linear-dimension" || item["start_mm"] is null || item["end_mm"] is null)
+                        throw Invalid(where + ".start_mm and .end_mm are both required for a linear-dimension and only there.");
+                    row["start_mm"] = Pair(item["start_mm"], where + ".start_mm", allowNegative: true);
+                    row["end_mm"] = Pair(item["end_mm"], where + ".end_mm", allowNegative: true);
                 }
                 outItems.Add(row);
             }
@@ -165,7 +197,7 @@ public static class DraftsmanDrawingCore
             return false;
         if (field == "width_mm")
             return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
-        if (field is "at_mm" or "size_mm")
+        if (field is "at_mm" or "size_mm" or "start_mm" or "end_mm")
             return have is JsonArray pair && pair.Count == 2 && Math.Abs(pair[0]!.GetValue<double>() - want[0]!.GetValue<double>()) < 0.001 && Math.Abs(pair[1]!.GetValue<double>() - want[1]!.GetValue<double>()) < 0.001;
         if (field == "side")
             return string.Equals(Text(have), Text(want), StringComparison.OrdinalIgnoreCase);
