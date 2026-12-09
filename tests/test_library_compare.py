@@ -6,6 +6,8 @@ reports (content hashes unchanged); plan, drift and collateral equality ignore f
 rotations. Custom pad shapes read back point by point (layer, shape_kind, main contour, holes, order)."""
 from __future__ import annotations
 
+import copy
+import json
 from pathlib import Path
 
 from providerdata_cli import run_json
@@ -53,8 +55,8 @@ def test_normalized_copy_keeps_strings_and_leaves_other_fields():
 
 def test_plan_drift_and_collateral_use_the_rotation_rule_without_changing_hashes():
     text = STATE.read_text(encoding="utf-8")
-    assert text.count("RotationOnlyDifference(") == 4  # definition + plan + drift + collateral
-    assert "afterHash = beforeHash; // differs only by a full turn" in text
+    assert text.count("NormalizedOnlyDifference(") == 4  # definition + plan + drift + collateral
+    assert "afterHash = beforeHash; // differs only by a full turn (360 == 0) or a normalized custom pad size" in text
     # The content hash itself is untouched (no canonical 360 -> 0 rewrite).
     assert "LibraryCompare" not in (ROOT / "native/managed-plugin/src/Etch.ProviderData/ProviderDocuments.cs").read_text(encoding="utf-8")
 
@@ -99,3 +101,40 @@ def test_converge_writer_uses_the_shared_point_compare():
     assert "PadCustomShapesMatch(JsonElement expected, JsonElement specific) => Etch.LibraryCompare.CustomShapesMatch(" in text
     assert "if (!PadCustomShapesMatch(expected, specific))" in text
     assert '"PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED"' in text and '"ecustomshape" => AltiumEnum.Value<PCB.TShape>("eCustomShape")' in text
+
+
+RESAVE = ROOT / "tests/fixtures/library_compare/custom_pad_resave.json"
+
+
+def pad_pair():
+    data = json.loads(RESAVE.read_text(encoding="utf-8"))
+    return data["written"], data["resaved"]
+
+
+def test_custom_pad_size_normalized_by_a_later_save_is_not_a_change():
+    # LIBEDGE10 Flag 1: an etch-written custom pad reads back 10000x10000 after a whole-library save of another
+    # footprint, which made converge of an unrelated footprint refuse LIBRARY_COLLATERAL_CHANGE.
+    written, resaved = pad_pair()
+    assert written["x_size_internal"] == 728346 and resaved["x_size_internal"] == 10000
+    result = rotation({"primitives": [written]}, {"primitives": [resaved]})
+    assert result["equivalent"] is True
+    normalized = result["normalized_a"]["primitives"][0]
+    assert not {"x_size_internal", "y_size_internal", "mid_x_size_internal", "bottom_y_size_internal"} & set(normalized)
+    assert normalized["custom_shapes"] == written["custom_shapes"] and normalized["hole_size_internal"] == 0
+
+
+def test_custom_pad_outline_position_layer_and_shape_still_compare():
+    written, resaved = pad_pair()
+    moved_point = copy.deepcopy(resaved)
+    moved_point["custom_shapes"][0]["main_contour_internal"][0][0] += 1
+    moved_pad = dict(resaved, x_internal=resaved["x_internal"] + 1)
+    other_layer = dict(resaved, layer="BottomLayer")
+    not_custom = dict(written, shape="rectangular", top_shape="rectangular", mid_shape="rectangular", bottom_shape="rectangular")
+    for changed in (moved_point, moved_pad, other_layer, not_custom):
+        assert rotation({"primitives": [written]}, {"primitives": [changed]})["equivalent"] is False
+    # Ordinary pads keep comparing their size; only the customshape layer drops it (top custom, bottom rectangular).
+    rect = {"kind": "pad", "shape": "rectangular", "x_size_internal": 100, "y_size_internal": 50}
+    assert rotation(rect, dict(rect, x_size_internal=10000))["equivalent"] is False
+    mixed = dict(rect, shape="customshape", top_shape="customshape", bottom_shape="rectangular", bottom_x_size_internal=100)
+    assert rotation(dict(mixed, x_size_internal=10000), mixed)["equivalent"] is True
+    assert rotation(dict(mixed, bottom_x_size_internal=10000), mixed)["equivalent"] is False

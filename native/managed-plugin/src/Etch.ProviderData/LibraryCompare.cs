@@ -13,12 +13,23 @@ namespace Etch;
 /// save, and -90 is the same orientation as 270. Pull keeps emitting what Altium reports, so the content hash of a
 /// bundle never changes; only the equality used by plan, drift and collateral checks ignores the full turn.
 /// Arc start/end angles are not rotations (0..360 is a full circle) and are compared as they are.
+/// Custom-shape pads (LIBEDGE11): Altium normalizes the x/y size of a pad layer whose shape is customshape on a later
+/// whole-library save (a written 728346x531496 reads back 10000x10000), so for those layers the size fields are left
+/// out of the compare; the outline (custom_shapes), offsets and layer data still compare. Hashes stay as pulled.
 /// </summary>
 public static class LibraryCompare
 {
     static readonly HashSet<string> RotationKeys = new(StringComparer.Ordinal)
     {
         "rotation_deg", "hole_rotation_deg", "model_planar_rotation", "model_rotation", "model_planar_rotation_deg", "model_rotation_deg",
+    };
+
+    // Per pad layer: the shape key and the size fields Altium normalizes when that layer is customshape.
+    static readonly (string[] ShapeKeys, string[] SizeKeys)[] CustomPadLayers =
+    {
+        (new[] { "shape", "top_shape" }, new[] { "x_size_internal", "y_size_internal" }),
+        (new[] { "mid_shape" }, new[] { "mid_x_size_internal", "mid_y_size_internal" }),
+        (new[] { "bottom_shape" }, new[] { "bottom_x_size_internal", "bottom_y_size_internal" }),
     };
 
     /// <summary>Degrees in [0, 360); values within 1e-9 of a full turn become 0.</summary>
@@ -30,23 +41,32 @@ public static class LibraryCompare
         return result < 1e-9 || 360d - result < 1e-9 ? 0d : result;
     }
 
-    /// <summary>A copy of <paramref name="spec"/> with every rotation value normalized to [0, 360).
-    /// Strings stay strings (round-trip format), numbers stay numbers; non-numeric values are left alone.</summary>
-    public static JsonNode RotationNormalized(JsonNode spec)
+    /// <summary>A copy of <paramref name="spec"/> with every rotation value normalized to [0, 360) and the normalized
+    /// size fields of custom-shape pad layers removed. Strings stay strings (round-trip format), numbers stay numbers;
+    /// non-numeric values are left alone.</summary>
+    public static JsonNode CompareNormalized(JsonNode spec)
     {
         var copy = spec.DeepClone();
         Walk(copy);
         return copy;
     }
 
-    /// <summary>True when both specs are equal after rotation normalization.</summary>
-    public static bool RotationEquivalent(JsonNode left, JsonNode right, Func<JsonNode, string> hash)
-        => hash(RotationNormalized(left)) == hash(RotationNormalized(right));
+    /// <summary>True when both specs are equal after <see cref="CompareNormalized"/>. A pad whose shape differs
+    /// (customshape on one side only) still differs through its shape keys.</summary>
+    public static bool CompareEquivalent(JsonNode left, JsonNode right, Func<JsonNode, string> hash)
+        => hash(CompareNormalized(left)) == hash(CompareNormalized(right));
+
+    static bool IsCustomShape(JsonNode? value)
+        => value is JsonValue scalar && scalar.TryGetValue<string>(out var text) && string.Equals(text, "customshape", StringComparison.OrdinalIgnoreCase);
 
     static void Walk(JsonNode? node)
     {
         if (node is JsonObject obj)
         {
+            foreach (var (shapeKeys, sizeKeys) in CustomPadLayers)
+                if (shapeKeys.Any(key => IsCustomShape(obj[key])))
+                    foreach (var key in sizeKeys)
+                        obj.Remove(key);
             foreach (var name in obj.Select(pair => pair.Key).ToList())
             {
                 if (RotationKeys.Contains(name))

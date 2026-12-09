@@ -239,7 +239,7 @@ static int Run(string[] args)
                 foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
                 {
                     if (item!["rotation"] is JsonArray pair)
-                        results.Add(new JsonObject { ["equivalent"] = Etch.LibraryCompare.RotationEquivalent(pair[0]!, pair[1]!, Hash), ["normalized_a"] = Etch.LibraryCompare.RotationNormalized(pair[0]!) });
+                        results.Add(new JsonObject { ["equivalent"] = Etch.LibraryCompare.CompareEquivalent(pair[0]!, pair[1]!, Hash), ["normalized_a"] = Etch.LibraryCompare.CompareNormalized(pair[0]!) });
                     else
                         results.Add((JsonNode?)Etch.LibraryCompare.CustomShapesMatch(System.Text.Json.JsonDocument.Parse(item["pad"]!.ToJsonString()).RootElement, System.Text.Json.JsonDocument.Parse(item["readback"]!.ToJsonString()).RootElement));
                 }
