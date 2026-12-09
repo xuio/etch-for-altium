@@ -2421,7 +2421,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
                 return _print_capped(value, args.inline)
             if args.command == "call":
-                params = _options(args.params, args.params_file)
+                from . import etch_naming
+                args.action, params, notices = etch_naming.resolve(args.action, _options(args.params, args.params_file))
                 if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
                     from . import etch_mcp_catalog
                     try:
@@ -2433,14 +2434,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                 "exit_code": 2})
                         return 2
                 job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action, params,
-                                                    inline=args.inline, idempotency_key=args.idempotency_key)
+                                                    inline=args.inline, idempotency_key=args.idempotency_key,
+                                                    warnings=notices)
                 if args.compact or args.fields:
                     from .mcp_server import _shape_job
                     job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
                 for warning in job.get("warnings") or []:
-                    if isinstance(warning, dict) and warning.get("code") == "ACTION_DEPRECATED":
+                    if isinstance(warning, dict) and warning.get("code") in ("ACTION_DEPRECATED", "PARAM_DEPRECATED"):
                         print(f"etch call: {warning['code']}: {warning['message']}", file=sys.stderr)
                 return _print_capped(job, args.inline)
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))

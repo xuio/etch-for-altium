@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
-from . import etch_actions, etch_platform
+from . import etch_actions, etch_naming, etch_platform
 from . import etch_mcp_capabilities as caps
 
 #: Client verbs reachable through etch_exec (name -> read-only), from the capability declarations
@@ -197,7 +197,7 @@ def _catalogue_rows() -> dict[str, dict[str, Any]]:
 def declaration(kind: str, name: str) -> dict[str, Any] | None:
     """The capability declaration of ``name`` (native rows come from generated/actions.json), or None."""
     if kind == "action":
-        row = _catalogue_rows().get(name)
+        row = _catalogue_rows().get(etch_naming.wire_name(name))       # a canonical name declares as its wire id
         return row if row is not None and "effect" in row else None
     return (caps.VERBS if kind == "verb" else caps.TOOLS if kind == "tool" else {}).get(name)
 
@@ -824,7 +824,7 @@ def _entry(kind: str, name: str, *, effect: bool = False) -> dict[str, Any]:
     """name, kind and read_only (effect == read) of one catalogued name from its capability declaration: the one
     source behind etch_search rows and etch_describe. effect=True adds the declared effect (describe only; search
     rows stay compact)."""
-    declared = (declaration(kind, name) or {}).get("effect")
+    declared = (declaration(kind, etch_naming.wire_name(name) if kind == "action" else name) or {}).get("effect")
     return {"name": name, "kind": kind, "read_only": declared == "read", **({"effect": declared} if effect else {})}
 
 
@@ -839,6 +839,8 @@ def entries(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     actions = [{**_entry("action", row["action"]),
                 "summary": etch_actions.summary(("user step: " if row["action"] in HUMAN_ONLY else "")
                                                 + row["description"])} for row in etch_actions.catalogue()]
+    renamed = etch_naming.renamed()        # canonical rows; the old (wire) rows stay as hidden legacy aliases
+    actions += [{**row, "name": renamed[row["name"]]} for row in actions if row["name"] in renamed]
     return rows + _raw_tool_rows(tools) + actions
 
 
@@ -888,7 +890,7 @@ def _search_text(kind: str, name: str) -> str:
                          for action in parser._actions)
         return f"{summary} {parser.description or ''} {helps}".lower()
     if kind == "action":
-        row = _catalogue_rows().get(name) or {}
+        row = _catalogue_rows().get(etch_naming.wire_name(name)) or {}
         return f"{row.get('family', '')} {row.get('description', '')}".lower()
     return ""
 
@@ -898,7 +900,7 @@ def _long_summary(row: dict[str, Any]) -> str:
     if row["kind"] == "verb":
         return verb_parser(row["name"])[1]
     if row["kind"] == "action":
-        return str((_catalogue_rows().get(row["name"]) or {}).get("description", ""))
+        return str((_catalogue_rows().get(etch_naming.wire_name(row["name"])) or {}).get("description", ""))
     return row["summary"]
 
 
@@ -913,10 +915,10 @@ TRIAD = ("pull", "plan", "apply")
 def _required_names(kind: str, name: str, tools: list[dict[str, Any]]) -> list[str] | None:
     """The required params of one catalogued name in call order (None: not derivable from the source)."""
     if kind == "action":
-        hint = etch_actions.params().get(name) or {}
+        hint = etch_actions.params().get(etch_naming.wire_name(name)) or {}
         if "params" not in hint:
             return None
-        return [key for key, field in hint["params"].items() if key not in DENIED_PARAMS
+        return [key for key, field in etch_naming.present_params(name, hint["params"]).items() if key not in DENIED_PARAMS
                 and (field.get("required") is True or str(field.get("required", "")).startswith("required"))]
     if kind == "tool":
         tool = next((tool for tool in tools if tool["name"] == name), None) or {}
@@ -975,11 +977,12 @@ def hidden_code(row: dict[str, Any]) -> str | None:
     refuses it), one that needs the private overlay when this build has none, or a legacy alias (LEGACY_ACTIONS)."""
     if row["kind"] != "action":
         return None
-    if not str((_catalogue_rows().get(row["name"]) or {}).get("maturity", "")).startswith("available"):
+    wire = etch_naming.wire_name(row["name"])
+    if not str((_catalogue_rows().get(wire) or {}).get("maturity", "")).startswith("available"):
         return "not_promoted"
-    if row["name"] in etch_actions.overlay_requirements()["unavailable"] and not _overlay_build():
+    if wire in etch_actions.overlay_requirements()["unavailable"] and not _overlay_build():
         return "overlay_absent"
-    if row["name"] in LEGACY_ACTIONS:
+    if row["name"] in LEGACY_ACTIONS or row["name"] in etch_naming.renamed():
         return "legacy"
     return None
 
@@ -988,7 +991,8 @@ def hidden_reason(row: dict[str, Any]) -> str | None:
     """The text of :func:`hidden_code` a hidden row carries (a legacy row names its replacement)."""
     code = hidden_code(row)
     if code == "legacy":
-        return f"legacy alias: use {LEGACY_ACTIONS[row['name']]['replacement']}"
+        replacement = (LEGACY_ACTIONS.get(row["name"]) or {}).get("replacement") or etch_naming.canonical_name(row["name"])
+        return f"legacy alias: use {replacement}"
     return HIDDEN_TEXT.get(code) if code else None
 
 
@@ -1139,8 +1143,9 @@ def _example_tool(name: str, kind: str, read_only: bool, example: dict[str, Any]
 
 
 def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -> dict[str, Any]:
-    entry = lookup(name, tools)
+    entry = lookup(etch_naming.wire_name(name), tools)
     if entry["kind"] == "action":
+        entry["name"] = name                            # the canonical name as asked (etch_actions.describe maps it)
         value = {**etch_actions.describe(name), **entry}
         value.pop("action", None)                       # the same as name
         value.pop("mutating", None)                     # native "design bytes change" flag; effect is the one source
@@ -1163,6 +1168,8 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
             value["recipe"] = {key: item for key, item in RECIPES[name].items() if key != "keywords"}
         if name in LEGACY_ACTIONS:
             value["deprecated"] = deprecation(name)
+        elif etch_naming.deprecation(name):
+            value["deprecated"] = etch_naming.deprecation(name)
         return value
     if entry["kind"] == "tool":
         tool = next(tool for tool in tools if tool["name"] == name)

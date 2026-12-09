@@ -2497,14 +2497,16 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
 
 
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
-                         *, idempotency_key: str | None = None, inline: bool = False) -> dict:
+                         *, idempotency_key: str | None = None, inline: bool = False,
+                         warnings: list[dict] | None = None) -> dict:
     """:func:`_call_job_file_result`; a legacy alias (etch_mcp_catalog.LEGACY_ACTIONS) still runs and its reply carries
-    the ACTION_DEPRECATED warning first (MCP etch_exec and `etch call` share this path)."""
+    the ACTION_DEPRECATED warning first (MCP etch_exec and `etch call` share this path). ``action``/``params`` are wire
+    names (callers map canonical names first with etch_naming.resolve and pass its ``warnings``, which come next)."""
     job = _call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key, inline=inline)
     from . import etch_mcp_catalog
-    warning = etch_mcp_catalog.deprecation_warning(action)
-    if warning is not None and isinstance(job, dict):
-        job = {**job, "warnings": [warning, *[item for item in job.get("warnings") or [] if item != warning]]}
+    first = [item for item in [etch_mcp_catalog.deprecation_warning(action), *(warnings or [])] if item]
+    if first and isinstance(job, dict):
+        job = {**job, "warnings": [*first, *[item for item in job.get("warnings") or [] if item not in first]]}
     return job
 
 
