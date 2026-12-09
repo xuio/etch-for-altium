@@ -36,12 +36,21 @@ which always share one version number.
   take counterholes. The receipt `drc` block reports `violations_before`, `violations_repoured_baseline`,
   `violations_after`, `compared_against`, `repour_only_by_violation` and `new_by_violation`. Tuning,
   teardrops and hole actions share one DRC-delta helper.
+- `pcb.routing.tuning.apply` and `pcb.teardrops.apply` (repour `auto`) also compare DRC against a repoured
+  baseline: the touched layers come from the plan (tuning: the planned items' layers; teardrops: each item's
+  layer plus the layers of the owned regions it may replace or delete), the pours on them are repoured
+  before the write for the baseline and again after it. The `drc` block adds `violations_repoured_baseline`
+  and `compared_against`.
 - `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
   priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
   `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
-  `[{at_mm, layer_stack}]`. Known limit: in live tests on AD26 a split line created through the object
-  API does not survive save/reopen, so apply refuses (`BOARD_REGIONS_READBACK_MISMATCH`, original
-  restored). Bending lines and rigid-flex mode stay in `pcb.construction.apply`.
+  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
+  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
+  reopen (live AD26: 1 line, 2 regions, re-plan empty). Limits, refused at plan time: deleting a split
+  line (Altium keeps both cut regions) and split-line changes together with `regions` in one request
+  (split first, assign in a second apply). Region sub-stack assignment is not live-proven (no canary
+  with two sub-stacks). A readback mismatch now reports the in-memory and reopened state. Bending
+  lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ## 1.8.6 - 2026-12-09
 

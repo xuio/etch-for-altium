@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **383**.
+Total actions: **386**.
 
 ## connectivity
 
@@ -237,6 +237,9 @@ Total actions: **383**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `pcb.board_regions.apply` | `available` | yes | yes | Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply); then save, reopen, re-plan to empty and restore otherwise. |
+| `pcb.board_regions.inspect` | `available` | no | yes | Read rigid-flex board regions (name, layer sub-stack, flex, priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. |
+| `pcb.board_regions.plan` | `available` | no | yes | Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes. |
 | `pcb.counterholes.apply` | `available` | yes | yes | Hash-bound apply of the pcb.counterholes.plan request on plated or non-plated pad holes, then save, reopen, re-plan to empty and restore otherwise. Via counterholes are read-only. |
 | `pcb.counterholes.plan` | `available` | no | yes | Plan pad counterholes: targets [{pad (designator-pad) or at_mm [x, y] (board mm from the board origin), counterholes [{type counterbore\|countersink, side top\|bottom, diameter_nm, depth_nm or angle_degrees}]}]; read-only. |
 | `pcb.drill_pairs.apply` | `available` | yes | yes | Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them). |

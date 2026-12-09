@@ -539,10 +539,19 @@ internal static class PcbTopologyActions
         var desired = new HashSet<int>();
         var backup = Backup(context.Path);
         var changes = new List<object>();
+        // Touched layers, known before the write: each item's layer plus the layers of the owned regions it may replace
+        // or delete (a superset when an item is a noop). The same set drives the baseline repour and the repour after the write.
         var touchedLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var spec in specs)
+            touchedLayers.Add(Required(spec, "layer"));
+        foreach (var value in Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && OwnedBy(value, scope)))
+            touchedLayers.Add(RoomActions.LayerName(context.Board, value) ?? "");
         string[] reanalyzedNets = [];
+        PcbTuningActions.DrcSummary? baseline = null;
         try
         {
+            if (before is not null && RepourTouched(context, repour, touchedLayers))
+                baseline = PcbTuningActions.DrcCounts(client, context.Path, "repoured-baseline", "teardrops");
             var initial = Objects(context.Board);
             var nets = Nets(context.Board);
             context.Server.PreProcess();
@@ -573,11 +582,7 @@ internal static class PcbTopologyActions
                         continue;
                     }
                     if (old is not null)
-                    {
-                        touchedLayers.Add(RoomActions.LayerName(context.Board, old) ?? "");
                         context.Board.RemovePCBObject(old);
-                    }
-                    touchedLayers.Add(JsonFields.String(props, "layer") ?? "");
                     var region = RoomActions.CreateGeometry(context.Server, context.Board, "region", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), props, nets);
                     region.SetState_UnionIndex(ownership);
                     context.Board.AddPCBObject(region);
@@ -590,7 +595,6 @@ internal static class PcbTopologyActions
                 }
                 foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
                 {
-                    touchedLayers.Add(RoomActions.LayerName(context.Board, stale) ?? "");
                     context.Board.RemovePCBObject(stale);
                     changes.Add(new
                     {
@@ -607,18 +611,8 @@ internal static class PcbTopologyActions
             // Pours on a touched layer are repoured so the DRC sees the real clearance. Only those: a whole-board
             // repour would also refresh unrelated stale pours, save them, and let the DRC delta refuse for violations
             // the teardrops did not cause.
-            var repoured = false;
-            var repourPolygons = repour == "auto"
-                ? Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && touchedLayers.Any(layer => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(context.Board, value)))).ToList()
-                : [];
-            if (repourPolygons.Count > 0)
-            {
-                var list = ((RT_PCB.IPCB_ServerInterface)(object)context.Server).CreatePCBPrimitiveList();
-                foreach (var polygon in repourPolygons)
-                    list.Add((RT_PCB.IPCB_Primitive)(object)polygon);
-                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourPolygons(list);
-                repoured = true;
-            }
+            var repourPolygons = TouchedPours(context, repour, touchedLayers);
+            var repoured = RepourTouched(context, repour, touchedLayers);
             SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var persisted = Objects(reopened);
@@ -657,9 +651,8 @@ internal static class PcbTopologyActions
             if (before is not null)
             {
                 var after = PcbTuningActions.DrcCounts(client, context.Path, "after", "teardrops");
-                var (added, regressed) = PcbTuningActions.DrcDelta(before, after);
-                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_after"] = after.Total, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
-                // Baseline = the unrepoured original: the repour set (pours on touched layers) is known only after the write.
+                var (added, regressed) = PcbTuningActions.DrcDelta(baseline ?? before, after);
+                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
                 if (regressed)
                     throw new ApiException(422, "TEARDROP_DRC_REGRESSION", "The board with these teardrops has DRC violations the original did not have; the original was restored.", new { drc });
             }
@@ -1144,6 +1137,24 @@ internal static class PcbTopologyActions
         if (initial.Any(value => value.Internal_GetState_ObjectID() == region && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
             return null;
         return [.. rows];
+    }
+
+    // Pours on a touched layer (repour "auto"). Only those: a whole-board repour would also refresh unrelated stale pours,
+    // save them, and let the DRC delta refuse for violations the write did not cause.
+    static List<PCB.IPCB_Primitive> TouchedPours(Context context, string? repour, HashSet<string> layers) => repour == "auto"
+        ? Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && layers.Any(layer => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(context.Board, value)))).ToList()
+        : [];
+
+    static bool RepourTouched(Context context, string? repour, HashSet<string> layers)
+    {
+        var pours = TouchedPours(context, repour, layers);
+        if (pours.Count == 0)
+            return false;
+        var list = ((RT_PCB.IPCB_ServerInterface)(object)context.Server).CreatePCBPrimitiveList();
+        foreach (var polygon in pours)
+            list.Add((RT_PCB.IPCB_Primitive)(object)polygon);
+        ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourPolygons(list);
+        return true;
     }
 
     private static void MigrateLegacy(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Primitive> objects, string prefix, List<object> changes)

@@ -8,7 +8,7 @@ namespace Etch.Plugin;
 
 /// <summary>Rigid-flex board regions (X01): split lines on the board outline, the board regions they cut, and the
 /// layer sub-stack each region uses. Bending lines and rigid-flex mode stay in pcb.construction.apply.
-/// Object API only: IPCB_BoardOutline split lines, IPCB_Board.RebuildSplitBoardRegions, IPCB_BoardRegion.SetState_LayerStack.</summary>
+/// Object API only: IPCB_BoardOutline split lines (regions rebuilt on reopen), IPCB_BoardRegion.SetState_LayerStack.</summary>
 internal static partial class PcbHoleActions
 {
     const long SplitToleranceNm = 1000;
@@ -39,7 +39,7 @@ internal static partial class PcbHoleActions
     {
         JsonFields.Only(parameters, "pcb.board_regions.apply params", "path", "split_lines", "regions", "expected_sha256");
         return ApplyCore(client, parameters, "BOARD_REGIONS", ComputeRegions, (context, plan) => WriteRegions(context.Board, parameters, plan), RegionReport,
-            "AD26 IPCB_BoardOutlineHelper.CreateSplitLine/DeleteSplitLine + IPCB_Board.RebuildSplitBoardRegions(true) + IPCB_BoardEx2Helper.GetBoardRegionAtPoint + IPCB_BoardRegion.SetState_LayerStack; safe-save/close/reopen, re-plan to empty");
+            "AD26 IPCB_BoardOutlineHelper.CreateSplitLine/DeleteSplitLine + outline BeginModify/EndModify/Validate (no RebuildSplitBoardRegions: it drops API split lines) + IPCB_BoardEx2Helper.GetBoardRegionAtPoint + IPCB_BoardRegion.SetState_LayerStack; safe-save/close/reopen, re-plan to empty", reportOnMismatch: true);
     }
 
     sealed record SplitSpec(long[] From, long[] To);
@@ -55,10 +55,16 @@ internal static partial class PcbHoleActions
         {
             var current = SplitLines(outline).Select(line => (From: Nm(line.From), To: Nm(line.To))).ToList();
             foreach (var line in current.Where(line => !splits.Any(spec => SameSplit(spec, line.From, line.To))))
-                changes.Add(new("delete-split-line", "split@" + Mm(board, line.From) + ">" + Mm(board, line.To), new { }));
+                // Deleting a split line keeps both cut regions after the reopen (live 2026-12-09: 0 lines, 2 regions), so a delete
+                // would leave the board silently inconsistent: refused at plan time. Pass the existing lines in split_lines.
+                blockers.Add("split@" + Mm(board, line.From) + ">" + Mm(board, line.To) + ": deleting a split line is not supported (Altium keeps the cut board regions); include it in split_lines");
             foreach (var spec in splits.Where(spec => !current.Any(line => SameSplit(spec, line.From, line.To))))
                 changes.Add(new("create-split-line", "split@" + Mm(board, spec.From) + ">" + Mm(board, spec.To), new { }));
         }
+        // Regions cut by a new split line exist only after the save/reopen, so a stack assignment in the same apply would
+        // land on the parent region: split first, assign in a second apply.
+        if (regions.Length > 0 && changes.Count > 0)
+            blockers.Add("split lines change in this request: apply split_lines first, then regions in a second apply (new regions exist after the reopen)");
         var stacks = Substacks(board);
         foreach (var spec in regions)
         {
@@ -89,13 +95,25 @@ internal static partial class PcbHoleActions
         var (splits, regions) = RegionSpecs(board, parameters);
         if (splits is not null && plan.Changes.Any(change => change.Op.EndsWith("-split-line", StringComparison.Ordinal)))
         {
-            foreach (var line in SplitLines(outline).Where(line => !splits.Any(spec => SameSplit(spec, Nm(line.From), Nm(line.To)))).ToList())
-                PCB.IPCB_BoardOutlineHelper.DeleteSplitLine(outline, line.Line);
-            var current = SplitLines(outline).Select(line => (From: Nm(line.From), To: Nm(line.To))).ToList();
-            foreach (var spec in splits.Where(spec => !current.Any(line => SameSplit(spec, line.From, line.To))))
-                if (PCB.IPCB_BoardOutlineHelper.CreateSplitLine(outline, Coord(spec.From), Coord(spec.To)) is null)
-                    throw new ApiException(422, "SPLIT_LINE_CREATE_FAILED", "split@" + Mm(board, spec.From) + ">" + Mm(board, spec.To));
-            board.RebuildSplitBoardRegions(true);
+            // Split lines are not primitives (no factory, no AddPCBObject): the owning outline primitive carries the modify
+            // notifications. No IPCB_Board.RebuildSplitBoardRegions here: its full rebuild drops a split line created through
+            // the API (live 2026-12-09: 1 line after create/EndModify/Validate, 0 after the rebuild). The board regions are
+            // rebuilt from the saved split lines when the board is reopened, which the safe-save/reopen readback checks.
+            outline.BeginModify();
+            try
+            {
+                foreach (var line in SplitLines(outline).Where(line => !splits.Any(spec => SameSplit(spec, Nm(line.From), Nm(line.To)))).ToList())
+                    PCB.IPCB_BoardOutlineHelper.DeleteSplitLine(outline, line.Line);
+                var current = SplitLines(outline).Select(line => (From: Nm(line.From), To: Nm(line.To))).ToList();
+                foreach (var spec in splits.Where(spec => !current.Any(line => SameSplit(spec, line.From, line.To))))
+                    if (PCB.IPCB_BoardOutlineHelper.CreateSplitLine(outline, Coord(spec.From), Coord(spec.To)) is null)
+                        throw new ApiException(422, "SPLIT_LINE_CREATE_FAILED", "split@" + Mm(board, spec.From) + ">" + Mm(board, spec.To));
+            }
+            finally { outline.EndModify(); }
+            outline.Validate();
+            var inMemory = SplitLines(outline).Count;
+            if (inMemory != splits.Length)
+                throw new ApiException(422, "SPLIT_LINE_NOT_IN_MEMORY", $"After the edit the outline has {inMemory} split lines, expected {splits.Length}.");
         }
         var stacks = Substacks(board);
         foreach (var spec in regions)

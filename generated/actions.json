@@ -2255,7 +2255,7 @@
     },
     {
       "action": "pcb.board_regions.apply",
-      "description": "Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines, rebuild board regions, assign region sub-stacks; then save, reopen, re-plan to empty and restore otherwise.",
+      "description": "Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply); then save, reopen, re-plan to empty and restore otherwise.",
       "effect": "write-design",
       "family": "pcb-construction",
       "maturity": "available",

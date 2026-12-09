@@ -2857,10 +2857,12 @@ and `native.counterhole_list_from`.
 flex, priority, 3D lock, bending lines), the outline split lines and the layer
 sub-stacks. `pcb.board_regions.plan/apply` take `split_lines` (the full desired set,
 board-origin `from_mm`/`to_mm`) and/or `regions` `[{at_mm, layer_stack}]` (sub-stack
-name or id); apply creates/deletes split lines, rebuilds the board regions, assigns
-sub-stacks, then saves, reopens and re-plans to empty. Known limit: on AD26 a split
-line created through the object API does not survive save/reopen in live tests, so
-apply refuses with `BOARD_REGIONS_READBACK_MISMATCH` and restores the original.
+name or id); apply creates split lines (Altium rebuilds the board regions when the
+saved board is reopened), assigns sub-stacks, then saves, reopens and re-plans to
+empty. Refused at plan time: deleting a split line (Altium keeps both cut regions,
+so the board would be inconsistent) and split-line changes together with `regions`
+in one request (the new regions exist only after the reopen: split first, then
+assign). Region sub-stack assignment is not live-proven yet.
 
 `pcb.eco.preview` assigns a content-derived `difference_id` to every native
 comparator result. Apply accepts stable IDs or indices plus allow/deny kind

@@ -494,7 +494,7 @@ internal static partial class PcbHoleActions
 
     static object ApplyCore(IClient client, JsonElement parameters, string code, Func<PCB.IPCB_Board, JsonElement, Plan> compute,
         Action<PcbTopologyActions.Context, Plan> write, Func<PCB.IPCB_Board, object> report, string authority,
-        bool drcGuard = false, bool repourPours = false, Func<object>? extras = null)
+        bool drcGuard = false, bool repourPours = false, Func<object>? extras = null, bool reportOnMismatch = false)
     {
         var context = PcbTopologyActions.Open(client, parameters, true);
         var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
@@ -525,11 +525,13 @@ internal static partial class PcbHoleActions
             finally { context.Server.PostProcess(); }
             if (repoured)
                 ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
+            // Opt-in: the in-memory state before the save, so a readback mismatch shows whether the write or the save lost it.
+            var inMemory = reportOnMismatch ? report(context.Board) : null;
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = compute(reopened, parameters);
             if (after.Changes.Length != 0 || after.Blockers.Length != 0)
-                throw new ApiException(422, code + "_READBACK_MISMATCH", "The board did not match the desired state after save/reopen.", new { residual = after.Changes.Select(Json).ToArray(), after.Blockers });
+                throw new ApiException(422, code + "_READBACK_MISMATCH", "The board did not match the desired state after save/reopen.", new { residual = after.Changes.Select(Json).ToArray(), after.Blockers, in_memory = inMemory, reopened = reportOnMismatch ? report(reopened) : null });
             object? drc = null;
             if (drcBefore is not null)
             {
