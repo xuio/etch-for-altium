@@ -953,6 +953,10 @@ internal static class ActionDialogPolicy
     }
 
     private static bool Denied(string value) => DialogStructuralIdentity.Denied(value, "");
+    /// <summary>The structural identity this policy computes for a live dialog (census/profile capture).</summary>
+    internal static DialogStructuralIdentity.Profile IdentityOf(nint window) =>
+        DialogStructuralIdentity.FromContent(JsonSerializer.SerializeToElement(CaptureFingerprint(window), JsonOptions.Default));
+
     private static ActionWindowFingerprint CaptureFingerprint(nint window)
     {
         var controls = new List<ActionControlFingerprint>();

@@ -104,6 +104,7 @@
     <Compile Include="..\Etch.Plugin\LibraryModelNormalize.cs" Link="LibraryModelNormalize.cs" />
     <Compile Include="..\Etch.Plugin\LibraryPackageActions.cs" Link="LibraryPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryRuleCheckActions.cs" Link="LibraryRuleCheckActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryProcessActions.cs" Link="LibraryProcessActions.cs" />
     <Compile Include="..\Etch.Plugin\LibrarySchemaActions.cs" Link="LibrarySchemaActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryIrCanonical.cs" Link="LibraryIrCanonical.cs" />
     <Compile Include="..\Etch.Plugin\CompileTransientRules.cs" Link="CompileTransientRules.cs" />

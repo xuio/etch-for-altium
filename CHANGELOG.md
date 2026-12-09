@@ -33,6 +33,8 @@ which always share one version number.
   sheet that came up modified only because its project was loaded is closed without saving, and only when its
   file bytes and loaded contents are unchanged (reported as `job_opened_sheets`). Sheets that were already open
   are left as they were.
+- `library.report` (canary-only): runs Altium's own library report on a saved candidate SchLib or PcbLib through the exact recorded Library Report Settings dialog (never opens the result, never adds it to a project, etch-chosen output, existing output refused without `overwrite`); `mode: "probe"` fingerprints and cancels every dialog. `style`: `document` (default, one `.doc` page plus the `.wmf` images it references) or `browser` (an HTML set: one page per component plus `.jpg` images). The result lists every file written; `OUTPUT_EXISTS` covers the report and every companion file unless `overwrite` (which deletes the whole previous set first). Altium's closing Information message is answered only after etch has verified that the report exists and the library bytes are unchanged. Live-proven on SchLib and PcbLib copies (both styles, repeat refused, overwrite). The file set is exactly `<stem>.<html|htm|doc>`, `<stem>_<n>.<ext>` and the images those pages reference, never a design file or any other file that only shares the stem (an `output_path` next to its source library can no longer put the library into the set that overwrite deletes); `output_path` naming a design file is refused (`OUTPUT_IS_DESIGN_FILE`).
+- `library.make_from_board` (canary-only, free boards only): Altium's Make PCB Library; the new `<board>.PcbLib` is saved, closed, reopened from disk and compared with the board's footprint names; existing or open output refused (`OUTPUT_EXISTS` / `OUTPUT_OPEN`), boards named in a project in their folder refused (`BOARD_IN_PROJECT`). Live-proven on a board copy (run, repeat refused, in-project board refused).
 
 ### Fixed
 
@@ -42,6 +44,15 @@ which always share one version number.
   before and after (`drc`, default on). A rise in violations rolls the change back and fails with
   `PCB_TEARDROP_TOPOLOGY_ROLLED_BACK` carrying `TEARDROP_DRC_REGRESSION` as the native code (rule names and counts in
   the details). Before, a teardrop into an unrepoured pour added a clearance violation silently.
+- `library.model_transform.preview` records the body's current transform on the editor board, the frame that
+  `library.model_transform.apply` compares in. A body whose model origin is not the footprint origin read [0, 0] in the
+  preview receipt and its real offset during apply, so every apply refused with `MODEL_TRANSFORM_STALE` and rolled back.
+- `library.model_transform.apply` writes nothing when every body already holds its desired transform: it returns
+  `"status": "unchanged"` with the input bytes and no backup (the apply receipt now carries `status`). Before, a repeat
+  run saved the library again.
+- `library.model_transform.preview` and `library.model_transform.apply` refuse extruded, cylinder and sphere bodies with
+  `MODEL_TRANSFORM_NOT_STEP_BODY` before anything is written; Altium keeps no model rotation on them, so the write read
+  back unrotated and rolled back with `MODEL_TRANSFORM_WRITE_MISMATCH`.
 
 ### Changed
 
