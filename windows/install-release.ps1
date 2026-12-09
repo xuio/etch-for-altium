@@ -20,7 +20,7 @@ param(
     [string]$RuntimeUser='',
     # Per-instance host install (host pin, see install-plugin.ps1 -InstanceId): this release becomes the host build of
     # ONE instance. Altium may keep running; the registry, the shared listener, active.json and the other instances stay
-    # as they are. Restart only that instance afterwards (etch instance-ctl restart). An already installed release
+    # as they are. Restart only that instance afterwards (its scheduled task EtchInstance-<id>: Stop-ScheduledTask, then Start-ScheduledTask). An already installed release
     # folder is reused after its files are verified again.
     [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId=''
 )
