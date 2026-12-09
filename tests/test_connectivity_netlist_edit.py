@@ -127,10 +127,19 @@ def test_source_is_named_by_exactly_one_of_unique_id_or_guid(tmp_path: Path) -> 
         assert rules(tmp_path, {"op": "source", "guid": bad}) == {"error": "CONVERT_SOURCE_GUID_INVALID"}, bad
 
 
-def test_member_key_prefers_unique_id_then_usable_guid(tmp_path: Path) -> None:
-    assert rules(tmp_path, {"op": "member-key", "unique_id": "U1", "guid": GUID})["key"] == "uid:U1"
-    assert rules(tmp_path, {"op": "member-key", "unique_id": "", "guid": GUID})["key"] == "guid:865c495b-27b9-4df0-b072-b0b8d3e72873"
-    assert rules(tmp_path, {"op": "member-key", "guid": "{00000000-0000-0000-0000-000000000000}"})["key"] is None
+def test_source_by_fingerprint_is_the_reopen_stable_locator_hash(tmp_path: Path) -> None:
+    fp = "A7E82A8D686532778B6E6BD971396A1A1B27314D80FB4BE50C6A1B4C2D0D98EE"
+    assert rules(tmp_path, {"op": "source", "fingerprint": fp}) == {"field": "fingerprint", "value": fp.lower(), "key": "fp:" + fp.lower()}
+    assert rules(tmp_path, {"op": "source", "fingerprint": fp, "guid": GUID}) == {"error": "CONVERT_SOURCE_IDENTITY"}
+    for bad in ["", fp[:-1], fp[:-1] + "g"]:
+        assert rules(tmp_path, {"op": "source", "fingerprint": bad}) == {"error": "CONVERT_SOURCE_FINGERPRINT_INVALID"}, bad
+
+
+def test_member_key_is_unique_id_else_geometry_never_guid(tmp_path: Path) -> None:
+    # guids regenerate on every open (live 1.8.6), so receipts key members by unique id or net-independent geometry
+    assert rules(tmp_path, {"op": "member-key", "unique_id": "U1", "geometry_key": "3:74:1,2,3,4"})["key"] == "uid:U1"
+    assert rules(tmp_path, {"op": "member-key", "unique_id": "", "geometry_key": "3:74:1,2,3,4"})["key"] == "geo:3:74:1,2,3,4"
+    assert rules(tmp_path, {"op": "member-key", "guid": GUID})["key"] is None
 
 
 def test_merge_replan_converges_only_when_every_former_member_is_on_the_target(tmp_path: Path) -> None:
@@ -154,8 +163,9 @@ CONVERT = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbConvertActions.cs").
 
 def test_convert_names_its_source_by_unique_id_or_guid_everywhere() -> None:
     # plan (Effect) and apply (Execute) resolve the source through FindSource; every operation kind accepts "guid".
-    assert CONVERT.count("FindSource(objects, op)") == 2
-    assert CONVERT.count('"unique_id", "guid"') == 3
+    assert CONVERT.count("FindSource(board, objects, op)") == 2
+    assert CONVERT.count('"unique_id", "guid", "fingerprint"') == 3
+    assert "locator.fingerprint_sha256 == sourceRef.Value" in CONVERT and '"geo:" + GeoKey(source)' in CONVERT
     assert "NetEditRulesCore.Source(" in CONVERT and "PRIMITIVE_ID_AMBIGUOUS" in CONVERT
 
 
@@ -166,5 +176,6 @@ def test_convert_readback_and_replan_converge() -> None:
 
 
 def test_merge_replan_uses_the_receipt_members_and_apply_skips_merged_nets() -> None:
+    assert "MemberKey(v.GetState_UniqueId(), PcbConvertActions.GeoKey(v))" in SOURCE
     assert '"former_members"' in SOURCE and "NetEditRulesCore.Replan(false, into" in SOURCE
     assert 'former_members = phase == "merge-nets"' in SOURCE and "already_merged = " in SOURCE

@@ -1015,8 +1015,11 @@ internal static class ConnectivityActions
         Dictionary<string, string?>? map = null;
         return key =>
         {
-            map ??= objects.Select(v => (Key: key.StartsWith("guid:", StringComparison.Ordinal) ? ProviderData.NetEditRulesCore.MemberKey(null, PcbConvertActions.PrimitiveGuid(v)) : ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null), v))
-                .Where(v => v.Key is not null).GroupBy(v => v.Key!).ToDictionary(g => g.Key, g => NetName(g.First().v), StringComparer.Ordinal);
+            // both key forms per primitive (uid: and geo:); stacked identical geometry on different nets reads as no net
+            var netObject = (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject");
+            map ??= objects.Where(v => v.Internal_GetState_ObjectID() != netObject)
+                .SelectMany(v => new[] { ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null), "geo:" + PcbConvertActions.GeoKey(v) }.OfType<string>().Select(k => (Key: k, Net: NetName(v))))
+                .GroupBy(v => v.Key).ToDictionary(g => g.Key, g => g.Select(v => v.Net).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1 ? g.First().Net : null, StringComparer.Ordinal);
             return map.TryGetValue(key, out var net) ? net : null;
         };
     }
@@ -1079,7 +1082,7 @@ internal static class ConnectivityActions
             var moved = objects.Where(v => v.Internal_GetState_ObjectID() != netObject && NetName(v) is { } n && from.Contains(n)).ToArray();
             // members: identity keys (uid:/guid:) of the moved primitives; the apply receipt carries them as former_members
             // for a converged re-plan.
-            var members = moved.Select(v => ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), PcbConvertActions.PrimitiveGuid(v))).ToArray();
+            var members = moved.Select(v => ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), PcbConvertActions.GeoKey(v))).ToArray();
             return new { kind, into = RequiredString(op, "into"), from = from.Order(StringComparer.Ordinal).ToArray(), already_merged = from.Where(n => !present.Contains(n)).Order(StringComparer.Ordinal).ToArray(), moved_count = moved.Length, members = members.OfType<string>().Order(StringComparer.Ordinal).ToArray(), unidentified_members = members.Count(v => v is null) };
         }
         if (kind == "remove-empty-nets")

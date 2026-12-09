@@ -5,9 +5,10 @@ using System.Linq;
 namespace Etch.ProviderData;
 
 /// <summary>Pure rules for netlist editing and convert (pcb.connectivity merge-nets, pcb.convert).
-/// Source identity: an operation names its source primitive by exactly one of <c>unique_id</c> or <c>guid</c> (the locator
-/// identity of pcb.query; vias and other free primitives have no unique id on real boards). A guid must parse and must not be
-/// the empty guid; guids compare as values (case and braces do not matter).
+/// Source identity: an operation names its source primitive by exactly one of <c>unique_id</c>, <c>guid</c> or <c>fingerprint</c>
+/// (pcb.query locator fields; vias and other free primitives have no unique id on real boards, and their guid regenerates on
+/// every open, so the reopen-stable locator <c>fingerprint_sha256</c> is the working identity for them). A guid must parse and
+/// must not be the empty guid (compared as values); a fingerprint is 64 hex digits.
 /// Merge re-plan: once a merge is applied its source net is gone. A re-plan is an empty no-op when the source net is absent
 /// and every former member (identity keys from the apply receipt) is on the target net; otherwise the source net is unknown
 /// and the plan fails closed with NET_NOT_FOUND.</summary>
@@ -16,7 +17,7 @@ public static class NetEditRulesCore
     public sealed record SourceRef(string Field, string Value)
     {
         /// <summary>Key form used in plans and receipts: <c>uid:&lt;id&gt;</c> or <c>guid:&lt;canonical guid&gt;</c>.</summary>
-        public string Key => Field == "guid" ? "guid:" + Value : "uid:" + Value;
+        public string Key => Field switch { "guid" => "guid:", "fingerprint" => "fp:", _ => "uid:" } + Value;
     }
 
     public sealed class RuleException(string code, string message) : Exception(message)
@@ -29,24 +30,27 @@ public static class NetEditRulesCore
         => Guid.TryParse(value?.Trim(), out var guid) && guid != Guid.Empty ? guid.ToString("D") : null;
 
     /// <summary>The source named by an operation: exactly one of unique_id or guid.</summary>
-    public static SourceRef Source(string? uniqueId, string? guid)
+    public static SourceRef Source(string? uniqueId, string? guid, string? fingerprint = null)
     {
         var hasId = !string.IsNullOrWhiteSpace(uniqueId);
-        var hasGuid = guid is not null;
-        if (hasId == hasGuid)
-            throw new RuleException("CONVERT_SOURCE_IDENTITY", "Name the source by exactly one of unique_id or guid.");
+        if ((hasId ? 1 : 0) + (guid is null ? 0 : 1) + (fingerprint is null ? 0 : 1) != 1)
+            throw new RuleException("CONVERT_SOURCE_IDENTITY", "Name the source by exactly one of unique_id, guid or fingerprint.");
         if (hasId)
             return new SourceRef("unique_id", uniqueId!);
+        if (fingerprint is not null)
+            return fingerprint.Length == 64 && fingerprint.All(Uri.IsHexDigit)
+                ? new SourceRef("fingerprint", fingerprint.ToLowerInvariant())
+                : throw new RuleException("CONVERT_SOURCE_FINGERPRINT_INVALID", "fingerprint must be the 64-hex locator fingerprint_sha256.");
         return new SourceRef("guid", CanonicalGuid(guid) ?? throw new RuleException("CONVERT_SOURCE_GUID_INVALID", $"guid '{guid}' is not a usable guid."));
     }
 
-    /// <summary>Identity key of a primitive for plans and receipts: its unique id when it has one, else its guid, else null.</summary>
-    public static string? MemberKey(string? uniqueId, string? guid)
-        => !string.IsNullOrWhiteSpace(uniqueId) ? "uid:" + uniqueId : CanonicalGuid(guid) is { } g ? "guid:" + g : null;
+    /// <summary>Reopen-stable, net-independent identity key of a primitive for merge receipts: its unique id when it has one,
+    /// else its geometry key (object type, layer, bounding rectangle), else null. Not a guid: guids regenerate per open.</summary>
+    public static string? MemberKey(string? uniqueId, string? geometryKey)
+        => !string.IsNullOrWhiteSpace(uniqueId) ? "uid:" + uniqueId : !string.IsNullOrWhiteSpace(geometryKey) ? "geo:" + geometryKey : null;
 
-    /// <summary>True when the primitive (unique id, guid) is the source.</summary>
-    public static bool Matches(SourceRef source, string? uniqueId, string? guid)
-        => source.Field == "guid" ? CanonicalGuid(guid) == source.Value : uniqueId == source.Value;
+    /// <summary>Geometry key: object type id, layer id and bounding rectangle in native coordinates.</summary>
+    public static string GeometryKey(int objectId, int layer, int x1, int y1, int x2, int y2) => $"{objectId}:{layer}:{x1},{y1},{x2},{y2}";
 
     public enum MergeReplan { Plan, AlreadyMerged, NetNotFound }
 

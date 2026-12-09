@@ -104,7 +104,7 @@ internal static class PcbConvertActions
             var afterBoard = ConnectivityActions.Board(path);
             var after = ConnectivityActions.Objects(afterBoard);
             var keys = after.Select(v => NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            HashSet<string>? guids = null;
+            HashSet<string>? geometry = null;
             var byGeometry = 0;
             foreach (var effect in effects)
             {
@@ -120,9 +120,9 @@ internal static class PcbConvertActions
                 foreach (var removed in effect.GetProperty("removed").EnumerateArray())
                 {
                     var key = removed.GetProperty("key").GetString()!;
-                    if (key.StartsWith("guid:", StringComparison.Ordinal))
-                        guids ??= after.Select(v => NetEditRulesCore.MemberKey(null, PrimitiveGuid(v))).OfType<string>().ToHashSet(StringComparer.Ordinal);
-                    if (keys.Contains(key) || (guids?.Contains(key) ?? false))
+                    if (key.StartsWith("geo:", StringComparison.Ordinal))
+                        geometry ??= after.Select(v => "geo:" + GeoKey(v)).ToHashSet(StringComparer.Ordinal);
+                    if (keys.Contains(key) || (geometry?.Contains(key) ?? false))
                         throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "removed object still present after reopen", new { removed });
                 }
             }
@@ -162,7 +162,7 @@ internal static class PcbConvertActions
     private static object Effect(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement op, HashSet<string> seen)
     {
         var kind = ConnectivityActions.RequiredString(op, "kind");
-        var (found, sourceRef) = FindSource(objects, op);
+        var (found, sourceRef) = FindSource(board, objects, op);
         var id = sourceRef.Value;
         if (!seen.Add(sourceRef.Key))
             throw new ApiException(400, "CONVERT_SOURCE_REPEATED", sourceRef.Key);
@@ -181,7 +181,7 @@ internal static class PcbConvertActions
         {
             case "pad-to-via":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id", "guid");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint");
                 if (family != "ePadObject")
                     throw new ApiException(409, "CONVERT_SOURCE_KIND", $"{id} is {family}, not a pad.");
                 var pad = (PCB.IPCB_Pad)source;
@@ -190,19 +190,19 @@ internal static class PcbConvertActions
                 if (source.Internal_GetState_Layer() != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer") || pad.GetState_HoleSize() <= 0)
                     throw new ApiException(409, "CONVERT_PAD_NOT_THROUGH_HOLE", $"{id} is not a multi-layer pad with a hole.");
                 var size = Math.Min(pad.GetState_TopXSize(), pad.GetState_TopYSize());
-                return new { kind, created = new[] { new Created(NewId(id, "via"), "via", "Multi-Layer", net, Nm(pad.GetState_XLocation()), Nm(pad.GetState_YLocation()), Nm(size), Nm(pad.GetState_HoleSize()), 0) }, removed = new[] { new Removed(sourceRef.Key, "pad") } };
+                return new { kind, created = new[] { new Created(NewId(id, "via"), "via", "Multi-Layer", net, Nm(pad.GetState_XLocation()), Nm(pad.GetState_YLocation()), Nm(size), Nm(pad.GetState_HoleSize()), 0) }, removed = new[] { new Removed(RemovedKey(sourceRef, source), "pad") } };
             }
             case "via-to-pad":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id", "guid");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint");
                 if (family != "eViaObject")
                     throw new ApiException(409, "CONVERT_SOURCE_KIND", $"{id} is {family}, not a via.");
                 var via = (PCB.IPCB_Via)source;
-                return new { kind, created = new[] { new Created(NewId(id, "pad"), "pad", "Multi-Layer", net, Nm(via.GetState_XLocation()), Nm(via.GetState_YLocation()), Nm(via.GetState_Size()), Nm(via.GetState_HoleSize()), 0) }, removed = new[] { new Removed(sourceRef.Key, "via") } };
+                return new { kind, created = new[] { new Created(NewId(id, "pad"), "pad", "Multi-Layer", net, Nm(via.GetState_XLocation()), Nm(via.GetState_YLocation()), Nm(via.GetState_Size()), Nm(via.GetState_HoleSize()), 0) }, removed = new[] { new Removed(RemovedKey(sourceRef, source), "via") } };
             }
             case "outline":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "layer", "width_nm");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint", "layer", "width_nm");
                 var layer = ConnectivityActions.RequiredString(op, "layer");
                 var width = op.TryGetProperty("width_nm", out var w) && w.TryGetInt64(out var wv) && wv > 0 ? wv : 100_000;
                 var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(source);
@@ -233,7 +233,7 @@ internal static class PcbConvertActions
         var objects = ConnectivityActions.Objects(board);
         if (effect.TryGetProperty("already_applied", out _))
             return;
-        var source = FindSource(objects, op).Source ?? throw new ApiException(404, "PRIMITIVE_NOT_FOUND", "convert source vanished between plan and apply");
+        var source = FindSource(board, objects, op).Source ?? throw new ApiException(404, "PRIMITIVE_NOT_FOUND", "convert source vanished between plan and apply");
         var net = source.Internal_GetState_Net() as PCB.IPCB_Net;
         foreach (var c in effect.GetProperty("created").EnumerateArray())
         {
@@ -298,23 +298,39 @@ internal static class PcbConvertActions
         }
     }
 
-    /// <summary>The source an operation names by exactly one of unique_id or guid (pcb.query's locator identity; vias and
-    /// other free primitives have no unique id on real boards). Null when absent; ambiguous names refuse.</summary>
-    private static (PCB.IPCB_Primitive? Source, NetEditRulesCore.SourceRef Ref) FindSource(PCB.IPCB_Primitive[] objects, JsonElement op)
+    /// <summary>The source an operation names by exactly one of unique_id, guid or fingerprint (pcb.query locator fields).
+    /// Vias and other free primitives have no unique id on real boards and their guid regenerates on every open (live 1.8.6),
+    /// so the reopen-stable locator fingerprint_sha256 (ObjectRecords) is their working identity. Null when absent;
+    /// ambiguous names refuse.</summary>
+    private static (PCB.IPCB_Primitive? Source, NetEditRulesCore.SourceRef Ref) FindSource(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement op)
     {
         NetEditRulesCore.SourceRef sourceRef;
         try
         {
             string? guid = op.TryGetProperty("guid", out var g) ? (g.ValueKind == JsonValueKind.String ? g.GetString() : "") : null;
-            sourceRef = NetEditRulesCore.Source(JsonFields.String(op, "unique_id"), guid);
+            sourceRef = NetEditRulesCore.Source(JsonFields.String(op, "unique_id"), guid, JsonFields.String(op, "fingerprint"));
         }
         catch (NetEditRulesCore.RuleException error) { throw new ApiException(400, error.Code, error.Message); }
-        var matches = sourceRef.Field == "guid"
-            ? objects.Where(v => NetEditRulesCore.Matches(sourceRef, null, PrimitiveGuid(v))).Take(2).ToArray()
-            : objects.Where(v => v.GetState_UniqueId() == sourceRef.Value).Take(2).ToArray();
+        var matches = sourceRef.Field switch
+        {
+            "guid" => objects.Where(v => NetEditRulesCore.CanonicalGuid(PrimitiveGuid(v)) == sourceRef.Value).Take(2).ToArray(),
+            "fingerprint" => objects.Where(ObjectRecords.IsPcbSelectable).Where(v => ObjectRecords.Pcb(board, v, "", "").locator.fingerprint_sha256 == sourceRef.Value).Take(2).ToArray(),
+            _ => objects.Where(v => v.GetState_UniqueId() == sourceRef.Value).Take(2).ToArray()
+        };
         if (matches.Length > 1)
             throw new ApiException(409, "PRIMITIVE_ID_AMBIGUOUS", sourceRef.Key, new { field = sourceRef.Field });
         return (matches.FirstOrDefault(), sourceRef);
+    }
+
+    /// <summary>Removed-object key for the reopen readback: the unique id, else the geometry key (guids regenerate per open).</summary>
+    private static string RemovedKey(NetEditRulesCore.SourceRef sourceRef, PCB.IPCB_Primitive source)
+        => sourceRef.Field == "unique_id" ? sourceRef.Key : "geo:" + GeoKey(source);
+
+    /// <summary>Reopen-stable, net-independent geometry key (NetEditRulesCore.GeometryKey).</summary>
+    internal static string GeoKey(PCB.IPCB_Primitive primitive)
+    {
+        var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(primitive);
+        return NetEditRulesCore.GeometryKey(primitive.Internal_GetState_ObjectID(), primitive.Internal_GetState_Layer(), rect.X1, rect.Y1, rect.X2, rect.Y2);
     }
 
     internal static string? PrimitiveGuid(PCB.IPCB_Primitive primitive)
