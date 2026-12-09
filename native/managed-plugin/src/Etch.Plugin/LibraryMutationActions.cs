@@ -2157,16 +2157,7 @@ internal static class LibraryMutationActions
     }
 
     /// <summary>F05 readback: expected custom_shapes (absent = none) equal the live pad's, layer, kind and every point.</summary>
-    internal static bool PadCustomShapesMatch(JsonElement expected, JsonElement specific)
-    {
-        var want = expected.TryGetProperty("custom_shapes", out var e) && e.ValueKind == JsonValueKind.Array ? e : default;
-        var have = specific.TryGetProperty("custom_shapes", out var a) && a.ValueKind == JsonValueKind.Array ? a : default;
-        if (want.ValueKind != JsonValueKind.Array || have.ValueKind != JsonValueKind.Array)
-            return want.ValueKind == have.ValueKind;
-        static string Key(JsonElement shape) => JsonFields.String(shape, "layer") + "|" + JsonFields.Int(shape, "shape_kind", 0) + "|" + string.Join(";", PointRing(shape.GetProperty("main_contour_internal"), null, 3).Select(p => p[0] + "," + p[1]))
-            + "|" + string.Join("/", (shape.TryGetProperty("holes_internal", out var h) ? h.EnumerateArray().ToArray() : []).Select(ring => string.Join(";", PointRing(ring, null, 3).Select(p => p[0] + "," + p[1]))));
-        return want.EnumerateArray().Select(Key).SequenceEqual(have.EnumerateArray().Select(Key));
-    }
+    internal static bool PadCustomShapesMatch(JsonElement expected, JsonElement specific) => Etch.LibraryCompare.CustomShapesMatch(expected, specific);
 
     private static int[][] PointRing(JsonElement owner, string? name, int minimum)
     {
