@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from etch_for_altium import copper_ir
+from etch_for_altium import copper_ir, etch_daily
 from etch_for_altium.copper_ir import CopperInputError, address, net_resource, normalize, parse_select, plan
 
 NM = 25_400  # 1 mil
@@ -227,10 +227,16 @@ _RAW = {"status": "cache-hit", "copper_scope": "pcb.copper", "copper_missing": [
         "copper_routes": [{"net": "GND", "segments": [track(0, 0, 50 * NM, 0), track(50 * NM, 0, 100 * NM, 0)]}]}
 
 
-def test_scoped_pull_mcp_and_cli_twins_send_select_and_return_compact_copper(capsys):
+def test_scoped_pull_mcp_and_cli_twins_send_select_and_return_compact_copper(capsys, monkeypatch, tmp_path):
     import json as _json
+    from types import SimpleNamespace
     from etch_for_altium import mcp_server, etch_cli
     from unittest.mock import patch
+    # The bare-name segment below goes through design_sparse.pull, which is mode-aware (SPARSE5): pin the mode
+    # instead of inheriting the machine's etch config (remote by default -> host pull + artifact-route mirror).
+    mode = {"value": "local"}
+    monkeypatch.setattr(etch_daily, "load_settings",
+                        lambda *a, **k: SimpleNamespace(mode=mode["value"], state_dir=tmp_path / "state"))
     bridge = _Bridge(_RAW)
     value = mcp_server._etch_pull(bridge, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper",
                                            "select": ['pcb.copper.net["GND"]', 'pcb.copper.net["NOPE"]']})
@@ -245,8 +251,19 @@ def test_scoped_pull_mcp_and_cli_twins_send_select_and_return_compact_copper(cap
     plain = _Bridge({"status": "pulled"})
     assert mcp_server._etch_pull(plain, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b"}) == {"status": "pulled"}
     assert "select" not in plain.calls[0][1]
-    with pytest.raises(CopperInputError):
-        mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "select": ["GND"]})
+    # A bare name without scope is a sparse resource selector (SPARSE3); an unreadable bundle folder stops it before the host.
+    bare = _Bridge(_RAW)
+    with pytest.raises(etch_daily.InputError) as caught:
+        mcp_server._etch_pull(bare, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "select": ["GND"]})
+    assert caught.value.code == "PATCH_BASE_UNREADABLE" and "pcb.copper.net" in str(caught.value) and not bare.calls
+    # Remote mode: the host folder is not client-readable, so the host pulls first and the root is mirrored over the
+    # artifact route (a bridge without it is no real bridge: ManagedBridge is the only one and has _request_bytes).
+    mode["value"] = "remote"
+    remote = _Bridge(_RAW)
+    with pytest.raises(AttributeError, match="_request_bytes"):
+        mcp_server._etch_pull(remote, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "select": ["GND"]})
+    assert remote.calls == [("design.pcb.pull", {"path": "C:/w/B.PcbDoc", "output_directory": "C:/w/b"})]
+    mode["value"] = "local"
     with pytest.raises(Exception):
         mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/M.MbaDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper"})
     with pytest.raises(CopperInputError) as error:

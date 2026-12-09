@@ -14,7 +14,7 @@ from typing import Any
 
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
-from . import etch_async, etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from . import etch_async, etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, design_sparse, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
 from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
@@ -639,6 +639,8 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
     prepared = _prepare_library(args, waiter, options, restamp=not (args.no_restamp or args.release))
     try:
         value = waiter.plan_library_state(prepared.library, prepared.desired, **{**options, **prepared.extra})
+        from . import library_sparse
+        library_sparse.refuse_violations(value, prepared.notes.get("patch"))
         summary = etch_daily.summarize_plan(value)
         etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=args.release,
                                                      specs=etch_daily.desired_specs(args.desired)))
@@ -1669,7 +1671,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
     pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
-    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs")
+    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "
+                      "Local library, or host PcbDoc dimensions/keepouts/text/fill/region/board-setup layers/rules/classes/xsignals: "
+                      "a resource address, name or glob (repeatable); the reply lists just those resources")
+    pull.add_argument("--only", type=Path, metavar="FILE", help="Local library or host PcbDoc with --select: write the selected resources as a patch "
+                      "file bound to this pull; edit it and pass it to `etch apply` / `etch release plan` (resources it does not name stay as they are)")
     pull.add_argument("--members", action="store_true", help="Scoped copper pull: include normalized members, not only summaries")
     pull.add_argument("--grid-nm", type=int, default=10, help="Scoped copper pull: coordinate rounding grid in nm")
     pull.add_argument("--full", action="store_true",
@@ -2715,6 +2721,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
             bundle_local = Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json")
             local_kind = _pull_kind(str(local))
+            if args.only and local_kind != "library":
+                raise etch_daily.InputError("ARGUMENT_INVALID", "--only writes a library patch file; pull a .PcbLib/.SchLib")
+            if args.select and local_kind != "library":
+                raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select is not supported for a local {local.suffix} pull; "
+                                            "sparse pulls cover .PcbLib/.SchLib and host .PcbDoc")
             if local_kind == "sheet":
                 value = etch_daily.pull_sheet(stager, local, bundle_local)
             elif local_kind != "library":
@@ -2722,11 +2733,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                             "pass the host path with --bundle <host bundle path>")
             else:
                 value = etch_daily.pull_library(stager, local, bundle_local)
+                from . import library_sparse
+                value = {**value, **library_sparse.pull_extras(bundle_local, local, args.select, args.only)}
         elif args.command == "pull":
             if not args.bundle:
                 raise etch_daily.InputError("BUNDLE_REQUIRED", "etch pull of a host path needs --bundle <host bundle path>")
             options = _options(args.options, args.options_file)
             kind = _pull_kind(args.path)
+            if (args.select or args.only) and kind != "pcb":
+                raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select/--only are not supported for a host {kind} pull; "
+                                            "sparse pulls cover a local .PcbLib/.SchLib and a host .PcbDoc")
             if args.background and kind != "library":
                 raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --background is the library session-end path only")
             if args.background:
@@ -2764,8 +2780,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 bind_native_captures(index, options.get("capture_directory"))
                 dump(args.bundle, index)
                 value = {**value, "index_hash": index["content_hash"], "capture_directory": index.get("capture_directory")}
+            elif kind == "pcb" and args.select and not design_sparse.is_copper_select(args.scope, args.select):
+                # Sparse resource pull: the host writes the whole root; the reply and patch name only the selection.
+                # Remote mode mirrors the host root into a client folder first (reply key `mirror`).
+                value = design_sparse.pull(bridge, args.path, args.bundle, args.select, args.only, options)
             elif kind == "pcb":
                 from . import copper_ir
+                if args.only:
+                    raise etch_daily.InputError("ARGUMENT_INVALID", "--only writes a patch of non-copper resources; "
+                                                "a scoped copper pull has no patch file")
                 select = copper_ir.pull_select(args.scope, args.select)
                 value = bridge.call("design.pcb.pull", {
                     "path": args.path, "output_directory": args.bundle, **options, **({"select": select} if select else {}),
@@ -2802,7 +2825,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = _staged_plan(args, bridge, options)
                 _print(value)
                 return 0
-            value = (bridge.plan_design_pcb(args.path, args.desired, **options)
+            if args.path.lower().endswith(".pcbdoc"):
+                desired, named = design_sparse.resolve(args.desired, bridge)
+                value = bridge.plan_design_pcb(args.path, desired, **options)
+                design_sparse.refuse_violations(value, named)
+            else:
+                value = (bridge.plan_design_pcb(args.path, args.desired, **options)
                      if args.path.lower().endswith(".pcbdoc")
                      else bridge.plan_design_outjob(args.path, args.desired, **options)
                      if args.path.lower().endswith(".outjob")
@@ -2824,6 +2852,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             options.pop("plan_path", None)
             options["approval_path"] = args.approval
             options["attribution_ledger_path"] = args.attribution_ledger
+            if args.path.lower().endswith(".pcbdoc"):
+                # A patch re-merges to the same root hash the plan was bound to; the host checks the binding.
+                args.desired = design_sparse.resolve(args.desired, bridge)[0]
             value = (bridge.apply_design_pcb(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".pcbdoc")
                      else bridge.apply_design_outjob(args.path, args.desired, args.plan, **options)

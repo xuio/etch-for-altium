@@ -176,7 +176,7 @@ def test_describe_is_compact_by_default_verbose_adds_notes_and_examples_pick_the
 
 def test_undeclared_argument_refusal_lists_the_accepted_arguments():
     value = call(McpServer(Mock()), "etch_pull", {"library": "x.SchLib", "output": "y"})["value"]
-    assert value["error"]["code"] == "UNDECLARED" and "accepted: bundle, library, overwrite_host" in value["error"]["message"]
+    assert value["error"]["code"] == "UNDECLARED" and "accepted: bundle, library, only, overwrite_host, select" in value["error"]["message"]
 
 
 def test_verb_replies_summarise_long_file_lists_and_keep_job_lines():

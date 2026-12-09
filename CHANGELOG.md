@@ -86,6 +86,24 @@ which always share one version number.
   zero line from the origin towards `at_mm` (0, 45 or 90 degree directions). The plan
   matches origin, points and `at_mm` within the same 0.5 mm. New dimensions also get
   the document font and black text for tolerances (the ordinate renderer needs both).
+- Sparse library edits: `etch pull <lib> --select ADDR|NAME|GLOB` (repeatable; MCP `etch_pull`
+  `select`) lists just the named resources of the pulled bundle, with unique ids shortened to an
+  unambiguous prefix; `--only FILE` (MCP `only`) writes them as a patch file bound to the pull
+  (bundle hash + library sha256). `etch apply` / `etch_apply` with a patch file merges it onto its base:
+  unnamed resources plan as no-op, never delete; it always plans before it applies and refuses a stale
+  base (`PATCH_BASE_STALE`, `PATCH_BASE_NOT_FOUND`) or a plan that touches an unnamed resource
+  (`PATCH_SCOPE_VIOLATION`). The plain pull and its bundle bytes are unchanged.
+- Sparse PcbDoc edits: `etch pull <host PcbDoc> --bundle DIR --select ADDR|NAME|GLOB [--only FILE]` (MCP `etch_pull`
+  `select`/`only`) lists dimensions, keepouts/text/fill/region, board-setup layers and rules/classes/xsignals by
+  resource address and writes a patch bound to the pulled root (manifest hash + native sha256). In remote mode the
+  pull mirrors the host root into `<patch stem>.base/` beside the patch (without `--only`: the client state dir,
+  `pcb-roots/`) over the artifact route, reply key `mirror: {objects, downloaded}`: the first pull of a board fetches
+  every object, later pulls only the changed ones. Local mode still needs a readable `DIR` (`PATCH_BASE_UNREADABLE`).
+  `etch release plan` / `etch_plan` (and apply) with the patch merge it onto that root into `<patch stem>.desired/`
+  (unnamed resources plan as no-op, never delete); a remote-mode patch also checks the host root is unchanged and
+  uploads the merged root to `<DIR>.<patch stem>.<hash>.desired` on the host (unchanged files are not re-sent). Both
+  refuse a stale base or a plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
+  other resource types is `SELECT_FAMILY_UNSUPPORTED`.
 
 ### Fixed
 
@@ -151,6 +169,8 @@ which always share one version number.
 - `design.draftsman.drawing.apply`: a new `component-view` without `size_mm` now takes its
   part's own extent (as Altium's component view renderer measures it); it took the whole
   board frame before, so the readback `size_mm` was the board size.
+- `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
+  likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
 
 ### Changed
 
