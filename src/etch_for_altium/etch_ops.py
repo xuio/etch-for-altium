@@ -976,8 +976,10 @@ def server_proof_row(bridge_factory: Callable[[], ManagedBridge], settings, add)
     except (OSError, ValueError):
         return None                             # the config row already names what is missing
     try:
+        cap = managed_bridge.HEALTH_PRECHECK_TIMEOUT_CAP_S
         managed_bridge._check_server_proof(bridge.base_url.rstrip("/"), bridge.token,
-                                           instance_id=bridge.instance_id, ca_file=bridge.ca_file)
+                                           instance_id=bridge.instance_id, ca_file=bridge.ca_file,
+                                           timeout=min(getattr(bridge, "timeout_s", cap), cap))
     except ManagedBridgeError as exc:
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         error = error if isinstance(error, dict) else {}

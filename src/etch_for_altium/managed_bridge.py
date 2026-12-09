@@ -451,7 +451,13 @@ def _proof_error(code: str, message: str) -> ManagedBridgeError:
     return ManagedBridgeError(0 if code == "CONNECTION_ERROR" else 502, {"error": {"code": code, "message": message}})
 
 
-def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_file: str | None) -> None:
+#: Upper bound of the health pre-check before a job submit on a named instance; a busy host gets this long
+#: (or the client's ``timeout_s`` when that is shorter) before the call fails without submitting.
+HEALTH_PRECHECK_TIMEOUT_CAP_S = 15.0
+
+
+def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_file: str | None,
+                        timeout: float = HEALTH_PRECHECK_TIMEOUT_CAP_S) -> None:
     """Raise unless the listener at ``base`` proves it holds ``token``. Never logs the token or the answer."""
     key = (base, instance_id or "", hashlib.sha256(token.encode("utf-8")).hexdigest())
     if time.monotonic() - _SERVER_PROOF_OK.get(key, float("-inf")) < SERVER_PROOF_TTL_S:
@@ -462,11 +468,16 @@ def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_fi
     request = Request(base + "/v1/health?" + urlencode({"proof_nonce": nonce}), headers=headers)
     context = _ssl_context(ca_file) if ca_file and base.lower().startswith("https:") else None
     try:
-        with urlopen(request, timeout=5, context=context) as response:
+        with urlopen(request, timeout=timeout, context=context) as response:
             value = json.loads(response.read())
     except (HTTPError, URLError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, TimeoutError):
+            raise _proof_error("CONNECTION_ERROR", f"server-proof health check timed out after {timeout:g} s; no job "
+                               f"was submitted ({base} did not answer the server identity check; the token was not "
+                               "sent)") from exc
         raise _proof_error("CONNECTION_ERROR", f"{base} did not answer the server identity check "
-                           f"({getattr(exc, 'reason', exc)}); the token was not sent") from exc
+                           f"({reason}); the token was not sent") from exc
     proof = value.get("server_proof") if isinstance(value, dict) else None
     mac = proof.get("mac") if isinstance(proof, dict) else None
     if not isinstance(mac, str):
@@ -486,15 +497,20 @@ def forget_server_proof() -> None:
     _SERVER_PROOF_OK.clear()
 
 
-def open_request(request: Request, *, timeout: float, ca_file: str | None = None, instance_id: str | None = None):
-    """Open one client request: server proof first when it carries a bearer token, then etch's transport policy."""
+def open_request(request: Request, *, timeout: float, ca_file: str | None = None, instance_id: str | None = None,
+                 proof_timeout: float | None = None):
+    """Open one client request: server proof first when it carries a bearer token, then etch's transport policy.
+
+    The proof's health call waits ``proof_timeout`` (default: min(timeout, HEALTH_PRECHECK_TIMEOUT_CAP_S))."""
     url = request.full_url
     authorization = request.get_header("Authorization") or ""
     if authorization.startswith("Bearer ") and server_proof_needed(url, ca_file):
         parts = urlsplit(url)
         prefix = parts.path.rsplit("/v1/", 1)[0] if "/v1/" in parts.path else ""
         _check_server_proof(f"{parts.scheme}://{parts.netloc}{prefix}", authorization[len("Bearer "):],
-                            instance_id=instance_id, ca_file=ca_file)
+                            instance_id=instance_id, ca_file=ca_file,
+                            timeout=(min(timeout, HEALTH_PRECHECK_TIMEOUT_CAP_S) if proof_timeout is None
+                                     else proof_timeout))
     context = _ssl_context(ca_file) if ca_file and url.lower().startswith("https:") else None
     try:
         return urlopen(request, timeout=timeout, context=context) if context is not None else urlopen(request, timeout=timeout)
@@ -506,9 +522,6 @@ def open_request(request: Request, *, timeout: float, ca_file: str | None = None
 
 #: Guards ManagedBridge.job_warnings (bridge-lifetime, distinct texts) across concurrent call threads.
 _WARNINGS_LOCK = threading.Lock()
-#: Upper bound of the health pre-check before a job submit on a named instance; a busy host gets this long
-#: (or the client's ``timeout_s`` when that is shorter) before the call fails without submitting.
-HEALTH_PRECHECK_TIMEOUT_CAP_S = 15.0
 
 @dataclass(frozen=True)
 class ManagedBridge:
@@ -682,7 +695,8 @@ class ManagedBridge:
             temporary.unlink(missing_ok=True)
 
     def _urlopen(self, request: Request, timeout: float):
-        return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id)
+        return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id,
+                            proof_timeout=min(self.timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S))
 
     def _validate_instance(self, value: dict) -> None:
         if self.instance_id is None:

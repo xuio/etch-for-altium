@@ -102,7 +102,9 @@ which always share one version number.
 
 - The health pre-check before a job submit on a named instance no longer fails a busy host after a fixed 5 s: it
   now waits min(client timeout, 15 s). When it does time out, the `CONNECTION_ERROR` message says "health
-  pre-check timed out after N s; no job was submitted" instead of the bare socket text.
+  pre-check timed out after N s; no job was submitted" instead of the bare socket text. The server identity
+  (server-proof) health check follows the same rule: it waits min(client timeout, 15 s) instead of a fixed 5 s, and
+  a timeout there says "server-proof health check timed out after N s; no job was submitted".
 - `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
   now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
   with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
