@@ -3,6 +3,14 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Changed
+
+- `design.annotation_swap.inspect` (and plan/apply, which read the same state) reads board-wide pad ownership in one
+  board walk instead of one walk per component (24 min on a 1046-component board before); rows and order are
+  unchanged, and boards with empty or duplicate pad/component unique ids keep the per-component scan.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

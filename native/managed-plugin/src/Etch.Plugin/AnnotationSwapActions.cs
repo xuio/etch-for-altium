@@ -2136,7 +2136,70 @@ internal static partial class AnnotationSwapActions
     private static Dictionary<string, PcbPadState> PcbPadStateMap(string path) => NativeBoardPadStates(path).ToDictionary(value => value.UniqueId, StringComparer.OrdinalIgnoreCase);
     private static JsonObject PadNode(PcbPadState value) => new() { { "pad_unique_id", value.UniqueId }, { "pad_name", value.Name }, { "net", value.Net }, { "routed_or_plane_connected", value.RoutedOrPlaneConnected } };
 
+    // One board walk (components, pads, routed nets) instead of one full walk per component: the per-component scan
+    // cost components x board objects native calls (24 min on a 1046-component board). Each pad's owner is resolved
+    // once (IPCB_Pad.Component) and asked once whether PadByName(pad name) is this pad; AnnotationSwapPadOwnerCore builds
+    // the same rows in the same order. Identity preconditions not met (empty/duplicate unique ids, an owner that is
+    // not a board component) -> the per-component scan, unchanged.
     private static JsonArray PcbPadOwnerRows(string path)
+    {
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        var componentKind = (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject");
+        var padKind = (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject");
+        var routedKinds = new HashSet<int> { (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"), (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") };
+        var routedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var components = new List<PCB.IPCB_Component>();
+        var pads = new List<PCB.IPCB_Pad>();
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            {
+                var kind = value.Internal_GetState_ObjectID();
+                if (kind == componentKind)
+                    components.Add((PCB.IPCB_Component)value);
+                else if (kind == padKind)
+                    pads.Add((PCB.IPCB_Pad)value);
+                else if (routedKinds.Contains(kind) && value is PCB.IPCB_Primitive primitive && (primitive.Internal_GetState_Net() as PCB.IPCB_Net)?.GetState_Name() is { } routedName && !string.IsNullOrWhiteSpace(routedName))
+                    routedNets.Add(routedName);
+            }
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        var componentRows = new AnnotationSwapPadOwnerCore.Component[components.Count];
+        var componentIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < components.Count; index++)
+        {
+            var component = components[index];
+            componentRows[index] = new(component.GetState_UniqueId() ?? "", component.GetState_SourceUniqueId() ?? "", component.GetState_SourceDesignator() ?? "", PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "", component.GetState_UnionIndex());
+            if (componentRows[index].UniqueId.Length == 0 || !componentIndex.TryAdd(componentRows[index].UniqueId, index))
+                return LegacyPcbPadOwnerRows(path);
+        }
+        var padRows = new AnnotationSwapPadOwnerCore.Pad[pads.Count];
+        for (var index = 0; index < pads.Count; index++)
+        {
+            var pad = pads[index];
+            var ownerIndex = -1;
+            if (pad.Internal_GetState_Component() is PCB.IPCB_Component owner && !componentIndex.TryGetValue(owner.GetState_UniqueId() ?? "", out ownerIndex))
+                return LegacyPcbPadOwnerRows(path);
+            padRows[index] = new(pad.GetState_UniqueId() ?? "", pad.GetState_Name() ?? "", pad.GetState_Net()?.GetState_Name() ?? "", !pad.GetState_Moveable(), pad.GetState_UnionIndex(), pad.GetState_OwnerPart_ID(), pad.GetState_SwapID_Pad() ?? "", pad.GetState_SwapID_Part() ?? "", pad.GetState_SwappedPadName() ?? "", ownerIndex, ownerIndex >= 0 && OwnerPadMatches(components[ownerIndex], pad));
+        }
+        return AnnotationSwapPadOwnerCore.SingleWalkEligible(componentRows, padRows) ? AnnotationSwapPadOwnerCore.Rows(componentRows, padRows, routedNets) : LegacyPcbPadOwnerRows(path);
+    }
+
+    private static bool OwnerPadMatches(PCB.IPCB_Component component, PCB.IPCB_Pad pad)
+    {
+        var candidate = component.Internal_Getstate_PadByName(pad.GetState_Name() ?? "") as PCB.IPCB_Pad;
+        if (candidate is null)
+            return false;
+        var candidateId = candidate.GetState_UniqueId() ?? "";
+        var padId = pad.GetState_UniqueId() ?? "";
+        return ReferenceEquals(candidate, pad) || (candidateId.Length > 0 && candidateId.Equals(padId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Per-component scan (one board walk per component); fallback of PcbPadOwnerRows and its equivalence reference.
+    private static JsonArray LegacyPcbPadOwnerRows(string path)
     {
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);

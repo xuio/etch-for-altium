@@ -1648,6 +1648,13 @@ static int Run(string[] args)
                 return 0;
             }
 #endif
+            case "annotation-swap-pad-owner-selftest":
+            {
+                // AnnotationSwapPadOwnerCore: single-walk pad ownership rows vs the former per-component scan on a synthetic board.
+                var result = AnnotationSwapPadOwnerCore.SelfTest(int.Parse(Required(options, "components")), int.Parse(Required(options, "pads-per-component")), int.Parse(Required(options, "seed")));
+                Console.WriteLine(result.ToJsonString());
+                return result["identical"]!.GetValue<bool>() && result["eligible"]!.GetValue<bool>() ? 0 : 3;
+            }
             case "annotation-link-verify":
             {
                 // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.
