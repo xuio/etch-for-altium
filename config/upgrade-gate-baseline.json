@@ -1222,14 +1222,14 @@
       },
       {
         "action": "pcb.constraints.rule.apply",
-        "description": "Set millimetre values of one named rule of a Constraint Manager board (clearance, width, routing via style, differential pairs routing, hole size, plane connect, plane clearance, polygon connect, solder or paste mask expansion, length, matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask, silk-to-silk) (width and pair values on every signal layer): writes the rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; values that already hold return unchanged without saving.",
+        "description": "Set millimetre values of one named rule of a Constraint Manager board (clearance, width, routing via style, differential pairs routing, hole size, plane connect, plane clearance, polygon connect, solder or paste mask expansion, length, matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask, silk-to-silk) (width and pair values on every signal layer): writes the rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; values that already hold return unchanged without saving; op delete is refused on Constraint Manager boards (CONSTRAINT_DELETE_CM_UNSUPPORTED: the public API cannot remove a rule from the board's constraint data).",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "pcb.constraints.rule.plan",
-        "description": "Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing via style, differential pairs routing, hole size, plane connect, plane clearance, polygon connect, solder or paste mask expansion, length, matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask, silk-to-silk) (kind, current values in nm, per signal layer when they differ, writable fields) and returns the board's expected_sha256; values are millimetres keyed by field, unnamed fields stay; min <= preferred <= max is checked; only mask expansions take zero or negative values; a hole-size rule in percent mode is refused; classic projects and boards are refused, never converted; read-only.",
+        "description": "Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing via style, differential pairs routing, hole size, plane connect, plane clearance, polygon connect, solder or paste mask expansion, length, matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask, silk-to-silk) (kind, current values in nm, per signal layer when they differ, writable fields) and returns the board's expected_sha256; values are millimetres keyed by field, unnamed fields stay; min <= preferred <= max is checked; only mask expansions take zero or negative values; a hole-size rule in percent mode is refused; op delete is refused on Constraint Manager boards (CONSTRAINT_DELETE_CM_UNSUPPORTED); classic projects and boards are refused, never converted; read-only.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -2929,7 +2929,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:d96f9c86082de9851fa7252963afbe2bf1dc0e065c0b2c8d3221dbed53131aca",
+    "content_hash": "sha256:eebda2504fc8c7c21e820f47b4320e94d81e46ccfc4b87f02a01cafd635e8a03",
     "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
     "native_modules": [
       {
@@ -2988,12 +2988,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:82c90e02571873bfdf9c98e15773b3107d63d046613d33b76b34c448f88a7e58",
+    "provider_data_sha256": "sha256:17566c1625be7479b7ada454850bec339396c637d5961315e53daec122008fd2",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:b351f5007ff925f151b837613e7981ce6b0aeb3b7597501faa42ae18638c3e47"
+    "worker_sha256": "sha256:5c43882445b7d8263fc8cddec29688370f9bf0a60951a3ac56885867294ddd72"
   },
-  "provider_fingerprint": "sha256:d96f9c86082de9851fa7252963afbe2bf1dc0e065c0b2c8d3221dbed53131aca",
+  "provider_fingerprint": "sha256:eebda2504fc8c7c21e820f47b4320e94d81e46ccfc4b87f02a01cafd635e8a03",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

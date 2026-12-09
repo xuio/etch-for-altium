@@ -37,6 +37,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CODE_SKILL_TOO_LARGE` | no | none: a skill holds at most 16 KB of code: split it or save a shorter one |
 | `CODE_SKILL_UNKNOWN` | no | none: no skill of that name: etch_api.skills.list() lists the saved ones |
 | `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
+| `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
+| `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |

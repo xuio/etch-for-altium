@@ -274,6 +274,10 @@ ones by their own identity, unknown ones by the denylist and fail-closed path.
 A window hidden after its control was pressed counts as closed. The menu's
 drop-shadow windows (`TdxBarShadowPart`: layered, untitled, no child windows) are
 recorded as decoration only while a popup menu of the process is visible.
+Altium's heads-up info overlay (`TForm_HeadsUpInfoTranslucent` with no child
+windows and no UI Automation elements, seen over the PCB editor while a board
+saves) is recorded as passive (grant H88-B14C): it is neither clicked nor closed
+and the action continues; any variant with controls fails closed as usual.
 The multi-board assembly editor's menus (`TxpBarSubMenuControl`) are popup menus
 too. Some menu items accept UI Automation Invoke without running their command
 (the Rules Editor tree's *Import Rules...*); for those, `MenuItemMouse` posts
@@ -5077,8 +5081,12 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   joins the board inside the same PreProcess/PostProcess, backup, save, Constraint Manager sync and fresh-open
   readback as an edit; output says `operation` and `created`. A rule of that name that already holds the values
   answers `unchanged` (so a repeated create is safe); with other values it is refused with `CONSTRAINT_RULE_EXISTS`
-  (use `op` `edit`), never replaced. There is no delete op for Constraint Manager boards; on classic boards
-  `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
+  (use `op` `edit`), never replaced. `op` `delete` is refused with `CONSTRAINT_DELETE_CM_UNSUPPORTED` (422) on
+  Constraint Manager boards, before anything is written: live (2026-12-09) `RemovePCBObject` + save left the rule in the
+  board's constraint data and it came back on the next open, and no public API removes a rule from that data (the
+  `Remove*` members of the schematic constraint manager act on schematic constraints). `values` with `op` `delete` are
+  still refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`. Remove such a rule in the Constraint Manager UI; on classic
+  boards `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 

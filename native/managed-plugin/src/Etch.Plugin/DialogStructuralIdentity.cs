@@ -97,6 +97,13 @@ internal static class DialogStructuralIdentity
     internal static bool MenuShadow(string className, string title, bool layered, int childWindows, bool menuVisible) =>
         !Denied(className, title) && className == "TdxBarShadowPart" && title.Length == 0 && layered && childWindows == 0 && menuVisible;
 
+    // Grant H88-B14C (main ruling 2026-12-09): Altium's heads-up info overlay, shown over the PCB
+    // editor while a board saves, is a passive translucent window, not a modal dialog. Only the exact
+    // class with zero child windows and zero UI Automation elements is passive (no click, no close);
+    // any other variant is still classified and fails closed as ACTION_DIALOG_UNKNOWN.
+    internal static bool HeadsUpInfoOverlay(string className, string title, int childWindows, int automationElements) =>
+        !Denied(className, title) && className == "TForm_HeadsUpInfoTranslucent" && childWindows == 0 && automationElements == 0;
+
     private static readonly Regex WpfHostClass = new(@"^HwndWrapper\[(?<domain>[^;\]]*);;[0-9A-Fa-f-]{36}\]$", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
 
     /// <summary>Window class with per-process parts removed: a WPF host window is

@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
+  child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
+  the action as ACTION_DIALOG_UNKNOWN (seen at save-board in `pcb.constraints.rule.apply`); variants with controls fail closed.
+- `pcb.constraints.rule.plan` / `.apply` take `op` `delete`, which is refused on Constraint Manager boards with
+  `CONSTRAINT_DELETE_CM_UNSUPPORTED` (422): the rule stays in the board's constraint data and comes back on the next
+  open, and no public API removes it (`values` refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`).
 - `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
   from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
   parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
