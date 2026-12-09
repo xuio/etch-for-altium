@@ -172,6 +172,16 @@ def test_popup_menu_shadow_windows_are_decoration_only_while_a_menu_is_open(matc
     assert 'classification = "popup-menu-shadow", controls_pressed = false' in observe
 
 
+def test_heads_up_info_overlay_is_passive_only_without_controls(matcher_cases):
+    """H88-B14C: the control-less TForm_HeadsUpInfoTranslucent overlay is neither clicked nor closed."""
+    assert {"heads_up_overlay_without_controls_is_passive", "heads_up_overlay_with_controls_fails_closed",
+            "heads_up_overlay_class_is_exact", "heads_up_overlay_deny_first"} <= matcher_cases
+    source = (POC / "ActionDialogPolicy.cs").read_text()
+    observe = source[source.index("private async Task Observe()"):source.index("private async Task HandleSafe(")]
+    assert observe.index("DialogStructuralIdentity.HeadsUpInfoOverlay(") < observe.index("handlers[window.Handle] = HandleSafe(window.Handle)")
+    assert 'classification = "passive-heads-up-overlay", grant = "H88-B14C", controls_pressed = false' in observe
+
+
 def test_menu_items_can_be_pressed_by_exact_item_messages(matcher_cases):
     """Rules Editor menu items accept UIA Invoke without running the command (seen live)."""
     assert {"menu_item_mouse_targets_only_menu_items_in_menus", "mba_menu_class_is_a_menu"} <= matcher_cases

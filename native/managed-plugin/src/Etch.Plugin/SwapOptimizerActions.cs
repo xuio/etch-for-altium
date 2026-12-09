@@ -20,6 +20,12 @@ internal static partial class SwapOptimizerActions
     private const string Schema = "org.etch.swap-optimizer-capability";
     private const string Version = "1.0.0";
     private static string ActiveMarker => Path.Combine(ServerConfig.Root, "swap-optimizer-dialog.active");
+    /// <summary>Audited structure of Altium's "Configure Swapping Information In Components" modal
+    /// (TConfigureAllPinSwap, config/dialog-structural-identities.json). Never expected: declared only as a
+    /// safety net (Cancel, then fail the run). SWAPOPT-MODAL.</summary>
+    internal const string ConfigureSwapAlias = "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21";
+    /// <summary>Audited "Results From Net/Pin Optimization" acknowledgement (OK), as in the dialog-policy registry.</summary>
+    internal const string ResultsAckAlias = "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668";
     private static readonly Regex OptimizerName = new(
         @"swap.?optimizer|optimi[sz].*(pin|part).*swap|(pin|part).*swap.*optimi[sz]|auto.*(pin|part).*swap|(pin|part).*swap.*auto",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -294,6 +300,14 @@ internal static partial class SwapOptimizerActions
         foreach (var source in sources)
             if (!File.Exists(source))
                 throw new ApiException(404, "FILE_NOT_FOUND", source);
+        // SWAPOPT-MODAL: read swap information natively first; no native PinSwapper command runs before this.
+        var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
+        var hashesBefore = sources.Select(source => "sha256:" + Hash(source)).ToArray();
+        var eligibility = SwapEligibility(client, pcbPath, out var eligibleCount);
+        if (discoveryOnly)
+            return Discovery(projectPath, pcbPath, scope, journalPath, receiptPath, sources, hashesBefore, eligibility, project.DM_ViolationCount());
+        if (eligibleCount == 0)
+            throw new ApiException(422, "SWAP_OPTIMIZER_NO_SWAP_INFO", "No PCB component has pin swapping enabled and carries native pad swap IDs; the native optimizer would open its configuration dialog, so no native command was run.", eligibility);
         var backupRoot = Path.Combine(Path.GetDirectoryName(projectPath)!, EtchSidecars.Backups, "swap-optimizer-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backupRoot);
         var snapshots = new JsonArray();
@@ -304,9 +318,8 @@ internal static partial class SwapOptimizerActions
             File.Copy(source, backup, false);
             snapshots.Add(new JsonObject { { "path", source }, { "sha256", "sha256:" + Hash(source) }, { "backup_path", backup } });
         }
-        var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
-        var nativeCommand = discoveryOnly ? "PinSwapper:ConfigurePinSwapper" : "PinSwapper:RunAutoPinSwapper";
-        var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "prepared" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "resources", snapshots }, { "native_command", nativeCommand }, { "discovery_only", discoveryOnly }, { "operator_approval_date", "2026-08-25" }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        const string nativeCommand = "PinSwapper:RunAutoPinSwapper";
+        var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "prepared" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "resources", snapshots }, { "native_command", nativeCommand }, { "discovery_only", false }, { "swap_eligibility", eligibility.DeepClone() }, { "operator_approval_date", "2026-08-25" }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         WriteJournal(journalPath, journal);
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
         if (document.GetModified())
@@ -320,8 +333,18 @@ internal static partial class SwapOptimizerActions
         {
             var process = nativeCommand;
             var processParameters = "";
-            NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
-            System.Windows.Forms.Application.DoEvents();
+            // Declared dialogs only: the results acknowledgement (OK) and, as a safety net, the configuration
+            // modal (Cancel, then fail). Any other dialog is closed and fails the run.
+            using (var dialogs = ActionDialogPolicy.Start("design.swap_optimizer.run",
+                [new ActionDialogPolicy.Allow(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK"),
+                 new ActionDialogPolicy.Allow(ConfigureSwapAlias, "TConfigureAllPinSwap", "Configure Swapping Information In Components", "TXPBitBtn", "Cancel")], TimeSpan.FromMinutes(10)))
+            {
+                NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
+                System.Windows.Forms.Application.DoEvents();
+                var events = dialogs.Complete(TimeSpan.FromMilliseconds(300));
+                if (events.Any(value => value.DeclaredIdentityAlias == ConfigureSwapAlias))
+                    throw new ApiException(422, "SWAP_OPTIMIZER_CONFIGURATION_DIALOG", "Altium opened its pin-swap configuration dialog; it was cancelled and the run failed.");
+            }
             modifiedAfterCommand = document.GetModified();
             if (JsonFields.String(parameters, "fault_after") == "native-command-returned")
                 throw new ApiException(422, "SWAP_OPTIMIZER_FORCED_FAULT", "Forced failure after the native optimizer returned and before any ratification.");
@@ -364,6 +387,55 @@ internal static partial class SwapOptimizerActions
             approval_consumed = false,
             byte_exact_rollback = true,
             verification_level = receipt["verification_level"]!.GetValue<string>()
+        };
+    }
+
+    /// <summary>Native, read-only swap information of every PCB component: pin swapping enabled and pads with
+    /// swap IDs. Eligible = both. No editor command, no dialog.</summary>
+    private static JsonObject SwapEligibility(IClient client, string pcbPath, out int eligibleCount)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        if (document.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcbPath);
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, pcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", pcbPath);
+        var all = PcbComponents(board, pcbPath);
+        var withIds = all.Where(component => ComponentPads(board, component, pcbPath).Any(pad => !string.IsNullOrWhiteSpace(pad.GetState_SwapID_Pad()) || !string.IsNullOrWhiteSpace(pad.GetState_SwapID_Part()))).ToArray();
+        var eligible = withIds.Where(component => component.GetState_EnablePinSwapping()).ToArray();
+        eligibleCount = eligible.Length;
+        return new JsonObject
+        {
+            { "component_count", all.Length },
+            { "swap_enabled_count", all.Count(component => component.GetState_EnablePinSwapping()) },
+            { "with_pad_swap_ids_count", withIds.Length },
+            { "eligible_count", eligible.Length },
+            { "eligible_designators", new JsonArray(eligible.Select(component => (JsonNode?)(PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "")).ToArray()) },
+            { "authority", "native IPCB_Component EnablePinSwapping + IPCB_Pad SwapID_Pad/SwapID_Part readback" }
+        };
+    }
+
+    /// <summary>discovery_only: leased compile + native swap-information readback; no native PinSwapper
+    /// command, no backup, no foreground, no dialog. Sources must stay byte-identical.</summary>
+    private static object Discovery(string projectPath, string pcbPath, JsonElement scope, string journalPath, string receiptPath, string[] sources, string[] hashesBefore, JsonObject eligibility, int violationCount)
+    {
+        var resources = new JsonArray(sources.Select((source, index) => (JsonNode?)new JsonObject { { "path", source }, { "sha256_before", hashesBefore[index] }, { "sha256_after", "sha256:" + Hash(source) } }).ToArray());
+        if (resources.OfType<JsonObject>().Any(value => value["sha256_before"]!.GetValue<string>() != value["sha256_after"]!.GetValue<string>()))
+            throw new ApiException(500, "SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE", "Swap-optimizer discovery changed a source file.", resources);
+        var compile = new JsonObject { { "mode", "leased" }, { "succeeded", true }, { "violation_count", violationCount } };
+        var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "discovery-no-native-call" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "discovery_only", true }, { "native_command", null }, { "native_call_made", false }, { "compile", compile.DeepClone() }, { "swap_eligibility", eligibility.DeepClone() }, { "resources", resources.DeepClone() }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        WriteJournal(journalPath, journal);
+        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "discovery" }, { "native_command", null }, { "native_call_made", false }, { "compile", compile.DeepClone() }, { "swap_eligibility", eligibility.DeepClone() }, { "byte_identical", true }, { "authority", "leased project compile + native PCB swap-information readback; no PinSwapper command (SWAPOPT-MODAL)" } };
+        WriteJournal(receiptPath, receipt);
+        return new
+        {
+            status = "discovery",
+            native_call_made = false,
+            compile,
+            swap_eligibility = eligibility,
+            optimizer_would_refuse = eligibility["eligible_count"]!.GetValue<int>() == 0,
+            byte_identical = true,
+            journal_path = journalPath,
+            receipt_path = receiptPath
         };
     }
 

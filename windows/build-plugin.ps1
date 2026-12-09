@@ -13,7 +13,10 @@ param(
     # Optional DOTNET_CLI_HOME for this build (for example a machine-wide folder when building elevated).
     [string]$DotnetCliHome = '',
     # Release profile: keeps an overlay, never the test-only host approval channel (EtchReleaseBuild=true).
-    [switch]$Release
+    [switch]$Release,
+    # Where the full dotnet output is kept. Default: $env:ETCH_BUILD_LOG (the dev install/reload scripts point it
+    # at their admin-only receipts folder, which outlives the staged tree), else the plugin's obj\build-plugin.log.
+    [string]$BuildLog = $env:ETCH_BUILD_LOG
 )
 $ErrorActionPreference = 'Stop'
 if ($DotnetCliHome) { $env:DOTNET_CLI_HOME = $DotnetCliHome }
@@ -78,8 +81,22 @@ if (-not (Test-Path -LiteralPath $project)) { throw "Project not found: $project
 # Single-node build without the persistent Roslyn build server: keeps memory use low next to a running Altium.
 # --no-incremental: the reloadable worker links source files from the plugin project, and MSBuild does not
 # always notice an edit to a linked file. A stale worker would advertise a hash that does not match its source.
-& $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs
-if ($LASTEXITCODE -ne 0) { throw "Managed plugin build failed with exit code $LASTEXITCODE" }
+if (-not $BuildLog) { $BuildLog = Join-Path (Split-Path -Parent $project) 'obj\build-plugin.log' }
+$buildLogFolder = Split-Path -Parent $BuildLog
+if ($buildLogFolder -and -not (Test-Path -LiteralPath $buildLogFolder)) { New-Item -ItemType Directory -Path $buildLogFolder | Out-Null }
+& $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs | Tee-Object -FilePath $BuildLog
+$buildExit = $LASTEXITCODE
+if ($buildExit -ne 0) {
+    # Callers capture or drop this script's output (dev install: | Out-Null; dev reload: @(...)), so the first
+    # compiler errors and the kept log go to the host stream, which reaches the client's reply (VM-BUILD-SILENT).
+    $rootPrefix = $SourceRoot.TrimEnd('\') + '\'
+    $errors = @(Select-String -LiteralPath $BuildLog -Pattern ':\s*(fatal )?error [A-Z]+[0-9]+' -ErrorAction SilentlyContinue |
+        ForEach-Object { $line = $_.Line.Trim().Replace($rootPrefix, '') -replace '\s+\[[^\]]+\.csproj\]$', ''; $line.Substring(0, [Math]::Min(300, $line.Length)) } |
+        Select-Object -Unique | Select-Object -First 20)
+    foreach ($e in $errors) { Write-Host "ETCH_BUILD_ERROR: $e" }
+    Write-Host "ETCH_BUILD_LOG: $BuildLog"
+    throw "Managed plugin build failed with exit code $buildExit ($($errors.Count) compiler error line(s) above; full log: $BuildLog)"
+}
 # The build compiles for the .NET runtime of the Altium it targets (net10.0-windows against 26.12): take the newest build folder.
 $releaseBin = Join-Path (Split-Path -Parent $project) 'bin\Release'
 $built = @(Get-ChildItem -LiteralPath $releaseBin -Directory -Filter 'net*-windows' -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll') } | Sort-Object { (Get-Item -LiteralPath (Join-Path $_.FullName 'Etch.Plugin.dll')).LastWriteTimeUtc } -Descending)

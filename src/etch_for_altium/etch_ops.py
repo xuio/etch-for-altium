@@ -68,8 +68,41 @@ def _run(command: list[str]) -> str:
     output = "\n".join(line for line in (result.stdout + result.stderr).splitlines()
                        if "post-quantum" not in line and "store now" not in line and "openssh.com/pq" not in line)
     if result.returncode != 0:
-        raise RuntimeError(f"{' '.join(command[:2])} failed ({result.returncode}):\n{output[-4000:]}")
+        tail = output[-4000:]
+        # build-plugin.ps1's error/log lines survive the truncation (VM-BUILD-SILENT), bounded like the rest
+        head = [line.lstrip() for line in output[:-4000].splitlines()]
+        marks = ([line for line in head if line.startswith(_BUILD_ERROR_MARK)][:_BUILD_ERRORS_SHOWN]
+                 + [line for line in head if line.startswith(_BUILD_LOG_MARK)][-1:])
+        kept = "\n".join(line[:300] for line in marks)
+        raise RuntimeError(f"{' '.join(command[:2])} failed ({result.returncode}):\n{kept + chr(10) if kept else ''}{tail}")
     return output
+
+
+#: Lines windows/build-plugin.ps1 prints (Write-Host, so no caller's capture drops them) when the dotnet build fails.
+_BUILD_ERROR_MARK = "ETCH_BUILD_ERROR: "
+_BUILD_LOG_MARK = "ETCH_BUILD_LOG: "
+_BUILD_ERRORS_SHOWN = 20
+
+
+def _host_build_failure(output: str) -> str | None:
+    """A compact message for a failed host-side plugin build (first compiler errors + the kept log path), or None
+    when ``output`` shows no build failure."""
+    errors: list[str] = []
+    log = ""
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith(_BUILD_ERROR_MARK):
+            error = line[len(_BUILD_ERROR_MARK):].strip()[:300]
+            if error not in errors:
+                errors.append(error)
+        elif line.startswith(_BUILD_LOG_MARK):
+            log = line[len(_BUILD_LOG_MARK):].strip()
+    if not errors and not log:
+        return None
+    shown = errors[:_BUILD_ERRORS_SHOWN]
+    more = f"\n... {len(errors) - len(shown)} more" if len(errors) > len(shown) else ""
+    return ("managed plugin build failed on the host; first compiler errors:\n" + ("\n".join(shown) or "(none parsed)")
+            + more + f"\nbuild log (host): {log or 'not kept'}")
 
 
 def re_overlay_root() -> Path | None:
@@ -85,6 +118,53 @@ def re_overlay_root() -> Path | None:
     usable = ((parent / "etch-overlay.props").is_file() and (overlay / "src").is_dir()
               and (overlay / "config" / "native-bindings.re.json").is_file())
     return parent if usable else None
+
+
+class OverlayPairMismatch(RuntimeError):
+    """OVERLAY_PAIR_MISMATCH: the private overlay is paired with an etch commit this tree does not contain."""
+
+
+_PAIR_SUBJECT = re.compile(r"^Pair etch ([0-9a-f]{7,40})\b")
+
+
+def _overlay_pair_tree() -> Path:
+    return TOOL_ROOT
+
+
+def _git_out(repo: Path, *args: str) -> tuple[int, str]:
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return -1, ""
+    return done.returncode, done.stdout.strip()
+
+
+def check_overlay_pair(overlay: Path, tree: Path) -> str | None:
+    """Fail fast when the private overlay does not match this etch tree (VM-BUILD-SILENT2).
+
+    The pair line lives in the overlay checkout's git history: the latest commit whose subject is
+    ``Pair etch <sha>`` names the etch commit the overlay was built against. That commit must be this tree's
+    HEAD or an ancestor of it; otherwise the host build fails late with interface errors (CS0535). Returns
+    the paired sha, or None when nothing can be checked (no git, overlay not a checkout, no Pair commit,
+    tree not a checkout) or ETCH_OVERLAY_PAIR_CHECK=0."""
+    if os.environ.get("ETCH_OVERLAY_PAIR_CHECK") == "0" or shutil.which("git") is None:
+        return None
+    rc, line = _git_out(overlay, "log", "-1", "--format=%h %s", "--grep=^Pair etch ", "HEAD")
+    match = _PAIR_SUBJECT.match(line.partition(" ")[2]) if rc == 0 and line else None
+    if match is None:
+        return None
+    paired, pair_commit = match.group(1), line.partition(" ")[0]
+    rc, head = _git_out(tree, "rev-parse", "--short=8", "HEAD")
+    if rc != 0 or not head:
+        return None
+    rc, _ = _git_out(tree, "merge-base", "--is-ancestor", paired, "HEAD")
+    if rc != 0:
+        why = "is not this etch tree's HEAD or an ancestor of it" if rc == 1 else "is unknown to this etch tree (fetch?)"
+        raise OverlayPairMismatch(
+            f"OVERLAY_PAIR_MISMATCH: the private overlay {overlay} is paired with etch {paired} (overlay commit "
+            f"{pair_commit} \"Pair etch {paired}\"), which {why}; etch tree {tree} is at {head}. Check out the overlay "
+            f"commit paired with this tree (git log --grep='^Pair etch'), or set ETCH_OVERLAY_PAIR_CHECK=0 to build anyway")
+    return paired
 
 
 def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "default",
@@ -137,9 +217,16 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
         if mode == "install":   # the health check after the install probes the client's target URL
             host = target.rsplit("@", 1)[-1]
             selected += f" -BaseUri {_instance_base_uri(_settings_url() or f'https://{host}:8766', instance_id)}"
-        output = _run(["ssh", "-o", "BatchMode=yes", target,
-                       f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
-                       f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
+        try:
+            output = _run(["ssh", "-o", "BatchMode=yes", target,
+                           f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
+                           f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
+        except RuntimeError as failure:
+            # VM-BUILD-SILENT: name the compiler errors instead of only "build failed with exit code 1".
+            build = _host_build_failure(str(failure))
+            if build:
+                raise RuntimeError(build) from None
+            raise
     finally:
         try:
             _run(["ssh", "-o", "BatchMode=yes", target,
@@ -292,6 +379,9 @@ def _target_health() -> dict | None:
 
 def _dev_archive(archive: Path) -> None:
     """Pack DEV_SOURCES, plus the private RE overlay when one is found above the tree (remote and local deploy)."""
+    overlay = re_overlay_root()
+    if overlay is not None:  # a stale overlay only fails late on the host (CS0535): refuse before packing
+        check_overlay_pair(overlay, _overlay_pair_tree())
     with tarfile.open(archive, "w:gz") as tar:
         for name in DEV_SOURCES:
             tar.add(TOOL_ROOT / name, arcname=name,
@@ -301,7 +391,6 @@ def _dev_archive(archive: Path) -> None:
             if not keys.is_file():
                 raise RuntimeError(f"dev_server_keys file not found: {keys}")
             tar.add(keys, arcname="etch-dev-server-keys.json")
-        overlay = re_overlay_root()
         if overlay is not None:  # private overlay found above the tree: stage it so the host build includes it
             tar.add(overlay / "etch-overlay.props", arcname="etch-overlay/etch-overlay.props")
             tar.add(overlay / "etch-re-overlay", arcname="etch-overlay/etch-re-overlay",

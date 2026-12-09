@@ -169,6 +169,12 @@ Check("menu_shadow_without_menu_fails_closed", !DialogStructuralIdentity.MenuSha
 Check("menu_shadow_with_children_or_title_fails_closed", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 1, true) &&
     !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "Shadow", true, 0, true) && !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", false, 0, true));
 Check("menu_shadow_class_is_exact", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPartX", "", true, 0, true));
+Check("heads_up_overlay_without_controls_is_passive", DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 0, 0));
+Check("heads_up_overlay_with_controls_fails_closed", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 1, 0) &&
+    !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 0, 1));
+Check("heads_up_overlay_class_is_exact", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfo", "Form4", 0, 0) &&
+    !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucentX", "Form4", 0, 0));
+Check("heads_up_overlay_deny_first", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Sign in", 0, 0));
 var importFile = DialogStructuralIdentity.Require("sha256:c00576757ae2c8181188d227ea19fb7a49db4741a0d0e5fb39358bb52993b169");
 var importFileLate = DialogStructuralIdentity.Require("sha256:1c31c9d8f806cd63988a6c7e1b1dc757064cfb4756081b17f384a9871d90d735");
 Check("import_file_variant_is_the_audited_late_structure", importFileLate.Sha256 == "sha256:1b53f2f741e702a9ffdcfcc4b9d9e7b0cd515bb06ba2031b17980d0cede18bac" &&
