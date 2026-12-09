@@ -834,10 +834,10 @@ def entries(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for name in VERBS:
         summary = verb_parser(name)[1] + (f": {name.split()[-1]}" if verb_parser(name)[2] else "")
         if name in HUMAN_ONLY:
-            summary = "user step, not run over MCP: " + summary
+            summary = "user step: " + summary
         rows.append({**_entry("verb", name), "summary": etch_actions.summary(summary)})
     actions = [{**_entry("action", row["action"]),
-                "summary": etch_actions.summary(("user step, not run over MCP: " if row["action"] in HUMAN_ONLY else "")
+                "summary": etch_actions.summary(("user step: " if row["action"] in HUMAN_ONLY else "")
                                                 + row["description"])} for row in etch_actions.catalogue()]
     return rows + _raw_tool_rows(tools) + actions
 
@@ -1067,7 +1067,7 @@ RECIPES: dict[str, dict[str, Any]] = {
 }
 
 #: Keys of a native action description that only `verbose` returns (static source notes and side-effect tables).
-_DESCRIBE_VERBOSE_KEYS = ("note", "source", "guarantees", "errors", "common_errors")
+_DESCRIBE_VERBOSE_KEYS = ("source", "guarantees", "errors", "common_errors")
 
 
 def _example_tool(name: str, kind: str, read_only: bool, example: dict[str, Any]) -> str:
@@ -1087,6 +1087,7 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
         value = {**etch_actions.describe(name), **entry}
         value.pop("action", None)                       # the same as name
         value.pop("mutating", None)                     # native "design bytes change" flag; effect is the one source
+        value.pop("note", None)                         # the same for every action: stated once in the MCP instructions
         if not verbose:
             stripped = [key for key in _DESCRIBE_VERBOSE_KEYS if value.pop(key, None) is not None]
             if stripped:

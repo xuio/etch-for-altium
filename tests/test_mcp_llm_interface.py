@@ -164,10 +164,10 @@ def test_describe_is_compact_by_default_verbose_adds_notes_and_examples_pick_the
     server = McpServer(Mock())
     short = call(server, "etch_describe", {"name": "pcb.rules.export"})["value"]
     assert not {"note", "source", "guarantees", "errors"} & set(short)
-    assert set(short["omitted"]) >= {"note", "guarantees"} and short["more"] == "verbose=true"
+    assert set(short["omitted"]) >= {"source", "guarantees"} and short["more"] == "verbose=true"
     assert short["example"]["tool"] == "etch_exec"          # its required rules_file writes a file
     full = call(server, "etch_describe", {"name": "pcb.rules.export", "verbose": True})["value"]
-    assert {"note", "guarantees", "errors"} <= set(full)
+    assert {"guarantees", "errors"} <= set(full) and "note" not in full     # the shared note is in INSTRUCTIONS
     recipe = call(server, "etch_describe", {"name": "symbol.placement.apply"})["value"]["recipe"]
     assert recipe["params"]["placement"]["objects"][0]["kind"] == "component" and "keywords" not in recipe
     direct = call(server, "etch_describe", {"name": "etch_pull"})["value"]
