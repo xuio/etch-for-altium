@@ -274,6 +274,7 @@
     <Compile Include="..\Etch.Plugin\SettingsCatalogue.cs" Link="SettingsCatalogue.cs" />
     <Compile Include="..\Etch.Plugin\SettingsUmbrella.cs" Link="SettingsUmbrella.cs" />
     <Compile Include="..\Etch.Plugin\InstanceConfiguration.cs" Link="InstanceConfiguration.cs" />
+    <Compile Include="..\Etch.Plugin\CanvasInput.cs" Link="CanvasInput.cs" />
     <Compile Include="..\Etch.Plugin\ForegroundLease.cs" Link="ForegroundLease.cs" />
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantMirrorActions.cs" Link="VariantMirrorActions.cs" />
