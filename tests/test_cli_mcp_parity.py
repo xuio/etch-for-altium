@@ -474,3 +474,8 @@ def test_mcp_plan_id_routes_to_the_stored_plan(tool, arguments, method, kwargs):
     getattr(bridge, method).assert_called_once_with(PLAN_ID, **kwargs)
     with pytest.raises(ValueError, match="required without plan_id"):
         handler(Mock(), {})
+
+
+def test_spice_dialect_choices_cover_every_dialect_and_alias():
+    from etch_for_altium import etch_circuit
+    assert set(etch_circuit.DIALECT_CHOICES) == {*etch_circuit.DIALECTS, *etch_circuit.DIALECT_ALIASES}

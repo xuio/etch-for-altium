@@ -267,6 +267,8 @@ DIALECTS = {
     "xyce": {"label": "Xyce", "inline": ";"},
 }
 DIALECT_ALIASES = {"fastspice": "ltspice"}
+#: Accepted --dialect values (CLI choices; the MCP enum derives from them).
+DIALECT_CHOICES = ("ltspice", "fastspice", "ngspice", "spice3", "xyce")
 
 
 def canonical_dialect(dialect: str | None) -> str:

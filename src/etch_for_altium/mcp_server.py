@@ -300,7 +300,7 @@ DAILY_TOOLS = [
                              "through": {}, "stop": {}, "stop_kinds": {},
                              "max_fanout": {"description": "Stop at nets with more pins (0 = no limit)"},
                              "name": {"description": "Wrapper .subckt name"},
-                             "dialect": {"type": "string", "enum": ["ltspice", "fastspice", "ngspice", "spice3", "xyce"]},
+                             "dialect": {},
                              "allow_incomplete": {},
                              "no_cache": {"description": "Re-read the design even when an export is cached"}},
                             [])},

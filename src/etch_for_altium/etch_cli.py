@@ -1468,7 +1468,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                                                           "0 V links; other jumpers are left open and reviewed")
     spice_p.add_argument("--leak", type=float, help="Add a resistor of this value (e.g. 1e12) from every node to 0 "
                                                      "so floating nodes do not make .op singular (bench aid)")
-    spice_p.add_argument("--dialect", default="ltspice", help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
+    spice_p.add_argument("--dialect", default="ltspice", choices=etch_circuit.DIALECT_CHOICES, help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
     spice_p.add_argument("--out", help="Write the netlist here (stdout otherwise)")
     spice_p.add_argument("--allow-incomplete", action="store_true", help="Exit 0 even when parts were left out (DNP, no value, open jumper)")
     spice_p.add_argument("--json", action="store_true", help="Model + review + netlist text as JSON")
