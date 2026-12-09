@@ -51,6 +51,20 @@ which always share one version number.
 - `outjob.outputs.plan`/`apply` family `mcad`: Parasolid, VRML, IDF and board DXF/DWG outputs in a `Folder Structure`
   container; `pcb.export` runs Parasolid, VRML and IDF through such an OutJob.
 - `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog (3D PDF not yet live-proven).
+- `pcb.via_types.inspect/plan/apply`: read via types (drill pairs) with their via counts, create types
+  (regular, microvia, backdrill), create one type per used via span without one (`from_used`), and assign
+  vias by net or `at_mm` to a span. Apply is hash-bound, saves, reopens and re-plans to empty.
+- `pcb.holes.inspect`: per-hole back drilling (stop layers, unused stubs, oversize), pad and via
+  counterholes, and the back-drilling rules; native probes that AD26 does not support are listed in
+  `holes.probe_errors` instead of failing the call.
+- `pcb.counterholes.plan/apply`: counterbore or countersink on plated or non-plated pad holes (top or
+  bottom; diameter and depth or angle). Pads without counterholes get a new list from AD26's counterhole
+  factory. Sizes match within 1 um on re-plan because AD26 stores them with a small conversion loss.
+  Apply repours the board's polygons when it has any and runs DRC before and after; a new violation rolls
+  the board back byte-exact and fails with `PCB_COUNTERHOLES_ROLLED_BACK` carrying `COUNTERHOLE_DRC_REGRESSION`
+  as the native code (counts per violation kind in `native_details.drc`). The receipt lists `repoured`, `drc`
+  and `native.counterhole_list_from` (the pad's existing list or the factory host that created one).
+- `pcb.rules.apply` rule kind `back-drilling` (stub length, oversize tolerances optional, default 0).
 
 ### Fixed
 
@@ -112,6 +126,15 @@ which always share one version number.
   on the host's job stream ends at its deadline instead of up to 15 s later when no event arrives.
 - `outjob.run` refuses a container holding a 3D PDF (`PDF3D`) output with `OUTJOB_OUTPUT_NOT_RUNNABLE`: run live it
   raised a blocking Altium error box. The board DXF refusal now names the `mcad`/`dxf` output that creates the route.
+- Point selectors in these actions are `at_mm` `[x, y]` in board millimetres from the board origin, the
+  frame `pcb.copper.inspect` reports; plan targets use the same frame.
+- AD26 represents each pad counterhole as a net-less via-kind drill object (backdrill flag set). These
+  objects are not vias: via lists and counts in `pcb.copper.inspect`, `pcb.via_types.*` (including
+  `from_used`) and `pcb.holes.inspect` leave them out, and `pcb.holes.inspect` reports them per pad as
+  `counterhole_drill`.
+- On boards whose pours do not clear pads, repouring alone can add short-circuit violations; counterhole
+  apply then refuses with `COUNTERHOLE_DRC_REGRESSION` even when the counterholes themselves add none.
+  Check `native_details.drc` and the board's pour clearances.
 
 ## 1.8.6 - 2026-12-09
 

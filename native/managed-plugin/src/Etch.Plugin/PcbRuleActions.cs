@@ -43,6 +43,8 @@ internal static class PcbRuleActions
         ["routing-via-style"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle"),
         ["plane-connect"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneConnectStyle"),
         ["plane-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneClearance"),
+        // Back drilling (IPCB_BackDrillingRule): pairs with a backdrill via type (pcb.via_types / pcb.drill_pairs).
+        ["back-drilling"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_BackDrilling"),
     };
 
     internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
@@ -340,6 +342,15 @@ internal static class PcbRuleActions
                 impedance.SetState_Minimum(Double(p, "minimum_ohm"));
                 impedance.SetState_Maximum(Double(p, "maximum_ohm"));
                 break;
+            case "back-drilling":
+                var backdrill = (RT_PCB.IPCB_BackDrillingRule)(object)rule;
+                backdrill.SetState_UseTopLayer(Bool(p, "from_top", true));
+                backdrill.SetState_UseBottomLayer(Bool(p, "from_bottom", false));
+                backdrill.SetState_MaxStubLength(Coord(p, "max_stub_nm"));
+                backdrill.SetState_BackDrillOverSize(Coord(p, "oversize_nm"));
+                backdrill.SetState_BackDrillOverSizePositiveTolerance(p.TryGetProperty("oversize_plus_nm", out _) ? Coord(p, "oversize_plus_nm") : 0);
+                backdrill.SetState_BackDrillOverSizeNegativeTolerance(p.TryGetProperty("oversize_minus_nm", out _) ? Coord(p, "oversize_minus_nm") : 0);
+                break;
             case "max-min-hole-size":
                 var hole = (PCB.IPCB_MaxMinHoleSizeConstraint)rule;
                 hole.SetState_AbsoluteValues(true);
@@ -452,6 +463,7 @@ internal static class PcbRuleActions
         "eRule_ComponentClearance" => ComponentClearanceProperties(value),
         "eRule_MaxMinImpedance" => (object)new { minimum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Minimum(), maximum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Maximum() },
         "eRule_MaxMinHoleSize" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MaxLimit()) },
+        "eRule_BackDrilling" => BackDrillProperties((RT_PCB.IPCB_BackDrillingRule)(object)value),
         "eRule_SMDToCorner" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
         "eRule_SMDToPlane" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
         "eRule_MinimumSolderMaskSliver" => (object)new { min_sliver_nm = Nm(((PCB.IPCB_MinimumSolderMaskSliverRule)value).GetState_MinSolderMaskSliver()) },
@@ -468,6 +480,7 @@ internal static class PcbRuleActions
     };
     private static object WidthProperties(PCB.IPCB_MaxMinWidthConstraint value, PCB.IV7_Layer layer) => new { min_nm = Nm(value.GetState_MinWidth(layer)), preferred_nm = Nm(value.GetState_FavoredWidth(layer)), max_nm = Nm(value.GetState_MaxWidth(layer)), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(), check_connected_copper = value.GetState_CheckConnectedCopper() };
     internal static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
+    private static object BackDrillProperties(RT_PCB.IPCB_BackDrillingRule value) => new { from_top = value.GetState_UseTopLayer(), from_bottom = value.GetState_UseBottomLayer(), max_stub_nm = Nm(value.GetState_MaxStubLength()), oversize_nm = Nm(value.GetState_BackDrillOverSize()), oversize_plus_nm = Nm(value.GetState_BackDrillOverSizePositiveTolerance()), oversize_minus_nm = Nm(value.GetState_BackDrillOverSizeNegativeTolerance()) };
     private static object TestPointProperties(PCB.IPCB_TestPointStyleRule value) => new { under_components = value.GetState_TestpointUnderComponent(), min_size_nm = Nm(value.GetState_MinSize()), max_size_nm = Nm(value.GetState_MaxSize()), preferred_size_nm = Nm(value.GetState_PreferedSize()), min_hole_nm = Nm(value.GetState_MinHoleSize()), max_hole_nm = Nm(value.GetState_MaxHoleSize()), preferred_hole_nm = Nm(value.GetState_PreferedHoleSize()), use_grid = value.GetState_UseGrid(), grid_nm = Nm(value.GetState_TestpointGrid()), grid_tolerance_nm = Nm(value.GetState_GridTolerance()), min_spacing_nm = Nm(value.GetState_MinSpacing()), component_clearance_nm = Nm(value.GetState_CompBodyClearance()), board_edge_clearance_nm = Nm(value.GetState_BoardEdgeClearance()) };
     private static object ComponentClearanceProperties(PCB.IPCB_Rule value)
     {
@@ -534,6 +547,7 @@ internal static class PcbRuleActions
         "component-clearance" => ["gap_nm", "vertical_gap_nm", "horizontal_gap_nm", "collision_mode", "check_component_boundary", "do_not_check_without_3d_body", "show_distances"],
         "max-min-impedance" => ["minimum_ohm", "maximum_ohm"],
         "max-min-hole-size" => ["min_nm", "max_nm"],
+        "back-drilling" => ["from_top", "from_bottom", "max_stub_nm", "oversize_nm", "oversize_plus_nm", "oversize_minus_nm"],
         "smd-to-corner" or "smd-to-plane" => ["distance_nm"],
         "max-min-height" => ["min_nm", "max_nm", "preferred_nm"],
         "minimum-solder-mask-sliver" => ["min_sliver_nm"],

@@ -635,6 +635,8 @@ ACTIONS: dict[str, dict] = {
         "layers": "value", "limit": "value", "max_contour_points": "value", "nets": "value", "path": "design-doc",
         "region_mm": "value", "simplify_mm": "value",
     }),
+    'pcb.counterholes.apply': _d('write-design', {"expected_sha256": "handle", "path": "design-doc", "targets": "value"}),
+    'pcb.counterholes.plan': _d('read', {"path": "design-doc", "targets": "value"}),
     'pcb.cutouts.apply': _d('write-design', {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
         "path": "design-doc", "plan": "value",
@@ -690,6 +692,15 @@ ACTIONS: dict[str, dict] = {
         "via_grid_nm": "value", "visible_grid_nm": "value",
     }),
     'pcb.grids.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.holes.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.via_types.apply': _d('write-design', {
+        "assign": "value", "create": "value", "expected_sha256": "handle", "from_used": "value",
+        "from_used_kind": "value", "path": "design-doc",
+    }),
+    'pcb.via_types.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.via_types.plan': _d('read', {
+        "assign": "value", "create": "value", "from_used": "value", "from_used_kind": "value", "path": "design-doc",
+    }),
     'pcb.impedance.apply': _d('write-design', {
         "expected_native_hash": "handle", "path": "design-doc", "profiles": "value",
     }),

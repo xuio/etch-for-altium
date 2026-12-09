@@ -595,6 +595,10 @@
     "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsReader": {
       "count": 1,
       "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbHoleActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
     }
   }
 }
