@@ -4113,9 +4113,12 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   named clearance constraint of a Constraint Manager board and reports `planned` or `unchanged`, the current minimum,
   the board hash for the apply and the refusals the apply would raise.
 - `pcb.constraints.clearance.apply` (same params plus `expected_sha256` of the PcbDoc): sets the single minimum of one
-  named clearance constraint through Altium's public Constraint Manager model (`ConstraintsManager:OpenPcbConstraintsManager`,
-  `ConstraintsServerDocumentBase.GetEditorView().Document` (`IConstraintDocument`), `ClearanceData.Minimum`,
-  `ConstraintsManager:Save`), saves board and project, closes, reopens and reads the rule back as `IPCB_ClearanceConstraint`.
+  named clearance constraint. It sets the gap on the board's `IPCB_ClearanceConstraint` (Altium keeps the rule objects on
+  Constraint Manager boards too), saves, closes and checks the gap on a fresh open; then it opens the board's Constraint
+  Manager (`ConstraintsManager:OpenPcbConstraintsManager`) and saves it (`ConstraintsManager:Save`) so the constraint data
+  follows the rule, saves, closes and reopens again. The gap must hold, the board must still use the Constraint Manager
+  and its constraint data must have changed, else `CONSTRAINT_MANAGER_SYNC_REVERTED` and the folder is restored. The
+  result's `model` reports the gap after each step (`first_reopen_nm`, `cm_live_nm`, `cm_reopen_nm`) and `still_cm`.
   Refusals before any change: `PROJECT_NOT_CONSTRAINT_MANAGER` / `BOARD_NOT_CONSTRAINT_MANAGER` (etch never converts;
   see `project.constraint_manager.migrate`), `CANDIDATE_TARGET_REQUIRED`, `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES`;
   an equal minimum returns `unchanged` without touching the file. A per-object-type clearance matrix is refused

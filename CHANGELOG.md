@@ -8,10 +8,10 @@ which always share one version number.
 ### Added
 
 - `pcb.constraints.clearance.plan` / `pcb.constraints.clearance.apply`: set the minimum of one named clearance constraint
-  on a Constraint Manager board through Altium's public Constraint Manager model, with fresh-reopen readback, folder
-  backup and restore, and the same refusals as the other rule writers (classic projects/boards are never converted).
-  On Altium 26.12 the apply does not write yet: the Constraint Manager document is reachable only as a COM wrapper, so
-  it refuses with `CONSTRAINT_MANAGER_MODEL_UNAVAILABLE` (details: wrapper type, unwrap route) and restores the folder.
+  on a Constraint Manager board: writes the board's clearance rule object, then opens and saves the board's Constraint
+  Manager so its constraint data follows, with fresh-reopen readback of the gap and the constraint data, folder backup and
+  restore (`CONSTRAINT_MANAGER_SYNC_REVERTED` when the Constraint Manager save drops the change), and the same refusals
+  as the other rule writers (classic projects/boards are never converted).
   Dialog policies may now bind one approved box to several named actions (`a|b` in `required_active_action`).
 
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the

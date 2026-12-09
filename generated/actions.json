@@ -2376,7 +2376,7 @@
     },
     {
       "action": "pcb.constraints.clearance.apply",
-      "description": "Set the minimum of one named clearance constraint of a Constraint Manager board through Altium's typed Constraint Manager model (open, edit, ConstraintsManager:Save), with a matching expected_sha256, candidate targets only; backs up the project folder, saves, reads the rule back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving.",
+      "description": "Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
