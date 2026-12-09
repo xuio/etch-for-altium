@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 
 from etch_for_altium import etch_mcp_catalog as catalog, mcp_server
 
@@ -35,19 +36,35 @@ def node(path: str) -> argparse.ArgumentParser:
     return current
 
 
-def names(current: argparse.ArgumentParser) -> set[str]:
-    """Every spelling a param can take on this command and all its subcommands (dest, long flag, metavar)."""
-    out: set[str] = set()
+def norm(word: str) -> str:
+    """One spelling form: lower case, every run of non-identifier characters (`-`, `,`, `[`, `|`, space) -> `_`."""
+    return re.sub(r"[^0-9a-z_]+", "_", word.lower()).strip("_")
+
+
+def spellings(action: argparse.Action) -> set[str]:
+    """The names one CLI param can be matched by: its dest, its long flags and, for a positional only, its metavar.
+    An optional flag's metavar is a value placeholder (`--older-than DAYS`), never a param name of its own."""
+    out = {action.dest} | {norm(flag[2:]) for flag in action.option_strings if flag.startswith("--")}
+    if action.metavar and not action.option_strings:
+        out.add(norm(str(action.metavar)))
+    return out
+
+
+def params(current: argparse.ArgumentParser) -> list[tuple[str, set[str]]]:
+    """(dest, spellings) of every param on this command and all its subcommands, one pair per argparse action."""
+    out: list[tuple[str, set[str]]] = []
     for action in current._actions:
         if isinstance(action, argparse._SubParsersAction):
             for sub in action.choices.values():
-                out |= names(sub)
-            continue
-        out.add(action.dest)
-        if action.metavar:
-            out.add(str(action.metavar).lower().replace("-", "_"))
-        out |= {flag[2:].replace("-", "_") for flag in action.option_strings if flag.startswith("--")}
+                out += params(sub)
+        else:
+            out.append((action.dest, spellings(action)))
     return out
+
+
+def names(current: argparse.ArgumentParser) -> set[str]:
+    """Every spelling a param can take on this command and all its subcommands."""
+    return set().union(*(spelled for _, spelled in params(current)))
 
 
 def commands(current: argparse.ArgumentParser | None = None, prefix: str = "") -> list[str]:
@@ -101,16 +118,21 @@ CLI_TRANSPORT = {"help", "json", "color", "detach", "instance", "json_errors", "
 
 
 def reverse_gaps() -> dict[str, list[str]]:
-    """Twinned tool -> CLI spellings with no MCP param (the other direction of gaps())."""
+    """Twinned tool -> dests of CLI params with no MCP param (the other direction of gaps()); a param matches when any
+    of its spellings (dest, long flag, positional metavar) is an MCP param of the tool."""
     out: dict[str, list[str]] = {}
-    for tool, params in sorted(tools().items()):
+    for tool, mcp in sorted(tools().items()):
         path = twin(tool)
         if not path or path.startswith("host ") or path == "call":
             continue
-        back = {cli: mcp for mcp, cli in NAME_MAP.get(tool, {}).items()}
-        missing = [name for name in sorted(names(node(path)) - CLI_TRANSPORT)
-                   if not {back.get(name, name), back.get(name, name) + "_path",
-                           back.get(name, name).removesuffix("_path")} & params]
+        back = {cli: param for param, cli in NAME_MAP.get(tool, {}).items()}
+        missing = set()
+        for dest, spelled in params(node(path)):
+            if spelled & CLI_TRANSPORT:
+                continue
+            if not any({back.get(n, n), back.get(n, n) + "_path", back.get(n, n).removesuffix("_path")} & mcp
+                       for n in spelled):
+                missing.add(dest)
         if missing:
-            out[tool] = missing
+            out[tool] = sorted(missing)
     return out
