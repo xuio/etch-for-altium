@@ -788,10 +788,10 @@
     },
     {
       "action": "design.snippet.place.apply",
-      "description": "Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback, byte-exact rollback; PCB nets rebound by name).",
+      "description": "Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback, byte-exact rollback; PCB nets rebound by name). PcbDoc placement is not yet live-proven.",
       "effect": "write-design",
       "family": "project",
-      "maturity": "available-experimental",
+      "maturity": "available",
       "mutating": true,
       "params": {
         "at_mm": "value",
@@ -803,10 +803,10 @@
     },
     {
       "action": "design.snippet.place.plan",
-      "description": "Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed.",
+      "description": "Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed. PcbDoc placement is not yet live-proven.",
       "effect": "read",
       "family": "project",
-      "maturity": "available-experimental",
+      "maturity": "available",
       "mutating": false,
       "params": {
         "at_mm": "value",

@@ -56,12 +56,17 @@ which always share one version number.
   PcbDoc sources: Altium's writer refuses them (`CanCreateSnippet` false), so
   the plan carries a warning and the apply fails closed with
   `SNIPPET_CREATE_UNSUPPORTED` and leaves no file.
-  `design.snippet.place.plan` / `.apply` (experimental, not yet proven on a
-  live host) copy the snippet's objects natively into a SchDoc/PcbDoc at
-  `at_mm` (hash-bound, backup, save/reopen readback, byte-exact rollback;
-  `designators=keep|reset`, reset schematic-only; PCB nets rebound by name).
-  A snippet etch opens for a plan, readback or apply is closed again even when
-  the step fails, and a snippet the caller had open stays open.
+  `design.snippet.place.plan` / `.apply` copy the snippet's objects natively
+  into a SchDoc/PcbDoc at `at_mm` (hash-bound, backup, save/reopen readback,
+  byte-exact rollback; `designators=keep|reset`, reset schematic-only; PCB nets
+  rebound by name). SchDoc placement is proven on a live host; PcbDoc
+  placement is not yet live-proven. A failed apply also removes the copies it
+  had added to the open document before the file is restored. A snippet etch
+  opens for a plan, readback or apply is closed again even when the step
+  fails, and a snippet the caller had open stays open.
+  `design.snippet.create.apply` shows the source document through the
+  foreground lease before it focuses the view, and its result has a `focus`
+  field (`current`, `set` or `retried`).
   CLI: `etch call design.snippet.<verb> --params '{...}'`.
 - `system.script.plan` / `system.script.apply` (experimental): run one
   DelphiScript, VBScript or JScript entry procedure inside Altium. A script

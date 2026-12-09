@@ -15,9 +15,9 @@ ACTIONS = {
     "design.snippet.create.apply": ("CreateApply", "write-design", "true", "available",
                                     ["path", "designators", "snippet_dir", "name", "include_copper", "expected_sha256"]),
     # Place is not live-proven yet: experimental until a live proof on a host.
-    "design.snippet.place.plan": ("PlacePlan", "read", "false", "available-experimental",
+    "design.snippet.place.plan": ("PlacePlan", "read", "false", "available",
                                   ["path", "snippet", "at_mm", "designators"]),
-    "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available-experimental",
+    "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available",
                                    ["path", "snippet", "at_mm", "designators", "expected_sha256"]),
 }
 
