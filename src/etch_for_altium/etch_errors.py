@@ -221,3 +221,23 @@ def annotate(value: Any, *, name: str = "") -> Any:
     job = str(value.get("id") or value.get("job_id") or "")
     error = annotate_error(value["error"], name=name, job=job)
     return value if error is value["error"] else {**value, "error": error}
+
+
+#: The call that usually follows a successful pull / plan / review (IR flow: pull -> plan -> review -> apply).
+SUCCESS_NEXT: dict[str, dict[str, str]] = {
+    "pull": {"mcp": "etch_plan", "cli": "etch release plan"},
+    "plan": {"mcp": "etch_review", "cli": "etch release review"},
+    "review": {"mcp": "etch_exec name=\"release apply\"", "cli": "etch release apply"},
+}
+_VERB_STEP = {"pull": "pull", "etch_pull": "pull", "release plan": "plan", "plan": "plan", "etch_plan": "plan",
+              "release review": "review", "review": "review", "etch_review": "review"}
+
+
+def with_next(value: Any, verb: str) -> Any:
+    """A successful pull/plan/review reply with ``next`` (the usual follow-up call); anything else unchanged."""
+    step = _VERB_STEP.get(verb)
+    if step is None or not isinstance(value, dict) or "error" in value or "next" in value:
+        return value
+    if str(value.get("status") or "").lower() in ("failed", "error", "refused", "rejected"):
+        return value
+    return {**value, "next": SUCCESS_NEXT[step]}

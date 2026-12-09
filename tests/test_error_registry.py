@@ -86,3 +86,12 @@ def test_mcp_reply_and_cli_error_carry_the_same_annotation(monkeypatch):
     assert etch_errors.CALL_NAME.get() == ""
     human = etch_cli_ux.error_lines(cli, stream=io.StringIO())
     assert human[-1].endswith("etch describe board.inspect") and not any("retryable" in line for line in human)
+
+
+def test_success_next_hints_follow_pull_plan_review():
+    assert etch_errors.with_next({"status": "ok"}, "pull")["next"] == {"mcp": "etch_plan", "cli": "etch release plan"}
+    assert etch_errors.with_next({"plan_hash": "x"}, "release plan")["next"]["mcp"] == "etch_review"
+    assert etch_errors.with_next({}, "etch_review")["next"]["cli"] == "etch release apply"
+    failed = {"error": {"code": "X"}}
+    assert etch_errors.with_next(failed, "pull") is failed
+    assert "next" not in etch_errors.with_next({"ok": True}, "check")

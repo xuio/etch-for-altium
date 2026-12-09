@@ -2730,7 +2730,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = execute(load(args.manifest), bridge.call_job, journal_path=Path(args.journal))
         else:
             raise AssertionError(args.command)
-        _print(value)
+        from . import etch_errors
+        _print(etch_errors.with_next(value, args.command))       # pull/plan/review name the usual next call
         return 0
     except _HANDLED as exc:
         return _report_error(exc, args)
