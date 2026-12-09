@@ -57,7 +57,7 @@ def _retired_bundle(snapshot: dict, out: Path, fingerprint: str) -> Path:
 def test_fixture_pins_the_shipped_codec_and_every_retired_codec_differs():
     assert CURRENT == pcb_mirror.PROVIDER_FINGERPRINT, \
         "PcbDoc projection contract changed: bump the codec version in both twins and update the fixture"
-    assert FIXTURE["current"]["version"] == "2.7.1"
+    assert FIXTURE["current"]["version"] == "2.7.2"
     assert RETIRED and CURRENT not in RETIRED and len(set(RETIRED)) == len(RETIRED)
 
 

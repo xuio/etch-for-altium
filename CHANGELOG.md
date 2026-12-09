@@ -17,7 +17,8 @@ which always share one version number.
 ### Fixed
 - Adopting one of several identical keepouts or dimensions converges: on a re-pull, rows etch owns claim their
   recorded address before unowned identical twins (both codec twins), so the adopted row keeps its address and stays
-  managed instead of being renamed and rolled back with `DESIGN_CONVERGENCE_FAILED`.
+  managed instead of being renamed and rolled back with `DESIGN_CONVERGENCE_FAILED`. PcbDoc codec 2.7.2: bundles
+  cached under 2.7.1 miss the pull cache and are re-projected.
 - A PcbDoc pull no longer reuses a cached bundle written before layer-set rows dropped `active_layer_id`: the codec
   fingerprint now names the layer-set projection (codec 2.7.1). The stale cache made the apply readback see 5
   layer-sets change (`active_layer_id` 60 -> null) and roll back an adopt-only apply with UNRELATED_BOARD_CHURN.

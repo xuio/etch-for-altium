@@ -459,5 +459,5 @@ def test_layer_set_projection_change_is_in_the_provider_fingerprint_of_both_twin
     assert f'"layer_sets": "{contract}"' in mirror
     cs_version = re.search(r'\["codec"\] = "org\.etch\.pcb-mirror-codec",\s*\["version"\] = "([0-9.]+)"', codec).group(1)
     py_version = re.search(r'"codec": "org\.etch\.pcb-mirror-codec", "version": "([0-9.]+)"', mirror).group(1)
-    assert cs_version == py_version == "2.7.1"
+    assert cs_version == py_version == "2.7.2"
     assert pcb_mirror.PROVIDER_FINGERPRINT.startswith("sha256:")
