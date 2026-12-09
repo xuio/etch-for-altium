@@ -98,6 +98,10 @@ global options:
                         Stop waiting for a job after this many seconds (default: wait until it
                         finishes)
   --detach              Submit the (final) job, print its id and return without waiting
+  --wait-seconds WAIT_SECONDS
+                        Wait at most this many seconds (0 = none, max 600), then print a running
+                        job handle {job_id, status: running, eta_s} and exit 0; the job goes on
+                        (`etch job <id> --wait`)
   --profile             Profile this command in the plugin and print where the time went on stderr
                         (also after the command; docs/PROFILING.md)
   --profile-trace FILE  With --profile: also write a Chrome trace (plugin + client) to FILE

@@ -150,6 +150,17 @@ which always share one version number.
 
 ### Changed
 
+- Behaviour change: an MCP tool call that has not finished after `wait_seconds` (default 25, `0` = answer at once,
+  capped at 600) now answers with a job handle `{job_id, status: "running", eta_s?, progress?}` instead of blocking;
+  the call keeps running. `etch_job job_id=<id> wait_seconds=N` returns the final reply (same shape and size cap as
+  the direct reply) or the handle again; `etch_cancel` cancels a handle whose host job is still queued and refuses
+  others with `JOB_NOT_CANCELLABLE`. Every tool accepts `wait_seconds`; `etch_job`, `etch_cancel`, `etch_search` and
+  `etch_describe` never hand out a handle. Writes keep their receipts and approvals. Set `wait_seconds` higher on a
+  call to keep the old blocking behaviour.
+- CLI: the global `--wait-seconds N` prints the same handle after N seconds (exit 0; not together with
+  `--wait-timeout`); `etch job <id> --wait [--timeout N]` waits for it. Without the flag the CLI waits as before.
+- Host job warnings in MCP replies belong to that call only (concurrent calls kept a shared list), and a bounded wait
+  on the host's job stream ends at its deadline instead of up to 15 s later when no event arrives.
 - `etch_search` rows and `etch_describe` take `read_only` from the declared capability effect (one source); describe
   shows that `effect` and drops the native `mutating` flag that contradicted it for 18 actions (for example `pcb.drc`,
   which writes host state). `etch actions` uses the same effect for its r/w flag and `--read-only` filter.

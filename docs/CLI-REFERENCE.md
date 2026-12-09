@@ -173,7 +173,7 @@ etch show 'C:\...\B.PcbDoc' --net GND | --designator C1 [--pad 1] | --pin U1-5 |
                                                        # select + frame one object in Altium for you (view/selection only)
 etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what you selected in Altium, as records (schematic -> footprint when the project is open)
 etch ipc footprints/out/QFN-batch.csv [--per-footprint] [--pad-shape profile|wizard] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/ (profile: rounded leaded/QFN lands)
-etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
+etch job <id> --wait [--timeout N] | --cancel         # after --detach, --wait-timeout or --wait-seconds (also an MCP call's job_id)
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
 etch upgrade check [--family F ...] [--json]           # after an Altium update: self test, one smoke case per family with writes plus one case per native write route of that family (docs/ALTIUM-UPDATES.md), on throwaway copies of bundled fixtures (route inputs ETCH_CANARY_OUTJOB_FAB / _OUTJOB_ASSEMBLY / _RULES are site files; never your documents); per family passed (smoke + every route passed) | failed(reason) | skipped(reason) | not-self-testable; passed families get a selftest qualification record (altium-qualification.json, INSTALL.md) and may write; target <= 10 min; builds nothing; stops before staging (UPGRADE_CHECK_ALTIUM_INCOMPATIBLE) when the plugin reports this Altium build as incompatible, or (UPGRADE_CANARY_ROOT_NOT_ALLOWED) when the instance cannot stage under its canary root
                                                        # with the four ETCH_CANARY_* site inputs set, a full run also runs the extended canary (pin frame, pose matrix; remote: needs ETCH_HOST_SSH) and records the behavioral-canary receipt on the host
@@ -195,7 +195,9 @@ alone), and after `apply` the converged library is downloaded back over the loca
 file. Daily `apply` is one `library.converge`: electrical-risk rows are shown and
 auto-approved for that exact before/after hash; conflicts and protected deletions
 always stop (exit 3). Waits never time out a healthy job (`--wait-timeout` caps
-them, exit 124); Ctrl-C cancels a queued job and leaves a running one to finish on the host (exit 130); `--timeout` is per request.
+them, exit 124; `--wait-seconds N` instead prints a `{job_id, status: "running"}` handle after N s, exit 0,
+and `etch job <id> --wait` later prints the same reply the call would have; a multi-step verb stops after its
+host job, as with `--detach`); Ctrl-C cancels a queued job and leaves a running one to finish on the host (exit 130); `--timeout` is per request.
 
 Project verbs (`check`, `sync`, `eco`, `outputs`, …) stage the project folder plus the libraries
 the `.PrjPcb` declares: library `[DocumentN]` entries (relative ones such as `..\Libs\X.PcbLib`
