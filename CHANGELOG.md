@@ -65,6 +65,20 @@ which always share one version number.
   as the native code (counts per violation kind in `native_details.drc`). The receipt lists `repoured`, `drc`
   and `native.counterhole_list_from` (the pad's existing list or the factory host that created one).
 - `pcb.rules.apply` rule kind `back-drilling` (stub length, oversize tolerances optional, default 0).
+- `pcb.unroute.plan` / `pcb.unroute.apply`: un-route by scope (all, nets, the connection between two pads, a component,
+  a room). Deletes only free track, arc and via copper through the object API; component, net-less and native union
+  copper is skipped and counted. Hash-bound, with save/close/reopen readback, optional DRC delta and a no-op re-plan.
+- `pcb.via_fence.plan` / `pcb.via_fence.apply` (experimental): the one action for via fences (along a net's copper, one or both sides)
+  and via shields (around a region outline). Generators record their parameters, so a re-plan regenerates the same
+  vias; every site is checked before apply (copper clearance, hole-to-hole, solder-mask sliver, sites of the other
+  generators of the plan, same-net copper contact) and skipped sites are reported (`strict` fails on any).
+  `pcb.via_fence.plan` with `full: true` lists the sites.
+- `pcb.pads.unused.plan` / `pcb.pads.unused.apply`: remove or restore unused inner-layer pad shapes of vias and
+  through-hole pads through the pad stack, scoped by object kind and nets.
+- `pcb.geometry.distance`: `method` (`auto`, `native`, `geometry`); the geometry method measures any copper primitive
+  pair (arcs, vias, any pad shape, fills, regions) and point targets (`{point_nm: [x, y]}`); `auto` falls back to it
+  when the native route rejects the pair. Output is compact by default with `elapsed_ms`; `full: true` restores the
+  object records and authority labels.
 
 ### Fixed
 
@@ -135,6 +149,11 @@ which always share one version number.
 - On boards whose pours do not clear pads, repouring alone can add short-circuit violations; counterhole
   apply then refuses with `COUNTERHOLE_DRC_REGRESSION` even when the counterholes themselves add none.
   Check `native_details.drc` and the board's pour clearances.
+- `etch pcb stitch` shield rows now run through `pcb.via_fence` (one fence generator per row). The shield rows are a
+  compatibility alias for one release and are no longer suggested by search; `snap_mm` in a shield row is accepted and
+  ignored (deprecated). Stitching over pours stays in `etch pcb stitch`.
+- Action parameter hints (`generated/action-params.json`) now type object and array parameters that a handler checks
+  by `ValueKind` (for example `scope` of `pcb.unroute.*`, `target` of `design.show`).
 
 ## 1.8.6 - 2026-12-09
 

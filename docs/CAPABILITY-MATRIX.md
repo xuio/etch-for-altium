@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **385**.
+Total actions: **391**.
 
 ## connectivity
 
@@ -323,6 +323,8 @@ Total actions: **385**.
 | --- | --- | --- | --- | --- |
 | `pcb.diff_pairs.apply` | `available` | yes | yes | Hash-bound differential pairs from nets: create, rename, re-pole or delete native pairs and set the optional differential-pair class, then save, reopen and re-plan to empty; restores the file otherwise. |
 | `pcb.diff_pairs.plan` | `available` | no | yes | Read-only differential-pair plan from nets: pairs found by suffix patterns (_P/_N, +/-, _DP/_DN or any A/B) and/or explicit positive/negative nets, compared with the native pairs and one optional differential-pair class (create/update/delete/noop, blockers); also lists look-alike nets no pair covers, single legs, and every pair's dominant Differential Pairs Routing rule with findings (missing, default scope only, disabled, not impedance-driven when the stack has differential impedance profiles). |
+| `pcb.pads.unused.apply` | `available` | yes | yes | Hash-bound remove/restore of unused pad shapes through the via/pad stack (IsPadRemoved per layer), save, reopen and re-plan to empty; optional DRC delta; restores the file otherwise. |
+| `pcb.pads.unused.plan` | `available` | no | yes | Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads. |
 | `pcb.planes.apply` | `available` | yes | yes | Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply. |
 | `pcb.planes.inspect` | `available` | no | yes | Inspect internal-plane assignments, split-plane polygons and native teardrop state. |
 | `pcb.routing.constraints.apply` | `available` | yes | yes | Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing. |
@@ -347,6 +349,10 @@ Total actions: **385**.
 | `pcb.teardrops.inspect` | `available` | no | yes | Inspect ownership-scoped native copper-region teardrop topology with exact contours, net and layer. |
 | `pcb.unions.create` | `available` | yes | yes | Create one native simple union from named primitives through Altium's own union allocator, with save/reopen readback. |
 | `pcb.unions.inspect` | `available` | no | yes | Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns. |
+| `pcb.unroute.apply` | `available` | yes | yes | Hash-bound un-route: delete the scope's track/arc/via copper through the object API, save, reopen and re-select to empty; optional DRC delta; restores the file otherwise. |
+| `pcb.unroute.plan` | `available` | no | yes | Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via copper with counts per kind and net and a selection hash; polygon, component and native smart-union copper is never selected unless asked. |
+| `pcb.via_fence.apply` | `available-experimental` | yes | yes | Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise. |
+| `pcb.via_fence.plan` | `available-experimental` | no | yes | Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator. |
 
 ## schematic
 

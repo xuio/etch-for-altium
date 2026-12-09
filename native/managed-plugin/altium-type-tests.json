@@ -336,6 +336,18 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbRouteAuxActions.cs|is not|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRouteAuxActions.cs|is not|PCB.IPCB_StackObject": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/PcbRouteAuxActions.cs|is|PCB.IPCB_Rule": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_ElectricalLayer": {
       "count": 1,
       "category": "single-kind-source"

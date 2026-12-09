@@ -86,6 +86,9 @@ def _element_type(body: str, local: str, start: int) -> str | None:
             return kind
     if re.search(rf'\b{re.escape(local)}\.ValueKind\s*(?:==|is)\s*(?:JsonValueKind\.)?(?:True|False)\b', window):
         return "boolean"
+    kind = re.search(rf'\b{re.escape(local)}\.ValueKind\s*(?:==|!=|is|is not)\s*(?:JsonValueKind\.)?(Object|Array)\b', window)
+    if kind:
+        return kind.group(1).lower()
     return None
 
 

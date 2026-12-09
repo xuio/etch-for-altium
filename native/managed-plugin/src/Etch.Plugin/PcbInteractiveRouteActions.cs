@@ -398,11 +398,11 @@ internal static class PcbInteractiveRouteActions
 
     private static string HashFile(string path) => ProviderData.FileSha256.Hex(path);
 
-    private static JsonObject Drc(IClient client, string path) =>
+    internal static JsonObject Drc(IClient client, string path) =>
         JsonSerializer.SerializeToNode(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, collision_check = false }, JsonOptions.Default)), JsonOptions.Default) as JsonObject
         ?? throw new ApiException(500, "DRC_RESULT_INVALID", path);
 
-    private static object Count(JsonObject drc) => new { drc_passed = drc["drc_passed"]?.DeepClone(), native_violation_count = drc["native_violation_count"]?.DeepClone() };
+    internal static object Count(JsonObject drc) => new { drc_passed = drc["drc_passed"]?.DeepClone(), native_violation_count = drc["native_violation_count"]?.DeepClone() };
 
     /// <summary>Violation identity for a delta: rule + descriptor. Altium renumbers the violation names ("0456: Track / Pad")
     /// on every run, so the raw rows are not comparable.</summary>
@@ -421,7 +421,7 @@ internal static class PcbInteractiveRouteActions
         return rule + "|" + text;
     }
 
-    private static (List<JsonNode> Added, List<JsonNode> Removed) DrcDelta(JsonObject before, JsonObject after)
+    internal static (List<JsonNode> Added, List<JsonNode> Removed) DrcDelta(JsonObject before, JsonObject after)
     {
         static List<JsonNode> Rows(JsonObject drc) => (drc["violations"] as JsonArray ?? []).Where(row => row is not null).Select(row => row!).ToList();
         var a = Rows(before).GroupBy(ViolationKey).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);

@@ -12,12 +12,13 @@ def section(start: str, end: str) -> str:
 
 
 def test_contract_params_and_error_codes():
-    assert 'JsonFields.Only(parameters, "pcb.geometry.distance params", "path", "first", "second", "rule_check")' in SOURCE
+    assert 'JsonFields.Only(parameters, "pcb.geometry.distance params", "path", "first", "second", "rule_check", "method", "full")' in SOURCE
     assert '"unique_id", "component", "pad", "locator"' in SOURCE
     assert 'JsonFields.Bool(parameters, "rule_check", false)' in SOURCE
     for code in ["DISTANCE_TARGET_AMBIGUOUS", "DISTANCE_TARGET_NOT_FOUND", "DISTANCE_TARGET_CHANGED",
                  "DISTANCE_SHAPE_UNSUPPORTED", "DISTANCE_LAYER_CONTEXT_UNPROVEN", "DISTANCE_LAYERS_DISJOINT", "DISTANCE_ASYMMETRIC",
-                 "DISTANCE_NONPHYSICAL", "DISTANCE_MUTATED_FILE", "DISTANCE_LOCATOR_DOCUMENT_MISMATCH", "DISTANCE_SAME_OBJECT"]:
+                 "DISTANCE_NONPHYSICAL", "DISTANCE_MUTATED_FILE", "DISTANCE_LOCATOR_DOCUMENT_MISMATCH", "DISTANCE_SAME_OBJECT",
+                 "DISTANCE_METHOD_INVALID"]:
         assert f'"{code}"' in SOURCE, code
     for field in ["first = a.Record", "second = b.Record", "layer = a.Record.layer", "authority = Authority", "distance_internal = forward",
                   "distance_nm =", "distance_mm =", "touching_or_overlapping = forward == 0", "center_distance_mm =", "bbox_gap_lower_bound_mm =",
@@ -59,7 +60,7 @@ def test_both_orders_and_cross_layer_value_never_returned():
     assert "board.PrimPrimDistance(a.Primitive, b.Primitive)" in body and "board.PrimPrimDistance(b.Primitive, a.Primitive)" in body
     # Layer gate runs before any distance call; the disproven cross-layer answer only ever fails.
     assert body.index("DISTANCE_LAYERS_DISJOINT") < body.index("PrimPrimDistance(a.Primitive")
-    assert body.index("DISTANCE_ASYMMETRIC") < body.index("DISTANCE_NONPHYSICAL") < body.index("return guard.Seal(new")
+    assert body.index("DISTANCE_ASYMMETRIC") < body.index("DISTANCE_NONPHYSICAL") < body.index("var rule = ruleCheck ? RuleCheck(")
     assert "forward == CrossLayerObservedValue" in body
     assert SOURCE.count("CrossLayerObservedValue") == 2
 
@@ -93,7 +94,10 @@ def test_read_only_invariants():
     assert body.index("OpenDocument(") < body.index("var sha = guard.HashBefore;") and "Sha256(path)" not in body  # review-P #3
     assert "ActionDialogPolicy.Start(" not in body  # no expected dialog; the global monitor fails modals closed
     assert "SetModified" not in body and "RequireUnchanged" not in SOURCE
-    assert body.index('ReadOnlyDocumentGuard.Begin(document, path, "pcb.geometry.distance"') < body.index("return guard.Seal(new")
+    assert body.index('ReadOnlyDocumentGuard.Begin(document, path, "pcb.geometry.distance"') < body.index("return guard.Seal(")
+    # Every result (native, geometry, auto fallback) is sealed by the dispatcher; the helpers never see the guard.
+    assert body.count("return guard.Seal(Native(") == 2 and body.count("return guard.Seal(Geometric(") == 2
+    assert "ReadOnlyDocumentGuard guard" not in SOURCE
     assert "DoSafeFileSave" not in SOURCE and "CloseDocument" not in SOURCE
     assert set(re.findall(r"SetState_\w+", SOURCE)) == {"SetState_FilterAll"}
     assert "BeginModify" not in SOURCE and "PreProcess" not in SOURCE
