@@ -158,6 +158,8 @@
     "pcb.constraints.clearance.apply",
     "pcb.constraints.clearance.plan",
     "pcb.constraints.inspect",
+    "pcb.constraints.rule.apply",
+    "pcb.constraints.rule.plan",
     "pcb.construction.apply",
     "pcb.copper.inspect",
     "pcb.counterholes.apply",

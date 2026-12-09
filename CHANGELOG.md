@@ -28,6 +28,11 @@ which always share one version number.
   that would stay unpaired is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`); a converged plan reports
   `unchanged` with `change_count` 0. Layer sets stay in
   `design.pcb` (layer-set resources).
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply`: set millimetre values of one named clearance, width,
+  routing via style or differential pairs routing rule on a Constraint Manager board, with the same backup, fresh-reopen
+  readback, restore and refusals as `pcb.constraints.clearance.apply`. Width and differential pair values are written on
+  every signal layer; min <= preferred <= max is checked. Read-back values are on Altium's coordinate grid (0.3 mm reads
+  back as 299999 nm).
 
 ### Fixed
 
@@ -94,6 +99,8 @@ which always share one version number.
   (split first, assign in a second apply). Region sub-stack assignment is not live-proven (no canary
   with two sub-stacks). A readback mismatch now reports the in-memory and reopened state. Bending
   lines and rigid-flex mode stay in `pcb.construction.apply`.
+- The dialog policy registry admits Altium's "given key 'Advanced'" error box (exact fingerprint, close only, checked
+  afterwards) during `pcb.constraints.rule.apply` too.
 
 ## 1.8.7 - 2026-12-09
 
