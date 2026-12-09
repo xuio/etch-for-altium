@@ -96,6 +96,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/LibraryActions.cs|as|PCB.IPCB_Region": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/LibraryActions.cs|as|SCH.ISch_Component": {
       "count": 1,
       "category": "single-kind-source"
@@ -106,6 +110,10 @@
     },
     "Etch.Plugin/LibraryActions.cs|as|SCH.ISch_Lib": {
       "count": 3,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryActions.cs|is not|PCB.IPCB_CustomPadShape": {
+      "count": 1,
       "category": "single-kind-source"
     },
     "Etch.Plugin/LibraryModelActions.cs|as|PCB.IPCB3D_Transformation": {
@@ -132,11 +140,19 @@
       "count": 4,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/LibraryMutationActions.cs|as|PCB.IPCB_Region": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/LibraryMutationActions.cs|as|PCB.IPCB_Via": {
       "count": 1,
       "category": "single-kind-source"
     },
     "Etch.Plugin/LibraryMutationActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|is not|PCB.IPCB_CustomPadShape": {
       "count": 1,
       "category": "single-kind-source"
     },

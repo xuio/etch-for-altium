@@ -678,6 +678,26 @@ widen what a request may do.
   guard compares canonical resource hashes and refuses with
   `LIBRARY_COLLATERAL_CHANGE` when an untouched footprint or symbol reads back
   differently.
+  Rotation angles (`rotation_deg`, `hole_rotation_deg`, 3D model rotations)
+  compare modulo 360 in plan, drift and collateral checks: Altium reads a
+  primitive stored at 360 degrees back as 0, and -90 equals 270. Pull still
+  writes what Altium reports, so bundle content hashes do not change; arc
+  start/end angles are compared as they are. For a pad layer whose shape is
+  `customshape`, the x/y size fields (`x_size_internal`, `y_size_internal`,
+  `mid_*`, `bottom_*`) are left out of those checks: Altium resets them on a
+  later library save, and the `custom_shapes` outline is what is compared.
+- Custom pad shapes: pull writes `custom_shapes` on a pad that has a custom
+  shape (absent on ordinary pads), one row per pad layer: `layer`
+  (`top`, `mid`, `bottom`), `shape_kind` (0 = free polygon),
+  `main_contour_internal` and optional `holes_internal` (integer point rings,
+  pad-local frame, not rotated). Converge accepts pad `shape` `customshape` with
+  `custom_shapes` and writes free polygons after the pad exists; the readback
+  after save compares every point. Errors: `PAD_CUSTOM_SHAPES_INVALID` (not an
+  array), `PAD_CUSTOM_SHAPE_LAYER_INVALID`, `PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED`
+  (parametric kinds are read but not written), `PAD_CUSTOM_SHAPE_UNAVAILABLE`
+  (the Altium build has no custom pad shape API), `PAD_CUSTOM_SHAPE_NOT_APPLIED`
+  (the pad did not keep the shape); a point mismatch after save rolls the apply
+  back like any other readback mismatch.
 - For repeated multi-library work, submit ordered `library.converge` operations
   through one `bulk.execute` job (the Python convenience method is
   `converge_library_states`). Planning, mutation, save/reopen, re-export and the
