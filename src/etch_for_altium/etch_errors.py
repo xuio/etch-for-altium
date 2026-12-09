@@ -66,6 +66,9 @@ CODES: dict[str, Entry] = {
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
+                                         "cannot delete one; keep every set in the desired root (an observe set "
+                                         "is kept as is), delete it in Altium by hand"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

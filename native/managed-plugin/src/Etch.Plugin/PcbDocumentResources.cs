@@ -44,7 +44,7 @@ internal static class PcbDocumentResources
     }
 
     internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject document,
-        JsonObject[] grids, JsonObject[] guides, JsonObject[] layerSets, bool documentAffected, bool gridsAffected,
+        JsonObject[] grids, JsonObject[] guides, JsonObject[] layerSets, IReadOnlyCollection<string> desiredLayerSetNames, bool documentAffected, bool gridsAffected,
         bool guidesAffected, bool layerSetsAffected, Action changed)
     {
         var manager = PCB.IPCB_BoardExHelper.GetState_GridManager((PCB.IPCB_BoardEx)(object)board)
@@ -56,7 +56,7 @@ internal static class PcbDocumentResources
         if (guidesAffected)
             ApplyGuides(manager, guides, changed);
         if (layerSetsAffected)
-            ApplyLayerSets(board, server, layerSets, changed);
+            ApplyLayerSets(board, server, layerSets, desiredLayerSetNames, changed);
     }
 
     private static void ApplyDocument(PCB.IPCB_Board board, JsonObject spec, Action changed)
@@ -208,12 +208,15 @@ internal static class PcbDocumentResources
         finally { manager.EndUpdate(); }
     }
 
-    private static void ApplyLayerSets(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, Action changed)
+    // resources: the managed sets to write (updated in place by name, created when new). desiredNames: every set the
+    // desired root names, observed ones included, so a sparse patch that manages one set deletes none of the others.
+    private static void ApplyLayerSets(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources,
+        IReadOnlyCollection<string> desiredNames, Action changed)
     {
         var manager = PCB.IPCB_BoardHelper.GetState_BoardLayerSetManager(board) ?? throw new ApiException(422, "PCB_LAYER_SET_MANAGER_UNAVAILABLE", "board");
         var nativeNames = Enumerable.Range(0, manager.GetState_Count()).Select(i => PCB.IPCB_BoardLayerSetManagerHelper.GetState_LayerSetByIndex(manager, i)?.GetName() ?? "").Where(v => v.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var desiredNames = resources.Select(r => Required(r["spec"]!.AsObject(), "name")).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var removals = nativeNames.Except(desiredNames, StringComparer.OrdinalIgnoreCase).ToArray();
+        var removals = nativeNames.Except(desiredNames.Concat(resources.Select(r => Required(r["spec"]!.AsObject(), "name"))),
+            StringComparer.OrdinalIgnoreCase).ToArray();
         if (removals.Length > 0)
             throw new ApiException(422, "PCB_LAYER_SET_DELETE_UNAVAILABLE", "Native API cannot delete named layer sets.", removals);
         var active = resources.Where(r => Bool(r["spec"]!.AsObject(), "active")).ToArray();

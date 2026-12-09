@@ -71,6 +71,10 @@ which always share one version number.
   required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
   and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
   refused the plan with `FIELD_REQUIRED` unless both were passed by hand.
+- PcbDoc apply of a sparse layer-set patch (B09): the host counted every observe-only layer set as a removal
+  and refused with `PCB_LAYER_SET_DELETE_UNAVAILABLE` (byte-exact rollback). Only a set missing from the desired
+  root is a removal now; the managed set is updated in place by name (`UpdateLayerSetV7`, no delete + create).
+  `PCB_LAYER_SET_DELETE_UNAVAILABLE` is documented in ERROR-CODES.
 - A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
   `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
 - `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
