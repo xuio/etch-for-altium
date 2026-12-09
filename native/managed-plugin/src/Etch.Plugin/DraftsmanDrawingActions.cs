@@ -287,6 +287,7 @@ internal static class DraftsmanDrawingActions
         ("linear-dimension", "LinearDimension"),
         ("ordinate-dimension", "OrdinateDimensions"),
         ("radial-dimension", "RadialDimension"),
+        ("angular-dimension", "AngularDimension"),
         ("center-mark", "CenterMark"),
         ("datum-feature", "DatumFeature"),
         ("surface-finish", "SurfaceFinish"),
@@ -409,6 +410,13 @@ internal static class DraftsmanDrawingActions
                     row["at_mm"] = Mm(arc.Center.X + radial.Leader.X, arc.Center.Y + radial.Leader.Y);
                 row["value"] = radial.ValueMode == AltiumEnum.Value<RadialDimensionValueMode>("Diameter") ? "diameter" : "radius";
                 break;
+            case AngularDimensionDocumentItem angular when angular.LineAnchor1 is { } line1Anchor && angular.LineAnchor2 is { } line2Anchor:
+                // line1_mm/line2_mm are the requested points on the lines; the text point is an offset from their intersection.
+                row["line1_mm"] = Mm(line1Anchor.AnchorPoint.X, line1Anchor.AnchorPoint.Y);
+                row["line2_mm"] = Mm(line2Anchor.AnchorPoint.X, line2Anchor.AnchorPoint.Y);
+                if (LineOnPage(ui, page, line1Anchor) is { } line1 && LineOnPage(ui, page, line2Anchor) is { } line2 && Intersection(line1, line2) is { } corner)
+                    row["at_mm"] = Mm(corner.X + angular.TextLocation.X, corner.Y + angular.TextLocation.Y);
+                break;
             case CenterMarkDocumentItem mark when mark.TargetAnchor is { } anchor:
                 row["at_mm"] = Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
                 break;
@@ -512,6 +520,65 @@ internal static class DraftsmanDrawingActions
         radial.ElbowPosition = (leader.X >= 0 ? AltiumEnum.Value<RadialDimensionElbowPosition>("Right") : AltiumEnum.Value<RadialDimensionElbowPosition>("Left"));
     }
 
+    /// <summary>Binds an angular dimension's two anchors to line snaps (outline or cutout edges) of a board view, as
+    /// Altium's AngularDimensionDrawingItemCreator does, and lays its text point as an offset from the lines' intersection.
+    /// As in Altium's AngularDimensionsService, a sector is the sign pair of a point in the basis of the two line
+    /// directions at the intersection: the target sector (the measured angle) is the one holding the text point, the
+    /// selection sector the one holding the midpoint of the two picked points.</summary>
+    private static void SnapAngular(Model model, DrawingDocumentPage page, AngularDimensionDocumentItem angular, System.Windows.Point? at)
+    {
+        var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = angular.Id });
+        angular.LineAnchor1 = Snapped(renderer, angular.Id, angular.LineAnchor1, "line1_mm", "Line");
+        angular.LineAnchor2 = Snapped(renderer, angular.Id, angular.LineAnchor2, "line2_mm", "Line");
+        if (at is not { } text)
+            return;
+        var line1 = LineOnPage(model.Ui, page, angular.LineAnchor1) ?? throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", "The angular dimension's line1_mm snap has no line on the page.", new { item = angular.Id });
+        var line2 = LineOnPage(model.Ui, page, angular.LineAnchor2) ?? throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", "The angular dimension's line2_mm snap has no line on the page.", new { item = angular.Id });
+        var corner = Intersection(line1, line2) ?? throw new ApiException(422, "DRAFTSMAN_ANGULAR_LINES_PARALLEL", "The angular dimension's two lines are parallel; pick two lines that meet.",
+            new { item = angular.Id, line1_mm = new[] { Mm(line1[0].X, line1[0].Y), Mm(line1[1].X, line1[1].Y) }, line2_mm = new[] { Mm(line2[0].X, line2[0].Y), Mm(line2[1].X, line2[1].Y) } });
+        var picked = new System.Windows.Point((angular.LineAnchor1.AnchorPoint.X + angular.LineAnchor2.AnchorPoint.X) / 2, (angular.LineAnchor1.AnchorPoint.Y + angular.LineAnchor2.AnchorPoint.Y) / 2);
+        angular.SelectionSector = Sector(picked, line1, line2, corner);
+        angular.TextLocation = new System.Windows.Vector(text.X - corner.X, text.Y - corner.Y);
+        angular.TargetSector = Sector(text, line1, line2, corner);
+    }
+
+    /// <summary>The two page points of a line-snapped anchor (through its target view's renderer), else null.</summary>
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    private static System.Windows.Point[]? LineOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
+    {
+        if (anchor.AnchorType != AltiumEnum.Value<SnapAnchorType>("Snap") || page.Items.FirstOrDefault(value => value.Id == anchor.SnapTargetItemId) is not { } target)
+            return null;
+        return ui.GetPageRenderer(page)?.GetItemRenderer(target)?.GetTransformedSnapToPage(anchor)?.Points is { Length: 2 } points ? points : null;
+    }
+
+    /// <summary>The intersection of two infinite lines, null when they are parallel.</summary>
+    private static System.Windows.Point? Intersection(System.Windows.Point[] line1, System.Windows.Point[] line2)
+    {
+        var d1 = line1[1] - line1[0];
+        var d2 = line2[1] - line2[0];
+        var det = d1.X * d2.Y - d1.Y * d2.X;
+        if (Math.Abs(det) < 1e-9 * Math.Max(1, d1.Length * d2.Length))
+            return null;
+        var w = line2[0] - line1[0];
+        var t = (w.X * d2.Y - w.Y * d2.X) / det;
+        return line1[0] + t * d1;
+    }
+
+    /// <summary>Altium's sector of a point: the signs of its coordinates in the basis of the two unit line directions at
+    /// the intersection (a zero coordinate counts as negative, as in AngularDimensionsService.GetSectorForPoint).</summary>
+    private static AngularDimensionSector Sector(System.Windows.Point point, System.Windows.Point[] line1, System.Windows.Point[] line2, System.Windows.Point corner)
+    {
+        var u1 = line1[1] - line1[0];
+        u1.Normalize();
+        var u2 = line2[1] - line2[0];
+        u2.Normalize();
+        var d = point - corner;
+        var det = u1.X * u2.Y - u1.Y * u2.X;
+        var a = (d.X * u2.Y - d.Y * u2.X) / det;
+        var b = (u1.X * d.Y - u1.Y * d.X) / det;
+        return new AngularDimensionSector { XSign = a > 0 ? 1 : -1, YSign = b > 0 ? 1 : -1 };
+    }
+
     /// <summary>The page arc of an arc-snapped anchor (through its target view's renderer), else null.</summary>
     [AltiumSurface("SnapAnchorType", "Snap")]
     private static DrawingSnapPrimitiveArc? ArcOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
@@ -537,11 +604,12 @@ internal static class DraftsmanDrawingActions
     [AltiumSurface("SnapAnchorType", "Snap")]
     [AltiumSurface("DrawingSnapType", "Point")]
     [AltiumSurface("DrawingSnapType", "Arc")]
+    [AltiumSurface("DrawingSnapType", "Line")]
     private static SnapAnchor Snapped(IDrawingPageRenderer renderer, int id, SnapAnchor? anchor, string field, string snapType = "Point")
     {
         if (anchor is null || anchor.AnchorType == AltiumEnum.Value<SnapAnchorType>("Snap"))
             return anchor!;
-        var pointType = snapType == "Arc" ? AltiumEnum.Value<DrawingSnapType>("Arc") : AltiumEnum.Value<DrawingSnapType>("Point");
+        var pointType = snapType switch { "Arc" => AltiumEnum.Value<DrawingSnapType>("Arc"), "Line" => AltiumEnum.Value<DrawingSnapType>("Line"), _ => AltiumEnum.Value<DrawingSnapType>("Point") };
         var isPoint = snapType == "Point";
         var at = anchor.AnchorPoint;
         var snap = renderer.GetClosestSnap(at, Dip(JsonValue.Create(DraftsmanDrawingCore.SnapDistanceMm)!), item => item is BoardViewBase, (_, value) => value.SnapType == pointType, _ => 0, out var target, out var result);
@@ -551,7 +619,7 @@ internal static class DraftsmanDrawingActions
             // The closest point snap anywhere on the sheet, so the caller can correct the point in one step.
             var nearest = renderer.GetClosestSnap(at, Dip(JsonValue.Create(1000d)!), item => item is BoardViewBase, (_, value) => value.SnapType == pointType, _ => 0, out _, out var nearestResult);
             var nearestOnPage = nearestResult?.ExtendedResult ?? nearest;
-            var what = isPoint ? "snap point (outline vertex, pad or hole centre)" : "arc or circle edge (hole, round pad, arc outline)";
+            var what = isPoint ? "snap point (outline vertex, pad or hole centre)" : snapType == "Line" ? "line (straight outline or cutout edge)" : "arc or circle edge (hole, round pad, arc outline)";
             throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", $"No board-view {what} within {DraftsmanDrawingCore.SnapDistanceMm} mm of the dimension's {field}; place it on a board view on the same sheet.",
                 new { item = id, field, at_mm = Mm(at.X, at.Y), nearest_mm = nearestOnPage is { Points.Length: > 0 } ? Mm(nearestOnPage.Points[0].X, nearestOnPage.Points[0].Y) : null });
         }
@@ -562,7 +630,7 @@ internal static class DraftsmanDrawingActions
             Snap = content,
             SnapTargetItemId = target.DrawingItem.Id,
             UnparsedSnapId = target.GetOldSnapId(content),
-            // An arc anchor keeps the requested point on the arc (Altium measures from the arc, not from this point).
+            // An arc or line anchor keeps the requested point on the arc or line (Altium measures from the arc, not from this point).
             AnchorPoint = isPoint ? onPage.Points[0] : at,
         };
     }
@@ -588,6 +656,7 @@ internal static class DraftsmanDrawingActions
         var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
         var ordinates = new List<(DrawingDocumentPage Page, OrdinateDimensionsItem Item, System.Windows.Point? At, System.Windows.Point? Origin)>();
         var radials = new List<(DrawingDocumentPage Page, RadialDimensionDocumentItem Item, System.Windows.Point? At)>();
+        var angulars = new List<(DrawingDocumentPage Page, AngularDimensionDocumentItem Item, System.Windows.Point? At)>();
         foreach (var operation in operations.OfType<JsonObject>())
         {
             var op = operation["op"]!.GetValue<string>();
@@ -635,6 +704,8 @@ internal static class DraftsmanDrawingActions
                         ordinates.Add((page, addedOrdinate, TextPoint(operation), OriginPoint(operation)));
                     if (item is RadialDimensionDocumentItem addedRadial)
                         radials.Add((page, addedRadial, TextPoint(operation)));
+                    if (item is AngularDimensionDocumentItem addedAngular)
+                        angulars.Add((page, addedAngular, TextPoint(operation)));
                     var entry = operation.DeepClone().AsObject();
                     entry["unset_public_properties"] = unset;
                     applied.Add(entry);
@@ -654,6 +725,8 @@ internal static class DraftsmanDrawingActions
                         ordinates.Add((page, updatedOrdinate, TextPoint(operation["set"]!.AsObject()), OriginPoint(operation["set"]!.AsObject())));
                     if (item is RadialDimensionDocumentItem updatedRadial)
                         radials.Add((page, updatedRadial, TextPoint(operation["set"]!.AsObject())));
+                    if (item is AngularDimensionDocumentItem updatedAngular)
+                        angulars.Add((page, updatedAngular, TextPoint(operation["set"]!.AsObject())));
                     break;
                 }
                 default:
@@ -683,7 +756,7 @@ internal static class DraftsmanDrawingActions
             if (item is ComponentView component)
                 component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>());
         }
-        if (dimensions.Count > 0 || ordinates.Count > 0 || radials.Count > 0)
+        if (dimensions.Count > 0 || ordinates.Count > 0 || radials.Count > 0 || angulars.Count > 0)
         {
             // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
             Step("snap_dimensions", "snapping dimensions");
@@ -694,6 +767,8 @@ internal static class DraftsmanDrawingActions
                 SnapOrdinate(model, page, ordinate, at, origin);
             foreach (var (page, radial, at) in radials)
                 SnapRadial(model, page, radial, at);
+            foreach (var (page, angular, at) in angulars)
+                SnapAngular(model, page, angular, at);
         }
         // The document opens on its first sheet again.
         Current(model, model.Document.Pages[0]);
@@ -853,6 +928,7 @@ internal static class DraftsmanDrawingActions
             "linear-dimension" => new LinearDimensionDocumentItem(document),
             "ordinate-dimension" => new OrdinateDimensionsItem(document),
             "radial-dimension" => new RadialDimensionDocumentItem(document),
+            "angular-dimension" => new AngularDimensionDocumentItem(document),
             "center-mark" => new CenterMarkDocumentItem(document),
             "datum-feature" => new DatumFeatureDocumentItem(document),
             "surface-finish" => new SurfaceFinishDocumentItem(document),
@@ -1089,6 +1165,10 @@ internal static class DraftsmanDrawingActions
         }
         if (values["target_mm"] is JsonArray targetAt)
             ((RadialDimensionDocumentItem)item).TargetAnchor = PagePoint(targetAt);
+        if (values["line1_mm"] is JsonArray line1At)
+            ((AngularDimensionDocumentItem)item).LineAnchor1 = PagePoint(line1At);
+        if (values["line2_mm"] is JsonArray line2At)
+            ((AngularDimensionDocumentItem)item).LineAnchor2 = PagePoint(line2At);
         if (values["value"]?.GetValue<string>() is { } valueMode)
             ((RadialDimensionDocumentItem)item).ValueMode = (valueMode == "diameter" ? AltiumEnum.Value<RadialDimensionValueMode>("Diameter") : AltiumEnum.Value<RadialDimensionValueMode>("Radius"));
         if (values["at_mm"] is JsonArray anchorAt)
@@ -1102,6 +1182,8 @@ internal static class DraftsmanDrawingActions
                 case OrdinateDimensionsItem: return;
                 // Its leader runs from the snapped arc's centre: laid after snapping (SnapRadial).
                 case RadialDimensionDocumentItem: return;
+                // Its text point is an offset from the snapped lines' intersection: laid after snapping (SnapAngular).
+                case AngularDimensionDocumentItem: return;
                 case CenterMarkDocumentItem mark: mark.TargetAnchor = PagePoint(anchorAt); return;
                 case DatumFeatureDocumentItem datumAt: datumAt.TargetAnchor = PagePoint(anchorAt); datumAt.FreePoint = datumAt.TargetAnchor.AnchorPoint; return;
                 case SurfaceFinishDocumentItem finishAt: finishAt.TargetAnchor = PagePoint(anchorAt); finishAt.FreePoint = finishAt.TargetAnchor.AnchorPoint; return;
