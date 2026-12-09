@@ -7,6 +7,15 @@ which always share one version number.
 
 ### Added
 
+- `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
+- `etch describe` takes any verb, action, raw host tool or direct tool name and `--verbose`.
+- `etch status --input/--output/--cached-only` gives the offline drift report, like MCP `etch_status input_path`.
+- `release plan/review` and `import`/`adopt` accept `--desired-bundle-path`; `release review` accepts `--output-directory`.
+- MCP `etch_apply` takes `release`, `no_restamp`, `full` and `options` (as `etch apply`).
+- `lint`, `ibis-check`, `cam compare`, `reuse capture/plan` and `evidence plan/build/lock/budget` can be run through
+  `etch_exec` / `etch_exec_read` (catalogue verbs with declared path roles).
+- The CLI/MCP parity test checks both directions and compares `search`/`describe --json` with the MCP reply byte for byte.
+
 - `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
   replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
   unproven or colliding key is refused; a re-run with the same geometry changes nothing; every write is read back after
@@ -139,6 +148,8 @@ which always share one version number.
 
 ### Changed
 
+- `etch describe <action> --json` prints the `etch_describe` reply: `name`, `kind` and `read_only` replace `action`, and
+  the error codes and source notes need `--verbose` (the text output is unchanged).
 - `schematic.block.apply` skips instances that already equal the SchDoc; an apply where every instance is equal
   returns `status: "unchanged"` and saves nothing. Deleting an absent stable ID is no longer an error
   (desired state: already deleted).
