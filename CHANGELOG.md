@@ -3,6 +3,20 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `project.documents.compare`: read-only comparison of two documents of one
+  kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document
+  comparator (`IWSM_ProjectHelper.DoCompare` in compare-only mode, the engine
+  behind Show Physical Differences) without opening the document chooser.
+  Both projects are compiled, no ECO is created, and every document and
+  project file is hashed before and after. Compact by default: counts by
+  difference kind and one row per difference (id, kind, first-side name,
+  second-side name, descriptor), capped by `max_rows` (default 200);
+  `detail=true` returns the full typed difference records. Project vs PCB
+  stays `design.sync.check`; etch snapshot diffs stay `project.semantic_diff`.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added
