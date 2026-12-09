@@ -343,6 +343,8 @@ internal static class ManagedActions
         "pcb.stitching.plan" => PcbBoardFinishActions.StitchingPlan(client, parameters),
         "pcb.diff_pairs.plan" => PcbDiffPairActions.Plan(client, parameters),
         "pcb.diff_pairs.apply" => PcbDiffPairActions.Apply(client, parameters),
+        "pcb.xsignals.plan" => PcbXSignalActions.PlanAction(client, parameters),
+        "pcb.xsignals.apply" => PcbXSignalActions.Apply(client, parameters),
         "pcb.stitching.apply" => PcbBoardFinishActions.StitchingApply(client, parameters),
         "pcb.unroute.plan" => PcbRoutingPathActions.UnroutePlan(client, parameters),
         "pcb.unroute.apply" => PcbRoutingPathActions.UnrouteApply(client, parameters),
