@@ -84,6 +84,9 @@ internal static class DraftsmanDrawingActions
         // (project.documents.add's .PrjPcb.<ts>.bak, a new .PrjPcbStructure): snapshot both folders first.
         var watched = WatchedFolders(input);
         var listingBefore = FolderListing(watched);
+        // Altium writes a .PrjPcbStructure when it unloads a project: a rollback closes a project this apply loaded
+        // (project.documents.add loads it hidden; an update opens it) BEFORE the sweep (DRAFT-ROLLBACK-CLOSE).
+        var projectLoadedBefore = input.ProjectPath is null || ProjectLoaded(input.ProjectPath);
         var backup = creating ? null : journalPath + ".native.bak";
         if (backup is not null)
             File.Copy(input.Path, backup, true);
@@ -145,6 +148,7 @@ internal static class DraftsmanDrawingActions
         {
             var rollbackPath = "backup_restore";
             var removed = new JsonArray();
+            var projectClose = "was-open";
             try
             {
                 Close(client, input.Path);
@@ -159,6 +163,9 @@ internal static class DraftsmanDrawingActions
                 // rollback_verified covers every file the apply touched: drawing (above), project (RemoveCreated), board.
                 if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
                     throw new IOException("Board hash changed during the apply.");
+                // Close the project this apply loaded first (0 modified documents only), so its unload writes land before the sweep.
+                if (!projectLoadedBefore)
+                    projectClose = CloseProjectLoadedHere(client, input.ProjectPath!);
                 // Hashes verified: the backups are spent. Remove them and every entry the apply created; the journal stays.
                 foreach (var spent in new[] { backup, projectBackup })
                     if (spent is not null && File.Exists(spent))
@@ -171,13 +178,14 @@ internal static class DraftsmanDrawingActions
                 journal["status"] = "rolled-back";
                 journal["rollback_path"] = rollbackPath;
                 journal["rollback_removed"] = removed.DeepClone();
+                journal["rollback_project_close"] = projectClose;
                 journal["rollback_verified"] = true;
                 journal["error"] = error.Message;
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 Stamp(journalPath, journal);
             }
             catch (Exception rollback) { throw new ApiException(500, "DRAFTSMAN_ROLLBACK_FAILED", "Draftsman drawing apply and its rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
-            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true, rollback_path = rollbackPath, rollback_removed = removed });
+            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true, rollback_path = rollbackPath, rollback_removed = removed, rollback_project_close = projectClose });
         }
         }
         finally
@@ -209,6 +217,12 @@ internal static class DraftsmanDrawingActions
                 File.Delete(entry);
             removed.Add(entry);
         }
+        // A deferred native write (project unload) can land just after the deletes: settle, then list again.
+        for (var waited = 0; waited < SettleMs; waited += 250)
+        {
+            System.Windows.Forms.Application.DoEvents();
+            Thread.Sleep(250);
+        }
         var left = FolderListing(folders).Where(entry => !before.Contains(entry) && !kept.Contains(entry)).ToArray();
         if (left.Length > 0)
             throw new IOException("Rollback left new files next to the project: " + string.Join(", ", left));
@@ -227,6 +241,33 @@ internal static class DraftsmanDrawingActions
     {
         var opened = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
         return !JsonSerializer.SerializeToElement(opened, JsonOptions.Default).GetProperty("was_open").GetBoolean();
+    }
+
+    private const int SettleMs = 2000;
+
+    private static bool ProjectLoaded(string projectPath)
+    {
+        var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."));
+        var full = Path.GetFullPath(projectPath);
+        return Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
+            .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), full, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Closes a project the apply loaded, through the client route that refuses (409 UNSAVED_DOCUMENT_CHANGES)
+    /// when any document is modified: then the project stays open and the reason is returned (closed | not-loaded | left-open: ...).</summary>
+    private static string CloseProjectLoadedHere(IClient client, string projectPath)
+    {
+        if (!ProjectLoaded(projectPath))
+            return "not-loaded";
+        try
+        {
+            _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+            return "closed";
+        }
+        catch (ApiException refused) when (refused.Code == "UNSAVED_DOCUMENT_CHANGES")
+        {
+            return "left-open: " + refused.Message;
+        }
     }
 
     private static void CloseProjectOpenedHere(IClient client, string projectPath)

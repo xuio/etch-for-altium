@@ -90,6 +90,10 @@ which always share one version number.
   or the drawing (for example a `.PrjPcb.<timestamp>.bak` or a new `.PrjPcbStructure`) plus its own backups, listed in
   `rollback_removed`. Only names absent from the pre-apply folder listing are deleted; a leftover fails the rollback
   with `DRAFTSMAN_ROLLBACK_FAILED`.
+- `draftsman.drawing.apply`: a rollback now closes a project the apply loaded (only with 0 modified documents, else it
+  stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
+  the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
+  and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

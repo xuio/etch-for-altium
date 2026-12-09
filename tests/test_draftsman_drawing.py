@@ -507,3 +507,24 @@ def test_rollback_records_its_path_and_removes_only_files_it_created():
     assert 'journal["rollback_path"] = rollbackPath;' in rollback
     assert 'journal["rollback_removed"] = removed.DeepClone();' in rollback
     assert "rollback_path = rollbackPath, rollback_removed = removed" in ACTIONS
+
+
+def test_rollback_closes_the_project_it_loaded_before_the_side_file_sweep():
+    # DRAFT-ROLLBACK-CLOSE: the create loads the project hidden; closing it after the sweep let Altium write a new
+    # .PrjPcbStructure next to the project. Record whether it was loaded before; close it (0 modified documents only)
+    # BEFORE the sweep, then sweep and re-list after a short settle.
+    loaded = ACTIONS.index("var projectLoadedBefore = ")
+    assert loaded < ACTIONS.index("journal[\"status\"] = \"mutating\";")
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            var rollbackPath"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    close = rollback.index("projectClose = CloseProjectLoadedHere(client, input.ProjectPath")
+    assert rollback.index("Board hash changed during the apply.") < close < rollback.index("RemoveNewEntries(watched, listingBefore")
+    assert "!projectLoadedBefore" in rollback
+    assert 'journal["rollback_project_close"] = projectClose;' in rollback
+    helper = ACTIONS[ACTIONS.index("private static string CloseProjectLoadedHere("):]
+    # The client overload refuses (409 UNSAVED_DOCUMENT_CHANGES) on a modified member: then the project stays open.
+    assert "WorkspaceActions.CloseProject(client, " in helper[:1500]
+    assert '"left-open: "' in helper[:1500]
+    sweep = ACTIONS[ACTIONS.index("private static JsonArray RemoveNewEntries("):ACTIONS.index("private static HashSet<string> FolderListing(")]
+    settle = sweep.index("SettleMs")
+    assert settle < sweep.index("var left = FolderListing(folders)")
+    assert "rollback_project_close = projectClose" in ACTIONS
