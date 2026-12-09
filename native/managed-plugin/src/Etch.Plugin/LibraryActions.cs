@@ -1816,7 +1816,7 @@ internal static class LibraryActions
         return new JsonObject
         {
             ["kind"] = "region",
-            ["name"] = region.GetState_Name(),
+            ["name"] = region.GetState_Name() ?? "",
             ["region_kind"] = (int)region.Internal_GetState_Kind(),
             ["main_contour"] = new JsonObject { ["points"] = Contour(main) },
             ["holes"] = holes

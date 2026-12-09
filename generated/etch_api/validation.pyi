@@ -39,11 +39,11 @@ def pcb_mechanical_validate(
 def pcb_testpoints_allocate(
     *,
     expected_sha256: str,
+    net_names: list[str],
     path: str,
     allow_component_pads: bool = False,
     assembly: bool = False,
     minimum_diameter_nm: int = 500000,
-    net_names: list[str] = ...,
     side: str = ...,
 ) -> dict[str, Any]:
     """Deterministically allocate exposed existing native pads/vias as testpoints for required nets."""
@@ -55,7 +55,7 @@ def pcb_testpoints_inspect(*, path: str, artifact_path: str = ...) -> dict[str, 
 
 
 # pcb.testpoints.release  effect=write-design
-def pcb_testpoints_release(*, expected_sha256: str, path: str, testpoints: list[Any] = ...) -> dict[str, Any]:
+def pcb_testpoints_release(*, expected_sha256: str, path: str, testpoints: list[Any]) -> dict[str, Any]:
     """Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused"""
 
 

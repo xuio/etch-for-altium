@@ -1,0 +1,51 @@
+{
+ "_recording": {
+  "action": "design.snippet.inspect",
+  "args": {
+   "snippet_dir": "out\\snippets"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "b50ad95c36ac44678a4d66f4c116525d",
+  "action": "design.snippet.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:31.5276157+00:00",
+  "completedUtc": "2026-12-09T17:58:31.557731+00:00",
+  "result": {
+   "schema": "org.etch.snippet-list",
+   "version": "1.0.0",
+   "folder": "out\\snippets",
+   "count": 0,
+   "snippets": [],
+   "authority": "local snippet folder listing (a local snippet is a SchDoc/PcbDoc file); no document opened"
+  },
+  "resultBytes": 248,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 2.258,
+   "lifecycle_initial_census": 0.857,
+   "queue_wait": 6.211,
+   "dispatch_preflight": 13.053,
+   "native_action": 6.061,
+   "main_thread_total": 28.727,
+   "messages_after_and_diff": 0.162,
+   "lifecycle_finish_receipt": 1.858,
+   "lifecycle_finish": 9.268,
+   "lifecycle_finish_census_before_close": 5.106,
+   "messages_before": 0.174,
+   "action_total": 28.727
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

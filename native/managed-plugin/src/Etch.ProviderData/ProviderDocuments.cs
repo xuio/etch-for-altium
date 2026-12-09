@@ -115,6 +115,53 @@ public static class ProviderDocuments
         return node?.DeepClone() ?? JsonValue.Create((string?)null)!;
     }
 
+    /// <summary>The library-state number rule shared with the Python hash (library_state._normalize): rewrites every
+    /// integral number literal in place as an integer, so 60.0, 6e1 and 60 hash alike; non-integral numbers keep their
+    /// text. Applied only where a library bundle or desired file is read (library.state), never inside Hash/Serialize:
+    /// the generic canonical form of every other document stays byte-identical (site golden, F05G).</summary>
+    public static JsonNode? NormalizeIntegralNumbers(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(pair => pair.Key).ToList())
+                {
+                    var child = obj[key];
+                    var normalized = NormalizeIntegralNumbers(child);
+                    if (!ReferenceEquals(child, normalized))
+                        obj[key] = normalized;
+                }
+                return obj;
+            case JsonArray array:
+                for (var i = 0; i < array.Count; i++)
+                {
+                    var child = array[i];
+                    var normalized = NormalizeIntegralNumbers(child);
+                    if (!ReferenceEquals(child, normalized))
+                        array[i] = normalized;
+                }
+                return array;
+            case JsonValue scalar when TryIntegralNumber(scalar, out var integral):
+                return JsonNode.Parse(integral);
+            default:
+                return node;
+        }
+    }
+
+    private static bool TryIntegralNumber(JsonValue scalar, out string raw)
+    {
+        raw = "";
+        if (scalar.GetValueKind() != JsonValueKind.Number)
+            return false;
+        var text = scalar.ToJsonString();
+        if (text.IndexOfAny(['.', 'e', 'E']) < 0)
+            return false;
+        if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value != decimal.Truncate(value))
+            return false;
+        raw = value == 0m ? "0" : decimal.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
+        return true;
+    }
+
     public static string Serialize(JsonNode value) => CanonicalText(value, null);
 
     public static string Hash(JsonNode value)

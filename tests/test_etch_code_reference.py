@@ -86,6 +86,7 @@ def test_functions_carry_generated_signature_and_doc_in_the_sandbox():
     sig, doc, plan_sig, loose_sig = out["result"]
     assert sig == "(*, x: 'int', mode: 'Literal[\"fast\", \"full\"]' = 'fast', page: 'int' = 0) -> 'dict[str, Any]'"
     assert "board.read_thing" in doc and "Read one thing. Long tail." in doc and "kind=read" in doc
+    assert f"\nReturns: {etch_code.NO_RESULT_SCHEMA}\n" in doc                # no recorded reply in the fixture
     assert plan_sig == "(*, ref: 'str', **extra: 'Any') -> 'dict[str, Any]'"
     assert loose_sig == "(**params: 'Any') -> 'dict[str, Any]'"
     assert calls == []
@@ -142,7 +143,7 @@ def test_help_gives_the_full_generated_doc_by_any_name():
     by_path, by_action, by_fn, write, unknown = out["result"]
     assert by_path == by_action == by_fn
     assert "board.board_read_thing(*, x: 'int'" in by_path and "Read one thing. Long tail." in by_path
-    assert "callable here" in by_path and "refused in code mode" in write
+    assert "callable here" in by_path and "refused in code mode" in write and "\nReturns: " in by_path
     assert unknown.startswith("unknown etch action 'nope.thing'") and "etch_api.search" in unknown
     assert all(len(text) <= etch_code.HELP_CHARS_MAX for text in out["result"])
 
@@ -163,7 +164,7 @@ def test_return_format_comes_from_the_result_schemas():
     from etch_for_altium import etch_schemas
     ref = etch_code.reference()
     with_schema = [a for a in etch_schemas.RESULTS if a in ref]
-    assert with_schema and all(ref[a]["returns"].startswith("{") for a in with_schema)
+    assert with_schema and all(ref[a]["returns"][:1] in "{[" for a in with_schema)
     assert "paging" in ref["pcb.query"]["returns"]
     assert all(e["returns"] == etch_code.NO_RESULT_SCHEMA for a, e in ref.items() if a not in etch_schemas.RESULTS)
 
@@ -173,6 +174,15 @@ def test_unknown_function_suggests_the_closest_names():
     assert out["error"]["type"] == "AttributeError"
     assert "board_read_thing" in out["error"]["message"] and "etch_api.search" in out["error"]["message"]
 
+
+
+def test_closest_names_are_stub_paths_never_wire_names():
+    # the wire name board.read_thing is not callable as etch_api.board.read_thing: the hint names the stub path
+    out, _ = run("etch_api.board.read_thing()")
+    named = out["error"]["message"].split("closest: ", 1)[1].split(". Use", 1)[0].split(", ")
+    assert named[0] == "board.board_read_thing" and "board.read_thing" not in named
+    out, _ = run("result = etch_api.help('board.read_thng')")
+    assert "board.board_read_thing" in out["result"] and "'board.read_thing'" not in out["result"].split("closest")[1]
 
 def test_bad_arguments_get_the_expected_signature():
     from etch_for_altium.etch_code import CodeCallRefused

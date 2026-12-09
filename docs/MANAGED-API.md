@@ -35,7 +35,7 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   optional `X-Etch-Client` header (`cli`, `mcp; mode=<full|restricted|read-only>`, `; label=<text>`).
   See [ETCH-PANEL.md](ETCH-PANEL.md).
 - 409 `ETCH_PAUSED`: the user turned on **Pause changes by agents** in Altium's etch panel. Mutating jobs,
-  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/altium-compat/records`,
+  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/artifacts/batch/write`, `/v1/altium-compat/records`,
   `/v1/upgrade-check/cleanup`, `/v1/dialog-policy/dismiss`, `/v1/etch/sync`, `/v1/etch/user-save`) are
   refused; reads, job cancel and the dialog-latch clear still work, and a running job finishes. The message
   is the hint "etch changes are paused by the user in Altium's etch panel; reads still work". Only the panel
@@ -111,13 +111,14 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   | `result_preserved` / `action_result` | the action's own result (receipt, journal, verification), unchanged |
   | `result_spilled` | `true` when the result was over the in-memory job limit; `action_result` is then the job result file reference |
   | `evidence_paths` | `{field, path}` of every `*_path` result field (top level and one level down) naming a receipt, journal, backup, rollback, ledger, approval, manifest or verification file |
-  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256` |
+  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256`; every file a named journal backs up (`resources[]`) is listed too, the ones the params did not declare with `source: journal` and `change` by SHA-256 against the backup (`unknown` without both hashes) |
   | `rollback` | `automatic: false` (etch rolls back only inside an action, before it returns), `journal_available`, `journals`, `next_step` |
 
   If these details cannot be built, the error still carries `action_outcome: committed_unverified` with
   `result_preserved: false` and `result_preservation_error`. Read-only actions keep the plain error. Check the
-  `declared_files` in Altium; undo with the action's own rollback and the named journal, or revert through version
-  control.
+  `declared_files` in Altium; to undo, close the documents and restore the named journal's backups (each
+  `resources[]` entry: copy `backup` over `path`, then check the copy against its `sha256`), or revert through
+  version control. There is no rollback action to call.
 - Every accepted job is atomically journaled before execution, again at native
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
@@ -546,6 +547,10 @@ widen what a request may do.
   and records changed/removed documents, the reason for document-local versus
   full compilation, dependency scope, and optional full-compile semantic
   equivalence.
+  The `skipped` and `native-document-incremental` modes are live only on a
+  project the user already has open in Altium: etch closes the sheets it opened
+  after every action, so each call on a project that is not open loads it fresh
+  and compiles in full (mode `full-native-sources-not-loaded`).
 - `design.state.inspect` / `design.state.diff` / `design.state.plan` /
   `design.state.apply`: version 2.1 desired-state orchestration over selectable
   project, schematic-connectivity, PCB geometry/placement,
@@ -729,10 +734,18 @@ widen what a request may do.
   `offset_y_internal`). A differing `mid_offset_*`/`bottom_offset_*` or a `stack_layers` row offset would reopen
   as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back.
 - Pad masks: pull writes `solder_mask_bottom_expansion_internal` only when a pad keeps separate top and bottom
-  solder mask expansions, and `paste_mask_percent` only when paste is sized by percent (any primitive). Converge
+  solder mask expansions, and `paste_mask_percent` only when paste is sized by percent (pads only). Converge
   treats an absent field as off, so a seeded copy never keeps a seed's value, and reads both back at once
   (`PCBLIB_PROPERTY_WRITE_MISMATCH` rolls back). With a percent, Altium derives `paste_mask_expansion_internal`;
   plan, drift and content hashes ignore that derived expansion.
+- Fill and region masks: solder and paste mask modes and manual expansions converge on fills and regions like on
+  pads. `paste_mask_percent` is pad-only: on any other primitive Altium does not keep it, so plan refuses it with
+  `LIBRARY_PASTE_PERCENT_PAD_ONLY` (422).
+- Unnamed regions: a region's `name` is required but may be `""` (Altium regions are normally unnamed); pull writes
+  `""` for an unnamed region (Altium returns no name), and unnamed regions are matched by `unique_id` with the
+  content fallback.
+- Numbers in desired bundles: an integral number (`60.0`) hashes like the integer (`60`) on the host and in
+  Python, so such a bundle is not `LIBRARY_BUNDLE_HASH_STALE`.
 - For repeated multi-library work, submit ordered `library.converge` operations
   through one `bulk.execute` job (the Python convenience method is
   `converge_library_states`). Planning, mutation, save/reopen, re-export and the
@@ -1506,6 +1519,15 @@ widen what a request may do.
   `<work root>\_results\`, where the work root is the host's own or any folder
   inside an allowed root (a client's `host_work_root`); a larger file is refused
   with `ARTIFACT_TOO_LARGE`.
+- `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read`, `/v1/artifacts/batch/write`:
+  batch forms of the artifact hash, content read and content write routes for
+  sparse design bundles. Each batch is one signed request (one replay nonce),
+  at most 512 items; a read batch returns at most 8 MiB in total. Every item
+  carries its own SHA-256, checked per item; a missing or changed item is
+  reported per path (404/409). A write batch checks every item (hash,
+  overwrite and expected-current binding) before writing any item, then
+  writes each through a temp file and move. Clients that get 404 for the
+  route fall back to the single-file routes; a 413 halves the batch.
 - `/v1/jobs/{id}/artifacts`: discovers only hash-bound files explicitly attached
   to that authenticated job's result or message diagnostics. Downloads use an
   opaque per-artifact identifier and revalidate SHA-256 before streaming.
@@ -1812,7 +1834,26 @@ widen what a request may do.
   serial native update scope, saves, closes, reopens, compiles, re-pulls, and
   requires an empty second plan. A first-setter fault restores the project file
   byte-for-byte and re-publishes the restored observed bundle. Source SchDocs
-  are never mutated.
+  are never mutated. Apply keeps the project's current variant: it records the
+  current variant (`null` = [No Variations]) and every variant's WasSelected
+  flag before the writes and restores them afterwards (also on a failure); a
+  variant the apply created ends unselected. After reopen the current variant
+  must be the recorded one, else the apply rolls back with 422
+  `VARIANT_CURRENT_NOT_RESTORED`; the receipt quotes `current_variant_before`
+  and `current_variant_after` (unique IDs). So an applied variant that was not
+  current stays deletable with `design.variant.delete`.
+
+  To build the desired bundle, pull the project (`design.variant.pull`) and run
+  `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
+  --output <new dir>`. The edit names the variant (`variant`, the semantic name),
+  optional variant `parameters`, `not_fitted` and `fitted` designator lists and
+  `parameter_variations` (designator -> parameter map). A missing variant is
+  created with a unique ID derived from its name (or `unique_id`) and the
+  internal label `Variant` (or `internal_name`). Only the named variant and
+  variations become `ownership: managed`; every other row stays as observed. An
+  unknown or ambiguous designator, an observe-only pull and a non-empty output
+  directory are refused. The output is what a pull after apply reads back, so a
+  repeat plan is empty.
 
   The approval ledger only reproduces the approved plan; it is no approval on
   its own. Apply needs a sealed, single-use approval of that exact plan, made
@@ -2391,8 +2432,13 @@ widen what a request may do.
   used. CLI twin: `etch call design.snippet.<verb> --params '{...}'`.
 - `project.documents.compare`: Altium's own document comparator between two
   documents of one kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc), each in its own
-  project (`first_project_path`, optional `second_project_path`, default the
-  first). Route: compile both projects, then
+  project (`first_project_path`, `second_project_path`). Both documents must be
+  in two different projects: a same-project pair (no `second_project_path`, or
+  the same project twice) is refused at once with 409
+  `COMPARE_SAME_PROJECT_UNSUPPORTED`, because Altium's comparator raises a modal
+  error on its main thread there and never returns. To compare two versions of
+  one board, copy the project folder and pass the copy as `second_project_path`.
+  Route: compile both projects, then
   `IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2,
   eCompareOnly)`; the Show Physical Differences chooser is never opened and no
   ECO is created. Sides: `first` is the name of object1 (present in the first
@@ -2407,6 +2453,10 @@ widen what a request may do.
   snapshot, invokes Altium `DM_CompileProjectOrDocument` for changed documents,
   falls back to a full native compile for structural/project-only changes, and
   can require an incremental-versus-full semantic-hash equivalence proof.
+  The `skipped` and `native-document-incremental` modes are live only on a
+  project the user already has open in Altium: etch closes the sheets it opened
+  after every action, so each call on a project that is not open loads it fresh
+  and compiles in full (mode `full-native-sources-not-loaded`).
 - `vcs.inspect/initialize/stage/commit/update/revert/push`: use Altium's loaded
   VersionControl server, Git provider and typed VCS project/file-list APIs.
   These actions do not execute Git themselves (only the `git_refs` readback of
@@ -3470,9 +3520,21 @@ direction. `keep-unrelated` (PCB-origin routes only, else
 `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
 that existed before the swap and do not change connectivity. Update
 Schematics skips exactly their stable difference IDs and the post-sync check
-accepts only those IDs. A difference without a reported impact counts as
+accepts only those IDs. A difference without a schematic-side action whose
+stable ID the preflight already held as target-only (a board-only pad such as a
+mounting hole on GND) is not part of the update and does not refuse it; any other
+connectivity difference without a schematic-side action still refuses with
+`NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED`. A difference without a reported impact counts as
 connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
 proven by a live apply.
+
+The swap's Update Schematics runs Altium's `NormalizePinSwaps` on the created
+change set before it executes (raw pin net-membership edits are refused by
+Altium on wire-connected pins). Any change left that is not a SwapPin,
+ChangePinName or ChangeSubPartID change refuses with
+`NATIVE_SWAP_NORMALIZATION_FAILED` (every leftover row listed) and nothing is
+executed, the same guard as the plan-time preflight. The typed public ECO route
+cannot normalize and refuses with `NATIVE_SWAP_NORMALIZATION_UNAVAILABLE`.
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source

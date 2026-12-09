@@ -1,0 +1,688 @@
+{
+ "action": "project.snapshot",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "semantic_hash": {
+    "type": "string"
+   },
+   "state": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "compiled": {
+      "type": "boolean"
+     },
+     "documents": {
+      "items": {
+       "properties": {
+        "component_count": {
+         "type": "integer"
+        },
+        "harness_connector_count": {
+         "type": "integer"
+        },
+        "harness_net_count": {
+         "type": "integer"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "net_count": {
+         "type": "integer"
+        },
+        "path": {
+         "type": "string"
+        },
+        "physical_document": {
+         "type": "boolean"
+        },
+        "port_count": {
+         "type": "integer"
+        },
+        "primary_implementation": {
+         "type": "boolean"
+        },
+        "sha256": {
+         "type": "string"
+        },
+        "virtual_document": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "component_count",
+        "harness_connector_count",
+        "harness_net_count",
+        "kind",
+        "net_count",
+        "path",
+        "physical_document",
+        "port_count",
+        "primary_implementation",
+        "sha256",
+        "virtual_document"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "harnesses": {
+      "properties": {
+       "authority": {
+        "type": "string"
+       },
+       "definition_count": {
+        "type": "integer"
+       },
+       "definition_error": {
+        "type": "null"
+       },
+       "definitions": {
+        "type": "array"
+       },
+       "definitions_available": {
+        "type": "boolean"
+       },
+       "document_count": {
+        "type": "integer"
+       },
+       "documents": {
+        "type": "array"
+       },
+       "harness_document_count": {
+        "type": "integer"
+       },
+       "harness_documents": {
+        "type": "array"
+       },
+       "project": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "authority",
+       "definition_count",
+       "definition_error",
+       "definitions",
+       "definitions_available",
+       "document_count",
+       "documents",
+       "harness_document_count",
+       "harness_documents",
+       "project"
+      ],
+      "type": "object"
+     },
+     "messages": {
+      "properties": {
+       "maxErrorLevel": {
+        "type": "integer"
+       },
+       "messages": {
+        "items": {
+         "properties": {
+          "callbackParameters": {
+           "type": "string"
+          },
+          "callbackProcess": {
+           "type": "string"
+          },
+          "document": {
+           "type": "string"
+          },
+          "imageIndex": {
+           "type": "integer"
+          },
+          "index": {
+           "type": "integer"
+          },
+          "messageClass": {
+           "type": "string"
+          },
+          "parsedCallbackParameters": {
+           "additionalProperties": {
+            "type": "string"
+           },
+           "type": "object"
+          },
+          "severity": {
+           "type": "string"
+          },
+          "severitySource": {
+           "enum": [
+            "message_class"
+           ],
+           "type": "string"
+          },
+          "source": {
+           "type": "string"
+          },
+          "text": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "callbackParameters",
+          "callbackProcess",
+          "document",
+          "imageIndex",
+          "index",
+          "messageClass",
+          "parsedCallbackParameters",
+          "severity",
+          "severitySource",
+          "source",
+          "text"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "totalCount": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "maxErrorLevel",
+       "messages",
+       "totalCount"
+      ],
+      "type": "object"
+     },
+     "needs_compile": {
+      "type": "boolean"
+     },
+     "project_parameters": {
+      "properties": {
+       "authority": {
+        "type": "string"
+       },
+       "count": {
+        "type": "integer"
+       },
+       "project": {
+        "type": "string"
+       },
+       "sha256": {
+        "type": "string"
+       },
+       "variables": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "authority",
+       "count",
+       "project",
+       "sha256",
+       "variables"
+      ],
+      "type": "object"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "project_sha256": {
+      "type": "string"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "schematic_connectivity": {
+      "properties": {
+       "authority": {
+        "type": "string"
+       },
+       "compiled": {
+        "type": "boolean"
+       },
+       "component_classes": {
+        "items": {
+         "properties": {
+          "members": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "name": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "members",
+          "name"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "differential_pairs": {
+        "items": {
+         "properties": {
+          "negative_net": {
+           "type": "string"
+          },
+          "positive_net": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "negative_net",
+          "positive_net"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "flattened_document": {
+        "type": "string"
+       },
+       "net_classes": {
+        "type": "array"
+       },
+       "net_count": {
+        "type": "integer"
+       },
+       "nets": {
+        "items": {
+         "properties": {
+          "auto_generated": {
+           "type": "boolean"
+          },
+          "calculated_name": {
+           "type": "string"
+          },
+          "full_name": {
+           "type": "string"
+          },
+          "harness_type": {
+           "type": "null"
+          },
+          "label_count": {
+           "type": "integer"
+          },
+          "local": {
+           "type": "boolean"
+          },
+          "name": {
+           "type": "string"
+          },
+          "pin_count": {
+           "type": "integer"
+          },
+          "pins": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "port_count": {
+           "type": "integer"
+          },
+          "ports": {
+           "type": "array"
+          },
+          "power_object_count": {
+           "type": "integer"
+          },
+          "power_objects": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "sheet_entry_count": {
+           "type": "integer"
+          },
+          "signal_type": {
+           "type": "null"
+          }
+         },
+         "required": [
+          "auto_generated",
+          "calculated_name",
+          "full_name",
+          "harness_type",
+          "label_count",
+          "local",
+          "name",
+          "pin_count",
+          "pins",
+          "port_count",
+          "ports",
+          "power_object_count",
+          "power_objects",
+          "sheet_entry_count",
+          "signal_type"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "part_count": {
+        "type": "integer"
+       },
+       "parts": {
+        "items": {
+         "properties": {
+          "component_kind": {
+           "enum": [
+            "standard"
+           ],
+           "type": "string"
+          },
+          "designator": {
+           "type": "string"
+          },
+          "footprint": {
+           "type": "string"
+          },
+          "library_reference": {
+           "type": "string"
+          },
+          "logical_designator": {
+           "type": "string"
+          },
+          "pin_count": {
+           "type": "integer"
+          },
+          "sheet_location": {
+           "properties": {
+            "location_string": {
+             "type": "string"
+            },
+            "sheet": {
+             "type": "string"
+            },
+            "x_mils": {
+             "type": "integer"
+            },
+            "y_mils": {
+             "type": "integer"
+            },
+            "zone": {
+             "type": "string"
+            },
+            "zone_grid": {
+             "type": "object"
+            },
+            "zone_reason": {
+             "type": "null"
+            }
+           },
+           "required": [
+            "location_string",
+            "sheet",
+            "x_mils",
+            "y_mils",
+            "zone",
+            "zone_grid",
+            "zone_reason"
+           ],
+           "type": "object"
+          },
+          "source_designator": {
+           "type": "null"
+          },
+          "source_hierarchical_path": {
+           "type": "null"
+          },
+          "source_library": {
+           "type": "string"
+          },
+          "source_unique_id": {
+           "type": "null"
+          },
+          "unique_id": {
+           "type": "string"
+          },
+          "unique_id_path": {
+           "type": "null"
+          }
+         },
+         "required": [
+          "component_kind",
+          "designator",
+          "footprint",
+          "library_reference",
+          "logical_designator",
+          "pin_count",
+          "sheet_location",
+          "source_designator",
+          "source_hierarchical_path",
+          "source_library",
+          "source_unique_id",
+          "unique_id",
+          "unique_id_path"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "project_path": {
+        "type": "string"
+       },
+       "sheet_hierarchy": {
+        "items": {
+         "properties": {
+          "children": {
+           "type": "array"
+          },
+          "sheet": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "children",
+          "sheet"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "authority",
+       "compiled",
+       "component_classes",
+       "differential_pairs",
+       "flattened_document",
+       "net_classes",
+       "net_count",
+       "nets",
+       "part_count",
+       "parts",
+       "project_path",
+       "sheet_hierarchy"
+      ],
+      "type": "object"
+     },
+     "schematic_topology": {
+      "properties": {
+       "authority": {
+        "type": "string"
+       },
+       "compiled": {
+        "type": "boolean"
+       },
+       "compiled_harness_documents": {
+        "type": "array"
+       },
+       "compiled_harness_nets": {
+        "type": "array"
+       },
+       "documents": {
+        "items": {
+         "properties": {
+          "bus_entries": {
+           "type": "array"
+          },
+          "buses": {
+           "type": "array"
+          },
+          "harness_connectors": {
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256": {
+           "type": "string"
+          },
+          "signal_harnesses": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "bus_entries",
+          "buses",
+          "harness_connectors",
+          "path",
+          "sha256",
+          "signal_harnesses"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "harness_definition_error": {
+        "type": "null"
+       },
+       "harness_definitions": {
+        "type": "array"
+       },
+       "harness_definitions_available": {
+        "type": "boolean"
+       },
+       "project_path": {
+        "type": "string"
+       },
+       "schema": {
+        "type": "string"
+       },
+       "topology_hash": {
+        "type": "string"
+       },
+       "version": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "authority",
+       "compiled",
+       "compiled_harness_documents",
+       "compiled_harness_nets",
+       "documents",
+       "harness_definition_error",
+       "harness_definitions",
+       "harness_definitions_available",
+       "project_path",
+       "schema",
+       "topology_hash",
+       "version"
+      ],
+      "type": "object"
+     },
+     "variants": {
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "project": {
+        "type": "string"
+       },
+       "variants": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "count",
+       "project",
+       "variants"
+      ],
+      "type": "object"
+     },
+     "version": {
+      "type": "string"
+     },
+     "violation_count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "compiled",
+     "documents",
+     "harnesses",
+     "messages",
+     "needs_compile",
+     "project_parameters",
+     "project_path",
+     "project_sha256",
+     "schema",
+     "schematic_connectivity",
+     "schematic_topology",
+     "variants",
+     "version",
+     "violation_count"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "resource_actuals",
+   "semantic_hash",
+   "state"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:project.snapshot/nodemcu-devkit.json",
+    "sha256": "c587328394913c14d6426d4ea54d3b5e18920acba21c9a68aecdcbac4abb79c1"
+   }
+  ],
+  "replies": 1,
+  "sha256": "610d87e94df3e84ff2792fc0492a48d725986612a379b7db5178defe26d8d2b0"
+ },
+ "version": "1.0.0"
+}

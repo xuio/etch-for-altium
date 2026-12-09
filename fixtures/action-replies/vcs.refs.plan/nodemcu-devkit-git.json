@@ -1,0 +1,89 @@
+{
+ "_recording": {
+  "action": "vcs.refs.plan",
+  "args": {
+   "project_path": "vcs\\NODEMCU_ESP12.PrjPCB",
+   "operation": "branch.create",
+   "name": "rec4-feature"
+  },
+  "fixture": "open-source/nodemcu-devkit (git-tracked copy, one fixture commit)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "8184a4b15ccb4618badd2eb976290c12",
+  "action": "vcs.refs.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:20.5629777+00:00",
+  "completedUtc": "2026-12-09T17:58:22.2781181+00:00",
+  "result": {
+   "plan": {
+    "schema": "org.etch.vcs-ref-plan",
+    "version": "1.0.0",
+    "operation": "branch.create",
+    "name": "rec4-feature",
+    "message": null,
+    "target_commit": "45bd8d3107fb6b2ce09bbfbdb9f14d55353afde7",
+    "working_copy_root": "vcs",
+    "branch": "main",
+    "head": "45bd8d3107fb6b2ce09bbfbdb9f14d55353afde7",
+    "changed_files": [],
+    "effects": {
+     "creates": "refs/heads/rec4-feature"
+    },
+    "never": [
+     "merge",
+     "rebase",
+     "push",
+     "force-move a ref"
+    ]
+   },
+   "plan_hash": "0cad504bfad16616f57a12bad21f97c88d160cfb4eb1ebc457572d2857a2cdab",
+   "applicable": true,
+   "refusal": null,
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "vcs\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=c687a73589bb0f44;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=095b9154fb535361",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 915,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 239.662,
+   "lifecycle_initial_census": 1.476,
+   "queue_wait": 46.465,
+   "dispatch_preflight": 15.329,
+   "native_action": 1445.749,
+   "main_thread_total": 1713.206,
+   "messages_after_and_diff": 0.23,
+   "lifecycle_finish_receipt": 2.008,
+   "lifecycle_finish": 251.332,
+   "lifecycle_finish_census_before_close": 9.607,
+   "messages_before": 0.183,
+   "action_total": 1713.206
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

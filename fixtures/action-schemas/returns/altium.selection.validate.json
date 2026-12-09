@@ -1,0 +1,197 @@
+{
+ "action": "altium.selection.validate",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "objects": {
+    "items": {
+     "properties": {
+      "actual_fingerprint": {
+       "type": "string"
+      },
+      "changed_fields": {
+       "type": "array"
+      },
+      "current": {
+       "properties": {
+        "bounds_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "document": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "locator": {
+         "properties": {
+          "dimension_guid": {
+           "type": "null"
+          },
+          "document_path": {
+           "type": "string"
+          },
+          "document_sha256": {
+           "type": "string"
+          },
+          "fingerprint_sha256": {
+           "type": "string"
+          },
+          "guid": {
+           "type": "string"
+          },
+          "identity": {
+           "type": "string"
+          },
+          "unique_id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "dimension_guid",
+          "document_path",
+          "document_sha256",
+          "fingerprint_sha256",
+          "guid",
+          "identity",
+          "unique_id"
+         ],
+         "type": "object"
+        },
+        "mapping": {
+         "type": "null"
+        },
+        "net": {
+         "type": "null"
+        },
+        "object_id": {
+         "type": "integer"
+        },
+        "owner": {
+         "type": "null"
+        },
+        "pad": {
+         "type": "null"
+        },
+        "physical_designator": {
+         "type": "string"
+        },
+        "unavailable_fields": {
+         "type": "array"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "bounds_mm",
+        "designator",
+        "document",
+        "kind",
+        "layer",
+        "locator",
+        "mapping",
+        "net",
+        "object_id",
+        "owner",
+        "pad",
+        "physical_designator",
+        "unavailable_fields",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "document_path": {
+       "type": "string"
+      },
+      "document_sha256_changed": {
+       "type": "boolean"
+      },
+      "expected_fingerprint": {
+       "type": "string"
+      },
+      "identity": {
+       "type": "string"
+      },
+      "index": {
+       "type": "integer"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "read_only_unchanged": {
+       "type": "boolean"
+      },
+      "status": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "actual_fingerprint",
+      "changed_fields",
+      "current",
+      "document_path",
+      "document_sha256_changed",
+      "expected_fingerprint",
+      "identity",
+      "index",
+      "kind",
+      "read_only_unchanged",
+      "status"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "snapshot_id": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "total": {
+    "type": "integer"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "objects",
+   "read_only",
+   "schema",
+   "snapshot_id",
+   "status",
+   "total",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:altium.selection.validate/nodemcu-devkit-selection.json",
+    "sha256": "761e20345fce06691f7792c922afd3a53a0cbebf957a0b60e7a28bdcf379a5cd"
+   }
+  ],
+  "replies": 1,
+  "sha256": "49583468ceac705aced5f37bb05e7bbd8d65791b09e1d405886b95687f87acce"
+ },
+ "version": "1.0.0"
+}

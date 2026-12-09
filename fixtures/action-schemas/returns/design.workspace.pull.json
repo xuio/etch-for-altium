@@ -1,0 +1,122 @@
+{
+ "action": "design.workspace.pull",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "altium_object_model_touched": {
+    "type": "boolean"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "dirty_addresses": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "dirty_resource_count": {
+    "type": "integer"
+   },
+   "loss_blocker_count": {
+    "type": "integer"
+   },
+   "loss_complete": {
+    "type": "boolean"
+   },
+   "manifest_hash": {
+    "type": "string"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "object_count": {
+    "type": "integer"
+   },
+   "output_directory": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "provider_fingerprint": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "removed_addresses": {
+    "type": "array"
+   },
+   "removed_resource_count": {
+    "type": "integer"
+   },
+   "reused_addresses": {
+    "type": "array"
+   },
+   "reused_resource_count": {
+    "type": "integer"
+   },
+   "status": {
+    "type": "string"
+   },
+   "verified": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "manifest_hash": {
+      "type": "string"
+     },
+     "object_count": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "manifest_hash",
+     "object_count",
+     "status"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "altium_object_model_touched",
+   "authority",
+   "dirty_addresses",
+   "dirty_resource_count",
+   "loss_blocker_count",
+   "loss_complete",
+   "manifest_hash",
+   "native_sha256",
+   "object_count",
+   "output_directory",
+   "path",
+   "provider_fingerprint",
+   "read_only_unchanged",
+   "removed_addresses",
+   "removed_resource_count",
+   "reused_addresses",
+   "reused_resource_count",
+   "status",
+   "verified"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:design.workspace.pull/nodemcu-devkit-workspace.json",
+    "sha256": "7101c30387743fa5c0c1617e9688f93a420ec0cdf3e63c2e82c1050e9e7bb610"
+   }
+  ],
+  "replies": 1,
+  "sha256": "d7d11de28095a83cd2803d86902df85ec688a380122979013657014adf7e9131"
+ },
+ "version": "1.0.0"
+}

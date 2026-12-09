@@ -60,6 +60,8 @@ CODES: dict[str, Entry] = {
                                          "at an angle (not parallel, not the same line)"),
     "MBA_EXPORT_FORMAT_DIALOG_BOUND": (False, None, "Altium writes this format only through its save dialog; use format step or parasolid"),
     "ETCH_PAUSED": (True, "wait", ""),
+    "REPLAY_CACHE_FULL": (True, None, "too many signed requests inside the host's replay window (default 60 s); "
+                          "retry after the window ends, wait-idle does not clear it"),
     "HOST_SLOT_OCCUPIED": (True, "wait", ""),
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
     "FENCE_SITES_SKIPPED": (False, None, "strict: some fence sites fail the clearance or outline check; read details.changes, "
@@ -77,6 +79,14 @@ CODES: dict[str, Entry] = {
     "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
                       "(fewer, larger calls) or raise max_calls"),
     "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
+    "CODE_SKILL_NAME": (False, None, "a skill name is a Python identifier of at most 64 characters"),
+    "CODE_SKILL_BAD": (False, None, "send non-empty code and a one-line doc of at most 200 characters"),
+    "CODE_SKILL_TOO_LARGE": (False, None, "a skill holds at most 16 KB of code: split it or save a shorter one"),
+    "CODE_SKILL_SYNTAX": (False, None, "the skill code does not compile: fix the syntax error and save again"),
+    "CODE_SKILL_LIMIT": (False, None, "the skill store is full: etch_api.skills.delete(name) one first"),
+    "CODE_SKILL_UNKNOWN": (False, None, "no skill of that name: etch_api.skills.list() lists the saved ones"),
+    "CODE_SKILL_IO": (True, None, "the skill store could not be read or written; check the etch cache directory"),
+    "CODE_SKILLS_UNAVAILABLE": (False, None, "this host keeps no saved skills; run through etch_code or etch run"),
     "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
                                "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
                                "offset_x_internal/offset_y_internal"),
@@ -99,9 +109,14 @@ CODES: dict[str, Entry] = {
                                                 "correct the template and plan again"),
     "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
                                     "put the template there or name an existing one and plan again"),
+    "LIBRARY_PASTE_PERCENT_PAD_ONLY": (False, None, "Altium keeps a paste-mask percent on pads only; on a fill, region "
+                                       "or track use paste_mask_expansion_mode manual or rule (details.unique_id)"),
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
                             "union or another etch feature); leave it observed, or remove it from that union in Altium "
                             "first (details.address, details.union_index)"),
+    # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
+    "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
+                                      "swap whose two pins are on the same part, or use the default update method"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

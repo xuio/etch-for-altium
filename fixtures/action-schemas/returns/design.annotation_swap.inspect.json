@@ -1,0 +1,367 @@
+{
+ "action": "design.annotation_swap.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "annotation_settings": {
+    "properties": {
+     "documents": {
+      "items": {
+       "properties": {
+        "enabled": {
+         "type": "boolean"
+        },
+        "index_control": {
+         "type": "boolean"
+        },
+        "order": {
+         "type": "integer"
+        },
+        "path": {
+         "type": "string"
+        },
+        "scope": {
+         "type": "string"
+        },
+        "start": {
+         "type": "integer"
+        },
+        "suffix": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "enabled",
+        "index_control",
+        "order",
+        "path",
+        "scope",
+        "start",
+        "suffix"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "package_completion": {
+      "type": "string"
+     },
+     "physical_naming_format": {
+      "type": "string"
+     },
+     "replace_subparts": {
+      "type": "string"
+     },
+     "sort_location": {
+      "type": "string"
+     },
+     "sort_order": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "documents",
+     "package_completion",
+     "physical_naming_format",
+     "replace_subparts",
+     "sort_location",
+     "sort_order"
+    ],
+    "type": "object"
+   },
+   "annotation_source_parts": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "native_source_unique_id": {
+       "type": "string"
+      },
+      "part_id": {
+       "type": "integer"
+      },
+      "source_document": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "unique_id_name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "native_source_unique_id",
+      "part_id",
+      "source_document",
+      "source_unique_id",
+      "unique_id",
+      "unique_id_name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "compiled": {
+    "type": "boolean"
+   },
+   "content_hash": {
+    "type": "string"
+   },
+   "exact_provider_fingerprint": {
+    "type": "string"
+   },
+   "netlist": {
+    "items": {
+     "properties": {
+      "member": {
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "member",
+      "net"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "parts": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "designator_locked": {
+       "type": "boolean"
+      },
+      "logical_designator": {
+       "type": "string"
+      },
+      "max_part_count": {
+       "type": "integer"
+      },
+      "native_source_unique_id": {
+       "type": "string"
+      },
+      "part_id": {
+       "type": "integer"
+      },
+      "part_id_locked": {
+       "type": "boolean"
+      },
+      "pins": {
+       "items": {
+        "properties": {
+         "full_unique_id": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "net": {
+          "type": "string"
+         },
+         "number": {
+          "type": "string"
+         },
+         "pair_swap_id": {
+          "type": "string"
+         },
+         "part_id": {
+          "type": "integer"
+         },
+         "part_pin_swap_id": {
+          "type": "string"
+         },
+         "part_swap_id": {
+          "type": "string"
+         },
+         "pin_swap_id": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "full_unique_id",
+         "name",
+         "net",
+         "number",
+         "pair_swap_id",
+         "part_id",
+         "part_pin_swap_id",
+         "part_swap_id",
+         "pin_swap_id"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "source_document": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "designator_locked",
+      "logical_designator",
+      "max_part_count",
+      "native_source_unique_id",
+      "part_id",
+      "part_id_locked",
+      "pins",
+      "source_document",
+      "source_unique_id",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "pcb_component_swap_settings": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "enable_part_swapping": {
+       "type": "boolean"
+      },
+      "enable_pin_swapping": {
+       "type": "boolean"
+      },
+      "source_designator": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "enable_part_swapping",
+      "enable_pin_swapping",
+      "source_designator",
+      "source_unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "pcb_pad_owner_readback": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "component"
+       ],
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "union_index": {
+       "type": "integer"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "kind",
+      "source_unique_id",
+      "union_index",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "pcb_path": {
+    "type": "string"
+   },
+   "pcb_sha256": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "project_sha256": {
+    "type": "string"
+   },
+   "project_swap_settings": {
+    "properties": {
+     "by_netlabel": {
+      "type": "boolean"
+     },
+     "by_pin": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "by_netlabel",
+     "by_pin"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "annotation_settings",
+   "annotation_source_parts",
+   "authority",
+   "compiled",
+   "content_hash",
+   "exact_provider_fingerprint",
+   "netlist",
+   "parts",
+   "pcb_component_swap_settings",
+   "pcb_pad_owner_readback",
+   "pcb_path",
+   "pcb_sha256",
+   "project_path",
+   "project_sha256",
+   "project_swap_settings",
+   "schema",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:design.annotation_swap.inspect/nodemcu-devkit.json",
+    "sha256": "f586a9af50424ddb06021f1907cf625ebc5d7553cfdf3c59affe0213d4533dc8"
+   }
+  ],
+  "replies": 1,
+  "sha256": "701601381b72f3d471bfebbf895bc90731444525917c298738e4d8aceb326484"
+ },
+ "version": "1.0.0"
+}

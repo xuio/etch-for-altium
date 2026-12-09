@@ -1,0 +1,169 @@
+{
+ "action": "pcb.constraints.rule.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "apply": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "board_was_open": {
+    "type": "boolean"
+   },
+   "current": {
+    "properties": {
+     "max_nm": {
+      "type": "integer"
+     },
+     "min_nm": {
+      "type": "integer"
+     },
+     "preferred_nm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "max_nm",
+     "min_nm",
+     "preferred_nm"
+    ],
+    "type": "object"
+   },
+   "expected_sha256": {
+    "type": "string"
+   },
+   "factory_defaults": {
+    "type": "null"
+   },
+   "fields": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "is_matrix": {
+    "type": "boolean"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "layer_scope": {
+    "type": "string"
+   },
+   "operation": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "planned": {
+    "properties": {
+     "max_nm": {
+      "type": "integer"
+     },
+     "min_nm": {
+      "type": "integer"
+     },
+     "preferred_nm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "max_nm",
+     "min_nm",
+     "preferred_nm"
+    ],
+    "type": "object"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rule_exists": {
+    "type": "boolean"
+   },
+   "rule_name": {
+    "type": "string"
+   },
+   "rule_system": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "unsaved_changes": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "apply",
+   "authority",
+   "board_was_open",
+   "current",
+   "expected_sha256",
+   "factory_defaults",
+   "fields",
+   "is_matrix",
+   "kind",
+   "layer_scope",
+   "operation",
+   "path",
+   "planned",
+   "project_path",
+   "resource_actuals",
+   "rule_exists",
+   "rule_name",
+   "rule_system",
+   "status",
+   "unsaved_changes"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.constraints.rule.plan/cm-rules.json",
+    "sha256": "3eda5e2985d34ce466667c4847e2207b120e7402678a08f06f8cf769d3642b85"
+   }
+  ],
+  "replies": 1,
+  "sha256": "99772fe20a5a93f7a9d2b6c0038e9bb8b86bbcfc5317012e2693aaa61e39a0dc"
+ },
+ "version": "1.0.0"
+}

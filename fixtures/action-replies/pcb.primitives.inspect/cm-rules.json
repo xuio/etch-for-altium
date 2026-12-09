@@ -1,0 +1,68 @@
+{
+ "_recording": {
+  "action": "pcb.primitives.inspect",
+  "args": {
+   "path": "cm\\Board.PcbDoc"
+  },
+  "fixture": "etch/cm-rules (classic RulesClassic migrated to Constraint Manager, project + board)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "d489cf2bbd2742e1bee9cfa18e18ba6c",
+  "action": "pcb.primitives.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:37:16.3584135+00:00",
+  "completedUtc": "2026-12-09T17:37:19.6077793+00:00",
+  "result": {
+   "path": "cm\\Board.PcbDoc",
+   "sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+   "board_origin_nm": [
+    0,
+    0
+   ],
+   "count": 1,
+   "primitives": [
+    {
+     "id": "g1:3552520664837039",
+     "kind": "region",
+     "layer": "Multi-Layer",
+     "bbox_nm": [
+      0,
+      0,
+      39999999,
+      30000001
+     ],
+     "region_kind": 3
+    }
+   ],
+   "authority": "IPCB_ServerInterface.PCBObjectFactory + IPCB_Board.AddPCBObject/RemovePCBObject, typed IPCB_Text/IPCB_Fill/IPCB_Region/IPCB_Coordinate setters, UnionIndex ownership, safe-save and close/reopen readback",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 559,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 382.279,
+   "lifecycle_initial_census": 1.793,
+   "queue_wait": 10.629,
+   "dispatch_preflight": 17.205,
+   "native_action": 2837.929,
+   "main_thread_total": 3247.765,
+   "messages_after_and_diff": 0.257,
+   "lifecycle_finish_receipt": 2.933,
+   "lifecycle_finish": 391.688,
+   "lifecycle_finish_census_before_close": 6.363,
+   "messages_before": 0.202,
+   "action_total": 3247.765
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

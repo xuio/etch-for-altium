@@ -1,0 +1,113 @@
+{
+ "action": "project.review",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "baseline_total_ms": {
+    "type": "null"
+   },
+   "compile_count": {
+    "type": "integer"
+   },
+   "measured_total_ms": {
+    "type": "integer"
+   },
+   "project_resolution_count": {
+    "type": "integer"
+   },
+   "report_hash": {
+    "type": "string"
+   },
+   "report_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "document_paths": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "native_passes": {
+      "type": "integer"
+     },
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "render_count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "document_paths",
+     "native_passes",
+     "opened_modified_documents",
+     "render_count"
+    ],
+    "type": "object"
+   },
+   "review_queue_hash": {
+    "type": "string"
+   },
+   "source_unchanged": {
+    "type": "boolean"
+   },
+   "status": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "baseline_total_ms",
+   "compile_count",
+   "measured_total_ms",
+   "project_resolution_count",
+   "report_hash",
+   "report_path",
+   "resource_actuals",
+   "review_queue_hash",
+   "source_unchanged",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:project.review/nodemcu-devkit.json",
+    "sha256": "ac129239f0e5f0dfd05b98710a7abf51eccc0e87a4d05686176dfa5f3e1f5a95"
+   }
+  ],
+  "replies": 1,
+  "sha256": "a482c328120394e324d5e45e2b3d9179d8ce2d842494f54ba2ac52d26247cd46"
+ },
+ "version": "1.0.0"
+}

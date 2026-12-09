@@ -1,0 +1,262 @@
+{
+ "_recording": {
+  "action": "pcb.room.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "arrays_capped_at": 5,
+   "capped_arrays": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "07faaccf26ef4b3391346bed38a32eec",
+  "action": "pcb.room.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:31.7906634+00:00",
+  "completedUtc": "2026-12-09T17:58:39.0877568+00:00",
+  "result": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "component_count": 38,
+   "components": [
+    {
+     "designator": "C1",
+     "source_designator": "C1",
+     "source_unique_id": "\\GOMNBIAW",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "channel_offset": 0,
+     "x_nm": 70610999,
+     "y_nm": 73744501,
+     "rotation_deg": 270,
+     "bottom_side": false,
+     "locked": true,
+     "unique_id": "AEEOSHPE",
+     "overlay": {
+      "designator": {
+       "at_nm": [
+        75690999,
+        87460501
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": true,
+       "mirror": false,
+       "text_height_nm": 762000,
+       "stroke_width_nm": 177800
+      },
+      "comment": {
+       "at_nm": [
+        66635899,
+        76449601
+       ],
+       "rotation_udeg": 270000000,
+       "layer": "Top Overlay",
+       "visible": false,
+       "mirror": false,
+       "text_height_nm": 1524000,
+       "stroke_width_nm": 254000
+      }
+     },
+     "component_kind": "standard"
+    },
+    {
+     "designator": "C10",
+     "source_designator": "C10",
+     "source_unique_id": "\\XYGAJIUP",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "channel_offset": 8,
+     "x_nm": 75116985,
+     "y_nm": 75776501,
+     "rotation_deg": 90,
+     "bottom_side": false,
+     "locked": true,
+     "unique_id": "VLESPUGV",
+     "overlay": {
+      "designator": {
+       "at_nm": [
+        76706999,
+        90254501
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": true,
+       "mirror": false,
+       "text_height_nm": 762000,
+       "stroke_width_nm": 177800
+      },
+      "comment": {
+       "at_nm": [
+        77847485,
+        75052601
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": false,
+       "mirror": false,
+       "text_height_nm": 1524000,
+       "stroke_width_nm": 254000
+      }
+     },
+     "component_kind": "standard"
+    },
+    {
+     "designator": "C11",
+     "source_designator": "C11",
+     "source_unique_id": "\\IPOCYOVM",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "channel_offset": 9,
+     "x_nm": 73217014,
+     "y_nm": 75776501,
+     "rotation_deg": 90,
+     "bottom_side": false,
+     "locked": true,
+     "unique_id": "AFFHOPTC",
+     "overlay": {
+      "designator": {
+       "at_nm": [
+        75690999,
+        90254501
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": true,
+       "mirror": false,
+       "text_height_nm": 762000,
+       "stroke_width_nm": 177800
+      },
+      "comment": {
+       "at_nm": [
+        73026514,
+        72512601
+       ],
+       "rotation_udeg": 0,
+       "layer": "Top Overlay",
+       "visible": false,
+       "mirror": false,
+       "text_height_nm": 1524000,
+       "stroke_width_nm": 254000
+      }
+     },
+     "component_kind": "standard"
+    },
+    {
+     "designator": "C2",
+     "source_designator": "C2",
+     "source_unique_id": "\\LMHAQRLA",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "channel_offset": 1,
+     "x_nm": 68248799,
+     "y_nm": 94902701,
+     "rotation_deg": 90,
+     "bottom_side": false,
+     "locked": true,
+     "unique_id": "CKQGULGV",
+     "overlay": {
+      "designator": {
+       "at_nm": [
+        72160399,
+        89721101
+       ],
+       "rotation_udeg": 0,
+       "layer": "Top Overlay",
+       "visible": true,
+       "mirror": false,
+       "text_height_nm": 762000,
+       "stroke_width_nm": 177800
+      },
+      "comment": {
+       "at_nm": [
+        70979299,
+        94178801
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": false,
+       "mirror": false,
+       "text_height_nm": 1524000,
+       "stroke_width_nm": 254000
+      }
+     },
+     "component_kind": "standard"
+    },
+    {
+     "designator": "C4",
+     "source_designator": "C4",
+     "source_unique_id": "\\DBJDGVPK",
+     "source_hierarchical_path": "NODEMCU_ESP12",
+     "channel_offset": 2,
+     "x_nm": 76198999,
+     "y_nm": 75776501,
+     "rotation_deg": 90,
+     "bottom_side": false,
+     "locked": true,
+     "unique_id": "JNCTOUBA",
+     "overlay": {
+      "designator": {
+       "at_nm": [
+        78230999,
+        90254501
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": true,
+       "mirror": false,
+       "text_height_nm": 762000,
+       "stroke_width_nm": 177800
+      },
+      "comment": {
+       "at_nm": [
+        78929499,
+        75052601
+       ],
+       "rotation_udeg": 90000000,
+       "layer": "Top Overlay",
+       "visible": false,
+       "mirror": false,
+       "text_height_nm": 1524000,
+       "stroke_width_nm": 254000
+      }
+     },
+     "component_kind": "standard"
+    }
+   ],
+   "class_count": 0,
+   "classes": [],
+   "managed_geometry_count": 0,
+   "geometry": [],
+   "managed_prefix": "room.",
+   "managed_address_count": null,
+   "authority": "AD26 typed IPCB_Component/IPCB_ObjectClass and routed-primitive inspection",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 24063,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 450.528,
+   "lifecycle_initial_census": 1.692,
+   "queue_wait": 29.74,
+   "dispatch_preflight": 14.614,
+   "native_action": 6812.214,
+   "main_thread_total": 7292.386,
+   "messages_after_and_diff": 0.215,
+   "lifecycle_finish_receipt": 2.07,
+   "lifecycle_finish": 464.734,
+   "lifecycle_finish_census_before_close": 12.076,
+   "messages_before": 0.214,
+   "action_total": 7292.386
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

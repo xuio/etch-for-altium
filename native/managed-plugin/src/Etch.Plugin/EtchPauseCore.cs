@@ -24,6 +24,7 @@ internal static class EtchPauseCore
     internal static readonly string[] ChangingRoutes =
     [
         "/v1/artifacts/content",
+        "/v1/artifacts/batch/write",
         "/v1/altium-compat/records",
         "/v1/upgrade-check/cleanup",
         "/v1/dialog-policy/dismiss",

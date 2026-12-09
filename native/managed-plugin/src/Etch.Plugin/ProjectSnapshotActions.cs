@@ -242,14 +242,23 @@ internal static class ProjectSnapshotActions
                 changed.Add(path);
         }
         var removed = prior.Keys.Except(logical.Select(value => value.DM_FullPath()), StringComparer.OrdinalIgnoreCase).ToArray();
+        // Declare the project and its logical documents: compile and the snapshot below load sheets, and lifecycle
+        // reconciliation must close those action-owned opens instead of reporting UNEXPECTED_DOCUMENT_OPENED.
+        AutomationModule.LeaseDocumentPaths(logical.Select(value => value.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            .Append(project.DM_ProjectFullPath())
+            .ToArray());
+        // A freshly resolved (hidden) project has unloaded sheets and no compiled state from this session: neither a
+        // skip nor a document-local compile can reuse it (COMPILE-EXPLAIN-DIVERGE gave a vacuous incremental graph).
+        var sourcesNotLoaded = logical.Any(value => value.DM_DocumentKind().Equals("SCH", StringComparison.OrdinalIgnoreCase) && !value.DM_DocumentIsLoaded());
         var mode = "skipped";
         var succeeded = true;
-        if (changed.Count > 0 || removed.Length > 0 || project.DM_NeedsCompile())
+        if (changed.Count > 0 || removed.Length > 0 || sourcesNotLoaded || project.DM_NeedsCompile())
         {
-            if (removed.Length > 0 || changed.Count == 0)
+            if (removed.Length > 0 || changed.Count == 0 || sourcesNotLoaded)
             {
-                succeeded = project.DM_Compile();
-                mode = removed.Length > 0 ? "full-native-structural-change" : "full-native-project-state-change";
+                succeeded = GuardedFullCompile(client, project);
+                mode = removed.Length > 0 ? "full-native-structural-change" : sourcesNotLoaded ? "full-native-sources-not-loaded" : "full-native-project-state-change";
             }
             else
             {
@@ -283,7 +292,7 @@ internal static class ProjectSnapshotActions
         bool? equivalent = null;
         if (JsonFields.Bool(parameters, "verify_full", true))
         {
-            if (!project.DM_Compile())
+            if (!GuardedFullCompile(client, project))
                 throw new ApiException(422, "PROJECT_FULL_COMPILE_FAILED", "Full verification compile failed.");
             var full = JsonSerializer.SerializeToElement(Snapshot(client, request), JsonOptions.Default);
             fullHash = full.GetProperty("semantic_hash").GetString();
@@ -293,6 +302,7 @@ internal static class ProjectSnapshotActions
                 {
                     incremental_hash = incrementalHash,
                     full_hash = fullHash,
+                    mode,
                     changed,
                     removed
                 });
@@ -310,6 +320,11 @@ internal static class ProjectSnapshotActions
             authority = "AD26 IProject.DM_CompileProjectOrDocument with optional full DM_Compile semantic-equivalence proof"
         });
     }
+
+    /// <summary>Full compile through the guarded project.compile route (sheets leased and loaded, compile-transient
+    /// edits verified and cleared), never a bare DM_Compile on a hidden project.</summary>
+    private static bool GuardedFullCompile(IClient client, EDP.IProject project) =>
+        WorkspaceActions.CompileLeased(project, client);
 
     private static JsonElement State(JsonElement root) => root.TryGetProperty("state", out var state) ? state : root;
     private static void RequireSchema(JsonElement state)

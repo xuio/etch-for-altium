@@ -36,7 +36,7 @@ internal static partial class SwapOptimizerActions
             throw new ApiException(409, "PROJECT_CONTEXT_MISMATCH", projectPath);
         var before = SourceHashes(project, projectPath, pcbPath);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath, new
             {
                 violation_count = project.DM_ViolationCount()
@@ -285,7 +285,7 @@ internal static partial class SwapOptimizerActions
         if (!Path.GetFullPath(project.DM_ProjectFullPath()).Equals(Path.GetFullPath(projectPath), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "PROJECT_CONTEXT_MISMATCH", projectPath);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project, client))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath, new
             {
                 violation_count = project.DM_ViolationCount()

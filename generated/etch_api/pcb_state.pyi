@@ -138,9 +138,9 @@ def design_pcb_pull(
 # design.pin_swap_option.set  effect=write-design
 def design_pin_swap_option_set(
     *,
+    checked: bool,
     pcb_path: str,
     artifact_path: str = ...,
-    checked: bool = ...,
     component_designators: list[str] = ...,
     preference_dialog_phase: Any = ...,
     preference_dialog_probe: bool = False,
@@ -188,9 +188,9 @@ def design_sync_check(
 # pcb.component_primitives.inspect  effect=read
 def pcb_component_primitives_inspect(
     *,
+    designators: list[Any],
     path: str,
     artifact_path: str = ...,
-    designators: list[Any] = ...,
     model_output_directory: str = ...,
 ) -> dict[str, Any]:
     """Footprint primitive state: Inspect the full native pad, mask, paste, body and other primitive state of selected..."""
@@ -239,9 +239,9 @@ def pcb_groups_apply(
     *,
     expected_sha256: str,
     path: str,
+    plan: dict[str, Any],
     designators: Literal["auto", "keep"] = "auto",
     drc: bool = True,
-    plan: dict[str, Any] = ...,
 ) -> dict[str, Any]:
     """Apply a pcb.groups.plan exactly: component poses (and optional component classes/rooms) in one native transaction..."""
 
@@ -263,11 +263,11 @@ def pcb_groups_derive(
 # pcb.groups.move  effect=write-design
 def pcb_groups_move(
     *,
+    designators: list[str],
     expected_sha256: str,
     path: str,
     allow_locked: bool = False,
     delta_nm: list[Any] = ...,
-    designators: list[str] = ...,
     drc: bool = True,
 ) -> dict[str, Any]:
     """Translate named components rigidly by a delta (a normal move of a selection, e.g"""
@@ -276,7 +276,9 @@ def pcb_groups_move(
 # pcb.groups.plan  effect=read
 def pcb_groups_plan(
     *,
+    groups: list[Any],
     path: str,
+    rectangle_nm: list[Any],
     allow_locked: bool = False,
     artifact_path: str = ...,
     component_class: bool = False,
@@ -285,8 +287,6 @@ def pcb_groups_plan(
     gap_mm: float = 0.2,
     grid_mm: float = 0.05,
     group_gap_mm: float = 2,
-    groups: list[Any] = ...,
-    rectangle_nm: list[Any] = ...,
     room: bool = False,
 ) -> dict[str, Any]:
     """Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts..."""

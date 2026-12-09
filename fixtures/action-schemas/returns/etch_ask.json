@@ -1,0 +1,96 @@
+{
+ "action": "etch_ask",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "count": {
+    "type": "integer"
+   },
+   "exit_code": {
+    "type": "integer"
+   },
+   "hint": {
+    "type": "string"
+   },
+   "returned": {
+    "type": "integer"
+   },
+   "rows": {
+    "items": {
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "pin_count": {
+       "type": "integer"
+      },
+      "power_pins": {
+       "type": "integer"
+      },
+      "role": {
+       "type": "string"
+      },
+      "sheets": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "name",
+      "pin_count",
+      "power_pins",
+      "role",
+      "sheets"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "source": {
+    "type": "string"
+   },
+   "truncated": {
+    "type": "boolean"
+   },
+   "version": {
+    "type": "string"
+   },
+   "where": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "count",
+   "exit_code",
+   "hint",
+   "returned",
+   "rows",
+   "schema",
+   "source",
+   "truncated",
+   "version",
+   "where"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "repo:etch_ask.json",
+    "sha256": "f6012dafd28abcdd4347ccc0412df7597c61f75f8f5a7be3940b66ecbeb4472f"
+   }
+  ],
+  "replies": 1,
+  "sha256": "6270b0413a8276aba5a8c465c2be92b1172dbf007f874364725e75ac9aaf95e5"
+ },
+ "version": "1.0.0"
+}

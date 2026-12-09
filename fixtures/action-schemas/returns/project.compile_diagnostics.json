@@ -1,0 +1,246 @@
+{
+ "action": "project.compile_diagnostics",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "candidate_compile_transient_cleanup": {
+    "type": "array"
+   },
+   "completed_utc": {
+    "type": "string"
+   },
+   "connectivity": {
+    "type": "null"
+   },
+   "diagnostics_page": {
+    "properties": {
+     "limit": {
+      "type": "integer"
+     },
+     "messages_next_offset": {
+      "type": "null"
+     },
+     "messages_returned": {
+      "type": "integer"
+     },
+     "offset": {
+      "type": "integer"
+     },
+     "violations_next_offset": {
+      "type": "null"
+     },
+     "violations_returned": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "limit",
+     "messages_next_offset",
+     "messages_returned",
+     "offset",
+     "violations_next_offset",
+     "violations_returned"
+    ],
+    "type": "object"
+   },
+   "harness_definitions": {
+    "type": "null"
+   },
+   "load_mode": {
+    "type": "string"
+   },
+   "message_count": {
+    "type": "integer"
+   },
+   "messages": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": [
+         "integer",
+         "null",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": "object"
+   },
+   "native_census": {
+    "type": "null"
+   },
+   "paging": {
+    "properties": {
+     "aliases": {
+      "properties": {
+       "page_limit": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "page_limit"
+      ],
+      "type": "object"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "aliases",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "project": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "started_utc": {
+    "type": "string"
+   },
+   "success": {
+    "type": "boolean"
+   },
+   "violation_count": {
+    "type": "integer"
+   },
+   "violations": {
+    "items": {
+     "properties": {
+      "compilation_stage": {
+       "type": "integer"
+      },
+      "descriptor": {
+       "type": "string"
+      },
+      "detail": {
+       "type": "string"
+      },
+      "error_kind": {
+       "type": "integer"
+      },
+      "error_kind_name": {
+       "type": "string"
+      },
+      "error_level": {
+       "type": "integer"
+      },
+      "index": {
+       "type": "integer"
+      },
+      "related_object_count": {
+       "type": "integer"
+      },
+      "suppressed": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "compilation_stage",
+      "descriptor",
+      "detail",
+      "error_kind",
+      "error_kind_name",
+      "error_level",
+      "index",
+      "related_object_count",
+      "suppressed"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "candidate_compile_transient_cleanup",
+   "completed_utc",
+   "connectivity",
+   "diagnostics_page",
+   "harness_definitions",
+   "load_mode",
+   "message_count",
+   "messages",
+   "native_census",
+   "paging",
+   "project",
+   "resource_actuals",
+   "started_utc",
+   "success",
+   "violation_count",
+   "violations"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:project.compile_diagnostics/nodemcu-devkit.json",
+    "sha256": "21fcd61c6ba6930152d2eb31244c55e77292f89b6df22f84f163d81fff9b1a32"
+   }
+  ],
+  "replies": 1,
+  "sha256": "15c565c92418d864ea6bca0606e38656d70d0b48dd6dbd272762f52d1739f2de"
+ },
+ "version": "1.0.0"
+}

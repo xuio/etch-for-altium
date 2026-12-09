@@ -1,0 +1,148 @@
+{
+ "_recording": {
+  "action": "outjob.inspect",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "path": "nodemcu\\NODEMCU_ESP12.OutJob"
+  },
+  "fixture": "open-source/nodemcu-devkit + OutJob built by outjob.outputs.apply (gerber, nc-drill, pick-place, bom, step)",
+  "etch_version": "etch 1.8.10",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "process_id": 27224,
+  "id": "c1e5c19a82f849e3a152c81762cdc176",
+  "action": "outjob.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:38:55.5486581+00:00",
+  "completedUtc": "2026-12-09T18:38:56.1129561+00:00",
+  "result": {
+   "schema": "org.etch.outjob-native-state",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.OutJob",
+   "sha256": "05b26b7e1e1efe2f78e1d120a0f4b1fe3317afdc9f074328ca3ef8c94cd36515",
+   "modified": false,
+   "target_output_medium": "Print Job",
+   "media": [
+    {
+     "name": "Folder Structure",
+     "kind": "folder",
+     "output_path": "nodemcu\\Project Outputs for NODEMCU_ESP12\\",
+     "output_base_path": "Project Outputs for NODEMCU_ESP12",
+     "open_output": true,
+     "targeted": false,
+     "enabled_outputs": [
+      {
+       "view_name": "Gerber Files",
+       "generator_name": "Gerber",
+       "document_path": "[PCB Document]",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 1
+      },
+      {
+       "view_name": "NC Drill Files",
+       "generator_name": "NC Drill",
+       "document_path": "[PCB Document]",
+       "supports_variants": false,
+       "variant": "",
+       "print_order": 2
+      },
+      {
+       "view_name": "Generates pick and place files",
+       "generator_name": "Pick Place",
+       "document_path": "[PCB Document]",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 3
+      },
+      {
+       "view_name": "Simple BOM",
+       "generator_name": "SimpleBOM",
+       "document_path": "[Project]",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 4
+      },
+      {
+       "view_name": "Export STEP",
+       "generator_name": "ExportSTEP",
+       "document_path": "[PCB Document]",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 5
+      }
+     ]
+    },
+    {
+     "name": "PDF",
+     "kind": "pdf",
+     "output_path": "nodemcu\\Project Outputs for NODEMCU_ESP12\\NODEMCU_ESP12.PDF",
+     "output_base_path": "Project Outputs for NODEMCU_ESP12",
+     "open_output": true,
+     "targeted": false,
+     "enabled_outputs": []
+    },
+    {
+     "name": "Print Job",
+     "kind": "hard-copy",
+     "output_path": null,
+     "output_base_path": null,
+     "open_output": null,
+     "targeted": true,
+     "enabled_outputs": []
+    },
+    {
+     "name": "Video",
+     "kind": "multimedia",
+     "output_path": "nodemcu\\Project Outputs for NODEMCU_ESP12\\.wmv",
+     "output_base_path": "Project Outputs for NODEMCU_ESP12",
+     "open_output": true,
+     "targeted": false,
+     "enabled_outputs": []
+    }
+   ],
+   "authority": "AD26 typed IWSM_OutputJobDocument, IWSM_OutputMedium and IWSM_Outputer state",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:8a2949dd99311f92b4de58479413d01bc58e013ba48869410b383703dae99f48",
+      "fingerprint_at_open": "docn=3;doc=8d6ba5d3c4d17ac3;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=194fe33a4d715b95",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 2386,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 313.157,
+   "lifecycle_initial_census": 2.987,
+   "queue_wait": 31.136,
+   "dispatch_preflight": 22.365,
+   "native_action": 218.777,
+   "main_thread_total": 562.605,
+   "messages_after_and_diff": 0.106,
+   "lifecycle_finish_receipt": 1.508,
+   "lifecycle_finish": 320.794,
+   "lifecycle_finish_census_before_close": 6.089,
+   "messages_before": 0.094,
+   "action_total": 562.605
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

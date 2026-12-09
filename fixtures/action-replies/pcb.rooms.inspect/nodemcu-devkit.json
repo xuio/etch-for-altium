@@ -1,0 +1,53 @@
+{
+ "_recording": {
+  "action": "pcb.rooms.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "e5854e5e2d644dcd9ff902d69b6ea5ee",
+  "action": "pcb.rooms.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:39.3946537+00:00",
+  "completedUtc": "2026-12-09T17:58:50.6359088+00:00",
+  "result": {
+   "status": "inspected",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "native_sha256": "sha256:5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "room_count": 0,
+   "rooms": [],
+   "oddities": [],
+   "authority": "single serial typed IPCB_ConfinementConstraint/IPCB_ObjectClass/IPCB_Rule readback; no setters, save, focus, geometric inference or DRC interpretation",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 425,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 373.133,
+   "lifecycle_initial_census": 1.73,
+   "queue_wait": 7.501,
+   "dispatch_preflight": 22.604,
+   "native_action": 10834.886,
+   "main_thread_total": 11239.828,
+   "messages_after_and_diff": 0.436,
+   "lifecycle_finish_receipt": 1.9,
+   "lifecycle_finish": 381.249,
+   "lifecycle_finish_census_before_close": 6.14,
+   "messages_before": 0.225,
+   "action_total": 11239.828
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

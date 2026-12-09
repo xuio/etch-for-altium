@@ -1,0 +1,101 @@
+{
+ "action": "pcb.primitives.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "count": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "primitives": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "bbox_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "height_nm": {
+       "type": "integer"
+      },
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "region_kind": {
+       "type": "integer"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "layer"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "board_origin_nm",
+   "count",
+   "path",
+   "primitives",
+   "read_only_unchanged",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "fixtures:pcb.primitives.inspect/cm-rules.json",
+    "sha256": "486968597e2a1d8898edce9cebff818ea36b87ed3f21cfbbcb2123f90a95e3ae"
+   },
+   {
+    "path": "fixtures:pcb.primitives.inspect/nodemcu-devkit.json",
+    "sha256": "176c81791d9818409a2dd6ec7fe4e3608fdeee2a3987c6dc1233be5c48c22cb9"
+   }
+  ],
+  "replies": 2,
+  "sha256": "d16b6f53eb3ad09341c7c88bf2f23be19c76972cd3293fe4e29c2d80a2b64ec3"
+ },
+ "version": "1.0.0"
+}

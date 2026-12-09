@@ -62,6 +62,13 @@ internal static class DocumentCompareActions
         var projectB = string.Equals(firstProjectPath, secondProjectPath, StringComparison.OrdinalIgnoreCase)
             ? projectA
             : WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = secondProjectPath }, JsonOptions.Default));
+        // Live (Altium 26, par5): with both documents in ONE project, DoCompare raises a modal "Error"
+        // message box on Altium's main thread and never returns (identical copies and two different
+        // PcbDocs alike, size irrelevant); the job cannot be cancelled. Refuse before anything native.
+        if (ReferenceEquals(projectA, projectB))
+            throw new ApiException(409, "COMPARE_SAME_PROJECT_UNSUPPORTED",
+                "Altium's document comparator raises a modal error when both documents belong to one project. Put the second document in another project (copy the project folder) and pass that project as second_project_path.",
+                new { first_project_path = firstProjectPath, second_project_path = secondProjectPath, first_path = firstPath, second_path = secondPath });
         object result;
         using (var loadedA = new PcbEcoActions.SchematicSourcesLoaded(client, projectA))
         using (var loadedB = ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB))
@@ -147,7 +154,7 @@ internal static class DocumentCompareActions
     private static void Compile(IProject project, string field)
     {
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", $"The {field} project did not compile before the comparison.", new { field, project_path = project.DM_ProjectFullPath(), violation_count = project.DM_ViolationCount() });
     }
 

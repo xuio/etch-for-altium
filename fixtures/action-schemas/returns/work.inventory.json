@@ -1,0 +1,92 @@
+{
+ "action": "work.inventory",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "root": {
+    "type": "string"
+   },
+   "slot_count": {
+    "type": "integer"
+   },
+   "slots": {
+    "items": {
+     "properties": {
+      "design_documents": {
+       "items": {
+        "properties": {
+         "name": {
+          "type": "string"
+         },
+         "sha256": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "sha256"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "file_count": {
+       "type": "integer"
+      },
+      "kind": {
+       "enum": [
+        "local"
+       ],
+       "type": "string"
+      },
+      "newest_utc": {
+       "type": "string"
+      },
+      "open_documents": {
+       "type": "array"
+      },
+      "path": {
+       "type": "string"
+      },
+      "size_bytes": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "design_documents",
+      "file_count",
+      "kind",
+      "newest_utc",
+      "open_documents",
+      "path",
+      "size_bytes"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "root",
+   "slot_count",
+   "slots"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:work.inventory/nodemcu-devkit.json",
+    "sha256": "329da8ab78755ddeb19361cdc1820f0aaf63f7b08ee73ed61129001fb4c926d9"
+   }
+  ],
+  "replies": 1,
+  "sha256": "e547af870d4e1949016ec7c16c155770d1adbc0c6cdcf24328c2a10adad4ba0b"
+ },
+ "version": "1.0.0"
+}

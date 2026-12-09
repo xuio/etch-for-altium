@@ -1,0 +1,1373 @@
+{
+ "action": "design.state.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "content_sha256": {
+    "type": "string"
+   },
+   "failed_scopes": {
+    "type": "array"
+   },
+   "partial": {
+    "type": "boolean"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "state": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "generated_utc": {
+      "type": "string"
+     },
+     "loss_report": {
+      "items": {
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "message": {
+         "type": "string"
+        },
+        "scope": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "message",
+        "scope"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "observation_hashes": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "ownership": {
+      "properties": {
+       "adoption": {
+        "type": "string"
+       },
+       "native_source_hashes": {
+        "items": {
+         "properties": {
+          "path": {
+           "type": "string"
+          },
+          "sha256": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "path",
+          "sha256"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "owned_marker_prefix": {
+        "type": "string"
+       },
+       "policy": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "adoption",
+       "native_source_hashes",
+       "owned_marker_prefix",
+       "policy"
+      ],
+      "type": "object"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "scope_hashes": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object"
+     },
+     "scope_values": {
+      "additionalProperties": {
+       "properties": {
+        "advanced": {
+         "properties": {
+          "bending_line_count": {
+           "type": "integer"
+          },
+          "board_origin_nm": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "component_bodies": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "components": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "differential_pairs": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "drill_layer_pair_count": {
+           "type": "integer"
+          },
+          "from_tos": {
+           "type": "array"
+          },
+          "nets": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "object_counts": {
+           "properties": {
+            "eArcObject": {
+             "type": "integer"
+            },
+            "eClassObject": {
+             "type": "integer"
+            },
+            "eComponentBodyObject": {
+             "type": "integer"
+            },
+            "eComponentObject": {
+             "type": "integer"
+            },
+            "eDifferentialPairObject": {
+             "type": "integer"
+            },
+            "eFillObject": {
+             "type": "integer"
+            },
+            "eNetObject": {
+             "type": "integer"
+            },
+            "ePadObject": {
+             "type": "integer"
+            },
+            "ePolyObject": {
+             "type": "integer"
+            },
+            "eRegionObject": {
+             "type": "integer"
+            },
+            "eRuleObject": {
+             "type": "integer"
+            },
+            "eTextObject": {
+             "type": "integer"
+            },
+            "eTrackObject": {
+             "type": "integer"
+            },
+            "eViaObject": {
+             "type": "integer"
+            },
+            "eViolationObject": {
+             "type": "integer"
+            }
+           },
+           "required": [
+            "eArcObject",
+            "eClassObject",
+            "eComponentBodyObject",
+            "eComponentObject",
+            "eDifferentialPairObject",
+            "eFillObject",
+            "eNetObject",
+            "ePadObject",
+            "ePolyObject",
+            "eRegionObject",
+            "eRuleObject",
+            "eTextObject",
+            "eTrackObject",
+            "eViaObject",
+            "eViolationObject"
+           ],
+           "type": "object"
+          },
+          "pads": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          },
+          "polygon_repour_mode": {
+           "type": "string"
+          },
+          "polygons": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "rigid_flex_advanced": {
+           "type": "boolean"
+          },
+          "routing_findings": {
+           "type": "array"
+          },
+          "routing_passed": {
+           "type": "boolean"
+          },
+          "schema": {
+           "enum": [
+            "org.etch.pcb-native-advanced"
+           ],
+           "type": "string"
+          },
+          "truncated": {
+           "properties": {
+            "bodies": {
+             "type": "boolean"
+            },
+            "components": {
+             "type": "boolean"
+            },
+            "differential_pairs": {
+             "type": "boolean"
+            },
+            "from_tos": {
+             "type": "boolean"
+            },
+            "nets": {
+             "type": "boolean"
+            },
+            "pads": {
+             "type": "boolean"
+            },
+            "polygons": {
+             "type": "boolean"
+            },
+            "vias": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "bodies",
+            "components",
+            "differential_pairs",
+            "from_tos",
+            "nets",
+            "pads",
+            "polygons",
+            "vias"
+           ],
+           "type": "object"
+          },
+          "version": {
+           "type": "string"
+          },
+          "vias": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "xsignal_classes": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "bending_line_count",
+          "board_origin_nm",
+          "component_bodies",
+          "components",
+          "differential_pairs",
+          "drill_layer_pair_count",
+          "from_tos",
+          "nets",
+          "object_counts",
+          "pads",
+          "path",
+          "polygon_repour_mode",
+          "polygons",
+          "rigid_flex_advanced",
+          "routing_findings",
+          "routing_passed",
+          "schema",
+          "truncated",
+          "version",
+          "vias",
+          "xsignal_classes"
+         ],
+         "type": "object"
+        },
+        "board": {
+         "properties": {
+          "board_content_bounds": {
+           "properties": {
+            "height_internal": {
+             "type": "integer"
+            },
+            "height_mm": {
+             "type": "number"
+            },
+            "object_count": {
+             "type": "integer"
+            },
+            "object_samples": {
+             "type": "array"
+            },
+            "object_type_counts": {
+             "type": "object"
+            },
+            "width_internal": {
+             "type": "integer"
+            },
+            "width_mm": {
+             "type": "number"
+            },
+            "x1_internal": {
+             "type": "integer"
+            },
+            "x1_mm": {
+             "type": "number"
+            },
+            "x2_internal": {
+             "type": "integer"
+            },
+            "x2_mm": {
+             "type": "number"
+            },
+            "y1_internal": {
+             "type": "integer"
+            },
+            "y1_mm": {
+             "type": "number"
+            },
+            "y2_internal": {
+             "type": "integer"
+            },
+            "y2_mm": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "height_internal",
+            "height_mm",
+            "object_count",
+            "object_samples",
+            "object_type_counts",
+            "width_internal",
+            "width_mm",
+            "x1_internal",
+            "x1_mm",
+            "x2_internal",
+            "x2_mm",
+            "y1_internal",
+            "y1_mm",
+            "y2_internal",
+            "y2_mm"
+           ],
+           "type": "object"
+          },
+          "board_dimensions": {
+           "properties": {
+            "height_internal": {
+             "type": "integer"
+            },
+            "height_mm": {
+             "type": "number"
+            },
+            "width_internal": {
+             "type": "integer"
+            },
+            "width_mm": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "height_internal",
+            "height_mm",
+            "width_internal",
+            "width_mm"
+           ],
+           "type": "object"
+          },
+          "board_file_name": {
+           "type": "string"
+          },
+          "board_outline": {
+           "properties": {
+            "arc_count": {
+             "type": "integer"
+            },
+            "arcs": {
+             "type": "array"
+            },
+            "outline_hash": {
+             "type": "string"
+            },
+            "track_count": {
+             "type": "integer"
+            },
+            "tracks": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "arc_count",
+            "arcs",
+            "outline_hash",
+            "track_count",
+            "tracks"
+           ],
+           "type": "object"
+          },
+          "impedance_profiles": {
+           "type": "array"
+          },
+          "impedance_rule_constraints": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "layers": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          },
+          "physical_plausibility": {
+           "properties": {
+            "plausible": {
+             "type": "boolean"
+            },
+            "warnings": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "plausible",
+            "warnings"
+           ],
+           "type": "object"
+          },
+          "rule_system": {
+           "enum": [
+            "classic"
+           ],
+           "type": "string"
+          },
+          "rules": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "board_content_bounds",
+          "board_dimensions",
+          "board_file_name",
+          "board_outline",
+          "impedance_profiles",
+          "impedance_rule_constraints",
+          "layers",
+          "path",
+          "physical_plausibility",
+          "rule_system",
+          "rules"
+         ],
+         "type": "object"
+        },
+        "component_count": {
+         "type": "integer"
+        },
+        "component_parameters": {
+         "properties": {
+          "component_count": {
+           "type": "integer"
+          },
+          "components": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "parameter_count": {
+           "type": "integer"
+          },
+          "path": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "component_count",
+          "components",
+          "parameter_count",
+          "path"
+         ],
+         "type": "object"
+        },
+        "connectivity": {
+         "properties": {
+          "board_origin_nm": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "class_count": {
+           "type": "integer"
+          },
+          "classes": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "component_classes": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "component_count": {
+           "type": "integer"
+          },
+          "components": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "connectivity_state": {
+           "properties": {
+            "invalid_after_refresh": {
+             "type": "integer"
+            },
+            "meaning": {
+             "type": "string"
+            },
+            "refresh": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "invalid_after_refresh",
+            "meaning",
+            "refresh"
+           ],
+           "type": "object"
+          },
+          "differential_pairs": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "flattened_document": {
+           "type": "string"
+          },
+          "net_assignment_count": {
+           "type": "integer"
+          },
+          "net_assignments": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "net_classes": {
+           "type": "array"
+          },
+          "net_count": {
+           "type": "integer"
+          },
+          "nets": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "part_count": {
+           "type": "integer"
+          },
+          "parts": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          },
+          "project_path": {
+           "type": "string"
+          },
+          "schema": {
+           "type": "string"
+          },
+          "sheet_hierarchy": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "version": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "net_count",
+          "nets"
+         ],
+         "type": "object"
+        },
+        "documents": {
+         "type": "array"
+        },
+        "drill_pairs": {
+         "properties": {
+          "count": {
+           "type": "integer"
+          },
+          "pairs": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "count",
+          "pairs",
+          "path"
+         ],
+         "type": "object"
+        },
+        "fitted_count": {
+         "type": "integer"
+        },
+        "generators": {
+         "items": {
+          "properties": {
+           "available": {
+            "type": "boolean"
+           },
+           "document_path": {
+            "type": [
+             "null",
+             "string"
+            ]
+           },
+           "generator_name": {
+            "type": [
+             "null",
+             "string"
+            ]
+           },
+           "requested_name": {
+            "type": "string"
+           },
+           "variant": {
+            "type": [
+             "null",
+             "string"
+            ]
+           },
+           "view_name": {
+            "type": [
+             "null",
+             "string"
+            ]
+           }
+          },
+          "required": [
+           "available",
+           "document_path",
+           "generator_name",
+           "requested_name",
+           "variant",
+           "view_name"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "grids": {
+         "properties": {
+          "component_grid_nm": {
+           "type": "integer"
+          },
+          "custom_grid_count": {
+           "type": "integer"
+          },
+          "custom_grids": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          },
+          "snap_grid_nm": {
+           "type": "integer"
+          },
+          "status": {
+           "type": "string"
+          },
+          "track_grid_nm": {
+           "type": "integer"
+          },
+          "units": {
+           "type": "string"
+          },
+          "via_grid_nm": {
+           "type": "integer"
+          },
+          "visible_grid_nm": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "component_grid_nm",
+          "custom_grid_count",
+          "custom_grids",
+          "path",
+          "snap_grid_nm",
+          "status",
+          "track_grid_nm",
+          "units",
+          "via_grid_nm",
+          "visible_grid_nm"
+         ],
+         "type": "object"
+        },
+        "groups": {
+         "items": {
+          "properties": {
+           "designators": {
+            "type": "array"
+           },
+           "fitted_quantity": {
+            "type": "integer"
+           },
+           "group_id": {
+            "type": "string"
+           },
+           "item": {
+            "type": "object"
+           },
+           "quantity": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "designators",
+           "fitted_quantity",
+           "group_id",
+           "item",
+           "quantity"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "harnesses": {
+         "properties": {
+          "definition_count": {
+           "type": "integer"
+          },
+          "definition_error": {
+           "type": "null"
+          },
+          "definitions": {
+           "type": "array"
+          },
+          "definitions_available": {
+           "type": "boolean"
+          },
+          "document_count": {
+           "type": "integer"
+          },
+          "documents": {
+           "type": "array"
+          },
+          "harness_document_count": {
+           "type": "integer"
+          },
+          "harness_documents": {
+           "type": "array"
+          },
+          "project": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "definition_count",
+          "definition_error",
+          "definitions",
+          "definitions_available",
+          "document_count",
+          "documents",
+          "harness_document_count",
+          "harness_documents",
+          "project"
+         ],
+         "type": "object"
+        },
+        "output_folder_selectors": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "parameter_aliases": {
+         "properties": {
+          "manufacturer": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "manufacturer_part_number": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "supplier": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "supplier_part_number": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "manufacturer",
+          "manufacturer_part_number",
+          "supplier",
+          "supplier_part_number"
+         ],
+         "type": "object"
+        },
+        "parts": {
+         "items": {
+          "properties": {
+           "alternate": {
+            "type": "string"
+           },
+           "description": {
+            "type": "string"
+           },
+           "designator": {
+            "type": "string"
+           },
+           "fitted": {
+            "type": "boolean"
+           },
+           "footprint": {
+            "type": "string"
+           },
+           "libraryReference": {
+            "type": "string"
+           },
+           "logicalDesignator": {
+            "type": "string"
+           },
+           "parameters": {
+            "type": "object"
+           },
+           "sourceDesignator": {
+            "type": "string"
+           },
+           "sourceLibrary": {
+            "type": "string"
+           },
+           "sourcePath": {
+            "type": "string"
+           },
+           "sourceUniqueId": {
+            "type": "string"
+           },
+           "uniqueId": {
+            "type": "string"
+           },
+           "uniqueIdPath": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "alternate",
+           "description",
+           "designator",
+           "fitted",
+           "footprint",
+           "libraryReference",
+           "logicalDesignator",
+           "parameters",
+           "sourceDesignator",
+           "sourceLibrary",
+           "sourcePath",
+           "sourceUniqueId",
+           "uniqueId",
+           "uniqueIdPath"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "planes": {
+         "properties": {
+          "internal_planes": {
+           "type": "array"
+          },
+          "path": {
+           "type": "string"
+          },
+          "split_planes": {
+           "type": "array"
+          },
+          "teardrops": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "internal_planes",
+          "path",
+          "split_planes",
+          "teardrops"
+         ],
+         "type": "object"
+        },
+        "project": {
+         "type": "string"
+        },
+        "project_parameters": {
+         "properties": {
+          "count": {
+           "type": "integer"
+          },
+          "project": {
+           "type": "string"
+          },
+          "variables": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "count",
+          "project",
+          "variables"
+         ],
+         "type": "object"
+        },
+        "project_path": {
+         "type": "string"
+        },
+        "project_variants": {
+         "type": "array"
+        },
+        "rooms": {
+         "properties": {
+          "class_count": {
+           "type": "integer"
+          },
+          "classes": {
+           "type": "array"
+          },
+          "component_count": {
+           "type": "integer"
+          },
+          "components": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "geometry": {
+           "type": "array"
+          },
+          "managed_address_count": {
+           "type": "null"
+          },
+          "managed_geometry_count": {
+           "type": "integer"
+          },
+          "managed_prefix": {
+           "type": "string"
+          },
+          "path": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "class_count",
+          "classes",
+          "component_count",
+          "components",
+          "geometry",
+          "managed_address_count",
+          "managed_geometry_count",
+          "managed_prefix",
+          "path"
+         ],
+         "type": "object"
+        },
+        "routing": {
+         "properties": {
+          "board_origin_nm": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "copper_only": {
+           "type": "boolean"
+          },
+          "layer_kind_counts": {
+           "properties": {
+            "copper": {
+             "type": "integer"
+            },
+            "keepout": {
+             "type": "integer"
+            },
+            "mechanical": {
+             "type": "integer"
+            },
+            "overlay": {
+             "type": "integer"
+            }
+           },
+           "required": [
+            "copper",
+            "keepout",
+            "mechanical",
+            "overlay"
+           ],
+           "type": "object"
+          },
+          "managed_prefix": {
+           "type": "null"
+          },
+          "path": {
+           "type": "string"
+          },
+          "route_count": {
+           "type": "integer"
+          },
+          "routes": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "schema": {
+           "type": "string"
+          },
+          "version": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "board_origin_nm",
+          "copper_only",
+          "layer_kind_counts",
+          "managed_prefix",
+          "path",
+          "route_count",
+          "routes",
+          "schema",
+          "version"
+         ],
+         "type": "object"
+        },
+        "schema": {
+         "type": "string"
+        },
+        "teardrops": {
+         "properties": {
+          "managed_prefix": {
+           "type": "null"
+          },
+          "native_teardrop_count": {
+           "type": "integer"
+          },
+          "native_teardrops": {
+           "properties": {
+            "by_family": {
+             "type": "array"
+            },
+            "by_layer": {
+             "type": "array"
+            },
+            "net_count": {
+             "type": "integer"
+            },
+            "scope": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "by_family",
+            "by_layer",
+            "net_count",
+            "scope"
+           ],
+           "type": "object"
+          },
+          "path": {
+           "type": "string"
+          },
+          "teardrop_count": {
+           "type": "integer"
+          },
+          "teardrop_scope": {
+           "type": "string"
+          },
+          "teardrops": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "managed_prefix",
+          "native_teardrop_count",
+          "native_teardrops",
+          "path",
+          "teardrop_count",
+          "teardrop_scope",
+          "teardrops"
+         ],
+         "type": "object"
+        },
+        "testpoints": {
+         "properties": {
+          "has_assembly_style_rule": {
+           "type": "boolean"
+          },
+          "has_assembly_usage_rule": {
+           "type": "boolean"
+          },
+          "has_fabrication_style_rule": {
+           "type": "boolean"
+          },
+          "has_fabrication_usage_rule": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "testpoints": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "has_assembly_style_rule",
+          "has_assembly_usage_rule",
+          "has_fabrication_style_rule",
+          "has_fabrication_usage_rule",
+          "path",
+          "testpoints"
+         ],
+         "type": "object"
+        },
+        "topology": {
+         "properties": {
+          "compiled_harness_documents": {
+           "type": "array"
+          },
+          "compiled_harness_nets": {
+           "type": "array"
+          },
+          "documents": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "harness_definition_error": {
+           "type": "null"
+          },
+          "harness_definitions": {
+           "type": "array"
+          },
+          "harness_definitions_available": {
+           "type": "boolean"
+          },
+          "project_path": {
+           "type": "string"
+          },
+          "schema": {
+           "type": "string"
+          },
+          "topology_hash": {
+           "type": "string"
+          },
+          "version": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "compiled_harness_documents",
+          "compiled_harness_nets",
+          "documents",
+          "harness_definition_error",
+          "harness_definitions",
+          "harness_definitions_available",
+          "project_path",
+          "schema",
+          "topology_hash",
+          "version"
+         ],
+         "type": "object"
+        },
+        "variant_name": {
+         "type": "null"
+        },
+        "variants": {
+         "properties": {
+          "count": {
+           "type": "integer"
+          },
+          "project": {
+           "type": "string"
+          },
+          "variants": {
+           "type": "array"
+          }
+         },
+         "required": [
+          "count",
+          "project",
+          "variants"
+         ],
+         "type": "object"
+        },
+        "version": {
+         "type": "string"
+        }
+       },
+       "required": [],
+       "type": "object"
+      },
+      "type": "object"
+     },
+     "scopes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "generated_utc",
+     "loss_report",
+     "observation_hashes",
+     "ownership",
+     "project_path",
+     "schema",
+     "scope_hashes",
+     "scope_values",
+     "scopes",
+     "version"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "content_sha256",
+   "failed_scopes",
+   "partial",
+   "resource_actuals",
+   "state"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:design.state.inspect/nodemcu-devkit.json",
+    "sha256": "49f4b7dbb8621cf5da147f0466d1eaff9e0f3e0371e93d9ce811a1f168101f72"
+   }
+  ],
+  "replies": 1,
+  "sha256": "e24e4718b6c85bee2ab211220090c2d86d636fc035dda2d58d75dbe1151ebd2f"
+ },
+ "version": "1.0.0"
+}

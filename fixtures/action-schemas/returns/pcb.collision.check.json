@@ -1,0 +1,571 @@
+{
+ "action": "pcb.collision.check",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "aabb_pruned_count": {
+    "type": "integer"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "candidate_count": {
+    "type": "integer"
+   },
+   "check_ms": {
+    "type": "number"
+   },
+   "colliding_pair_count": {
+    "type": "integer"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "free_body_candidate_count": {
+    "type": "null"
+   },
+   "free_body_collisions": {
+    "type": "null"
+   },
+   "free_body_count": {
+    "type": "null"
+   },
+   "free_body_pairs": {
+    "type": "null"
+   },
+   "missing_rule_pair_count": {
+    "type": "integer"
+   },
+   "mode": {
+    "type": "string"
+   },
+   "not_applicable_pair_count": {
+    "type": "integer"
+   },
+   "pairs": {
+    "items": {
+     "properties": {
+      "aabb_gap_lower_bound_mm": {
+       "type": "number"
+      },
+      "applicable": {
+       "type": "boolean"
+      },
+      "binary_scope": {
+       "type": "boolean"
+      },
+      "enabled": {
+       "type": "boolean"
+      },
+      "first": {
+       "properties": {
+        "bounds_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "document": {
+         "enum": [
+          "pcb"
+         ],
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "component"
+         ],
+         "type": "string"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "locator": {
+         "properties": {
+          "dimension_guid": {
+           "type": "null"
+          },
+          "document_path": {
+           "type": "string"
+          },
+          "document_sha256": {
+           "type": "string"
+          },
+          "fingerprint_sha256": {
+           "type": "string"
+          },
+          "guid": {
+           "type": "string"
+          },
+          "identity": {
+           "enum": [
+            "unique_id"
+           ],
+           "type": "string"
+          },
+          "unique_id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "dimension_guid",
+          "document_path",
+          "document_sha256",
+          "fingerprint_sha256",
+          "guid",
+          "identity",
+          "unique_id"
+         ],
+         "type": "object"
+        },
+        "mapping": {
+         "type": "null"
+        },
+        "net": {
+         "type": "null"
+        },
+        "object_id": {
+         "type": "integer"
+        },
+        "owner": {
+         "type": "null"
+        },
+        "pad": {
+         "type": "null"
+        },
+        "physical_designator": {
+         "type": "string"
+        },
+        "unavailable_fields": {
+         "type": "array"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "bounds_mm",
+        "designator",
+        "document",
+        "kind",
+        "layer",
+        "locator",
+        "mapping",
+        "net",
+        "object_id",
+        "owner",
+        "pad",
+        "physical_designator",
+        "unavailable_fields",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "reason": {
+       "type": "null"
+      },
+      "rule": {
+       "properties": {
+        "check_component_boundary": {
+         "type": "boolean"
+        },
+        "collision_mode": {
+         "enum": [
+          "component-body"
+         ],
+         "type": "string"
+        },
+        "do_not_check_without_3d_body": {
+         "type": "boolean"
+        },
+        "enabled": {
+         "type": "boolean"
+        },
+        "gap_nm": {
+         "type": "integer"
+        },
+        "horizontal_gap_nm": {
+         "type": "integer"
+        },
+        "mode": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        },
+        "scope1": {
+         "type": "string"
+        },
+        "scope2": {
+         "type": "string"
+        },
+        "show_distances": {
+         "type": "boolean"
+        },
+        "unique_id": {
+         "type": "string"
+        },
+        "vertical_gap_nm": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "check_component_boundary",
+        "collision_mode",
+        "do_not_check_without_3d_body",
+        "enabled",
+        "gap_nm",
+        "horizontal_gap_nm",
+        "mode",
+        "name",
+        "scope1",
+        "scope2",
+        "show_distances",
+        "unique_id",
+        "vertical_gap_nm"
+       ],
+       "type": "object"
+      },
+      "second": {
+       "properties": {
+        "bounds_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "document": {
+         "enum": [
+          "pcb"
+         ],
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "component"
+         ],
+         "type": "string"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "locator": {
+         "properties": {
+          "dimension_guid": {
+           "type": "null"
+          },
+          "document_path": {
+           "type": "string"
+          },
+          "document_sha256": {
+           "type": "string"
+          },
+          "fingerprint_sha256": {
+           "type": "string"
+          },
+          "guid": {
+           "type": "string"
+          },
+          "identity": {
+           "enum": [
+            "unique_id"
+           ],
+           "type": "string"
+          },
+          "unique_id": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "dimension_guid",
+          "document_path",
+          "document_sha256",
+          "fingerprint_sha256",
+          "guid",
+          "identity",
+          "unique_id"
+         ],
+         "type": "object"
+        },
+        "mapping": {
+         "type": "null"
+        },
+        "net": {
+         "type": "null"
+        },
+        "object_id": {
+         "type": "integer"
+        },
+        "owner": {
+         "type": "null"
+        },
+        "pad": {
+         "type": "null"
+        },
+        "physical_designator": {
+         "type": "string"
+        },
+        "unavailable_fields": {
+         "type": "array"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "bounds_mm",
+        "designator",
+        "document",
+        "kind",
+        "layer",
+        "locator",
+        "mapping",
+        "net",
+        "object_id",
+        "owner",
+        "pad",
+        "physical_designator",
+        "unavailable_fields",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "verdict": {
+       "enum": [
+        "no_violation"
+       ],
+       "type": "string"
+      },
+      "violation": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "aabb_gap_lower_bound_mm",
+      "applicable",
+      "binary_scope",
+      "enabled",
+      "first",
+      "reason",
+      "rule",
+      "second",
+      "verdict",
+      "violation"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "planner": {
+    "properties": {
+     "aabb_source": {
+      "type": "string"
+     },
+     "expansion_nm": {
+      "type": "integer"
+     },
+     "role": {
+      "type": "string"
+     },
+     "slack_internal": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "aabb_source",
+     "expansion_nm",
+     "role",
+     "slack_internal"
+    ],
+    "type": "object"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "record_schema": {
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "rules": {
+    "items": {
+     "properties": {
+      "check_component_boundary": {
+       "type": "boolean"
+      },
+      "collision_mode": {
+       "type": "string"
+      },
+      "do_not_check_without_3d_body": {
+       "type": "boolean"
+      },
+      "enabled": {
+       "type": "boolean"
+      },
+      "gap_nm": {
+       "type": "integer"
+      },
+      "horizontal_gap_nm": {
+       "type": "integer"
+      },
+      "mode": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "scope1": {
+       "type": "string"
+      },
+      "scope2": {
+       "type": "string"
+      },
+      "show_distances": {
+       "type": "boolean"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "vertical_gap_nm": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "check_component_boundary",
+      "collision_mode",
+      "do_not_check_without_3d_body",
+      "enabled",
+      "gap_nm",
+      "horizontal_gap_nm",
+      "mode",
+      "name",
+      "scope1",
+      "scope2",
+      "show_distances",
+      "unique_id",
+      "vertical_gap_nm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "verdict": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   },
+   "warnings": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "aabb_pruned_count",
+   "authority",
+   "candidate_count",
+   "check_ms",
+   "colliding_pair_count",
+   "component_count",
+   "free_body_candidate_count",
+   "free_body_collisions",
+   "free_body_count",
+   "free_body_pairs",
+   "missing_rule_pair_count",
+   "mode",
+   "not_applicable_pair_count",
+   "pairs",
+   "path",
+   "planner",
+   "read_only",
+   "read_only_unchanged",
+   "record_schema",
+   "rules",
+   "schema",
+   "source_sha256",
+   "units",
+   "verdict",
+   "version",
+   "warnings"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.collision.check/nodemcu-devkit.json",
+    "sha256": "61ad616766dd8021bfd5e538f5c1c40fe93d1f2f074824806ff82cd73330ea5f"
+   }
+  ],
+  "replies": 1,
+  "sha256": "8617d73cd68cd333a011618e9a9f11a7d9d5ceaef3a84c45e7059b4d4e82459f"
+ },
+ "version": "1.0.0"
+}

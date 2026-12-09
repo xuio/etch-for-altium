@@ -21,6 +21,37 @@ public static class PostJobOutcomeCore
     /// <summary>A declared target file now.</summary>
     public sealed record FileNow(string Path, bool Exists, long Length, DateTime LastWriteUtc, string? Sha256);
 
+    /// <summary>A file the action's transaction journal backed up before it wrote: whether it existed and its SHA-256 then.</summary>
+    public sealed record JournalFile(string Path, bool Existed, string? Sha256);
+
+    /// <summary>The backed-up files of a transaction journal (<c>resources[]</c> with <c>path</c>, <c>existed</c>,
+    /// <c>sha256</c>). A journal without that list yields none. Never throws on shape.</summary>
+    public static JournalFile[] JournalFiles(JsonNode? journal)
+    {
+        if (journal is not JsonObject root || root["resources"] is not JsonArray resources)
+            return [];
+        return resources.OfType<JsonObject>().Select(item =>
+        {
+            var path = item["path"] is JsonValue p && p.TryGetValue<string>(out var text) ? text : null;
+            var existed = item["existed"] is JsonValue e && e.TryGetValue<bool>(out var flag) ? flag : true;
+            var sha = item["sha256"] is JsonValue h && h.TryGetValue<string>(out var hash) ? hash : null;
+            return string.IsNullOrWhiteSpace(path) ? null : new JournalFile(path, existed, sha);
+        }).OfType<JournalFile>().ToArray();
+    }
+
+    /// <summary>Change of a journal-backed file, by its SHA-256 at backup time against now ("unknown" without both hashes).</summary>
+    public static string Change(JournalFile start, FileNow now) => (start.Existed, now.Exists) switch
+    {
+        (false, true) => "created",
+        (true, false) => "deleted",
+        (false, false) => "absent",
+        _ => Bare(start.Sha256) is { } before && Bare(now.Sha256) is { } after
+            ? string.Equals(before, after, StringComparison.OrdinalIgnoreCase) ? "unchanged" : "changed"
+            : "unknown"
+    };
+
+    private static string? Bare(string? sha) => string.IsNullOrWhiteSpace(sha) ? null : sha.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? sha[7..] : sha;
+
     /// <summary>True when the post-job failure must carry the preserved action result: only a writing action
     /// (unknown capability = treated as writing, fail-closed) whose own call returned success.</summary>
     public static bool Applies(bool? actionMutating, bool actionReturned) => actionReturned && actionMutating != false;
@@ -60,7 +91,7 @@ public static class PostJobOutcomeCore
     /// <summary>Rollback decision. etch rolls back only inside an action (its own journal, before it returns); after the
     /// action returned there is no generic, journal-bound undo, and a post-job check failure (a dialog, a document left
     /// open, a Messages error) does not prove the write wrong. So: never automatic; name the journals the result
-    /// carries so the caller can roll back explicitly with the action's own route, or revert through version control.</summary>
+    /// carries so the caller can restore its backups explicitly, or revert through version control.</summary>
     public static JsonObject Rollback(JsonArray evidence)
     {
         var journals = new JsonArray(evidence.OfType<JsonObject>()
@@ -73,7 +104,7 @@ public static class PostJobOutcomeCore
             ["journal_available"] = journals.Count > 0,
             ["journals"] = journals,
             ["next_step"] = journals.Count > 0
-                ? "Check the changed files. To undo, use the action's own rollback with the named journal, or revert the files through version control."
+                ? "Check the changed files. To undo, close the documents in Altium and restore the named journal's backups: for each entry in its resources list, copy backup over path (check the copy's SHA-256 against the entry's sha256), or revert the files through version control."
                 : "Check the changed files. The action names no journal: revert the files through version control if the change is unwanted."
         };
     }
@@ -81,7 +112,7 @@ public static class PostJobOutcomeCore
     /// <summary>The error details of a post-job failure after a writing action: the check's own details (kept as they
     /// were), plus the preserved action outcome. <paramref name="actionResult"/> is the result itself, or the spilled
     /// result reference when it was over the in-memory job limit.</summary>
-    public static JsonObject Details(string action, JsonNode? checkDetails, JsonNode? actionResult, bool resultSpilled, JsonNode? evidenceSource, IReadOnlyList<FileAtStart> starts, IReadOnlyList<FileNow> nows)
+    public static JsonObject Details(string action, JsonNode? checkDetails, JsonNode? actionResult, bool resultSpilled, JsonNode? evidenceSource, IReadOnlyList<FileAtStart> starts, IReadOnlyList<FileNow> nows, IReadOnlyList<JournalFile>? journalFiles = null)
     {
         var details = checkDetails is JsonObject existing ? (JsonObject)existing.DeepClone() : new JsonObject();
         if (checkDetails is not null and not JsonObject)
@@ -93,6 +124,14 @@ public static class PostJobOutcomeCore
             var now = byPath.TryGetValue(start.Path, out var value) ? value : new FileNow(start.Path, false, 0, default, null);
             return (JsonNode?)new JsonObject { { "path", start.Path }, { "change", Change(start, now) }, { "sha256", now.Sha256 } };
         }).ToArray());
+        // Every file the journal backed up is a target too (PS-RECEIPT-UNDECLARED): add the ones the params did not declare.
+        var declared = new HashSet<string>(starts.Select(item => item.Path), StringComparer.OrdinalIgnoreCase);
+        foreach (var backed in (journalFiles ?? []).GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase).Select(group => group.First())
+                     .Where(item => !declared.Contains(item.Path)).OrderBy(item => item.Path, StringComparer.OrdinalIgnoreCase))
+        {
+            var now = byPath.TryGetValue(backed.Path, out var value) ? value : new FileNow(backed.Path, false, 0, default, null);
+            files.Add(new JsonObject { { "path", backed.Path }, { "change", Change(backed, now) }, { "sha256", now.Sha256 }, { "source", "journal" } });
+        }
         details["action"] = action;
         details["action_ran"] = true;
         details["action_outcome"] = CommittedUnverified;

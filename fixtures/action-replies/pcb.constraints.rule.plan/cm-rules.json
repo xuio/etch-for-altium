@@ -1,0 +1,102 @@
+{
+ "_recording": {
+  "action": "pcb.constraints.rule.plan",
+  "args": {
+   "path": "cm\\Board.PcbDoc",
+   "project_path": "cm\\RulesClassic.PrjPcb",
+   "kind": "width",
+   "rule_name": "Width",
+   "values": {
+    "min_mm": 0.2,
+    "preferred_mm": 0.3,
+    "max_mm": 0.5
+   }
+  },
+  "fixture": "etch/cm-rules (classic RulesClassic migrated to Constraint Manager, project + board)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "52234fc237484a8db2674e896afa73aa",
+  "action": "pcb.constraints.rule.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:35:51.7628488+00:00",
+  "completedUtc": "2026-12-09T17:35:56.4325667+00:00",
+  "result": {
+   "status": "planned",
+   "operation": "edit",
+   "rule_exists": true,
+   "path": "cm\\Board.PcbDoc",
+   "project_path": "cm\\RulesClassic.PrjPcb",
+   "rule_name": "Width",
+   "kind": "width",
+   "rule_system": "constraint_manager",
+   "current": {
+    "min_nm": 254000,
+    "preferred_nm": 254000,
+    "max_nm": 254000
+   },
+   "factory_defaults": null,
+   "planned": {
+    "min_nm": 200000,
+    "preferred_nm": 300000,
+    "max_nm": 500000
+   },
+   "fields": [
+    "min_mm",
+    "preferred_mm",
+    "max_mm"
+   ],
+   "layer_scope": "every signal layer",
+   "is_matrix": false,
+   "expected_sha256": "sha256:13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+   "board_was_open": false,
+   "unsaved_changes": false,
+   "apply": "pcb.constraints.rule.apply with the same params and expected_sha256",
+   "authority": "IPCB_BoardEx.GetState_UseConstraintManager, IPCB_RuleHelper.GetState_RuleKind, IPCB_MaxMinWidthConstraint.GetState_MinWidth/FavoredWidth/MaxWidth on every signal layer; read-only",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "cm\\RulesClassic.PrjPcb",
+      "sha256_before_open": "sha256:8c70c88e9fc95634ed9d7ccaece3d8fc46f9183ac829073b9d9beeda3e6a9bb9",
+      "fingerprint_at_open": "docn=2;doc=4f998c697f012ae5;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=ad0cfbef428abe5d",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 1304,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 837.1,
+   "lifecycle_initial_census": 1.879,
+   "queue_wait": 431.263,
+   "dispatch_preflight": 17.18,
+   "native_action": 3803.561,
+   "main_thread_total": 4667.895,
+   "messages_after_and_diff": 0.399,
+   "lifecycle_finish_receipt": 1.497,
+   "lifecycle_finish": 845.615,
+   "lifecycle_finish_census_before_close": 6.966,
+   "messages_before": 0.62,
+   "action_total": 4667.895
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

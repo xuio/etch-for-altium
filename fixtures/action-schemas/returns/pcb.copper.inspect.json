@@ -1,0 +1,531 @@
+{
+ "action": "pcb.copper.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "coordinate_frame": {
+    "type": "string"
+   },
+   "counts": {
+    "properties": {
+     "pads_matching": {
+      "type": "integer"
+     },
+     "pads_on_board": {
+      "type": "integer"
+     },
+     "pads_returned": {
+      "type": "integer"
+     },
+     "rows_with_unavailable": {
+      "type": "integer"
+     },
+     "vias_matching": {
+      "type": "integer"
+     },
+     "vias_on_board": {
+      "type": "integer"
+     },
+     "vias_returned": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pads_matching",
+     "pads_on_board",
+     "pads_returned",
+     "rows_with_unavailable",
+     "vias_matching",
+     "vias_on_board",
+     "vias_returned"
+    ],
+    "type": "object"
+   },
+   "filter": {
+    "properties": {
+     "designators": {
+      "type": "null"
+     },
+     "frame": {
+      "type": "string"
+     },
+     "include": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "layers": {
+      "type": "null"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "max_contour_points": {
+      "type": "null"
+     },
+     "nets": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "region_mm": {
+      "type": "null"
+     },
+     "simplify_mm": {
+      "type": "null"
+     }
+    },
+    "required": [
+     "designators",
+     "frame",
+     "include",
+     "layers",
+     "limit",
+     "max_contour_points",
+     "nets",
+     "region_mm",
+     "simplify_mm"
+    ],
+    "type": "object"
+   },
+   "frame": {
+    "type": "string"
+   },
+   "layer_stack": {
+    "items": {
+     "properties": {
+      "kind": {
+       "enum": [
+        "signal"
+       ],
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "new_kinds_note": {
+    "type": "string"
+   },
+   "outline": {
+    "properties": {
+     "bbox_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "bbox_source": {
+      "type": "string"
+     },
+     "closed": {
+      "type": "boolean"
+     },
+     "contours": {
+      "items": {
+       "properties": {
+        "hole": {
+         "type": "boolean"
+        },
+        "points_mm": {
+         "items": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "hole",
+        "points_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "cutouts": {
+      "type": "array"
+     },
+     "excluded_cutouts": {
+      "items": {
+       "properties": {
+        "contours": {
+         "items": {
+          "properties": {
+           "hole": {
+            "type": "boolean"
+           },
+           "points_mm": {
+            "type": "array"
+           }
+          },
+          "required": [
+           "hole",
+           "points_mm"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "object_id": {
+         "type": "integer"
+        },
+        "object_kind": {
+         "type": "string"
+        },
+        "owner": {
+         "type": "string"
+        },
+        "point_count": {
+         "type": "integer"
+        },
+        "reason": {
+         "type": "string"
+        },
+        "supports_board_region_interface": {
+         "type": "boolean"
+        },
+        "unavailable": {
+         "type": "array"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "contours",
+        "layer",
+        "object_id",
+        "object_kind",
+        "owner",
+        "point_count",
+        "reason",
+        "supports_board_region_interface",
+        "unavailable",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "segments": {
+      "items": {
+       "properties": {
+        "center_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "end_angle_deg": {
+         "type": "number"
+        },
+        "kind": {
+         "enum": [
+          "arc",
+          "line"
+         ],
+         "type": "string"
+        },
+        "radius_mm": {
+         "type": "number"
+        },
+        "start_angle_deg": {
+         "type": "number"
+        },
+        "vertex_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "kind",
+        "vertex_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "size_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "bbox_mm",
+     "bbox_source",
+     "closed",
+     "contours",
+     "cutouts",
+     "excluded_cutouts",
+     "segments",
+     "size_mm"
+    ],
+    "type": "object"
+   },
+   "pads": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "hole": {
+       "type": "null"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "mode": {
+       "type": "integer"
+      },
+      "mode_name": {
+       "enum": [
+        "simple"
+       ],
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      },
+      "pin": {
+       "type": "string"
+      },
+      "plane_layers": {
+       "type": "array"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "shape": {
+       "enum": [
+        "rectangular"
+       ],
+       "type": "string"
+      },
+      "side": {
+       "enum": [
+        "top"
+       ],
+       "type": "string"
+      },
+      "size_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "x_mm": {
+       "type": "number"
+      },
+      "y_mm": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "designator",
+      "hole",
+      "layer",
+      "layers",
+      "mode",
+      "mode_name",
+      "net",
+      "pin",
+      "plane_layers",
+      "rotation_deg",
+      "shape",
+      "side",
+      "size_mm",
+      "unique_id",
+      "x_mm",
+      "y_mm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "paging": {
+    "properties": {
+     "hint": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "hint",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "truncated": {
+    "type": "boolean"
+   },
+   "truncated_kinds": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "unavailable_fields": {
+    "type": "object"
+   },
+   "units": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   },
+   "vias": {
+    "items": {
+     "properties": {
+      "diameter_mm": {
+       "type": "number"
+      },
+      "high_layer": {
+       "type": "string"
+      },
+      "hole_mm": {
+       "type": "number"
+      },
+      "layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "low_layer": {
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      },
+      "plane_layers": {
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "x_mm": {
+       "type": "number"
+      },
+      "y_mm": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "diameter_mm",
+      "high_layer",
+      "hole_mm",
+      "layers",
+      "low_layer",
+      "net",
+      "plane_layers",
+      "unique_id",
+      "x_mm",
+      "y_mm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "board_origin_nm",
+   "coordinate_frame",
+   "counts",
+   "filter",
+   "frame",
+   "layer_stack",
+   "native_sha256",
+   "new_kinds_note",
+   "outline",
+   "pads",
+   "paging",
+   "path",
+   "read_only_unchanged",
+   "schema",
+   "truncated",
+   "truncated_kinds",
+   "unavailable_fields",
+   "units",
+   "version",
+   "vias"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.copper.inspect/nodemcu-devkit.json",
+    "sha256": "bc8d4deb77194063ea4e35be4561396ac6747404ec84141a4efdee85e7ec3220"
+   }
+  ],
+  "replies": 1,
+  "sha256": "7a5c1aa1ea33c5da8b4e0a75ee6a99ec0708f039711a16b01e18b5b2f13702cd"
+ },
+ "version": "1.0.0"
+}

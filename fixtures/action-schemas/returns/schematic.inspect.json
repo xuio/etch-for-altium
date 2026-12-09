@@ -1,0 +1,114 @@
+{
+ "action": "schematic.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "document_modified_before_inspection": {
+    "type": "boolean"
+   },
+   "paging": {
+    "properties": {
+     "aliases": {
+      "properties": {
+       "page_limit": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "page_limit"
+      ],
+      "type": "object"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "aliases",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "primitive_count": {
+    "type": "integer"
+   },
+   "primitive_counts": {
+    "items": {
+     "properties": {
+      "count": {
+       "type": "integer"
+      },
+      "object_id": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "count",
+      "object_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "primitive_details_included": {
+    "type": "boolean"
+   },
+   "primitive_page": {
+    "type": "null"
+   },
+   "primitives": {
+    "type": "array"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "document_modified_before_inspection",
+   "paging",
+   "path",
+   "primitive_count",
+   "primitive_counts",
+   "primitive_details_included",
+   "primitive_page",
+   "primitives",
+   "read_only_unchanged",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:schematic.inspect/nodemcu-devkit.json",
+    "sha256": "f851cb78407c2117365996774fec4ff195a4615bc0179cab6454d70fd904d920"
+   }
+  ],
+  "replies": 1,
+  "sha256": "85496997c7cee57d74547694021b013140409fe6cf3a2cfa90adf44e7f6f5f30"
+ },
+ "version": "1.0.0"
+}

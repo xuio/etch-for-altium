@@ -1,0 +1,86 @@
+{
+ "action": "bom.export",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "bytes": {
+    "type": "integer"
+   },
+   "format": {
+    "type": "string"
+   },
+   "output_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "variant_name": {
+    "type": "null"
+   }
+  },
+  "required": [
+   "authority",
+   "bytes",
+   "format",
+   "output_path",
+   "resource_actuals",
+   "sha256",
+   "status",
+   "variant_name"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:bom.export/nodemcu-devkit.json",
+    "sha256": "d24fed4cabaf480860f2b45ec26f4eeed9543d3db683bc083487c842e6c5d95b"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c7c88387ede8874600289b10182bc68c9fd36ee7857207084816d186fcf7fbe8"
+ },
+ "version": "1.0.0"
+}

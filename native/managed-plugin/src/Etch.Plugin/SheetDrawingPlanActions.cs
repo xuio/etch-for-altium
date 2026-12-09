@@ -183,7 +183,7 @@ internal static class SheetDrawingPlanActions
                     project_path = request.ProjectPath
                 }, JsonOptions.Default));
                 project.DM_ClearViolations();
-                if (!project.DM_Compile())
+                if (!WorkspaceActions.CompileLeased(project, client))
                     throw new ApiException(422, "VERIFY_UNAVAILABLE", "Native project compilation failed.", new
                     {
                         violation_count = project.DM_ViolationCount()
