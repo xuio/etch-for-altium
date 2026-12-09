@@ -86,11 +86,18 @@ internal static class PcbFanoutActions
             boxes[field] = item.ValueKind is JsonValueKind.True or JsonValueKind.False ? item.GetBoolean() : throw new ApiException(400, "FANOUT_OPTION_INVALID", field, new { expected = "boolean" });
     }
 
+    /// <summary>Off until a live apply creates copper: the full path (rule override, dialog, filter, readback, DRC delta) stays in
+    /// <see cref="PcbInteractiveRouteActions.Run"/>; the apply refuses up front with FANOUT_APPLY_NO_COPPER.</summary>
+    internal static readonly bool ApplyEnabled = false;
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.routing.fanout.apply params", "path", "expected_sha256", "managed_prefix", "id", "components", "nets",
             "allow_drc_delta", "allow_other_copper_changes", "style", "direction", "bga_direction", "via_placement", "pads_without_nets", "outer_two_rows", "escape_routes", "diff_pairs_first", "no_blind_vias");
         var spec = Parse(parameters);
+        if (!ApplyEnabled)
+            throw new ApiException(422, "FANOUT_APPLY_NO_COPPER", "Refused before any change: in live Altium 26.10 runs PCB:Fanout on a native selection, with the declared Fanout Options dialog matched and confirmed, created no copper (also for a pad without copper). Place fanout copper with pcb.routing.topology.apply.",
+                new { plan = "pcb.routing.fanout.plan", alternative = "pcb.routing.topology.apply" });
         return PcbInteractiveRouteActions.Run(client, parameters, spec, "pcb.routing.fanout.apply");
     }
 

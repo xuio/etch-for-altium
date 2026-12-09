@@ -84,3 +84,11 @@ def test_plan_counts_poured_pads_apart_from_pending():
     assert '"polygon" or "region" or "fill"' in plan and "eV6_MultiLayer" in plan
     assert "else if (inPour) { counts[2]++; poured++; } else pending++;" in plan
     assert "pads_poured = poured" in plan and "poured = p.Value[2]" in plan
+
+
+def test_apply_refuses_up_front_until_live_copper():
+    apply = _body(FANOUT, "internal static object Apply(", "internal static object Plan(")
+    refuse = apply.index('if (!ApplyEnabled)')
+    assert refuse < apply.index("PcbInteractiveRouteActions.Run(") and "FANOUT_APPLY_NO_COPPER" in apply[refuse:]
+    assert "internal static readonly bool ApplyEnabled = false;" in FANOUT
+    assert "PcbTopologyActions.Open" not in apply[:refuse]
