@@ -39,7 +39,7 @@ def pcb_counterholes_apply(*, expected_sha256: str, path: str = ..., targets: li
 
 
 # pcb.counterholes.plan  effect=read
-def pcb_counterholes_plan(*, path: str, targets: list[Any] = ...) -> dict[str, Any]:
+def pcb_counterholes_plan(*, path: str, targets: list[Any]) -> dict[str, Any]:
     """Plan pad counterholes: targets [{pad (designator-pad) or at_mm [x, y] (board mm from the board origin), counterholes..."""
 
 

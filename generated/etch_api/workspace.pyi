@@ -18,10 +18,10 @@ def altium_selection_validate(*, objects: str = ..., snapshot_id: str = ...) -> 
 # design.show  effect=write-host
 def design_show(
     *,
-    document_path: str = ...,
+    document_path: str,
+    target: dict[str, Any],
     retain_document_path: str = ...,
     selection: str = ...,
-    target: dict[str, Any] = ...,
 ) -> dict[str, Any]:
     """Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding..."""
 

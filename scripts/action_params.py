@@ -168,6 +168,11 @@ def _json_vars(signature: str) -> list[str]:
 Guard = tuple[str, str, str, tuple[str, ...]]  # (owner, condition, returned expression, json vars)
 
 
+def _self_absence(condition: str, field: str) -> bool:
+    """True when a guard condition returns early because ``field`` itself is absent or null."""
+    return re.search(r'!\s*\w+\.TryGetProperty\("%s"' % re.escape(field), condition) is not None
+
+
 def _guards(body: str, position: int) -> list[tuple[str, str]]:
     """Base-level ``if (...) return ...;`` statements before ``position``: code after them runs only
     when their condition is false."""
@@ -225,12 +230,24 @@ def _reads(body: str, variables: list[str]) -> list[dict[str, object]]:
                 continue
             no_fallback = re.match(r'\s*\)', rest) is not None
             throws = (fn.startswith("Require") or fn in {"Int", "Long"} and no_fallback
-                      or re.match(r'\s*\)\s*\?\?\s*throw', rest) is not None)
-            local = re.search(rf'var\s+(\w+)\s*=\s*(?:JsonFields\.)?{re.escape(fn)}\(\s*{var}\s*,\s*"{field}"[^;()]*\);', body)
-            if local and re.search(rf'\bif\s*\(\s*(?:string\.(?:IsNullOrWhiteSpace|IsNullOrEmpty)\(\s*{local.group(1)}\s*\)|{local.group(1)}\s+is\s+null)\s*\)\s*throw', body):
+                      or re.match(r'\s*\)(?:\?\.\w+\(\))*\s*\?\?\s*throw', rest) is not None      # x ?? throw, x?.M() ?? throw
+                      or re.match(r'\s*\)\s*is\s*\{[^{};]*\}\s*(\w+)\s*\?\s*\1\s*:\s*throw', rest) is not None)  # is {..} v ? v : throw
+            local = re.search(rf'var\s+(\w+)\s*=\s*(?:\w+\.)?{re.escape(fn)}\(\s*{var}\s*,\s*"{field}"[^;()]*\);', body)
+            if local and re.search(rf'\bif\s*\(\s*(?:string\.(?:IsNullOrWhiteSpace|IsNullOrEmpty)\(\s*{local.group(1)}\s*\)|{local.group(1)}\s+is\s+null'
+                                   rf'|{local.group(1)}\.(?:Length|Count)\s*==\s*0)\s*\)\s*throw', body):
                 throws = True
             reads.append({"field": field, "pos": getter.start(), "fn": fn, "rest": rest,
                           "local": local.group(1) if local else None, "throws": throws})
+        # Presence checks: ``if (!p.TryGetProperty("k", ...) ...) throw ..._REQUIRED`` and
+        # ``p.TryGetProperty("k", ...) ... ? ... : throw ..._REQUIRED`` (the field's own statement only).
+        for probe in re.finditer(rf'(?P<neg>if\s*\(\s*!\s*)?\b{var}\.TryGetProperty\(\s*"(?P<field>[a-z][a-z0-9_]*)"', body):
+            statement = body[probe.start():body.find(";", probe.end()) + 1]
+            required = (r'\)\s*throw\s+new\s+ApiException\(\s*\d{3}\s*,\s*"[A-Z_]*REQUIRED"' if probe.group("neg")
+                        else rf':\s*throw\s+new\s+ApiException\(\s*\d{{3}}\s*,\s*"[A-Z_]*REQUIRED"\s*,\s*"{probe.group("field")}"')
+            hit = re.search(required, statement)
+            if hit and not (probe.group("neg") and "&&" in statement[:hit.start()]):   # !a && !b: either one is enough
+                reads.append({"field": probe.group("field"), "pos": probe.start(), "fn": "TryGetProperty", "rest": "",
+                              "local": None, "throws": True})
     return reads
 
 
@@ -480,7 +497,11 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
             if strict and read["throws"] and _unconditional(body, position):
                 guards = inherited + [(owner, cond, ret, tuple(variables)) for cond, ret in _guards(body, position)]
                 open_guards = [guard[1] for guard in guards if field not in _branch_required(source, guard)]
-                if open_guards:
+                if any(_self_absence(guard, field) for guard in open_guards):
+                    # An early return on the field's own absence (`if (!p.TryGetProperty("k", ...)) return`)
+                    # makes the field optional, not conditionally required (design.pcb.pull select).
+                    pass
+                elif open_guards:
                     row.setdefault("required_unless", " || ".join(dict.fromkeys(open_guards)))
                 else:
                     row["required"] = True

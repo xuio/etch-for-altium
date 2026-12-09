@@ -43,13 +43,13 @@ def design_draftsman_capture(
 # design.draftsman.drawing.apply  effect=write-design
 def design_draftsman_drawing_apply(
     *,
+    desired: dict[str, Any],
     expected_plan_hash: str,
     journal_path: str,
     path: str,
     receipt_path: str,
     approval_path: str = ...,
     attribution_ledger_path: str = ...,
-    desired: dict[str, Any] = ...,
     pcb_path: str = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
@@ -64,8 +64,8 @@ def design_draftsman_drawing_export(*, path: str, pdf_path: str) -> dict[str, An
 # design.draftsman.drawing.plan  effect=read
 def design_draftsman_drawing_plan(
     *,
+    desired: dict[str, Any],
     path: str,
-    desired: dict[str, Any] = ...,
     pcb_path: str = ...,
     plan_path: str = ...,
     project_path: str = ...,

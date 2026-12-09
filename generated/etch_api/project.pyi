@@ -38,23 +38,17 @@ def design_snippet_inspect(*, snippet_dir: str) -> dict[str, Any]:
 # design.snippet.place.apply  effect=write-design
 def design_snippet_place_apply(
     *,
+    at_mm: list[Any],
     expected_sha256: str,
     path: str,
     snippet: str,
-    at_mm: list[Any] = ...,
     designators: str = ...,
 ) -> dict[str, Any]:
     """Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback..."""
 
 
 # design.snippet.place.plan  effect=read
-def design_snippet_place_plan(
-    *,
-    path: str,
-    snippet: str,
-    at_mm: list[Any] = ...,
-    designators: str = ...,
-) -> dict[str, Any]:
+def design_snippet_place_plan(*, at_mm: list[Any], path: str, snippet: str, designators: str = ...) -> dict[str, Any]:
     """Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net..."""
 
 
@@ -117,9 +111,9 @@ def project_compile_incremental(
 # project.constraint_manager.migrate  effect=write-design
 def project_constraint_manager_migrate(
     *,
+    confirm_migration: Any,
     expected_sha256: str,
     project_path: str,
-    confirm_migration: Any = ...,
     path: str = ...,
     scope: str = ...,
 ) -> dict[str, Any]:
@@ -153,12 +147,7 @@ def project_convergence_plan(
 
 
 # project.documents.add  effect=write-design
-def project_documents_add(
-    *,
-    expected_project_sha256: str,
-    paths: list[Any] = ...,
-    project_path: str = ...,
-) -> dict[str, Any]:
+def project_documents_add(*, expected_project_sha256: str, paths: list[Any], project_path: str = ...) -> dict[str, Any]:
     """Add existing PcbDoc/OutJob/SchDoc/Harness/PcbDwf/WirDoc/LdrDoc documents and SchLib/PcbLib/IntLib/DbLib/SvnDbLib..."""
 
 
@@ -196,9 +185,9 @@ def project_inspect() -> dict[str, Any]:
 def project_parameters_apply(
     *,
     expected_sha256: str,
+    variables: dict[str, Any],
     project_path: str = ...,
     remove: list[str] = ...,
-    variables: dict[str, Any] = ...,
 ) -> dict[str, Any]:
     """Hash-bound create, update, and remove native project variables with save and typed readback."""
 
