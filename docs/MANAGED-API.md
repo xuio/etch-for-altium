@@ -4377,8 +4377,14 @@ Nothing here writes Altium yet; apply comes later.
   `select`, `only`) lists just the selected dimensions (C03), keepouts, text,
   fills and regions (C04), board-setup layers (B09) and rules, classes and
   xsignals (B14), matched by resource address or `spec.name` (globs allowed).
-  `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`, checked before
-  the host pull). `--only` writes an `org.etch.design-patch` file bound to that
+  In local mode `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`,
+  checked before the host pull). In remote mode the client mirrors the host
+  root over the artifact route into `<patch stem>.base/` beside the patch
+  (without `--only`: `<state dir>/pcb-roots/`); the manifest is fetched under
+  its host hash, objects under the hash their reference carries and only when
+  missing locally, unreachable objects are removed. Reply key `mirror:
+  {objects, downloaded}`: the first pull of a big board downloads every object,
+  later pulls only the changed ones. `--only` writes an `org.etch.design-patch` file bound to that
   root (relative base path, manifest `content_hash`, native sha256). Set
   `ownership: managed` on the rows you edit; `etch release plan Board.PcbDoc
   FILE` / `etch_plan desired_bundle_path=FILE` (and apply) merge the patch onto
@@ -4387,6 +4393,12 @@ Nothing here writes Altium yet; apply comes later.
   never as delete. A changed base is `PATCH_BASE_STALE`, a missing one
   `PATCH_BASE_NOT_FOUND`, a plan touching an unnamed address
   `PATCH_SCOPE_VIOLATION`, other resource types `SELECT_FAMILY_UNSUPPORTED`.
+  A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
+  then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
+  when it changed) and upload the merged root (objects first, manifest last,
+  files the host already has skipped) to `DIR.<patch stem>.<12 hex of the root
+  hash>.desired` on the host, which is what the host plans and applies; each
+  merge result gets its own folder, plan and apply reuse the same one.
   `--select` on other pulls (local SchDoc, host MbaDoc/OutJob/...) is
   `SELECT_UNSUPPORTED`.
 - Plan: `etch plan-copper --desired D.json --actual A.json

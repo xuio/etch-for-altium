@@ -7,10 +7,16 @@ does not name equals its observed row there, so it plans as no-op; a plan that s
 
 Selectable families (resource addresses, ``spec.name`` or globs): dimensions (C03), free primitives (C04),
 board-setup layers (B09) and rules / classes / xsignals (B14). Copper nets keep the scoped copper pull.
+
+Remote mode (the host folder is not visible here): the pull mirrors the host root into a client folder over the
+artifact route (manifest hash-checked, content-addressed objects fetched only when missing), the patch records the
+host root as ``host_base``, and plan/apply upload the merged desired root to a host folder named by its content hash.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import ntpath
 import os
 from copy import deepcopy
 from fnmatch import fnmatchcase
@@ -29,8 +35,8 @@ FAMILIES = {
 SPARSE_TYPES = frozenset(kind for kinds in FAMILIES.values() for kind in kinds)
 COPPER_PREFIX = "pcb.copper"
 
-__all__ = ["FAMILIES", "PATCH_SCHEMA", "SPARSE_TYPES", "is_copper_select", "merge", "pull_extras",
-           "refuse_violations", "require_readable", "resolve", "select", "selected_rows"]
+__all__ = ["FAMILIES", "PATCH_SCHEMA", "SPARSE_TYPES", "is_copper_select", "merge", "mirror", "pull", "pull_extras",
+           "refuse_violations", "require_readable", "resolve", "select", "selected_rows", "upload_root"]
 
 
 def is_copper_select(scope: str | None, selectors: Iterable[str] | None) -> bool:
@@ -100,7 +106,104 @@ def _relative(path: Path, start: Path) -> str:
         return str(Path(path).resolve())
 
 
-def pull_extras(root: Path, selectors: Iterable[str] | None, only: Path | None) -> dict:
+def _object_relative(digest: str) -> tuple[str, str, str, str]:
+    hex_digest = digest.removeprefix("sha256:")
+    if len(hex_digest) != 64 or any(char not in "0123456789abcdef" for char in hex_digest):
+        raise SparseError("PATCH_BASE_INVALID", f"bad content reference {digest!r} in the PcbDoc bundle")
+    return "objects", "sha256", hex_digest[:2], hex_digest[2:]
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def mirror(stager: Any, native_root: str, local_root: Path) -> dict:
+    """Make ``local_root`` an exact copy of the host PcbDoc root ``native_root`` (remote mode).
+
+    The manifest is fetched under its host hash; objects are content-addressed, so each is fetched under the hash its
+    reference carries and only when the local copy is missing or different. Objects the new manifest no longer
+    reaches are removed, so the mirror always equals the host root."""
+    from .design_merkle import _references
+    from .etch_daily import download_all
+    local_root = Path(local_root)
+    manifest_native = ntpath.join(native_root, "manifest.json")
+    digest = stager.remote_sha256(manifest_native)
+    if digest is None:
+        raise SparseError("PATCH_BASE_UNREADABLE", f"the host has no PcbDoc bundle at {native_root} after the pull")
+    local_root.mkdir(parents=True, exist_ok=True)
+    stager.bridge.download_artifact(manifest_native, digest, local_root / "manifest.json")
+    seen: set[str] = set()
+    level, downloaded = _references(_manifest(local_root)), 0
+    while level:
+        fresh = [ref for ref in {ref["hash"]: ref for ref in level}.values() if ref["hash"] not in seen]
+        seen.update(ref["hash"] for ref in fresh)
+        fetch = []
+        for ref in fresh:
+            parts = _object_relative(ref["hash"])
+            target = local_root.joinpath(*parts)
+            if not (target.is_file() and _sha256(target) == parts[2] + parts[3]):
+                target.parent.mkdir(parents=True, exist_ok=True)
+                fetch.append((ntpath.join(native_root, *parts), parts[2] + parts[3], target))
+        download_all(stager.bridge, fetch)
+        downloaded += len(fetch)
+        level = [child for ref in fresh
+                 for child in _references(json.loads(local_root.joinpath(*_object_relative(ref["hash"])).read_bytes()))]
+    for path in (local_root / "objects" / "sha256").glob("*/*"):
+        if "sha256:" + path.parent.name + path.name not in seen:
+            path.unlink()
+    return {"objects": len(seen), "downloaded": downloaded}
+
+
+def upload_root(stager: Any, local_root: Path, native_root: str) -> dict:
+    """Upload a local PcbDoc root to ``native_root`` on the host: objects first, manifest last, unchanged files skipped."""
+    from concurrent.futures import ThreadPoolExecutor
+    from .etch_daily import DOWNLOAD_WORKERS
+    local_root = Path(local_root)
+    items = [(path, ntpath.join(native_root, "objects", "sha256", path.parent.name, path.name), _sha256(path))
+             for path in sorted((local_root / "objects" / "sha256").glob("*/*"))]
+    manifest = local_root / "manifest.json"
+
+    def send(item: tuple[Path, str, str]) -> tuple[Path, str, str, bool]:
+        local, native, digest = item
+        if not stager.slot_reset and stager.manifest.get(native) == digest:
+            return local, native, digest, False
+        remote = stager.remote_sha256(native)
+        if remote != digest:
+            stager.bridge.upload_artifact(local, native, overwrite=remote is not None, expected_current_sha256=remote)
+        return local, native, digest, remote != digest
+
+    if len(items) > 1:
+        with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
+            results = list(pool.map(send, items))
+    else:
+        results = [send(item) for item in items]
+    results.append(send((manifest, ntpath.join(native_root, "manifest.json"), _sha256(manifest))))
+    stager.manifest.set_many([(native, digest, local) for local, native, digest, _ in results])
+    return {"objects": len(items), "uploaded": sum(1 for *_, sent in results if sent)}
+
+
+def pull(bridge: Any, path: str, bundle: str, selectors: Iterable[str], only: str | os.PathLike | None,
+         options: dict) -> dict:
+    """CLI ``pull <PcbDoc> --select`` / MCP ``etch_pull`` select: host pull of the whole root, reply + patch from it.
+
+    Local mode reads the root the host wrote; remote mode mirrors it into a client folder first (``mirror`` key)."""
+    from . import etch_daily
+    settings = etch_daily.load_settings()
+    remote = not etch_daily._is_local(settings)
+    if not remote:
+        require_readable(bundle)
+    value = bridge.call("design.pcb.pull", {"path": path, "output_directory": bundle, **options})
+    root, host_base, extra = Path(bundle).expanduser(), None, {}
+    if remote and not (root / "manifest.json").is_file():
+        only_path = Path(only).expanduser() if only else None
+        root = (only_path.with_name(only_path.stem + ".base") if only_path is not None else
+                Path(settings.state_dir) / "pcb-roots" / hashlib.sha1(str(bundle).encode("utf-8")).hexdigest()[:16])
+        extra = {"mirror": mirror(etch_daily.Stager(bridge, settings), str(bundle), root)}
+        host_base = str(bundle)
+    return {**value, **extra, **pull_extras(root, selectors, only, host_base=host_base)}
+
+
+def pull_extras(root: Path, selectors: Iterable[str] | None, only: Path | None, *, host_base: str | None = None) -> dict:
     """``pull <PcbDoc> --select`` / ``--only`` reply keys from the root the pull just wrote (never rewritten)."""
     picked_selectors = [item for item in (selectors or []) if item]
     if only is not None and not picked_selectors:
@@ -120,7 +223,8 @@ def pull_extras(root: Path, selectors: Iterable[str] | None, only: Path | None) 
                     PATCH_KEY: {"base": _relative(root, only.parent), "base_hash": manifest["content_hash"],
                                 "native_sha256": manifest["native"]["sha256"],
                                 "collections": {item["address"]: name for name, item in picked},
-                                "addresses": [item["address"] for _, item in picked]}}
+                                "addresses": [item["address"] for _, item in picked],
+                                **({"host_base": host_base} if host_base else {})}}
         only.parent.mkdir(parents=True, exist_ok=True)
         only.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         value["patch_file"] = str(only)
@@ -187,10 +291,13 @@ def _load_patch(path: Path) -> dict | None:
     return None
 
 
-def resolve(desired: str | os.PathLike) -> tuple[str, list[str] | None]:
+def resolve(desired: str | os.PathLike, bridge: Any = None) -> tuple[str, list[str] | None]:
     """A PcbDoc desired argument -> (desired root path for the host, patch addresses or None for a plain root).
 
-    A patch file is merged onto its base into ``<patch stem>.desired/`` beside it."""
+    A patch file is merged onto its base into ``<patch stem>.desired/`` beside it. A remote-mode patch (``host_base``)
+    also checks the host root is still the mirrored one, then uploads the merged root to
+    ``<host_base>.<patch stem>.<content hash>.desired`` on the host and returns that host path (a fresh folder per
+    merge result, so no stale objects; plan and apply re-merge to the same hash and reuse it)."""
     path = Path(desired).expanduser()
     patch = _load_patch(path)
     if patch is None:
@@ -208,5 +315,18 @@ def resolve(desired: str | os.PathLike) -> tuple[str, list[str] | None]:
             raise SparseError("ARGUMENT_INVALID", f"{output} exists and is not a merged patch root; move it away")
         import shutil
         shutil.rmtree(output)       # the previous merge of this patch; rebuilt below, byte-identical for the same inputs
-    merge(base, patch, output)
-    return str(output), [item["address"] for item in patch.get("resources") or [] if isinstance(item, dict)]
+    manifest = merge(base, patch, output)
+    named = [item["address"] for item in patch.get("resources") or [] if isinstance(item, dict)]
+    host_base = patch[PATCH_KEY].get("host_base")
+    if not host_base:
+        return str(output), named
+    if bridge is None:
+        raise SparseError("ARGUMENT_INVALID", "a remote-mode patch needs the host connection to upload its merged root")
+    from . import etch_daily
+    stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+    if stager.remote_sha256(ntpath.join(host_base, "manifest.json")) != _sha256(base / "manifest.json"):
+        raise SparseError("PATCH_BASE_STALE", f"the host PcbDoc bundle {host_base} changed since this patch was pulled; "
+                          "pull again and re-apply your edit to the new patch")
+    native = f"{host_base.rstrip(chr(92) + '/')}.{path.stem}.{manifest['content_hash'].removeprefix('sha256:')[:12]}.desired"
+    upload_root(stager, output, native)
+    return native, named

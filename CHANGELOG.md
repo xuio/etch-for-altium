@@ -16,10 +16,14 @@ which always share one version number.
   (`PATCH_SCOPE_VIOLATION`). The plain pull and its bundle bytes are unchanged.
 - Sparse PcbDoc edits: `etch pull <host PcbDoc> --bundle DIR --select ADDR|NAME|GLOB [--only FILE]` (MCP `etch_pull`
   `select`/`only`) lists dimensions, keepouts/text/fill/region, board-setup layers and rules/classes/xsignals by
-  resource address and writes a patch bound to the pulled root (manifest hash + native sha256); `DIR` must be readable
-  on the client (`PATCH_BASE_UNREADABLE`). `etch release plan` / `etch_plan` (and apply) with the patch merge it onto
-  that root into `<patch stem>.desired/` (unnamed resources plan as no-op, never delete) and refuse a stale base or a
-  plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
+  resource address and writes a patch bound to the pulled root (manifest hash + native sha256). In remote mode the
+  pull mirrors the host root into `<patch stem>.base/` beside the patch (without `--only`: the client state dir,
+  `pcb-roots/`) over the artifact route, reply key `mirror: {objects, downloaded}`: the first pull of a board fetches
+  every object, later pulls only the changed ones. Local mode still needs a readable `DIR` (`PATCH_BASE_UNREADABLE`).
+  `etch release plan` / `etch_plan` (and apply) with the patch merge it onto that root into `<patch stem>.desired/`
+  (unnamed resources plan as no-op, never delete); a remote-mode patch also checks the host root is unchanged and
+  uploads the merged root to `<DIR>.<patch stem>.<hash>.desired` on the host (unchanged files are not re-sent). Both
+  refuse a stale base or a plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
   other resource types is `SELECT_FAMILY_UNSUPPORTED`.
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary

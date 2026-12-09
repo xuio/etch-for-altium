@@ -2782,9 +2782,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = {**value, "index_hash": index["content_hash"], "capture_directory": index.get("capture_directory")}
             elif kind == "pcb" and args.select and not design_sparse.is_copper_select(args.scope, args.select):
                 # Sparse resource pull: the host writes the whole root; the reply and patch name only the selection.
-                design_sparse.require_readable(args.bundle)
-                value = bridge.call("design.pcb.pull", {"path": args.path, "output_directory": args.bundle, **options})
-                value = {**value, **design_sparse.pull_extras(Path(args.bundle), args.select, args.only)}
+                # Remote mode mirrors the host root into a client folder first (reply key `mirror`).
+                value = design_sparse.pull(bridge, args.path, args.bundle, args.select, args.only, options)
             elif kind == "pcb":
                 from . import copper_ir
                 if args.only:
@@ -2827,7 +2826,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 _print(value)
                 return 0
             if args.path.lower().endswith(".pcbdoc"):
-                desired, named = design_sparse.resolve(args.desired)
+                desired, named = design_sparse.resolve(args.desired, bridge)
                 value = bridge.plan_design_pcb(args.path, desired, **options)
                 design_sparse.refuse_violations(value, named)
             else:
@@ -2855,7 +2854,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             options["attribution_ledger_path"] = args.attribution_ledger
             if args.path.lower().endswith(".pcbdoc"):
                 # A patch re-merges to the same root hash the plan was bound to; the host checks the binding.
-                args.desired = design_sparse.resolve(args.desired)[0]
+                args.desired = design_sparse.resolve(args.desired, bridge)[0]
             value = (bridge.apply_design_pcb(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".pcbdoc")
                      else bridge.apply_design_outjob(args.path, args.desired, args.plan, **options)

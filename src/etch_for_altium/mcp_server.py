@@ -763,9 +763,8 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
         if (selectors or arguments.get("only")) and action != "design.pcb.pull":
             raise etch_daily.InputError("SELECT_UNSUPPORTED", "etch_pull select/only is for a PcbDoc or a local library only")
         if action == "design.pcb.pull" and selectors and not design_sparse.is_copper_select(arguments.get("scope"), selectors):
-            design_sparse.require_readable(arguments["bundle_path"])
-            value = bridge.call(action, {"path": arguments["path"], "output_directory": arguments["bundle_path"], **options})
-            return {**value, **design_sparse.pull_extras(Path(arguments["bundle_path"]), selectors, _local(arguments.get("only")))}
+            return design_sparse.pull(bridge, arguments["path"], arguments["bundle_path"], selectors,
+                                      _local(arguments.get("only")), options)
         if arguments.get("only"):
             raise etch_daily.InputError("ARGUMENT_INVALID", "only writes a patch of non-copper resources; a scoped copper pull has none")
         select = copper_ir.pull_select(arguments.get("scope"), arguments.get("select"))
@@ -813,7 +812,7 @@ def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
         options["strict"] = True
     if arguments["path"].lower().endswith(".pcbdoc"):
         from . import design_sparse
-        desired, named = design_sparse.resolve(arguments["desired_bundle_path"])
+        desired, named = design_sparse.resolve(arguments["desired_bundle_path"], bridge)
         value = bridge.plan_design_pcb(arguments["path"], desired, **options)
         design_sparse.refuse_violations(value, named)
         return value
@@ -840,7 +839,7 @@ def _etch_apply(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, A
     options["attribution_ledger_path"] = arguments["attribution_ledger_path"]
     if arguments["path"].lower().endswith(".pcbdoc"):
         from . import design_sparse
-        desired = design_sparse.resolve(arguments["desired_bundle_path"])[0]
+        desired = design_sparse.resolve(arguments["desired_bundle_path"], bridge)[0]
         return bridge.apply_design_pcb(arguments["path"], desired, arguments["plan_path"], **options)
     if arguments["path"].lower().endswith(".outjob"):
         return bridge.apply_design_outjob(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)

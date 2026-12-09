@@ -3,6 +3,7 @@ a patch bound to that root, merge it back into a whole desired root so unnamed r
 base or a plan beyond the patch. Local sheet pulls refuse --select instead of ignoring it."""
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -180,3 +181,105 @@ def test_cli_and_mcp_sparse_pcb_pull_and_patch_plan(tmp_path, monkeypatch, capsy
     assert caught.value.code == "PATCH_SCOPE_VIOLATION" and bridge.calls[-1] == ("plan", str(tmp_path / "m.patch.desired"))
     assert _cli_code(["release", "plan", "C:\\W\\B.PcbDoc", str(tmp_path / "c.patch.json")], capsys) == "PATCH_SCOPE_VIOLATION"
     assert bridge.calls[-1] == ("plan", str(tmp_path / "c.patch.desired"))
+
+
+class _RemoteHost:
+    """A remote-mode host: design.pcb.pull writes under C:\\W on the host, reachable only over the artifact route."""
+
+    def __init__(self, disk: Path, plan=None):
+        self.disk, self.plan, self.xs = disk, plan, (0, 30_000_000, 60_000_000)
+        self.calls, self.downloads, self.uploads = [], 0, []
+
+    def _file(self, native: str) -> Path:
+        assert native.startswith("C:\\W\\"), native
+        return self.disk.joinpath(*native[5:].split("\\"))
+
+    def call(self, action, params):
+        self.calls.append((action, params))
+        _pull(self._file(params["output_directory"]), self.xs)
+        return {"status": "ok"}
+
+    def _request_bytes(self, route):
+        from urllib.parse import parse_qs, urlsplit
+        from etch_for_altium.managed_bridge import ManagedBridgeError
+        target = self._file(parse_qs(urlsplit(route).query)["path"][0])
+        if not target.is_file():
+            raise ManagedBridgeError(404, {"error": {"code": "ARTIFACT_NOT_FOUND", "message": "no"}})
+        actual = hashlib.sha256(target.read_bytes()).hexdigest()
+        raise ManagedBridgeError(409, {"error": {"code": "ARTIFACT_HASH_MISMATCH", "message": "x", "details": {"actual": actual}}})
+
+    def download_artifact(self, native, sha256, destination):
+        data = self._file(native).read_bytes()
+        assert hashlib.sha256(data).hexdigest() == sha256
+        self.downloads += 1
+        Path(destination).write_bytes(data)
+
+    def upload_artifact(self, source, native, *, overwrite=False, expected_current_sha256=None):
+        target = self._file(native)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(Path(source).read_bytes())
+        self.uploads.append(native)
+
+    def plan_design_pcb(self, path, desired, **options):
+        self.calls.append(("plan", desired))
+        return self.plan
+
+
+def _remote(tmp_path, monkeypatch, mode="remote") -> _RemoteHost:
+    from types import SimpleNamespace
+    monkeypatch.setattr(etch_daily, "load_settings", lambda *a, **k: SimpleNamespace(mode=mode, state_dir=tmp_path / "state"))
+    host = _RemoteHost(tmp_path / "host")
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: host)
+    return host
+
+
+def test_remote_sparse_pull_mirrors_the_host_root_and_plan_uploads_the_merged_root(tmp_path, monkeypatch, capsys):
+    from etch_for_altium.design_merkle import verify_bundle
+    host = _remote(tmp_path, monkeypatch)
+    pull = {"path": "C:\\W\\B.PcbDoc", "bundle_path": "C:\\W\\board.observed", "select": ["pcb/dimension/*"],
+            "only": str(tmp_path / "m.patch.json")}
+    value = mcp_server._etch_pull(host, pull)          # before: PATCH_BASE_UNREADABLE (host folder not visible)
+    objects = value["mirror"]["objects"]
+    assert value["mirror"] == {"objects": objects, "downloaded": objects} and objects > 3
+    patch = json.loads((tmp_path / "m.patch.json").read_text())
+    assert patch[design_sparse.PATCH_KEY]["host_base"] == "C:\\W\\board.observed"
+    assert patch[design_sparse.PATCH_KEY]["base"] == "m.patch.base" and value["selected"]["selected_count"] == 3
+    assert verify_bundle(tmp_path / "m.patch.base" / "manifest.json", tmp_path / "m.patch.base")["status"] == "verified"
+    assert mcp_server._etch_pull(host, pull)["mirror"] == {"objects": objects, "downloaded": 0}
+    address = patch["resources"][0]["address"]
+    _edit_patch(tmp_path / "m.patch.json", address)
+    host.plan = {"operations": [{"address": address, "action": "update"}]}
+    mcp_server._etch_plan(host, {"path": "C:\\W\\B.PcbDoc", "desired_bundle_path": str(tmp_path / "m.patch.json")})
+    native = host.calls[-1][1]                          # before: the local merged root, which the host cannot read
+    assert native.startswith("C:\\W\\board.observed.m.patch.") and native.endswith(".desired")
+    assert host.uploads[-1] == native + "\\manifest.json"
+    disk = host._file(native)
+    assert verify_bundle(disk / "manifest.json", disk)["status"] == "verified"
+    assert [row["spec"]["geometry"]["text_height_nm"] for row in _dimensions(disk)][0] == 2_000_000
+    sent = len(host.uploads)
+    mcp_server._etch_plan(host, {"path": "C:\\W\\B.PcbDoc", "desired_bundle_path": str(tmp_path / "m.patch.json")})
+    assert host.calls[-1] == ("plan", native) and len(host.uploads) == sent    # same merge -> same folder, nothing re-sent
+    # CLI twin: same reply keys, same host path shape
+    assert etch_cli._main(["pull", "C:\\W\\B.PcbDoc", "--bundle", "C:\\W\\board.observed", "--select", "pcb/dimension/*",
+                           "--only", str(tmp_path / "c.patch.json"), "--json"]) == 0
+    capsys.readouterr()
+    _edit_patch(tmp_path / "c.patch.json", address)
+    assert _cli_code(["release", "plan", "C:\\W\\B.PcbDoc", str(tmp_path / "c.patch.json")], capsys) is None
+    assert host.calls[-1][1] == native.replace(".m.patch.", ".c.patch.")
+    # the host root changed after the pull: refused before any upload
+    host.xs = (0, 30_000_000, 90_000_000)
+    host.call("design.pcb.pull", {"output_directory": "C:\\W\\board.observed"})
+    with pytest.raises(SparseError) as caught:
+        mcp_server._etch_plan(host, {"path": "C:\\W\\B.PcbDoc", "desired_bundle_path": str(tmp_path / "m.patch.json")})
+    assert caught.value.code == "PATCH_BASE_STALE"
+
+
+def test_remote_pull_without_only_mirrors_into_the_client_state_dir_and_local_mode_still_refuses(tmp_path, monkeypatch):
+    host = _remote(tmp_path, monkeypatch)
+    value = mcp_server._etch_pull(host, {"path": "C:\\W\\B.PcbDoc", "bundle_path": "C:\\W\\o", "select": ["pcb/dimension/*"]})
+    assert value["selected"]["selected_count"] == 3 and len(list((tmp_path / "state" / "pcb-roots").iterdir())) == 1
+    host = _remote(tmp_path, monkeypatch, mode="local")
+    with pytest.raises(SparseError) as caught:
+        mcp_server._etch_pull(host, {"path": "C:\\W\\B.PcbDoc", "bundle_path": str(tmp_path / "nowhere" / "o"),
+                                     "select": ["pcb/dimension/*"]})
+    assert caught.value.code == "PATCH_BASE_UNREADABLE" and host.calls == []
