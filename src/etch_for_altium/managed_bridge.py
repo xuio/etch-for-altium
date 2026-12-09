@@ -506,6 +506,9 @@ def open_request(request: Request, *, timeout: float, ca_file: str | None = None
 
 #: Guards ManagedBridge.job_warnings (bridge-lifetime, distinct texts) across concurrent call threads.
 _WARNINGS_LOCK = threading.Lock()
+#: Upper bound of the health pre-check before a job submit on a named instance; a busy host gets this long
+#: (or the client's ``timeout_s`` when that is shorter) before the call fails without submitting.
+HEALTH_PRECHECK_TIMEOUT_CAP_S = 15.0
 
 @dataclass(frozen=True)
 class ManagedBridge:
@@ -582,7 +585,7 @@ class ManagedBridge:
                  sign_action: str | None = None, sign_params: dict | None = None,
                  timeout: float | None = None) -> dict:
         if method != "GET" and self.instance_id not in (None, "default"):
-            self.health()  # An older/wrong endpoint must fail before a mutation is submitted.
+            self._precheck_health()  # An older/wrong endpoint must fail before a mutation is submitted.
         data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                    "X-Etch-Client": client_header()}
@@ -688,19 +691,26 @@ class ManagedBridge:
         if actual != self.instance_id and not (actual is None and self.instance_id == "default"):
             raise ManagedBridgeError(409, {"error": {"code": "INSTANCE_MISMATCH", "message": "Selected etch instance does not match the endpoint; no mutation submitted."}})
 
-    def health(self) -> dict:
+    def health(self, *, timeout: float = 5, precheck: bool = False) -> dict:
         headers = {"X-Etch-Client": client_header()}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         request = Request(self.base_url.rstrip("/") + "/v1/health", headers=headers)
         try:
-            with self._urlopen(request, timeout=5) as response:
+            with self._urlopen(request, timeout=timeout) as response:
                 value = json.loads(response.read())
                 self._validate_instance(value)
                 return value
-        except URLError as exc:
-            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
-                                     "message": str(exc.reason)}}) from exc
+        except (URLError, TimeoutError) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            message = str(reason)
+            if precheck and isinstance(reason, TimeoutError):
+                message = f"health pre-check timed out after {timeout:g} s; no job was submitted ({message})"
+            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": message}}) from exc
+
+    def _precheck_health(self) -> dict:
+        """Health pre-check before a mutation on a named instance: min(timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S)."""
+        return self.health(timeout=min(self.timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S), precheck=True)
 
     def ready(self) -> dict:
         request = Request(self.base_url.rstrip("/") + "/v1/ready", headers={"X-Etch-Client": client_header()})
@@ -832,7 +842,7 @@ class ManagedBridge:
         query={"path":native_path,"sha256":digest,"overwrite":str(overwrite).lower()}
         if expected_current_sha256:query["expected_current_sha256"]=expected_current_sha256
         if self.instance_id not in (None, "default"):
-            self.health()
+            self._precheck_health()
         headers={"Authorization":"Bearer "+self.token,"X-Etch-Client":client_header(),
                  "Content-Type":"application/octet-stream","Content-Length":str(len(payload))}
         if self.instance_id is not None:

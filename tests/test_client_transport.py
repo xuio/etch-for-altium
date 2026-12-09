@@ -336,3 +336,49 @@ def test_proof_mac_matches_the_plugin_source():
     source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/ManagedHttpHost.cs").read_text()
     assert '"etch-server-proof-v1\\n" + nonce + "\\n" + ServerConfig.InstanceId' in source
     assert 'server_proof = ServerProof(context.Request.QueryString["proof_nonce"])' in source
+
+
+# --------------------------------------------------------------------------- health pre-check before a submit
+
+def _slow_health_server(delay_s, seen):
+    def respond(handler):
+        parts = urlsplit(handler.path)
+        seen.append((handler.command, parts.path))
+        if parts.path == "/v1/health":
+            value = {"status": "ok", "instance_id": "par6"}
+            nonce = parse_qs(parts.query).get("proof_nonce", [None])[0]
+            if nonce:
+                value["server_proof"] = {"version": 1, "mac": managed_bridge.server_proof_mac(TOKEN, nonce, "par6")}
+            else:
+                threading.Event().wait(delay_s)       # a busy host: the pre-check health answer is slow
+            return _reply(handler, 200, value)
+        return _reply(handler, 200, {"ok": True})
+    return _server(respond)
+
+
+def test_health_precheck_waits_for_a_busy_host():
+    """A host that needs 6 s for /v1/health must not fail the submit (the old fixed 5 s pre-check did)."""
+    seen = []
+    plugin = _slow_health_server(6.0, seen)
+    try:
+        bridge = ManagedBridge(f"http://127.0.0.1:{plugin.server_address[1]}", TOKEN, timeout_s=30, instance_id="par6")
+        assert bridge._request("POST", "/v1/jobs", {"action": "status"}) == {"ok": True}
+    finally:
+        plugin.shutdown()
+    assert ("POST", "/v1/jobs") in seen
+    assert managed_bridge.HEALTH_PRECHECK_TIMEOUT_CAP_S == 15.0
+
+
+def test_health_precheck_timeout_says_so_and_submits_nothing():
+    seen = []
+    plugin = _slow_health_server(2.0, seen)
+    try:
+        bridge = ManagedBridge(f"http://127.0.0.1:{plugin.server_address[1]}", TOKEN, timeout_s=1, instance_id="par6")
+        with pytest.raises(ManagedBridgeError) as caught:
+            bridge._request("POST", "/v1/jobs", {"action": "status"})
+    finally:
+        plugin.shutdown()
+    error = caught.value.payload["error"]
+    assert error["code"] == "CONNECTION_ERROR"
+    assert error["message"].startswith("health pre-check timed out after 1 s; no job was submitted")
+    assert ("POST", "/v1/jobs") not in seen
