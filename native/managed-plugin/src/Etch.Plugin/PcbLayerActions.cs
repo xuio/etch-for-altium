@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -17,7 +18,10 @@ internal static class PcbLayerActions
     internal const string ApplyAction = "pcb.mechanical_layers.apply";
     const string Authority = "IPCB_BoardHelper.MechanicalLayerIterator + IPCB_MechanicalLayer.SetState_MechLayerEnabled, IPCB_LayerObject.SetState_LayerName, IPCB_MechanicalLayerHelper.SetState_Kind; IPCB_BoardHelper.GetState_MechanicalPairs + IPCB_MechanicalLayerPairsHelper.AddPair/RemovePair/SetState_LayerPairKind; safe-save and close/reopen readback";
 
-    sealed record Layer(PCB.IPCB_MechanicalLayer Native, uint Id, string Identity, string Name, string Kind, bool Enabled);
+    sealed record Layer(PCB.IPCB_MechanicalLayer Native, uint Id, string Identity, string Name, string Kind, bool Enabled)
+    {
+        public string Route { get; init; } = "MechanicalLayerIterator";
+    }
     sealed record Pair(uint Top, uint Bottom, string TopName, string BottomName, string Kind);
     sealed record LayerSpec(string Layer, string? Name, string? Kind, bool? Enabled);
     sealed record PairSpec(string Top, string Bottom, string? Kind);
@@ -67,6 +71,15 @@ internal static class PcbLayerActions
             context.Server.PreProcess();
             try { Write(context.Board, layers, layerSpecs, pairSpecs, removeSpecs); }
             finally { context.Server.PostProcess(); }
+            // A layer enabled in this call is listed by the mechanical iterator only after PostProcess; its kind set on the
+            // stack object does not stick (live, AD26), so a second layers-only pass writes what is still different.
+            var fresh = Layers(context.Board, requested);
+            if (Plan(context.Board, fresh, layerSpecs, [], []).Count > 0)
+            {
+                context.Server.PreProcess();
+                try { Write(context.Board, fresh, layerSpecs, [], []); }
+                finally { context.Server.PostProcess(); }
+            }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var again = Plan(reopened, Layers(reopened, requested), layerSpecs, pairSpecs, removeSpecs);
@@ -99,7 +112,11 @@ internal static class PcbLayerActions
             if (spec.Name is string name && name != layer.Name) diff["name"] = Change(layer.Name, name);
             if (spec.Kind is string kind && kind != layer.Kind) diff["kind"] = Change(layer.Kind, kind);
             if (diff.Count > 0)
-                changes.Add(new JsonObject { ["action"] = "update_layer", ["layer"] = layer.Identity, ["diff"] = diff });
+                {
+                var change = new JsonObject { ["action"] = "update_layer", ["layer"] = layer.Identity, ["diff"] = diff };
+                if (layer.Route != "MechanicalLayerIterator") change["route"] = layer.Route;
+                changes.Add(change);
+            }
         }
         var pairs = Pairs(board, layers);
         foreach (var spec in removeSpecs)
@@ -142,12 +159,18 @@ internal static class PcbLayerActions
         foreach (var spec in layerSpecs)
         {
             var layer = Find(layers, spec.Layer);
+            var target = layer.Native;
             if (spec.Enabled is bool enabled && enabled != layer.Enabled)
-                layer.Native.SetState_MechLayerEnabled(enabled);
+            {
+                target.SetState_MechLayerEnabled(enabled);
+                // A newly enabled layer is now listed by the mechanical iterator; name and kind go to that object.
+                if (enabled && layer.Route != "MechanicalLayerIterator")
+                    target = Layers(board).FirstOrDefault(l => l.Identity == layer.Identity)?.Native ?? target;
+            }
             if (spec.Name is string name && name != layer.Name)
-                ((PCB.IPCB_LayerObject)layer.Native).SetState_LayerName(name);
+                ((PCB.IPCB_LayerObject)target).SetState_LayerName(name);
             if (spec.Kind is string kind && kind != layer.Kind)
-                PCB.IPCB_MechanicalLayerHelper.SetState_Kind(layer.Native, LayerKind(kind));
+                PCB.IPCB_MechanicalLayerHelper.SetState_Kind(target, LayerKind(kind));
         }
         var native = PCB.IPCB_BoardHelper.GetState_MechanicalPairs(board) ?? throw new ApiException(422, "MECHANICAL_PAIRS_UNAVAILABLE", "board");
         foreach (var spec in removeSpecs)
@@ -195,23 +218,89 @@ internal static class PcbLayerActions
     static Layer[] Layers(PCB.IPCB_Board board, string[] requested)
     {
         var rows = Layers(board).ToList();
-        PCB.IPCB_LayerStack_V7? stack = null;
         foreach (var text in requested)
         {
             var match = Regex.Match(text.Trim(), @"^Mechanical\s*(\d{1,4})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             if (!match.Success || !uint.TryParse(match.Groups[1].Value, out var n) || n is < 1 or > 1024)
                 continue;
-            var id = 0x01020000u | n;
-            if (rows.Any(r => r.Id == id) || rows.Any(r => r.Name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)))
+            var identity = "Mechanical " + n;
+            if (rows.Any(r => r.Identity == identity) || rows.Any(r => r.Name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)))
                 continue;
-            stack ??= PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", text);
-            if (PCB.IPCB_LayerStack_V7Helper.GetState_LayerObject_V7(stack, Base(id)) is not PCB.IPCB_MechanicalLayer mechanical)
-                throw new ApiException(409, "MECHANICAL_LAYER_NOT_FOUND", text, new { hint = "the layer stack returned no mechanical layer object for this id" });
-            var layer = (PCB.IPCB_LayerObject)mechanical;
-            rows.Add(new Layer(mechanical, id, "Mechanical " + n, layer.GetState_LayerName() ?? "",
-                AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "mlUndefined", mechanical.GetState_MechLayerEnabled()));
+            PCB.IPCB_MechanicalLayer? mechanical; string route; List<string> attempts;
+            try { (mechanical, route, attempts) = Resolve(board, n); }
+            catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException) && error is not ApiException)
+            {
+                throw new ApiException(422, "MECHANICAL_LAYER_UNREADABLE", text, new { step = "resolve", error = error.GetType().Name + " " + error.Message });
+            }
+            if (mechanical is null)
+                throw new ApiException(409, "MECHANICAL_LAYER_NOT_FOUND", text, new { hint = "no object route returned a mechanical layer object for this layer", attempts });
+            var step = "cast";
+            try
+            {
+                var layer = (PCB.IPCB_LayerObject)mechanical;
+                step = "V7_LayerID";
+                var id = PCB.IPCB_LayerObjectHelper.V7_LayerID(layer).ID;
+                step = "GetState_LayerName";
+                var name = layer.GetState_LayerName() ?? "";
+                step = "GetState_Kind";
+                // A layer that was never enabled has no kind yet: its stack object refuses the kind interface (E_NOINTERFACE).
+                string kind;
+                try { kind = AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "mlUndefined"; }
+                catch (COMException) { kind = "mlUndefined"; }
+                step = "GetState_MechLayerEnabled";
+                rows.Add(new Layer(mechanical, id, identity, name, kind, mechanical.GetState_MechLayerEnabled()) { Route = route });
+            }
+            catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException))
+            {
+                // AD26: LayerObject_V7 hands back a plain layer object for a Mechanical n (> 16) the board has never had; it
+                // refuses the mechanical interface, and no object route creates the layer (Layer Stack Manager only).
+                if (error is COMException && step is "GetState_Kind" or "GetState_MechLayerEnabled")
+                    throw new ApiException(409, "MECHANICAL_LAYER_NOT_CREATABLE", text, new { route, step, error = error.Message, hint = "add the mechanical layer in the Layer Stack Manager first, or use a legacy Mechanical 1..16 layer", attempts });
+                throw new ApiException(422, "MECHANICAL_LAYER_UNREADABLE", text, new { route, step, error = error.GetType().Name + " " + error.Message, attempts });
+            }
         }
         return [.. rows];
+    }
+
+    /// <summary>Object routes for a mechanical layer the enabled-only iterator does not list, tried in order; each failure is
+    /// recorded so a refusal names what was tried.</summary>
+    static (PCB.IPCB_MechanicalLayer? Layer, string Route, List<string> Attempts) Resolve(PCB.IPCB_Board board, uint n)
+    {
+        var attempts = new List<string>();
+        PCB.IPCB_LayerStack_V7? stack = null;
+        try { stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board); }
+        catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException)) { attempts.Add("LayerStack_V7: " + error.GetType().Name + " " + error.Message); }
+        PCB.IPCB_MechanicalLayer? Try(string route, Func<object?> get)
+        {
+            try
+            {
+                var found = get();
+                if (found is PCB.IPCB_MechanicalLayer mechanical && Identity(PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)mechanical).ID, PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)mechanical).N) == "Mechanical " + n)
+                    return mechanical;
+                attempts.Add(route + ": " + (found is null ? "null" : "not Mechanical " + n));
+            }
+            catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException))
+            {
+                attempts.Add(route + ": " + error.GetType().Name + " " + error.Message);
+            }
+            return null;
+        }
+        if (n <= 16 && stack is not null && Try("LayerStack_V7.LayerObject(V6)", () => PCB.IPCB_LayerStack_V7Helper.GetState_LayerObject(stack, (PCB.TV6_Layer)((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical1") + (int)n - 1))) is { } legacy)
+            return (legacy, "LayerStack_V7.LayerObject(V6)", attempts);
+        try
+        {
+            var iterator = PCB.IPCB_BoardHelper.LayerIterator(board);
+            for (var ok = iterator.First(); ok; ok = iterator.Next())
+                if (Try("LayerIterator", () => PCB.IPCB_LayerObjectIteratorHelper.LayerObject(iterator)) is { } listed)
+                    return (listed, "LayerIterator", attempts);
+        }
+        catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException)) { attempts.Add("LayerIterator: " + error.GetType().Name + " " + error.Message); }
+        attempts.RemoveAll(a => a.StartsWith("LayerIterator:", StringComparison.Ordinal) && a.EndsWith("not Mechanical " + n, StringComparison.Ordinal));
+        if (stack is not null && Try("LayerStack_V7.LayerObject_V7", () => PCB.IPCB_LayerStack_V7Helper.GetState_LayerObject_V7(stack, Base(0x01020000u | n))) is { } v7)
+            return (v7, "LayerStack_V7.LayerObject_V7", attempts);
+        if (stack is not null && Try("LayerStack_V7.Internal_GetState_LayerObject(int)", () => stack.Internal_GetState_LayerObject(unchecked((int)(0x01020000u | n)))) is { } raw)
+            return (raw, "LayerStack_V7.Internal_GetState_LayerObject(int)", attempts);
+        return (null, "", attempts);
     }
 
     /// <summary>Native identity "Mechanical n". V7 ids are 0x0102nnnn for Mechanical n (1..1024, see RoomActions.LayerKindFromV7Id);

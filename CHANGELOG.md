@@ -9,7 +9,9 @@ which always share one version number.
 - `pcb.mechanical_layers.inspect` and `pcb.mechanical_layers.apply`: mechanical layers (enable, name, kind) and
   component layer pairs (add, remove, pair kind) as desired state through the object API. `dry_run` plans, an
   applied state re-plans empty; hash guard, save/reopen readback and rollback. Layers are addressed by their native
-  identity (`Mechanical N`) or their current name. Layer sets stay in `design.pcb` (layer-set resources).
+  identity (`Mechanical N`, from the V7 layer id) or their current name; a disabled layer is reached through the layer
+  stack. A Mechanical N above 16 the board has never had is refused (`MECHANICAL_LAYER_NOT_CREATABLE`). Layer sets stay in
+  `design.pcb` (layer-set resources).
 
 - `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
   replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
