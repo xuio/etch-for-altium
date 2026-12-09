@@ -24,6 +24,11 @@ which always share one version number.
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
 
+### Fixed
+
+- Tests: the three host-pin installer harness tests that need Windows PowerShell are marked Windows-only, so
+  Linux CI no longer fails on them; on Windows they run unchanged.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
