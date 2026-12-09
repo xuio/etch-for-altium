@@ -9,21 +9,23 @@ from etch_for_altium import etch_cli, etch_ops, mcp_server
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _newest_release() -> str:
-    # Newest released section ("## <version>"); "## Unreleased" collects newer work and is skipped.
+def _released_sections() -> list[str]:
+    # Every released section ("## <version>", whitespace-normalised); "## Unreleased" collects newer work and is skipped.
+    # A statement passes when any released section holds it, so the test stays true across later releases.
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    start = text.index("\n## ") + 1
-    if text.startswith("## Unreleased", start):
-        start = text.index("\n## ", start + 3) + 1
-    return text[start:text.index("\n## ", start + 3)]
+    parts = text.split("\n## ")[1:]
+    return [" ".join(part.split()) for part in parts if not part.startswith("Unreleased")]
+
+
+def _released(phrase: str) -> bool:
+    return any(phrase in section for section in _released_sections())
 
 
 def test_changelog_names_the_cap_migration_and_exit_codes() -> None:
-    notes = " ".join(_newest_release().split())
-    assert "the default output is unchanged." not in notes          # contradicted the 32 KiB cap
-    assert "the default output is unchanged up to the inline reply cap" in notes
-    assert "`etch call X | jq .result`" in notes and "add `--inline` or read `result_file`" in notes
-    assert "`RESULT_TOO_LARGE` and the exit code is 1" in notes
+    assert not _released("the default output is unchanged.")     # contradicted the 32 KiB cap
+    assert _released("the default output is unchanged up to the inline reply cap")
+    assert _released("`etch call X | jq .result`") and _released("add `--inline` or read `result_file`")
+    assert _released("`RESULT_TOO_LARGE` and the exit code is 1")
 
 
 def test_over_cap_prints_a_summary_with_exit_0_and_a_failed_write_exits_1(monkeypatch, tmp_path, capsys) -> None:
@@ -44,5 +46,4 @@ def test_over_cap_prints_a_summary_with_exit_0_and_a_failed_write_exits_1(monkey
 
 
 def test_changelog_states_the_model_transform_change_count() -> None:
-    notes = " ".join(_newest_release().split())
-    assert "`change_count` now counts only the bodies written (before, every requested body)" in notes
+    assert _released("`change_count` now counts only the bodies written (before, every requested body)")
