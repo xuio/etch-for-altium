@@ -395,15 +395,20 @@ internal static class LibraryTransferActions
                 });
                 continue;
             }
-            var sourceCount = PrimitiveCount((SCH.ISch_BasicContainer)original);
-            var targetCount = PrimitiveCount((SCH.ISch_BasicContainer)clone);
-            if (sourceCount != targetCount)
+            var sourceKinds = PrimitiveKinds((SCH.ISch_BasicContainer)original);
+            var targetKinds = PrimitiveKinds((SCH.ISch_BasicContainer)clone);
+            var sourceCount = sourceKinds.Values.Sum();
+            var targetCount = targetKinds.Values.Sum();
+            var kindRows = PrimitiveKindDiff.Diff(sourceKinds, targetKinds);
+            if (sourceCount != targetCount || kindRows.Count > 0)
                 differences.Add(new
                 {
                     target_name = item.TargetName,
                     code = "primitive-count-mismatch",
                     expected = sourceCount,
-                    actual = targetCount
+                    actual = targetCount,
+                    by_kind = kindRows,
+                    by_kind_columns = "kind,source,copy"
                 });
             if (original.GetGraphicalHash() != clone.GetGraphicalHash())
                 differences.Add(new
@@ -471,6 +476,18 @@ internal static class LibraryTransferActions
     {
         var derived = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SELECTION", "CCSV", "CPLV", "CCWV", "CENV", "CAGV", "CPEV", "CSEV", "CPCV", "CPRV", "CPE", "CSE", "CUSE", "CSB", "CPC" };
         return string.Join('|', exported.Split('|').Where(token => !derived.Contains(token.Split('=', 2)[0])));
+    }
+    private static SortedDictionary<string, int> PrimitiveKinds(SCH.ISch_BasicContainer container)
+    {
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(container) ?? throw new ApiException(422, "SCH_COMPONENT_ITERATOR_UNAVAILABLE", "");
+        var kinds = new List<string?>();
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                kinds.Add(AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()));
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(container, ref owned); }
+        return PrimitiveKindDiff.Count(kinds);
     }
     private static int PrimitiveCount(SCH.ISch_BasicContainer container)
     {

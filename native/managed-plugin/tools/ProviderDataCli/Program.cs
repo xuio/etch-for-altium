@@ -341,6 +341,20 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "primitive-kind-diff":
+            {
+                // PrimitiveKindDiff for a JSON array of {expected: [kind], actual: [kind]} -> {rows, expected (counts)}.
+                static IEnumerable<string?> Kinds(JsonNode? list) => list!.AsArray().Select(value => value?.GetValue<string>());
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    var expected = Etch.PrimitiveKindDiff.Count(Kinds(item!["expected"]));
+                    var counts = new JsonObject();
+                    foreach (var pair in expected) counts[pair.Key] = pair.Value;
+                    results.Add(new JsonObject { ["rows"] = Etch.PrimitiveKindDiff.Diff(expected, Etch.PrimitiveKindDiff.Count(Kinds(item["actual"]))), ["expected"] = counts });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "library-untouched-guard":
             {
                 // LibraryApplyGuards.UntouchedChanges for a JSON array of {before: [resource], after: [resource], changes: [plan op]};
