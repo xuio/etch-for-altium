@@ -68,7 +68,7 @@ def overlay_requirements() -> dict[str, dict[str, str]]:
 
 
 def _flags(row: dict[str, Any]) -> str:
-    flags = "w" if row["mutating"] else "r"
+    flags = "r" if row.get("effect") == "read" else "w"
     short = _SHORT_MATURITY.get(str(row["maturity"]), str(row["maturity"]))
     overlay = overlay_requirements()
     if row["action"] in overlay["unavailable"]:
@@ -84,13 +84,13 @@ def listing(text: str | None = None, *, family: str | None = None, read_only: bo
     for row in catalogue():
         if family and row["family"] != family:
             continue
-        if read_only and row["mutating"]:
+        if read_only and row.get("effect") != "read":
             continue
         if needle and needle not in row["action"].lower() and needle not in row["description"].lower():
             continue
         families.setdefault(str(row["family"]), []).append([row["action"], _flags(row), summary(row["description"])])
     count = sum(len(rows) for rows in families.values())
-    return {"count": count, "legend": "r=read w=mutating; canary=canary-gated, diag/exp/guarded/seed=maturity; "
+    return {"count": count, "legend": "r=read w=writes (declared effect); canary=canary-gated, diag/exp/guarded/seed=maturity; "
                       "ovl=needs the private overlay (unavailable in public builds), ovl~=degraded without it",
             "families": dict(sorted(families.items()))}
 
@@ -117,8 +117,8 @@ _FOCUS = re.compile(r"foreground|focus|live editor|operator's (?:altium|editor)|
 
 
 def guarantees(row: dict[str, Any]) -> dict[str, str]:
-    """What the catalogue states about side effects. ``modifies_documents`` is the catalogue's
-    ``mutating`` flag; ``focus`` is read from the description wording and says ``not declared`` when the
+    """What the catalogue states about side effects. ``effect`` is the declared capability effect (the source of
+    read_only everywhere); ``modifies_documents`` is the catalogue's ``mutating`` flag (design bytes); ``focus`` is read from the description wording and says ``not declared`` when the
     catalogue is silent. The catalogue does not record which documents an action touches; etch runs
     every action on the host copy in the project's staging slot (``outputs`` is the one daily command that
     can change the local project, and only with ``--allow-project-changes``)."""
@@ -129,7 +129,8 @@ def guarantees(row: dict[str, Any]) -> dict[str, str]:
         focus = "the description mentions the editor focus/foreground/selection: it may read, need or change it"
     else:
         focus = "not declared by the catalogue"
-    return {"modifies_documents": "yes (catalogue: mutating)" if row["mutating"] else "no (catalogue: read-only)",
+    return {"effect": str(row.get("effect")),
+            "modifies_documents": "yes (catalogue: mutating)" if row["mutating"] else "no (design bytes unchanged)",
             "changes_focus": focus,
             "documents_outside_slot": "not declared by the catalogue (etch passes host slot paths; staging is per project)"}
 
