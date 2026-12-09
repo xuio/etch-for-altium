@@ -51,6 +51,16 @@ MAINTAINER_PROVEN = {
                    "Altium prints the drill table's Plated column with fixed Russian yes/no words",
                    "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"],
     },
+    "connectivity": {
+        "routes": ["pcb.eco.describe"],
+        "limits": ["the family has no write action, so the self test has nothing to run; the hand proof is a live "
+                   "pcb.eco.describe on a board copy of the release build"],
+    },
+    "pcb-state": {
+        "routes": ["design.pcb.apply"],
+        "limits": ["the self test has no runner for design.pcb.apply (it needs a desired-bundle edit); the hand proof "
+                   "is a live pull, plan and apply on a scratch board copy"],
+    },
 }
 
 class CaseSkipped(RuntimeError):
