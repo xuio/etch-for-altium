@@ -97,7 +97,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'bom.apply': _d('write-design', {
         "expected_plan_hash": "handle", "expected_project_sha256": "handle", "project_path": "design-doc",
-        "updates": "value", "variant_name": "value", "variant_updates": "value",
+        "bulk": "value", "full": "value", "updates": "value", "variant_name": "value", "variant_updates": "value",
     }),
     'bom.diff': _d('read', {"after_path": "input-path", "artifact_path": "output-path", "before_path": "input-path"}),
     'bom.export': _d('read', {
@@ -111,7 +111,7 @@ ACTIONS: dict[str, dict] = {
         "project_path": "design-doc", "variant_name": "value",
     }),
     'bom.plan': _d('read', {
-        "expected_project_sha256": "handle", "project_path": "design-doc", "updates": "value",
+        "expected_project_sha256": "handle", "project_path": "design-doc", "bulk": "value", "full": "value", "updates": "value",
         "variant_name": "value", "variant_updates": "value",
     }),
     'bom.validate': _d('read', {
