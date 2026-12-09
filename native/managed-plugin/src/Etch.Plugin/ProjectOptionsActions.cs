@@ -54,6 +54,10 @@ internal static class ProjectOptionsActions
         var config = ServerConfig.Load();
         var projectPath = Path(parameters, "project_path");
         RequireCandidate(projectPath);
+        // Candidate-target rule (same check as design.pcb.apply, ServerConfig.IsCandidateOrDaily): a canary project that is
+        // never below a release root (no-follow) applies without the sealed approval when no approval is supplied; the
+        // receipt says approval=candidate-target. Anywhere else, or with an approval_path, the sealed approval stays required.
+        var candidateTarget = !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(projectPath);
         var desiredPath = Path(parameters, "desired_path");
         var planPath = Path(parameters, "plan_path");
         var journalPath = Path(parameters, "journal_path");
@@ -74,7 +78,7 @@ internal static class ProjectOptionsActions
                 saved = saved["content_hash"]?.GetValue<string>(),
                 fresh = fresh["content_hash"]?.GetValue<string>()
             });
-        var attribution = ApprovalAttributionActions.Require(parameters, fresh);
+        var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);
         var operations = fresh["operations"]!.AsArray();
         if (operations.Count == 0)
             return NoOp(receiptPath, journalPath, fresh, attribution);
@@ -104,9 +108,10 @@ internal static class ProjectOptionsActions
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "PROJECT_OPTIONS_SECOND_PLAN_NOT_EMPTY", "Unchanged project options produced a non-empty second plan.", second["operations"]?.DeepClone());
             var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "project_path", projectPath }, { "plan_hash", expected }, { "project_options_hash", after["semantic_hash"]?.DeepClone() }, { "native_sha256_before", "sha256:" + beforeHash }, { "native_sha256_after", "sha256:" + Hash(projectPath) }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "operation_count", operations.Count }, { "setter_count", SetterCount(fresh["desired_state"]!.AsObject(), operations) }, { "authority", "typed IProject/IProjectProperties/IWSM_Project/IComparisonOption native getters and family-minimal setters; IWSM_Project.Save; forced native re-pull" }, { "boundary_crossings", journal["boundary_crossings"]?.DeepClone() } };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            AttachApproval(receipt, attribution);
             Stamp(receiptPath, receipt);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -402,13 +407,15 @@ internal static class ProjectOptionsActions
             count += 25;
         return count;
     }
-    private static object NoOp(string receiptPath, string journalPath, JsonObject plan, ApprovalAttributionActions.Attribution attribution)
+    private static object NoOp(string receiptPath, string journalPath, JsonObject plan, ApprovalAttributionActions.Attribution? attribution)
     {
-        var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "project_options_hash", plan["observed_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "approval_consumed", true } };
-        ApprovalAttributionActions.Attach(receipt, attribution);
+        var consumed = attribution is not null;
+        var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "project_options_hash", plan["observed_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "approval_consumed", consumed } };
+        AttachApproval(receipt, attribution);
         Stamp(receiptPath, receipt);
         // Single-use holds for a zero-change plan too: the approval is consumed, so it cannot be applied again.
-        ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+        if (attribution is not null)
+            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
         var journal = new JsonObject { { "schema", "org.etch.project-options-transaction-journal" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "receipt_path", receiptPath } };
         Stamp(journalPath, journal);
         return new
@@ -419,8 +426,16 @@ internal static class ProjectOptionsActions
             receipt_path = receiptPath,
             journal_path = journalPath,
             second_plan_empty = true,
-            approval_consumed = true
+            approval_consumed = consumed
         };
+    }
+    /// <summary>Sealed approval attached as before; a candidate target (no approval) records approval=candidate-target.</summary>
+    private static void AttachApproval(JsonObject receipt, ApprovalAttributionActions.Attribution? attribution)
+    {
+        if (attribution is not null)
+            ApprovalAttributionActions.Attach(receipt, attribution);
+        else
+            receipt["approval"] = "candidate-target";
     }
     private static void Rollback(string projectPath, string backup, string expectedHash)
     {

@@ -296,7 +296,7 @@ Total actions: **377**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
-| `project.options.apply` | `available` | yes | yes | Apply an exact approved project-options plan through typed Altium project interfaces on disposable candidates, save, re-pull, require an empty second plan, and byte-exactly roll back on failure. |
+| `project.options.apply` | `available` | yes | yes | Apply an exact project-options plan through typed Altium project interfaces on disposable canary candidates (no sealed approval there unless approval_path is given), save, re-pull, require an empty second plan, and byte-exactly roll back on failure. |
 | `project.options.plan` | `available` | no | yes | Build a TOP-tier semantic plan from desired and live native project options; every comparison/ECO/connectivity policy family is explicit. |
 | `project.options.pull` | `available` | no | yes | Mirror native project comparator/difference visibility, ECO generation, net-identifier, ERC severity/connection-matrix, class-generation, pin-swap and output-path options into canonical hash-bound state. |
 

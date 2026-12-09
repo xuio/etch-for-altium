@@ -3936,7 +3936,7 @@
     },
     {
       "action": "project.options.apply",
-      "description": "Apply an exact approved project-options plan through typed Altium project interfaces on disposable candidates, save, re-pull, require an empty second plan, and byte-exactly roll back on failure.",
+      "description": "Apply an exact project-options plan through typed Altium project interfaces on disposable canary candidates (no sealed approval there unless approval_path is given), save, re-pull, require an empty second plan, and byte-exactly roll back on failure.",
       "effect": "write-design",
       "family": "project-state",
       "maturity": "available",

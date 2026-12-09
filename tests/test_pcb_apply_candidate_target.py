@@ -136,3 +136,31 @@ def test_annotation_swap_apply_takes_the_same_candidate_rule_for_every_resource(
     # The receipt names the exception; attribution is attached and committed only on the sealed route.
     assert 'receipt["approval"] = "candidate-target";' in apply
     assert "if (attribution is not null)\n                ApprovalAttributionActions.Commit(" in apply
+
+
+def test_project_options_apply_takes_the_design_pcb_candidate_rule():
+    # Main ruling on PARAMS4 Flag 1: the candidate-target exception extends to project.options.apply, same check code
+    # as design.pcb.apply; RequireCandidate (canary folder only) still runs first, approvals elsewhere stay sealed.
+    source = (PLUGIN / "ProjectOptionsActions.cs").read_text(encoding="utf-8")
+    apply = source[source.index("internal static object Apply("):source.index("private static void Rollback(")]
+    assert ('var candidateTarget = !ApprovalAttributionActions.InComposite '
+            '&& !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(projectPath);') in apply
+    assert apply.index("RequireCandidate(projectPath);") < apply.index("var candidateTarget =") < apply.index("ProviderStateLock.Acquire(")
+    # Not a candidate (release root, reparse segment) or an approval supplied -> the sealed Require refuses before the backup.
+    assert "var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);" in apply
+    assert apply.index("ApprovalAttributionActions.Require(") < apply.index("File.Copy(projectPath, backup, true);")
+    assert 'receipt["approval"] = "candidate-target";' in apply
+    assert apply.count("if (attribution is not null)\n") >= 2
+    assert "IsReleasePath" not in apply
+
+
+@needs_cli
+def test_project_options_canary_is_a_candidate_and_other_roots_take_the_sealed_route():
+    canary = r"C:\Etch\canaries\instances\par8\params3\SL1opt\SL1.PrjPcb"
+    assert _candidate(canary)
+    # A release-root project is no candidate (and RequireCandidate already refuses it: no canaries root segment).
+    assert not _candidate(r"C:\Etch\release\canaries\SL1.PrjPcb")
+    source = (PLUGIN / "ProjectOptionsActions.cs").read_text(encoding="utf-8")
+    assert 'if (!EtchPaths.HasRootSegment(full, "canaries"))' in source
+    # A canary reached through a junction fails the no-follow half of IsCandidateOrDaily -> sealed approval required.
+    assert _reparse(canary, links=(r"C:\Etch\canaries\instances",))

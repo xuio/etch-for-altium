@@ -9,6 +9,9 @@ which always share one version number.
   (glob, `|` alternatives) and set, remove or rename parameters across all project sheets in one plan.
   Rows list changed parameters only (`full` for all). CLI: `etch call bom.plan`.
 - A parameter that is present with empty text now reads as `""` in plan rows; `old: null` means absent.
+- `project.options.apply` on a project in a canaries folder applies without a sealed approval (same
+  candidate-target rule as `design.pcb.apply`; receipt `approval: "candidate-target"`). A supplied
+  `approval_path` is still checked; projects outside a canaries folder stay refused.
 
 ### Fixed
 
