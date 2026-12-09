@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **369**.
+Total actions: **373**.
 
 ## connectivity
 
@@ -351,8 +351,12 @@ Total actions: **369**.
 | `schematic.annotate.apply` | `available` | yes | yes | Write exactly the planned designators through the SCH object API, save, reopen, read every designator back and re-plan to empty; rollback from backups on any mismatch. |
 | `schematic.annotate.plan` | `available` | no | yes | Annotate schematics plan: old -> new designators for unannotated parts (or reset all / duplicates), processing order, locked designators kept, scope = listed SchDocs or a project's SchDocs. |
 | `schematic.apply` | `available` | yes | yes | Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket, compile mask, note) authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply. |
-| `schematic.block.apply` | `available` | yes | yes | Create or update native reusable/hierarchical block instances with rollback and close/reopen readback. |
+| `schematic.block.apply` | `available` | yes | yes | Create or update native reusable/hierarchical block instances with rollback and close/reopen readback; instances equal to the SchDoc are skipped and an all-equal apply returns unchanged without saving. |
+| `schematic.block.from_sheet` | `available` | no | yes | Create sheet symbol from sheet: read a child SchDoc's ports and return a block instance (entries on the 100 mil grid, outputs right) for schematic.block.plan/apply. |
 | `schematic.block.inspect` | `available` | no | yes | Inspect native reusable and hierarchical sheet symbols, entries and parameters. |
+| `schematic.block.plan` | `available` | no | yes | Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply. |
+| `schematic.block.sheet_from_symbol.apply` | `available` | yes | yes | Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged. |
+| `schematic.block.sheet_from_symbol.plan` | `available` | no | yes | Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict). |
 | `schematic.channels.apply` | `available` | yes | yes | Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback. |
 | `schematic.channels.inspect` | `available` | no | yes | Compile a multi-channel project and read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel). |
 | `schematic.channels.plan` | `available` | no | yes | Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the live project. |

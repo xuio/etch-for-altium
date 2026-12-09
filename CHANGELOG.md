@@ -23,6 +23,16 @@ which always share one version number.
   net, position and a flag-free object family (a flagged via counts as a via), and refuses the whole plan with 409
   `TESTPOINT_RELEASE_REFUSED` when a row no longer matches. A repeat release is a no-op. Limit: etch does not mark the
   flags it sets, so a flag a human set on the same pad or via is cleared as well.
+- Schematic hierarchy (sheet symbols and entries): `schematic.block.plan` is a read-only desired-state plan
+  (create/update/unchanged/conflict per sheet symbol, field differences, the SchDoc hash for apply).
+  `schematic.block.from_sheet` derives a sheet symbol from a child sheet's ports ("create sheet symbol from
+  sheet"; outputs on the right, the rest on the left, 100 mil grid). `schematic.block.sheet_from_symbol.plan/apply`
+  creates the child sheet named by a sheet symbol, one port per entry, and adds it to the project ("create sheet
+  from sheet symbol"; parent hash-bound, project backup, rollback, close/reopen port readback). Public object
+  API only, no process calls or dialogs. Every sheet these actions open is closed again before they return; a
+  sheet that came up modified only because its project was loaded is closed without saving, and only when its
+  file bytes and loaded contents are unchanged (reported as `job_opened_sheets`). Sheets that were already open
+  are left as they were.
 
 ### Fixed
 
@@ -32,6 +42,12 @@ which always share one version number.
   before and after (`drc`, default on). A rise in violations rolls the change back and fails with
   `PCB_TEARDROP_TOPOLOGY_ROLLED_BACK` carrying `TEARDROP_DRC_REGRESSION` as the native code (rule names and counts in
   the details). Before, a teardrop into an unrepoured pour added a clearance violation silently.
+
+### Changed
+
+- `schematic.block.apply` skips instances that already equal the SchDoc; an apply where every instance is equal
+  returns `status: "unchanged"` and saves nothing. Deleting an absent stable ID is no longer an error
+  (desired state: already deleted).
 
 ## 1.8.5 - 2026-12-09
 
