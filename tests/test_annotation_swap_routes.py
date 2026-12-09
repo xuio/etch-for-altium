@@ -63,9 +63,13 @@ def test_part_swap_pins_span_every_gate_of_one_component():
     resolve = SOURCE[SOURCE.index("private static string ResolvePcbUid("):]
     resolve = resolve[:resolve.index("private static void RequireCompleteLinks(")]
     assert "ComponentDesignator(value).Equals(designator" in resolve
-    key = SOURCE[SOURCE.index("internal static string ComponentDesignator(string full"):]
-    key = key[:key.index("private static IPart[] ComponentNativeParts(")]
+    assert "ComponentDesignator(string full, int partId, int maxPartCount) => AnnotationLinkCore.ComponentDesignator(" in SOURCE
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/AnnotationLinkCore.cs").read_text()
+    key = core[core.index("public static string ComponentDesignator(string full"):]
+    key = key[:key.index("public static bool LinkedThroughSibling(")]
     assert "(n - 1) % 26" in key and "(n - 1) / 26" in key and 'full.EndsWith(suffix' in key
+    # LinkState's multipart sibling check compares the PCB designator with the component designator (PINSWAP18).
+    assert "AnnotationLinkCore.LinkedThroughSibling(uid, partRows, pcb)" in SOURCE
 
 
 def test_pin_swap_option_receipt_is_compact_not_a_board_pin_pair_dump():

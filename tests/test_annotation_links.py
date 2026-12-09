@@ -79,3 +79,33 @@ def test_repeated_channel_leaf_stays_unlinked():
 def test_exact_pcb_uid_wins_over_a_path_sharing_its_leaf():
     got = keys(["X1", "SHEET\\X1", "SHEET\\NOPE"], ["X1"])
     assert got == {"SHEET\\NOPE": "SHEET\\NOPE", "SHEET\\X1": "SHEET\\X1", "X1": "X1"}
+
+
+def sibling(uid, parts, pcb):
+    args = ["dotnet", str(CLI), "annotation-link-sibling", "--uid", uid]
+    for flag, rows in (("--part", parts), ("--pcb", pcb)):
+        for row in rows:
+            args += [flag, row]
+    result = subprocess.run(args, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["linked"]
+
+
+# Live census (PINSWAP17, par3 canary mb12, 3-level board): 37 "schematic UID .. has no PCB link" blockers, all
+# unlinked gates of multipart parts (U1 = 31 gates, U11 = 2) whose one linked gate the board names "U1" / "U11".
+U1 = ["JUMLOEDH=U1A,1,31", "UDNBJJIE=U1C,3,31", "QEUAHAWP=U1AA,27,31", "LINKED01=U1B,2,31"]
+
+
+@pytest.mark.parametrize("uid", ["JUMLOEDH", "UDNBJJIE", "QEUAHAWP"])
+def test_multipart_gate_links_through_its_one_linked_sibling(uid):
+    assert sibling(uid, U1, ["LINKED01=U1"]) is True
+
+
+def test_two_gate_part_links_through_the_other_gate():
+    assert sibling("AYJIFATV", ["AYJIFATV=U11A,1,2", "U11B0001=U11B,2,2"], ["U11B0001=U11"]) is True
+
+
+def test_sibling_link_still_refuses_a_wrong_designator_or_two_linked_gates():
+    assert sibling("JUMLOEDH", U1, ["LINKED01=U7"]) is False
+    assert sibling("JUMLOEDH", U1, ["LINKED01=U1", "UDNBJJIE=U1"]) is False
+    assert sibling("R7UID", ["R7UID=R7,1,1"], ["LINKED01=R7"]) is False

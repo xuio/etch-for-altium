@@ -1991,6 +1991,7 @@ internal static partial class AnnotationSwapActions
     {
         var schematic = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var issues = new List<string>();
+        var partRows = context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Select(part => new AnnotationLinkCore.SchematicPart(part["source_unique_id"]?.GetValue<string>() ?? "", part["designator"]?.GetValue<string>() ?? "", part["part_id"]?.GetValue<int>() ?? 0, part["max_part_count"]?.GetValue<int>() ?? 1)).ToArray();
         foreach (var group in context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Where(part => part["source_unique_id"]!.GetValue<string>().Length > 0).GroupBy(part => part["source_unique_id"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
             var names = group.Select(part => part["designator"]!.GetValue<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -2010,9 +2011,8 @@ internal static partial class AnnotationSwapActions
         foreach (var uid in schematic.Keys.Except(pcb.Keys, StringComparer.OrdinalIgnoreCase))
         {
             // A multi-part component links through one part's UID; its other parts are linked when exactly
-            // one sibling part (same designator) carries the PCB link with that designator.
-            var physical = PcbUid(context.Mirror, uid);
-            if (!physical.Equals(uid, StringComparison.OrdinalIgnoreCase) && pcb.TryGetValue(physical, out var linkedDesignator) && linkedDesignator.Equals(schematic[uid], StringComparison.OrdinalIgnoreCase))
+            // one sibling gate (same component designator) carries the PCB link with that component designator.
+            if (AnnotationLinkCore.LinkedThroughSibling(uid, partRows, pcb))
                 continue;
             issues.Add($"schematic UID {uid} has no PCB link");
         }
@@ -2657,15 +2657,7 @@ internal static partial class AnnotationSwapActions
     /// <summary>Component designator of one gate: the full physical designator carries the gate suffix on
     /// multipart parts (U11A, U11B, U1AA = part 27), so the suffix that matches the part id is stripped;
     /// a designator without that suffix (all gates named U2) is returned unchanged.</summary>
-    internal static string ComponentDesignator(string full, int partId, int maxPartCount)
-    {
-        if (maxPartCount < 2 || partId < 1 || full.Length == 0)
-            return full;
-        var suffix = "";
-        for (var n = partId; n > 0; n = (n - 1) / 26)
-            suffix = (char)('A' + (n - 1) % 26) + suffix;
-        return full.Length > suffix.Length && full.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? full[..^suffix.Length] : full;
-    }
+    internal static string ComponentDesignator(string full, int partId, int maxPartCount) => AnnotationLinkCore.ComponentDesignator(full, partId, maxPartCount);
 
     private static IPart[] ComponentNativeParts(IPart[] parts, string uid)
     {

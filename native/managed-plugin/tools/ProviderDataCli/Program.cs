@@ -1851,6 +1851,24 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return result["identical"]!.GetValue<bool>() && result["eligible"]!.GetValue<bool>() ? 0 : 3;
             }
+            case "annotation-link-sibling":
+            {
+                // The plugin's LinkState multipart check: --uid <schematic UID> --part uid=designator,part_id,max_part_count ...
+                // --pcb <schematic-key UID>=<PCB designator> ...
+                var parts = (options.TryGetValue("part", out var partValues) ? partValues : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    var fields = split < 0 ? [] : value[(split + 1)..].Split(',');
+                    return fields.Length == 3 ? new AnnotationLinkCore.SchematicPart(value[..split], fields[0], int.Parse(fields[1]), int.Parse(fields[2])) : throw new ArgumentException("--part must be uid=designator,part_id,max_part_count");
+                }).ToArray();
+                var pcb = (options.TryGetValue("pcb", out var pcbRows) ? pcbRows : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    return split < 0 ? throw new ArgumentException("--pcb must be uid=designator") : (Uid: value[..split], Designator: value[(split + 1)..]);
+                }).ToDictionary(row => row.Uid, row => row.Designator, StringComparer.OrdinalIgnoreCase);
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["linked"] = AnnotationLinkCore.LinkedThroughSibling(Required(options, "uid"), parts, pcb) }.ToJsonString());
+                return 0;
+            }
             case "annotation-link-keys":
             {
                 // The plugin's PCB-to-schematic UID mapping: --pcb <PCB source UID> ... --schematic <schematic UID> ...
