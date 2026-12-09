@@ -1005,7 +1005,7 @@ internal static class SchematicActions
         };
         var nativeParameters = includeNative && AltiumEnum.NameOf((SCH.TObjectId)id) is "eHarnessConnector" or "eWire" or "eSignalHarness"
             ? value.ExportToParameters() : null;
-        return new
+        var row = new
         {
             object_id = id,
             identifier = value.GetState_IdentifierString(),
@@ -1017,6 +1017,13 @@ internal static class SchematicActions
             specific,
             native_parameters = nativeParameters
         };
+        // Text-bearing records also carry their raw (unevaluated) text: identifier and description are evaluated
+        // (=CurrentTime ...) and read separately, so compile-transient checks compare raw_text (CLOCK-SNAPSHOT-RACE).
+        if (value is not (SCH.ISch_Label or SCH.ISch_TextFrame))
+            return row;
+        var withRaw = JsonSerializer.SerializeToNode(row, JsonOptions.Default)!.AsObject();
+        withRaw["raw_text"] = ((SCH.ISch_GraphicalObject)value).GetState_Text();
+        return withRaw;
     }
 
     private static object Polyline(SCH.ISch_Polygon value, string? forcedKind = null) => new

@@ -598,8 +598,7 @@ internal static class SchematicStateActions
                     // parameter records deterministically by walk order.
                     if (encoded is not null && objectId == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                     {
-                        encoded.Remove("unique_id");
-                        encoded["unique_id"] = "parameter:" + ProviderDocuments.Hash(encoded)[..16];
+                        encoded["unique_id"] = SchTextIdentity.ParameterUniqueId(encoded);
                     }
                     if (encoded is not null && encoded["kind"]?.GetValue<string>() == "pin")
                     {
@@ -809,6 +808,10 @@ internal static class SchematicStateActions
                 if (!specific.ContainsKey(pair.Key))
                     specific[pair.Key] = pair.Value?.DeepClone();
             }
+            // Evaluated identifier/description text (=CurrentTime ...) is not state: text-bearing records store and
+            // hash their raw text (SCHIR-LIVE2 flag 1: two refreshes of an unchanged sheet gave two addresses).
+            if (value is SCH.ISch_Label or SCH.ISch_TextFrame)
+                SchTextIdentity.Stabilize(specific, graphical.GetState_Text());
         }
         return specific;
     }

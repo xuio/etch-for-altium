@@ -117,6 +117,13 @@ which always share one version number.
 
 ### Fixed
 
+- Schematic IR / compile guard (SCHIR-FOLLOW, CLOCK-SNAPSHOT-RACE): evaluated special strings (`=CurrentTime`,
+  `=CurrentDate`, `=Time`, `=DocumentFullPathAndName` ...) no longer act as state. Text-bearing SCH IR records
+  (labels, parameters, net labels, power ports, text frames) store and hash their raw text as `identifier` and no
+  `description`, so two refreshes of an unchanged sheet give the same parameter address and the plan between them
+  has 0 blockers (parameter addresses of earlier bundles change once). `schematic.inspect` primitive rows of text
+  objects carry `raw_text`; the compile-transient guard compares it, so a clock that ticks between the identifier
+  and description reads no longer fails with `COMPILE_TRANSIENT_NATIVE_DRIFT`.
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.

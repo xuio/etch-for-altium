@@ -82,5 +82,33 @@ Case("compile: clock change with a moved location refused", !Permitted(Prim(22, 
 Case("compile: description not bound to the text refused", !Permitted(Prim(22, "Text String ", "10:12:58 PM"), Prim(22, "Parameter ", "10:13:00 PM")));
 Case("compile: invalid 24-hour value refused", !Permitted(Prim(22, "Text String ", "22:12:58"), Prim(22, "Text String ", "25:13:00")));
 
+// Raw special-string text (SCHIR-FOLLOW, CLOCK-SNAPSHOT-RACE): identifier and description are read separately and are
+// both evaluated (=Time ticks between the two reads); with the raw text unchanged the record is unchanged.
+JsonObject RawPrim(int objectId, string identifier, string description, string raw, string uniqueId = "NNPYDQTT")
+{
+    var row = Obj($$"""{"object_id":{{objectId}},"identifier":"{{identifier}}","description":"{{description}}","unique_id":"{{uniqueId}}","location":{"x":58500000,"y":3000000},"color":8388608}""");
+    row["raw_text"] = raw;
+    return row;
+}
+Case("compile: =Time ticked between identifier and description reads accepted (CLOCK-SNAPSHOT-RACE)",
+    Permitted(RawPrim(22, "3:48:44 PM", "Text String 3:48:44 PM", "=Time"), RawPrim(22, "3:48:44 PM", "Text String 3:48:45 PM", "=Time")));
+Case("compile: =CurrentTime parameter ticked between reads accepted",
+    Permitted(RawPrim(27, "9:31:58 AM", "Parameter 9:31:59 AM", "*"), RawPrim(27, "9:32:02 AM", "Parameter 9:32:02 AM", "*")));
+Case("compile: raw text change refused even with clock-like evaluated text",
+    !Permitted(RawPrim(22, "3:48:44 PM", "Text String 3:48:44 PM", "=Time"), RawPrim(22, "3:48:45 PM", "Text String 3:48:45 PM", "=Date")));
+Case("compile: raw text equal but moved refused", !Permitted(RawPrim(22, "1", "Text String 1", "=Time"), RawPrim(22, "1", "Text String 1", "=Time", "OTHERID1")));
+
+// SCH IR spec: two refreshes of an unchanged sheet (CurrentTime evaluated differently) -> same spec and address.
+JsonObject ParamSpec(string evaluated) => Obj($$"""{"kind":"parameter","name":"CurrentTime","value":"*","object_id":41,"object_kind":"parameter","identifier":"{{evaluated}}","description":"Parameter {{evaluated}}","unique_id":"ABCDEFGH","x_internal":100,"y_internal":200}""");
+var specA = SchTextIdentity.Stabilize(ParamSpec("9:31:58 AM"), "*");
+var specB = SchTextIdentity.Stabilize(ParamSpec("9:32:02 AM"), "*");
+Case("sch ir: evaluated CurrentTime identifier does not change the spec", JsonNode.DeepEquals(specA, specB), specA.ToJsonString() + " vs " + specB.ToJsonString());
+var addressA = SchTextIdentity.ParameterUniqueId((JsonObject)specA.DeepClone());
+var addressB = SchTextIdentity.ParameterUniqueId((JsonObject)specB.DeepClone());
+Case("sch ir: evaluated CurrentTime identifier keeps the parameter address", addressA == addressB, addressA + " vs " + addressB);
+var specC = SchTextIdentity.Stabilize(ParamSpec("9:31:58 AM"), "=Date");
+Case("sch ir: raw text edit changes the parameter address", SchTextIdentity.ParameterUniqueId((JsonObject)specC.DeepClone()) != addressA);
+Case("sch ir: non-text record keeps its identifier", SchTextIdentity.Stabilize(Obj("""{"identifier":"Wire","description":"Wire"}"""), null)["identifier"]?.GetValue<string>() == "Wire");
+
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
