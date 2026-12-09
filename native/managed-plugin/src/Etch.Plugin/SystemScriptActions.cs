@@ -183,14 +183,17 @@ internal static class SystemScriptActions
                     throw new ApiException(403, "SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS", "A document of a targeted project lies outside every allowed root; the script is not planned or run.",
                         new { project = target, document_index = j });
                 }
-                rows.Add(new JsonObject
-                {
-                    ["path"] = path, ["sha256"] = File.Exists(path) ? Sha256(path) : null,
-                    ["modified"] = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true
-                });
+                rows.Add(DocumentRow(client, path));
             }
         }
         return (rows, others);
+    }
+
+    /// <summary>One Pull row: file hash, modified flag and, when open in memory, primitive count + fingerprint.</summary>
+    private static JsonObject DocumentRow(IClient client, string path)
+    {
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        return ScriptReceiptCore.Row(path, File.Exists(path) ? Sha256(path) : null, open?.GetModified() == true, open is null ? null : PrimitiveKeys(path));
     }
 
     private static bool SamePath(string? candidate, string target)
@@ -200,20 +203,91 @@ internal static class SystemScriptActions
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
-    internal static JsonObject Diff(JsonArray before, JsonArray after)
+    internal static JsonObject Diff(JsonArray before, JsonArray after) => ScriptReceiptCore.Diff(before, after);
+
+    // Kinds keyed by raw stored text: the ISch_Label family (labels, net labels, power ports, parameters,
+    // designators, off-sheet connectors) and the ISch_TextFrame family (text frames, notes). Object id check,
+    // not a type test: Altium COM objects answer every type test with yes.
+    private static readonly string[] RawTextKinds =
+        ["eLabel", "eNetLabel", "ePowerObject", "eParameter", "eDesignator", "eCrossSheetConnector", "eTextFrame", "eNote"];
+
+    /// <summary>
+    /// Raw geometry of a non-text SCH object for its receipt key (SCRIPT-FP-GEOM): vertex list of wires, buses,
+    /// polylines, polygons, harness wires, signal harnesses, blankets and beziers (control points); corner of lines, bus
+    /// entries, rectangles, compile masks and images; corner + corner radii of round rectangles; radii and angles of arcs
+    /// and pies (centre = location); radii of ellipses (SCH has no separate circle kind: a circle is an eEllipse).
+    /// Null for other kinds (location + identifier only) or when the read fails (SCRIPT-GEOM2).
+    /// </summary>
+    private static string? SchGeometry(SCH.ISch_BasicContainer value)
     {
-        static Dictionary<string, JsonObject> Index(JsonArray rows) => rows.OfType<JsonObject>()
-            .GroupBy(r => r["path"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var b = Index(before); var a = Index(after);
-        var changed = a.Keys.Where(b.ContainsKey).Where(k => !JsonNode.DeepEquals(a[k], b[k])).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        return new JsonObject
+        try
         {
-            ["before"] = before.Count, ["after"] = after.Count,
-            ["changed"] = new JsonArray(changed.Select(k => (JsonNode?)new JsonObject { ["path"] = k, ["before"] = b[k].DeepClone(), ["after"] = a[k].DeepClone() }).ToArray()),
-            ["opened"] = new JsonArray(a.Keys.Except(b.Keys, StringComparer.OrdinalIgnoreCase).Order().Select(k => (JsonNode?)k).ToArray()),
-            ["closed"] = new JsonArray(b.Keys.Except(a.Keys, StringComparer.OrdinalIgnoreCase).Order().Select(k => (JsonNode?)k).ToArray()),
-            ["unchanged"] = a.Keys.Count(k => b.ContainsKey(k)) - changed.Length
-        };
+            return AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) switch
+            {
+                "eWire" or "eBus" or "ePolyline" or "ePolygon" or "eHarnessWire" or "eBlanket" or "eBezier" => ScriptReceiptCore.SchGeometry(
+                    Enumerable.Range(1, ((SCH.ISch_Polygon)value).GetState_VerticesCount())
+                        .Select(i => SCH.ISch_PolygonHelper.GetState_Vertex((SCH.ISch_Polygon)value, i)).Select(p => (p.X, p.Y)).ToArray()),
+                "eSignalHarness" when value is SCHInterfaces.ISchSignalHarness signal => ScriptReceiptCore.SchGeometry(
+                    Enumerable.Range(1, signal.GetState_VerticesCount()).Select(i => signal.GetState_Vertex(i)).Select(p => (p.X, p.Y)).ToArray()),
+                "eLine" or "eBusEntry" => Corner(SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value)),
+                "eRectangle" or "eCompileMask" or "eImage" => Corner(SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value)),
+                "eRoundRectangle" => Corner(SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value),
+                    ((SCH.ISch_RoundRectangle)value).GetState_CornerXRadius(), ((SCH.ISch_RoundRectangle)value).GetState_CornerYRadius()),
+                "eArc" or "ePie" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
+                "eEllipticalArc" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_EllipticalArc)value).GetState_SecondaryRadius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
+                "eEllipse" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Ellipse)value).GetState_Radius(), ((SCH.ISch_Ellipse)value).GetState_SecondaryRadius()),
+                _ => null
+            };
+        }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { return null; }
+
+        static string Corner(DXP.Point corner, params double[] radii) => ScriptReceiptCore.SchGeometry([(corner.X, corner.Y)], radii);
+    }
+
+    /// <summary>
+    /// Per-primitive keys of a SchDoc/PcbDoc that is already open in memory (fresh iterator walk, no walk cache; nothing
+    /// is opened, saved or flagged). They feed the row's primitive count + fingerprint, so an edit made without
+    /// PreProcess/PostProcess (bytes and modified flag unchanged) still shows as changed. Null for other kinds.
+    /// </summary>
+    private static List<string>? PrimitiveKeys(string path)
+    {
+        var keys = new List<string>();
+        if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+        {
+            var schematic = SCH.GlobalVars.SchServer is { } sch ? SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(sch, path) : null;
+            var iterator = schematic is null ? null : SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic);
+            if (iterator is null) return null;
+            try
+            {
+                for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                {
+                    var at = value is SCHInterfaces.IGraphicalObject graphical ? graphical.GetState_Location() : default;
+                    // Raw stored text ("=CurrentTime"), never the evaluated identifier/description (volatile on an unchanged sheet).
+                    var raw = AltiumCast.IsSch(value, RawTextKinds) ? ((SCH.ISch_GraphicalObject)value).GetState_Text() : null;
+                    keys.Add(ScriptReceiptCore.SchKey(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}"), value.GetState_UniqueId(), at.X, at.Y, raw is null ? value.GetState_IdentifierString() : null, raw, raw is null ? SchGeometry(value) : null));
+                }
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic!, ref owned); }
+            return keys;
+        }
+        if (path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+        {
+            var board = PCB.GlobalVars.PCBServer is { } pcb ? PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(pcb, path) : null;
+            var iterator = board is null ? null : PCB.IPCB_BoardHelper.BoardIterator_Create(board);
+            if (iterator is null) return null;
+            try
+            {
+                iterator.SetState_FilterAll();
+                for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                {
+                    var r = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
+                    keys.Add(FormattableString.Invariant($"{value.Internal_GetState_ObjectID()}|{value.GetState_UniqueId()}|{value.Internal_GetState_Layer()}|{r.X1},{r.Y1},{r.X2},{r.Y2}"));
+                }
+            }
+            finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board!, ref owned); }
+            return keys;
+        }
+        return null;
     }
 
     private static string Sha256(string path)

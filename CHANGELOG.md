@@ -87,6 +87,19 @@ which always share one version number.
 - A sparse PcbDoc patch can delete managed resources it lists under `delete: [address, ...]` (plan shows delete ops).
   An observed or unknown address is refused (PATCH_DELETE_NOT_MANAGED, PATCH_DELETE_UNKNOWN); leaving a resource
   out of a patch still never deletes it.
+### Fixed
+
+- `system.script.apply` receipt: each open SchDoc/PcbDoc of the targeted
+  projects now also carries `primitives` (count) and `fingerprint`
+  (`sha256:` + 16 hex over the document's primitives, order-free), read
+  before and after the run. A script that edits a document without
+  PreProcess/PostProcess leaves the file bytes and the modified flag
+  unchanged; the receipt used to show such an edit as unchanged and now lists
+  it under `changed`. Each `changed` entry names the differing `fields`.
+  Schematic primitive keys use the raw stored text of labels, parameters and
+  text frames (e.g. `=CurrentTime`), not the evaluated display text, so two
+  reads of an unchanged sheet give the same fingerprint.
+  Other documents keep `null` for both.
 
 ## 1.8.10 - 2026-12-09
 
