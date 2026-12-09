@@ -1,5 +1,5 @@
 {
-  "_source": "LIBEDGE10 par4: RESC3216X60X45ML15T20 pad 1 as written by converge (written) and as read after a later whole-library save of another footprint (resaved); unique_id dropped",
+  "_source": "Live: RESC3216X60X45ML15T20 pad 1 as written by converge (written) and as read after a later whole-library save of another footprint (resaved); unique_id dropped",
   "written": {
     "kind": "pad",
     "layer": "TopLayer",

@@ -2012,7 +2012,7 @@ internal static class LibraryStateActions
     /// ignore_changes apply (the effective spec is then an exact copy of the desired spec).</summary>
     // Ruling 2026-12-09: rotations compare modulo 360 (Altium reads a stored 360 back as 0; -90 == 270). Hashes stay
     // as pulled; only plan, drift and collateral equality use this. Called only when the plain hashes already differ.
-    // Ruling 2026-12-09 (LIBEDGE11): custom-shape pad layers ignore the x/y size Altium normalizes on a later save.
+    // Custom-shape pad layers ignore the x/y size Altium normalizes on a later save.
     private static bool NormalizedOnlyDifference(JsonNode desired, JsonNode observed) => Etch.LibraryCompare.CompareEquivalent(desired, observed, CanonicalHash);
 
     private static string EffectiveSpecHash(JsonObject resource, JsonObject? observed)
