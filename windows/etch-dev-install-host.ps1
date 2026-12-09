@@ -336,7 +336,7 @@ do {
     # The registered build tries the pin once, at Altium start, before it serves health: a pin that reports not loaded
     # with an error stays that way, so fail now instead of waiting for the timeout (HOSTPIN-NONDEFAULT).
     if ($InstanceId -and $releaseId -and $health.status -eq 'ok' -and $health.host_build.pin -and -not $health.host_build.pin.loaded -and $health.host_build.pin.error) {
-        throw "Instance '$InstanceId' started but its host pin $releaseId was not loaded: $($health.host_build.pin.error) (running $($health.host_build.release_id), source $($health.host_build.source), load context '$($health.host_build.load_context)'); roll back with etch dev install --instance $InstanceId --previous."
+        throw "Instance '$InstanceId' started but its host pin $releaseId was not loaded: $($health.host_build.pin.error) (running $($health.host_build.release_id), source $($health.host_build.source), load context '$($health.host_build.load_context)'; last probe: $probeError); roll back with etch dev install --instance $InstanceId --previous."
     }
     Start-Sleep -Seconds 2
 } while ((Get-Date) -lt $deadline)
