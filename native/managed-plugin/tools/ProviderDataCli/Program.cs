@@ -1770,6 +1770,16 @@ static int Run(string[] args)
                 return 0;
             }
 #endif
+            case "annotation-link-keys":
+            {
+                // The plugin's PCB-to-schematic UID mapping: --pcb <PCB source UID> ... --schematic <schematic UID> ...
+                var keys = AnnotationLinkCore.SchematicKeys(options.TryGetValue("pcb", out var pcbValues) ? pcbValues : [], options.TryGetValue("schematic", out var schematicValues) ? schematicValues : []);
+                var body = new JsonObject();
+                foreach (var pair in keys.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    body[pair.Key] = pair.Value;
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["keys"] = body }.ToJsonString());
+                return 0;
+            }
             case "annotation-link-verify":
             {
                 // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.
