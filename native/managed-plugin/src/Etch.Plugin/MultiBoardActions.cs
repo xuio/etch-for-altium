@@ -134,7 +134,7 @@ internal static partial class MultiBoardActions
         var backup = existed ? path + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak" : null;
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path)!);
         if (backup is not null)
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         try
         {
             Close(client, path);
@@ -150,7 +150,7 @@ internal static partial class MultiBoardActions
                 File.Copy(template, path, true);
                 var document = Open(client, path).ClientDocument;
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             Close(client, path);
             var readback = JsonSerializer.SerializeToElement(Inspect(client, JsonSerializer.SerializeToElement(new

@@ -941,7 +941,7 @@ internal static class LibraryUpdateActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static string Hash(string path)

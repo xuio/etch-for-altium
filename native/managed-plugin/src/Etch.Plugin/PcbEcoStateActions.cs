@@ -490,7 +490,7 @@ internal static class PcbEcoStateActions
         using var profBackup = Prof.Span("eco.backup");
         var root = journalPath + ".files";
         Directory.CreateDirectory(root);
-        return resources.Select((path, index) => { var backup = Path.Combine(root, index.ToString("D4") + "-" + Path.GetFileName(path) + ".bak"); File.Copy(path, backup, true); return new BackupEntry(path, backup, PcbEcoActions.Hash(path)); }).ToArray();
+        return resources.Select((path, index) => { var backup = Path.Combine(root, index.ToString("D4") + "-" + Path.GetFileName(path) + ".bak"); { File.Copy(path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(path, backup); } return new BackupEntry(path, backup, PcbEcoActions.Hash(path)); }).ToArray();
     }
     private static JsonArray BackupJson(IEnumerable<BackupEntry> values, string projectPath) => new(values.Select(value => (JsonNode?)new JsonObject { { "resource_id", ResourceId(projectPath, value.Path) }, { "path", value.Path }, { "backup_path", value.Backup }, { "sha256", "sha256:" + value.Hash } }).ToArray());
     private static Dictionary<string, string> ResourceHashes(IEnumerable<string> resources, string projectPath) => resources.ToDictionary(path => path, path => "sha256:" + PcbEcoActions.Hash(path), StringComparer.OrdinalIgnoreCase);

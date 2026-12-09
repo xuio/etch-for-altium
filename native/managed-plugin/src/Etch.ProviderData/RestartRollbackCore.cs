@@ -20,7 +20,11 @@ public static class RestartRollbackCore
     private static Action<string, string, string?, string>? _recorder;
 
     /// <summary>Attach (null: detach) the running job's recorder. Called by the host (and the worker's entry) only.</summary>
-    public static void Attach(Action<string, string, string?, string>? recorder) => Volatile.Write(ref _recorder, recorder);
+    public static void Attach(Action<string, string, string?, string>? recorder)
+    {
+        lock (Tracked) Tracked.Clear();
+        Volatile.Write(ref _recorder, recorder);
+    }
     public static Action<string, string, string?, string>? Current => Volatile.Read(ref _recorder);
 
     /// <summary>A native save of <paramref name="path"/> completed; <paramref name="backup"/> holds the bytes before it.
@@ -28,6 +32,57 @@ public static class RestartRollbackCore
     public static void Record(string path, string backup, string? preSha256, string postSha256)
     {
         try { Current?.Invoke(path, backup, preSha256, postSha256); }
+        catch (Exception) { }
+    }
+
+    /// <summary>Backups taken by the running job, with the post hash last recorded for each (empty: no save seen yet).</summary>
+    private static readonly List<(string Path, string Backup, string Pre, string LastPost)> Tracked = new();
+
+    /// <summary>An action copied <paramref name="path"/> to <paramref name="backup"/> before a native save. Records a pending
+    /// ledger entry (empty post hash): a restart before the save is sealed never restores it, only flags a changed file.
+    /// No job attached: a no-op. Never throws.</summary>
+    public static void Track(string path, string backup)
+    {
+        try
+        {
+            var recorder = Current;
+            if (recorder is null)
+                return;
+            SealSaved();
+            var pre = Sha256(backup);
+            lock (Tracked) Tracked.Add((path, backup, pre, ""));
+            recorder(path, backup, pre, "");
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>After a native save: for each tracked file whose bytes now differ from both its backup and its last recorded
+    /// post hash, record the current hash as the post-write hash (the save just completed was the job's own). Never throws.</summary>
+    public static void SealSaved()
+    {
+        try
+        {
+            var recorder = Current;
+            if (recorder is null)
+                return;
+            (string Path, string Backup, string Pre, string LastPost)[] items;
+            lock (Tracked) items = Tracked.ToArray();
+            for (var index = 0; index < items.Length; index++)
+            {
+                var item = items[index];
+                if (!File.Exists(item.Path))
+                    continue;
+                var current = Sha256(item.Path);
+                if (string.Equals(current, item.Pre, StringComparison.OrdinalIgnoreCase) || string.Equals(current, item.LastPost, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                recorder(item.Path, item.Backup, item.Pre, current);
+                lock (Tracked)
+                {
+                    var at = Tracked.IndexOf(item);
+                    if (at >= 0) Tracked[at] = item with { LastPost = current };
+                }
+            }
+        }
         catch (Exception) { }
     }
 
@@ -52,17 +107,43 @@ public static class RestartRollbackCore
         return entries.OfType<JsonObject>().Select(item => new Entry(item["path"]!.GetValue<string>(), item["backup"]!.GetValue<string>(), item["pre_sha256"]?.GetValue<string>(), item["post_sha256"]!.GetValue<string>())).ToArray();
     }
 
-    /// <summary>Restore an interrupted job's files (newest record first). status: none | restored | needs_attention.</summary>
+    /// <summary>Restore an interrupted job's files (newest record first; only the newest record per backup counts). status:
+    /// none | restored | needs_attention. A pending record (empty post hash) is "unchanged" while the file still has the
+    /// backup's bytes, else needs_attention reason save_unconfirmed; it is never restored.</summary>
     public static JsonObject Restore(string ledgerPath)
     {
         var files = new JsonArray();
         var attention = false;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var restored = false;
         foreach (var entry in Read(ledgerPath).Reverse())
         {
+            if (!seen.Add(entry.Backup))
+                continue;                                   // an older record of the same backup (pending, or an earlier seal)
+            if (entry.PostSha256.Length == 0)
+            {
+                // Pending: the backup was taken but no save of the job's own was recorded. Never restore on a guess.
+                var now = File.Exists(entry.Path) ? Sha256(entry.Path) : null;
+                var unchanged = string.Equals(now, entry.PreSha256, StringComparison.OrdinalIgnoreCase);
+                var pending = new JsonObject { { "path", entry.Path }, { "backup", entry.Backup }, { "expected_sha256", null }, { "sha256_before", now }, { "status", unchanged ? "unchanged" : "needs_attention" } };
+                if (!unchanged)
+                {
+                    pending["reason"] = "save_unconfirmed";
+                    attention = true;
+                }
+                files.Add(pending);
+                continue;
+            }
             var row = new JsonObject { { "path", entry.Path }, { "backup", entry.Backup }, { "expected_sha256", entry.PostSha256 } };
             var current = File.Exists(entry.Path) ? Sha256(entry.Path) : null;
             row["sha256_before"] = current;
             string? reason = null;
+            if (entry.PreSha256 is not null && string.Equals(current, entry.PreSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                row["status"] = "unchanged";                // already holds the backup's bytes (the action restored it itself)
+                files.Add(row);
+                continue;
+            }
             if (!File.Exists(entry.Backup))
                 reason = "backup_missing";
             else if (!string.Equals(current, entry.PostSha256, StringComparison.OrdinalIgnoreCase))
@@ -92,6 +173,7 @@ public static class RestartRollbackCore
                 }
             }
             row["status"] = reason is null ? "restored" : "needs_attention";
+            restored |= reason is null;
             if (reason is not null)
             {
                 row["reason"] = reason;
@@ -101,7 +183,7 @@ public static class RestartRollbackCore
         }
         return new JsonObject
         {
-            { "status", files.Count == 0 ? "none" : attention ? "needs_attention" : "restored" },
+            { "status", attention ? "needs_attention" : restored ? "restored" : "none" },
             { "files", files },
             { "authority", "host restart rollback: restore from the action's byte backup only while the file has the recorded post-write hash and the backup the recorded pre-write hash; never overwrite a file changed since" }
         };

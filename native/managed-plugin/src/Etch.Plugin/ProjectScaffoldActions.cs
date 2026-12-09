@@ -669,7 +669,7 @@ internal static class ProjectScaffoldActions
             return;
         var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         serverDocument.SetModified(true);
-        serverDocument.DoSafeFileSave("");
+        { serverDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
 
     private static void WriteProject(string path, string name, JsonElement desired)

@@ -1837,7 +1837,7 @@ internal static partial class AnnotationSwapActions
         {
             document.SetModified(true);
             using (EtchSelfWriteGuard.BeginSelfSave())
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             EtchSelfWriteGuard.Note(context.PcbPath);
             if (document.GetModified())
                 throw new ApiException(422, "PCB_SWAP_METADATA_SAVE_FAILED", "The PcbDoc remained modified after native swap metadata save.");
@@ -2555,7 +2555,7 @@ internal static partial class AnnotationSwapActions
                 continue;
             }
             var backup = Path.Combine(root, $"{i:D3}-{Path.GetFileName(path)}");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
             result.Add(new(path, true, backup, Hash(path)));
         }
         return result.ToArray();

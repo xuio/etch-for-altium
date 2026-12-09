@@ -363,7 +363,7 @@ internal static class PcbRuleSystem
             returned = ((RT_ClientServerInterface.IDXPProject)(object)project).DM_MigrateToConstraintManagerFlow();
             foreach (var path in pcbs)
                 if (IClientHelper.GetDocumentByPath(client, path) is { } doc && doc.GetModified())
-                    doc.DoSafeFileSave("");
+                    { doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             if (project is WS_Interfaces.IWSM_Project wsm)
                 wsm.Save();
         }

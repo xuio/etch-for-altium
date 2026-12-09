@@ -983,7 +983,7 @@ internal static class SheetDrawingBookActions
         if (accepted.Count == 0)
             throw new ApiException(400, "NOTHING_TO_ACCEPT", "Name pages and/or set project=true.");
         var backup = statePath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(statePath, backup, false);
+        { File.Copy(statePath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(statePath, backup); }
         ProviderDocuments.Write(statePath, state);
         return new
         {
@@ -1204,7 +1204,7 @@ internal static class SheetDrawingBookActions
                 var projectDocument = IProjectHelper.DM_ServerDocument(project)
                     ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
                 projectDocument.SetModified(true);
-                projectDocument.DoSafeFileSave("");
+                { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             results.Add(new JsonObject
             {

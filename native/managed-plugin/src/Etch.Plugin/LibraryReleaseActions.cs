@@ -99,7 +99,7 @@ internal static class LibraryReleaseActions
             if (File.Exists(entry.Target))
             {
                 if (!File.Exists(backup))
-                    File.Copy(entry.Target, backup, false);
+                    { File.Copy(entry.Target, backup, false); Etch.ProviderData.RestartRollbackCore.Track(entry.Target, backup); }
                 backups[entry.Id] = backup;
             }
             rows.Add(new JsonObject { { "id", entry.Id }, { "staging_path", entry.Source }, { "target_path", entry.Target }, { "expected_sha256", entry.ExpectedSha256 }, { "backup_path", backups.GetValueOrDefault(entry.Id) } });

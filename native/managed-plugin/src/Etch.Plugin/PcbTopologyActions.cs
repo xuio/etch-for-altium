@@ -1543,13 +1543,13 @@ internal static class PcbTopologyActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     internal static void SaveReopen(IClient client, Context context)
     {
         context.Document.SetModified(true);
-        context.Document.DoSafeFileSave("");
+        { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         Close(client, context.Path);
         if (IClientHelper.OpenDocument(client, "PCB", context.Path) is null)
             throw new ApiException(422, "PCBDOC_REOPEN_FAILED", context.Path);

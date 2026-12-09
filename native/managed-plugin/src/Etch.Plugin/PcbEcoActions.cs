@@ -686,7 +686,7 @@ internal static partial class PcbEcoActions
             var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
             var modified = document.GetModified();
             if (modified)
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             SetPhase("close", "Closing native ECO target");
             Close(client, pcbPath);
             SetPhase("reopen", "Reopening native ECO target for readback");
@@ -941,7 +941,7 @@ internal static partial class PcbEcoActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void ValidateSyncPaths(string projectPath, string pcbPath, string reportPath, string artifactPath)

@@ -36,6 +36,7 @@ public sealed class WorkerEntry
                 try
                 {
                     var result = Etch.Plugin.ManagedActions.Execute(typedClient, action, parameters);
+                    Etch.ProviderData.RestartRollbackCore.SealSaved();   // saves not sealed at their call site (restart rollback)
                     using (Etch.Plugin.Prof.SpanN("render.write_flush", Etch.Plugin.RenderOutputWrites.Pending))
                         Etch.Plugin.RenderOutputWrites.Flush();   // a job answers only after its output files are on disk
                     return result;

@@ -408,7 +408,7 @@ internal static class PcbConstraintRuleWrite
             model = new { route = kind.Route, live = Show(ReadValues(board, rule, kind)) };
             phase = "save-board";
             if (IClientHelper.GetDocumentByPath(client, request.Path) is { } doc && doc.GetModified())
-                doc.DoSafeFileSave("");
+                { doc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Pump(500);
             if (IClientHelper.GetDocumentByPath(client, request.Path)?.GetModified() == true)
                 throw new ApiException(422, "PCBDOC_SAVE_FAILED", request.Path);
@@ -452,7 +452,7 @@ internal static class PcbConstraintRuleWrite
                 var liveAfterCm = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, request.Path);
                 var cmLive = liveAfterCm is null ? null : Show(ReadValues(liveAfterCm, FindRule(liveAfterCm, request).Rule, kind));
                 if (IClientHelper.GetDocumentByPath(client, request.Path) is { } cmDoc && cmDoc.GetModified())
-                    cmDoc.DoSafeFileSave("");
+                    { cmDoc.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
                 SaveProject(project, request.ProjectPath);
                 phase = "sync-cm-close";
                 PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);
@@ -534,7 +534,7 @@ internal static class PcbConstraintRuleWrite
     {
         if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
             return;
-        document.DoSafeFileSave("");
+        { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         Pump(500);
         if (document.GetModified())
             throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);

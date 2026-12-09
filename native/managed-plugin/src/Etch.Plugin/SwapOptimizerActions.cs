@@ -230,7 +230,7 @@ internal static partial class SwapOptimizerActions
             finally { server.PostProcess(); }
             document.SetModified(true);
             using (EtchSelfWriteGuard.BeginSelfSave())
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             EtchSelfWriteGuard.Note(pcbPath);
             if (document.GetModified())
                 throw new ApiException(422, "PCB_PIN_SWAP_OPTION_SAVE_FAILED", "The candidate PcbDoc remained modified after saving its component-specific swapping option.");
@@ -301,7 +301,7 @@ internal static partial class SwapOptimizerActions
         {
             var source = sources[index];
             var backup = Path.Combine(backupRoot, $"{index:D3}-{Path.GetFileName(source)}");
-            File.Copy(source, backup, false);
+            { File.Copy(source, backup, false); Etch.ProviderData.RestartRollbackCore.Track(source, backup); }
             snapshots.Add(new JsonObject { { "path", source }, { "sha256", "sha256:" + Hash(source) }, { "backup_path", backup } });
         }
         var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);

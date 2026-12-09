@@ -101,3 +101,138 @@ def test_host_wiring_records_clears_and_restores():
     assert "JobJournal.AttachRollback(" in dispatcher and "JobJournal.ClearRollback(" in dispatcher
     assert "RestartRollbackCore.Record(" in (PLUGIN / "OutJobActions.cs").read_text(encoding="utf-8")
     assert "AttachRollback" in (PLUGIN.parent / "Etch.Worker/WorkerEntry.cs").read_text(encoding="utf-8")
+
+
+# JRNROLL2: every action that takes a byte backup before a save tracks it (pending), and each save seals it.
+
+def track(tmp_path: Path, steps: list[dict]) -> dict:
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    request = tmp_path / "track.json"
+    request.write_text(json.dumps({"ledger": str(tmp_path / "job.rollback.json"), "steps": steps}), encoding="utf-8")
+    return json.loads(subprocess.check_output(["dotnet", str(CLI), "restart-rollback-track", "--input", str(request)], text=True))
+
+
+def test_tracked_then_saved_file_is_restored(tmp_path):
+    target = tmp_path / "b.PcbDoc"
+    target.write_bytes(b"before")
+    backup = tmp_path / "b.PcbDoc.1.bak"
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(backup)},
+                              {"op": "write", "path": str(target), "text": "after"}, {"op": "seal"}])
+    assert result["status"] == "restored", result
+    assert target.read_bytes() == b"before"
+    assert len(result["files"]) == 1          # the pending record of the same backup is superseded
+
+
+def test_two_saves_after_one_backup_restore_to_the_backup(tmp_path):
+    target = tmp_path / "b.SchDoc"
+    target.write_bytes(b"v0")
+    backup = tmp_path / "b.SchDoc.1.bak"
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(backup)},
+                              {"op": "write", "path": str(target), "text": "v1"}, {"op": "seal"},
+                              {"op": "write", "path": str(target), "text": "v2"}, {"op": "seal"}])
+    assert result["status"] == "restored", result
+    assert target.read_bytes() == b"v0"
+
+
+def test_tracked_but_not_saved_unchanged_is_nothing_to_do(tmp_path):
+    target = tmp_path / "b.PrjPcb"
+    target.write_bytes(b"same")
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(tmp_path / "b.PrjPcb.1.bak")}])
+    assert result["status"] == "none", result
+    assert result["files"][0]["status"] == "unchanged"
+
+
+def test_tracked_change_without_a_sealed_save_is_flagged_not_restored(tmp_path):
+    target = tmp_path / "b.PrjPcb"
+    target.write_bytes(b"same")
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(tmp_path / "b.PrjPcb.1.bak")},
+                              {"op": "write", "path": str(target), "text": "changed, never sealed"}])
+    assert result["status"] == "needs_attention", result
+    assert result["files"][0]["reason"] == "save_unconfirmed"
+    assert target.read_text() == "changed, never sealed"
+
+
+def test_sealed_file_changed_by_someone_else_after_the_save_is_flagged(tmp_path):
+    target = tmp_path / "b.PcbLib"
+    target.write_bytes(b"v0")
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(tmp_path / "b.PcbLib.1.bak")},
+                              {"op": "write", "path": str(target), "text": "ours"}, {"op": "seal"}])
+    assert result["status"] == "restored"
+    # Same sequence, but a foreign edit lands after the job's last seal: never overwritten.
+    other = tmp_path / "c.PcbLib"
+    other.write_bytes(b"v0")
+    sub = tmp_path / "second"
+    sub.mkdir()
+    result = track(sub, [{"op": "track", "path": str(other), "backup": str(sub / "c.PcbLib.1.bak")},
+                         {"op": "write", "path": str(other), "text": "ours"}, {"op": "seal"},
+                         {"op": "write", "path": str(other), "text": "theirs"}])
+    assert result["status"] == "needs_attention", result
+    assert result["files"][0]["reason"] == "changed_since_write"
+    assert other.read_text() == "theirs"
+
+
+# Every byte-backup site in the plugin (file, backup copy expression). LibraryModelPreview's preview copy,
+# ProjectConvergence's tree clone and WorkspaceState's candidate-saved copy are not backups and are excluded.
+BACKUP_SITES = [
+    ("ActiveBomActions.cs", "bomPath, backup"), ("BomActions.cs", "path, target"), ("AnnotateTransaction.cs", "path, backup"),
+    ("AnnotationSwapActions.cs", "path, backup"), ("ChangeSetActions.cs", "resource.path, backup"),
+    ("DraftsmanStateActions.cs", "input.Path, backup"), ("HarnessWiringActions.cs", "path, backup"),
+    ("ConnectivityActions.cs", "path, backup"), ("DesignPcbStateActions.cs", "input.Path, backup"),
+    ("LibraryReleaseActions.cs", "entry.Target, backup"), ("LibraryTransferActions.cs", "path, backup"),
+    ("LibraryMutationActions.cs", "path, backup"), ("LibraryMutationActions.cs", "request.Path, backup"),
+    ("DraftsmanDrawingActions.cs", "input.Path, backup"), ("McadActions.cs", "path, backup"),
+    ("LibraryUpdateActions.cs", "path, backup"), ("MultiBoardAssemblyActions.cs", "path, target"),
+    ("PcbAdvancedActions.cs", "path, backup"), ("OutJobOutputsActions.cs", "projectPath, projectBackup"),
+    ("OutJobOutputsActions.cs", "path, outjobBackup"), ("PcbConstructionActions.cs", "path, backup"),
+    ("PcbEcoStateActions.cs", "path, backup"), ("PcbGridActions.cs", "path, result"), ("PcbExchangeActions.cs", "path, backup"),
+    ("PcbRuleActions.cs", "path, backup"), ("LibraryStateActions.cs", "path, backup"), ("PcbTopologyActions.cs", "path, backup"),
+    ("MultiBoardActions.cs", "path, backup"), ("MultiBoardSystemActions.cs", "state.MbsPath, backup"),
+    ("ProjectOptionsActions.cs", "projectPath, backup"), ("LibraryModelActions.cs", "path, backup"),
+    ("LibraryModelActions.cs", "boardPath, backup"), ("LibrarySchemaActions.cs", "path, backup"),
+    ("OutJobActions.cs", "projectPath, backup"), ("OutJobActions.cs", "path, backup"),
+    ("LogicalConnectivityActions.cs", "path, backup"), ("RoomActions.cs", "path, backup"),
+    ("SchLibMutationActions.cs", "request.Path, backup"), ("MultiBoardProjectActions.cs", "mbsPath, backup"),
+    ("PcbActions.cs", "path, backup"), ("SchematicActions.cs", "request.Path, backup"),
+    ("SchematicDocumentActions.cs", "path, backup"), ("SchematicDocumentActions.cs", "sheet, backups[sheet]"),
+    ("SchematicDocumentActions.cs", "row.Sheet, backups[row.Sheet]"), ("OutJobStateActions.cs", "input.Path, backup"),
+    ("PcbEcoActions.cs", "path, backup"), ("PcbDrillActions.cs", "path, backup"), ("WorkspaceActions.cs", "path, backup"),
+    ("PcbStackupActions.cs", "path, backup"), ("ProjectConvergenceActions.cs", "path, backup"),
+    ("ProjectParameterActions.cs", "path, result"), ("SwapOptimizerActions.cs", "source, backup"),
+    ("ReusableBlockActions.cs", "path, backup"), ("VariantActions.cs", "path, backup"),
+    ("SchematicPinSwapGroupActions.cs", "path, backup"), ("SchematicComponentLinkActions.cs", "path, backup"),
+    ("SheetDrawingBookActions.cs", "statePath, backup"), ("SnippetActions.cs", "path, backup"),
+    ("SheetDrawingPlanActions.cs", "path, copy"), ("VariantStateActions.cs", "input.ProjectPath, backup"),
+    ("WorkspaceStateActions.cs", "input.Path, backup"),
+]
+
+
+@pytest.mark.parametrize("name,args", BACKUP_SITES, ids=[f"{n}:{a}" for n, a in BACKUP_SITES])
+def test_every_backup_copy_is_tracked(name, args):
+    import re
+    source = (PLUGIN / name).read_text(encoding="utf-8")
+    copies = re.findall(r"File\.Copy\(" + re.escape(args) + r", (?:true|false)\);([^\n]*)", source)
+    assert copies, f"{name}: no File.Copy({args}, ...) site"
+    for tail in copies:
+        assert f"RestartRollbackCore.Track({args});" in tail, f"{name}: File.Copy({args}) not tracked"
+
+
+def test_saves_seal_and_the_worker_seals_at_action_end():
+    import re
+    untracked = []
+    for path in sorted(PLUGIN.glob("*.cs")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if re.match(r'^\s*(?:\{ )?[A-Za-z_][\w\.\(\)!?]*\.DoSafeFileSave\(""\);', line) and "SealSaved()" not in line:
+                untracked.append(f"{path.name}: {line.strip()}")
+    assert not untracked, untracked[:5]
+    assert "RestartRollbackCore.SealSaved()" in (PLUGIN.parent / "Etch.Worker/WorkerEntry.cs").read_text(encoding="utf-8")
+
+
+def test_sealed_file_already_back_at_the_backup_bytes_is_unchanged(tmp_path):
+    target = tmp_path / "b.PcbDoc"
+    target.write_bytes(b"v0")
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(tmp_path / "b.PcbDoc.1.bak")},
+                              {"op": "write", "path": str(target), "text": "v1"}, {"op": "seal"},
+                              {"op": "write", "path": str(target), "text": "v0"}])
+    assert result["status"] == "none", result
+    assert result["files"][0]["status"] == "unchanged"

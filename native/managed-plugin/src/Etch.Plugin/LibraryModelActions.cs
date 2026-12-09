@@ -243,7 +243,7 @@ internal static partial class LibraryModelActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".model-align.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         PCB.IPCB_ServerInterface? server = null;
         var preprocessed = false;
         var applied = new List<object>();
@@ -332,7 +332,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(path);
             Close(client, path);
@@ -588,7 +588,7 @@ internal static partial class LibraryModelActions
         var backupRoot = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(boardPath)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = System.IO.Path.Combine(backupRoot, System.IO.Path.GetFileName(boardPath) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".ma1.bak");
-        File.Copy(boardPath, backup, false);
+        { File.Copy(boardPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(boardPath, backup); }
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var preprocessed = false;
         var phase = "preflight";
@@ -793,7 +793,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(boardPath);
             CloseDocument(client, boardPath, "PCBDOC_CLOSE_FAILED");

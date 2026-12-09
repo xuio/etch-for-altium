@@ -1197,7 +1197,7 @@ internal static partial class MultiBoardAssemblyActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var target = Path.Combine(root, Path.GetFileName(path) + $".{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, target, false);
+        { File.Copy(path, target, false); Etch.ProviderData.RestartRollbackCore.Track(path, target); }
         return target;
     }
     private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);

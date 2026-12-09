@@ -170,9 +170,9 @@ internal static class OutJobOutputsActions
         }
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
         var projectBackup = projectPath + "." + stamp + ".bak";
-        File.Copy(projectPath, projectBackup, false);
+        { File.Copy(projectPath, projectBackup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, projectBackup); }
         var outjobBackup = exists ? path + "." + stamp + ".bak" : null;
-        if (outjobBackup is not null) File.Copy(path, outjobBackup, false);
+        if (outjobBackup is not null) { File.Copy(path, outjobBackup, false); Etch.ProviderData.RestartRollbackCore.Track(path, outjobBackup); }
         AutomationModule.LeaseDocumentPaths([path]);
         // Altium's native project save (after attaching the OutJob) opens the project's .Annotation sidecar;
         // it is a job side effect, not an operator document, so the lifecycle may close it as job-owned.

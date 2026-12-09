@@ -46,7 +46,7 @@ internal static class WorkspaceActions
             };
         var backup = Path.Combine(directory, "manual-save-backups", Path.GetFileName(path) + "." + DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
         Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         using (EtchSelfWriteGuard.BeginSelfSave())
         {
             if (!document.DoSafeFileSave(""))
