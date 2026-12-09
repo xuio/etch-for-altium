@@ -340,6 +340,11 @@ which always share one version number.
   `FIELD_REQUIRED`).
 - `design.snippet.place.apply`: a failed apply also removes the copies it had added to the open document
   before the file is restored.
+- A layer-set spec that sets `active_layer_id` is now blocked at plan time (`design.pcb.plan`, `etch release plan`,
+  MCP `etch_plan`; the .NET and Python planners agree): the blocker row carries `code`
+  `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` and the plan summary lists it in `blocker_codes` (present only when a blocker
+  has a code, so other plans keep their hash). Before, it planned one operation and the host refused it only at apply,
+  with a rollback. `schemas/design-plan-2.0.0.schema.json` allows the two optional fields.
 - `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
   required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
   and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
