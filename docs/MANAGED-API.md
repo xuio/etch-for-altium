@@ -1814,6 +1814,18 @@ widen what a request may do.
   byte-for-byte and re-publishes the restored observed bundle. Source SchDocs
   are never mutated.
 
+  To build the desired bundle, pull the project (`design.variant.pull`) and run
+  `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
+  --output <new dir>`. The edit names the variant (`variant`, the semantic name),
+  optional variant `parameters`, `not_fitted` and `fitted` designator lists and
+  `parameter_variations` (designator -> parameter map). A missing variant is
+  created with a unique ID derived from its name (or `unique_id`) and the
+  internal label `Variant` (or `internal_name`). Only the named variant and
+  variations become `ownership: managed`; every other row stays as observed. An
+  unknown or ambiguous designator, an observe-only pull and a non-empty output
+  directory are refused. The output is what a pull after apply reads back, so a
+  repeat plan is empty.
+
   The approval ledger only reproduces the approved plan; it is no approval on
   its own. Apply needs a sealed, single-use approval of that exact plan, made
   by a person with `etch release approve`. Flow: `design.variant.plan` with
