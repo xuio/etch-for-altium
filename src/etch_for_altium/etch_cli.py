@@ -1163,8 +1163,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                               "or the board) clear of other-net copper, pads, keepouts, "
                                               "component bounds and the board edge, landing in own-net copper on every layer; hash-bound. "
                                               "apply: writes exactly that plan as etch-owned vias (hash-bound, backup/rollback) and repours. "
-                                              "remove: deletes every via of the group (prefix). Via fences along a net and around a region: "
-                                              "the pcb.via_fence actions.")
+                                              "remove: deletes every via of the group (prefix). Via fences along a net and via shields around a region: "
+                                              "the via fence plan and apply actions (listed by etch actions).")
     stitch_p.add_argument("stitch_mode", choices=("plan", "apply", "remove"),
                           help="plan (read-only, prints/writes the plan), apply (writes a plan), remove (deletes the group)")
     stitch_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (plan, remove)")

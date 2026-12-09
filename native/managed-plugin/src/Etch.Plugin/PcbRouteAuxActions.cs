@@ -485,7 +485,7 @@ internal static partial class PcbRoutingPathActions
         return nets.ToArray();
     }
 
-    static FencePlan[] PlanFences(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, FenceSpec[] specs, string prefix, Dictionary<string, PCB.IPCB_Net> nets, List<object> stale)
+    static FencePlan[] PlanFences(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, FenceSpec[] specs, string prefix, Dictionary<string, PCB.IPCB_Net> nets, List<StaleGroup> stale)
     {
         var objects = PcbTopologyActions.Objects(board);
         var copper = CopperOf(board, objects).ToArray();
@@ -577,7 +577,7 @@ internal static partial class PcbRoutingPathActions
         var desired = plans.Select(plan => plan.Ownership).ToHashSet();
         foreach (var group in objects.Where(value => PcbBoardFinishActions.IsVia(value) && PcbTopologyActions.IsOwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex()))
             .GroupBy(value => value.GetState_UnionIndex()))
-            stale.Add(new { op = "delete", ownership_index = group.Key, via_count = group.Count(), primitives = group.ToArray() });
+            stale.Add(new(group.Key, group.ToArray()));
         return plans.ToArray();
     }
 
@@ -599,8 +599,10 @@ internal static partial class PcbRoutingPathActions
         generator = new { kind = plan.Spec.Kind, parameters_sha256 = plan.Spec.ParametersSha256 }
     };
 
-    static object StaleRow(object stale) => JsonSerializer.SerializeToNode(stale, JsonOptions.Default) is JsonObject node
-        ? new { op = "delete", ownership_index = node["ownership_index"]?.GetValue<int>(), via_count = node["via_count"]?.GetValue<int>() } : stale;
+    /// <summary>Etch-owned vias of a fence generator that is no longer requested (deleted on apply).</summary>
+    sealed record StaleGroup(int OwnershipIndex, PCB.IPCB_Primitive[] Primitives);
+
+    static object StaleRow(StaleGroup stale) => new { op = "delete", ownership_index = stale.OwnershipIndex, via_count = stale.Primitives.Length };
 
     internal static object ViaFencePlan(IClient client, JsonElement parameters)
     {
@@ -608,7 +610,7 @@ internal static partial class PcbRoutingPathActions
         var (path, _, guard, server, board) = OpenReadOnly(client, parameters, "pcb.via_fence.plan");
         var prefix = FencePrefix(parameters);
         var nets = PcbTopologyActions.Nets(board);
-        var stale = new List<object>();
+        var stale = new List<StaleGroup>();
         var plans = PlanFences(server, board, FenceSpecs(parameters, nets), prefix, nets, stale);
         return guard.Seal(new
         {
@@ -636,7 +638,7 @@ internal static partial class PcbRoutingPathActions
         var prefix = FencePrefix(parameters);
         var nets = PcbTopologyActions.Nets(context.Board);
         var specs = FenceSpecs(parameters, nets);
-        var stale = new List<object>();
+        var stale = new List<StaleGroup>();
         var plans = PlanFences(context.Server, context.Board, specs, prefix, nets, stale);
         var rows = plans.Select(FenceRow).Concat(stale.Select(StaleRow)).ToArray();
         if (JsonFields.Bool(parameters, "strict", false) && plans.Any(plan => plan.Skipped.Count > 0))
@@ -652,7 +654,7 @@ internal static partial class PcbRoutingPathActions
             try
             {
                 foreach (var row in stale)
-                    foreach (var primitive in (PCB.IPCB_Primitive[])row.GetType().GetProperty("primitives")!.GetValue(row)!)
+                    foreach (var primitive in row.Primitives)
                         context.Board.RemovePCBObject(primitive);
                 foreach (var plan in plans.Where(plan => plan.Op != "noop"))
                 {
@@ -669,7 +671,7 @@ internal static partial class PcbRoutingPathActions
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = Reopened(context);
-            var afterStale = new List<object>();
+            var afterStale = new List<StaleGroup>();
             var after = PlanFences(context.Server, reopened, specs, prefix, PcbTopologyActions.Nets(reopened), afterStale);
             if (after.Any(plan => plan.Op != "noop") || afterStale.Count > 0)
                 throw new ApiException(422, "FENCE_READBACK_MISMATCH", "Re-plan after save/reopen is not a no-op.", new { residual = after.Select(FenceRow).Concat(afterStale.Select(StaleRow)).ToArray() });

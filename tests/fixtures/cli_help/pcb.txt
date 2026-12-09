@@ -9,7 +9,7 @@ positional arguments:
                result; no host
     route      Routing helpers (etch does not route): context, quality, plan (read-only check) or
                apply paths you choose
-    stitch     Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove
+    stitch     Via stitching over pours from a spec: plan (read-only), apply the plan, or remove
                the group
     geometry   Fetch + cache the whole board's copper geometry for these queries (one read-only
                host job)

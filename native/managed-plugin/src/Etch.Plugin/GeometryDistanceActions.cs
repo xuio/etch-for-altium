@@ -65,21 +65,21 @@ internal static class GeometryDistanceActions
             var a = pointA is null ? Resolve(client, board, path, sha, "first", first, Objects) : null;
             var b = pointB is null ? Resolve(client, board, path, sha, "second", second, Objects) : null;
             if (a is null || b is null || method == "geometry")
-                return Geometric(board, guard, path, sha, a, pointA, b, pointB, ruleCheck, full, null, total);
+                return guard.Seal(Geometric(board, path, sha, a, pointA, b, pointB, ruleCheck, full, null, total));
             if (method == "auto")
             {
-                try { return Native(board, guard, path, sha, a, b, ruleCheck, full, total); }
+                try { return guard.Seal(Native(board, path, sha, a, b, ruleCheck, full, total)); }
                 catch (ApiException e) when (e.Code is "DISTANCE_SHAPE_UNSUPPORTED" or "DISTANCE_LAYERS_DISJOINT" or "DISTANCE_LAYER_CONTEXT_UNPROVEN"
                     or "DISTANCE_ASYMMETRIC" or "DISTANCE_NONPHYSICAL")
                 {
-                    return Geometric(board, guard, path, sha, a, null, b, null, ruleCheck, full, e.Code, total);
+                    return guard.Seal(Geometric(board, path, sha, a, null, b, null, ruleCheck, full, e.Code, total));
                 }
             }
-            return Native(board, guard, path, sha, a, b, ruleCheck, full, total);
+            return guard.Seal(Native(board, path, sha, a, b, ruleCheck, full, total));
         }
     }
 
-    private static object Native(PCB.IPCB_Board board, ReadOnlyDocumentGuard guard, string path, string sha, Target a, Target b, bool ruleCheck, bool full,
+    private static object Native(PCB.IPCB_Board board, string path, string sha, Target a, Target b, bool ruleCheck, bool full,
         System.Diagnostics.Stopwatch total)
     {
         {
@@ -117,7 +117,7 @@ internal static class GeometryDistanceActions
 
             var rule = ruleCheck ? RuleCheck(board, a, b) : null;
             if (!full)
-                return guard.Seal(new
+                return new
                 {
                     schema = Schema, version = Version, path, source_sha256 = sha, method = "native",
                     pair = new[] { shapeA, shapeB }, layer = a.Record.layer,
@@ -127,8 +127,8 @@ internal static class GeometryDistanceActions
                     touching_or_overlapping = forward == 0,
                     first = Brief(a, null), second = Brief(b, null),
                     rule, elapsed_ms = Math.Round(total.Elapsed.TotalMilliseconds, 1), read_only = true
-                });
-            return guard.Seal(new
+                };
+            return new
             {
                 schema = Schema,
                 method = "native",
@@ -159,13 +159,13 @@ internal static class GeometryDistanceActions
                 distance_ms = distanceMs,
                 units = NativeUnits.Contract(),
                 read_only = true
-            });
+            };
         }
     }
 
     /// <summary>Copper-edge gap from the primitives' own copper geometry (tracks, arcs, pads, vias, fills, regions;
     /// a pad or via on every layer it has copper on), or from a point; planar, so a cross-layer pair reads its 2-D gap.</summary>
-    private static object Geometric(PCB.IPCB_Board board, ReadOnlyDocumentGuard guard, string path, string sha, Target? a, (double X, double Y)? pointA,
+    private static object Geometric(PCB.IPCB_Board board, string path, string sha, Target? a, (double X, double Y)? pointA,
         Target? b, (double X, double Y)? pointB, bool ruleCheck, bool full, string? nativeRejected, System.Diagnostics.Stopwatch total)
     {
         if (a is not null && b is not null && SameObject(a.Primitive, b.Primitive))
@@ -202,7 +202,7 @@ internal static class GeometryDistanceActions
         }
         value["elapsed_ms"] = Math.Round(total.Elapsed.TotalMilliseconds, 1);
         value["read_only"] = true;
-        return guard.Seal(value);
+        return value;
     }
 
     private static Dictionary<string, object?> Brief(Target? target, (double X, double Y)? point)

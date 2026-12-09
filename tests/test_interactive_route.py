@@ -62,5 +62,5 @@ def test_interactive_router_is_not_reachable():
 
 
 def test_drc_delta_ignores_altium_violation_numbering():
-    key = _body("internal static string ViolationKey(", "private static (List<JsonNode> Added")
+    key = _body("internal static string ViolationKey(", "internal static (List<JsonNode> Added")
     assert '["rule"]?["name"]' in key and '"short_descriptor"' in key and '["name"]?.ToString() ?? "") + "|"' not in key.replace('["rule"]?["name"]?.ToString() ?? "") + "|"', "")
