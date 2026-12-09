@@ -330,7 +330,7 @@ internal static partial class AnnotationSwapActions
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
-            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
+            var syncApply = pcbOriginRoute ? NormalizingSchematicSync(afterContext.Project, () => PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
@@ -1950,6 +1950,28 @@ internal static partial class AnnotationSwapActions
             primitives.Add(primitive is null ? new JsonObject { { "index", index }, { "missing", true } } : new JsonObject { { "index", index }, { "unique_id", primitive.GetState_UniqueId() ?? "" }, { "object_id", ((PCB.TObjectId)primitive.Internal_GetState_ObjectID()).ToString() }, { "runtime_type", primitive.GetType().FullName ?? "" }, { "display_name", pair.GetPinPairItemDisplayName(primitive) ?? "" }, { "net_name", RoomActions.NetName(primitive) } });
         }
         return new JsonObject { { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitive_unique_ids", new JsonArray(NativePinPairIds(pair).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "primitives", primitives } };
+    }
+
+    /// <summary>PINSWAP25: the swap's Update Schematics normalizes pin swaps; Altium only emits SwapPin rows with
+    /// PinSwapBy_Pin on, so the sync runs inside SwapOptionScope (set, sync, restore both, read back). The options
+    /// are not marked modified: the persisted values stay the net-label method set by ConfigureSwapUpdateMethod.</summary>
+    private static T NormalizingSchematicSync<T>(IProject project, Func<T> sync)
+    {
+        try
+        {
+            return SwapOptionScope.WithPinSwapByPin(
+                () => new SwapOptionScope.PinSwapOptions(project.DM_GetPinSwapBy_Pin(), project.DM_GetPinSwapBy_Netlabel()),
+                value => { project.DM_SetPinSwapBy_Pin(value.ByPin); project.DM_SetPinSwapBy_Netlabel(value.ByNetlabel); },
+                _ => sync());
+        }
+        catch (SwapOptionScope.SetMismatchException error)
+        {
+            throw new ApiException(422, "NATIVE_SWAP_OPTION_SET_FAILED", error.Message, new { before = new { by_pin = error.Before.ByPin, by_netlabel = error.Before.ByNetlabel }, during = new { by_pin = error.During.ByPin, by_netlabel = error.During.ByNetlabel } }, error);
+        }
+        catch (SwapOptionScope.RestoreMismatchException error)
+        {
+            throw new ApiException(500, "NATIVE_SWAP_OPTION_RESTORE_FAILED", error.Message, new { before = new { by_pin = error.Before.ByPin, by_netlabel = error.Before.ByNetlabel }, after = error.After is { } after ? new { by_pin = after.ByPin, by_netlabel = after.ByNetlabel } : null, sync_error = error.InnerException?.Message }, error);
+        }
     }
 
     private static void ConfigureSwapUpdateMethod(IProject project, string? updateMethod, JsonElement[] operations)
