@@ -597,22 +597,30 @@ def _guard_receipt(step: dict[str, Any]) -> dict[str, Any]:
             out["repour"]["repoured"] = [row.get("name") for row in r["repoured"]]
         if r.get("skipped"):
             out["repour"]["skipped"] = r["skipped"]
+        if isinstance(r.get("baseline"), dict):   # repoured DRC baseline: stale_pour_rows > 0 only with the opt-in
+            out["repour"]["baseline"] = {k: r["baseline"].get(k) for k in ("violations_before", "violations_repoured", "stale_pour_rows",
+                                                                          "repoured_count") if k in r["baseline"]}
     d = step.get("drc")
     if d is not None:
         out["drc"] = {k: d.get(k) for k in ("before", "after", "added_count", "removed_count", "allowed_new") if k in d}
     return out
 
 
-def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = "touched", drc: bool = True) -> dict[str, Any]:
+def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = "touched", drc: bool = True,
+               allow_stale_pour_rows: bool = False) -> dict[str, Any]:
     """Apply a stitch plan through the guarded native writes. repour: touched (default; only the pours the added or
     removed vias overlap, on every layer for a through via), none, or all (whole board, the old behaviour). drc: the
     native DRC runs before and after each write; a write that adds DRC rows is rolled back byte-exactly and refused
     (ROUTING_DRC_REGRESSION / VIA_FENCE_DRC_REGRESSION). The grid and the fence are two writes: if the fence is
     refused after the grid went in, the grid write is compensated (its created vias removed by their unique ids, the
     same pours repoured) and checked against the pre-apply board (DRC count + touched-scope IR hash); the apply fails
-    either way, as "undone" or, when the check fails, as PARTIAL_APPLY with the remove hint (_compensate)."""
+    either way, as "undone" or, when the check fails, as PARTIAL_APPLY with the remove hint (_compensate).
+    allow_stale_pour_rows: with drc and a repour the grid write first repours the pours it will touch as its DRC
+    baseline; rows that baseline adds (stale pours, poured under older rules) refuse the write natively
+    (STALE_POUR_DRC_ROWS, rolled back) unless this is set. The receipt shows the baseline (repour.baseline)."""
     mode = _repour_mode(repour)
     guard = {"repour": mode, "drc": bool(drc)}
+    stale = {"allow_stale_pour_rows": True} if allow_stale_pour_rows else {}   # routing writes only; sent only when set
     if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
         raise StitchError("not an unmodified stitch plan (plan_sha256 does not match its content)")
     path, sha = plan_value["source"]["path"], plan_value["source"]["sha256"]
@@ -622,7 +630,7 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = 
     if plan_value["empty"]:
         return {"status": "noop", "path": path, "plan_sha256": plan_value["plan_sha256"], "output_sha256": current}
     out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"],
-                           "guard": guard}
+                           "guard": {**guard, **stale}}
     routed = False
     fence = plan_value.get("fence") or {}
     fence_pending = any(row.get("op") != "noop" for row in fence.get("changes") or [])
@@ -630,7 +638,7 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = 
     pre_geometry = _copper(bridge, path) if grid_pending and fence_pending else None   # compensation baseline
     if grid_pending:
         applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
-                                                                     "routes": plan_value["routes"], "reconnect": [], **guard}))
+                                                                     "routes": plan_value["routes"], "reconnect": [], **guard, **stale}))
         out.update({"backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
                     "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
                     **_guard_receipt(applied)})
@@ -643,7 +651,7 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = 
         except Exception as exc:
             if not routed:
                 raise
-            raise _compensate(bridge, plan_value, applied, sha, pre_geometry, guard, exc) from exc
+            raise _compensate(bridge, plan_value, applied, sha, pre_geometry, {**guard, **stale}, exc) from exc
         out["fence"] = {"status": fenced.get("status"), "backup": fenced.get("backup"),
                         "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
                         **_guard_receipt(fenced)}
@@ -769,6 +777,10 @@ def summary_lines(value: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _cli_allow_stale(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "allow_stale_pour_rows", False))
+
+
 def _cli_repour(args: argparse.Namespace) -> str:
     return "none" if getattr(args, "no_repour", False) else "all" if getattr(args, "repour_all", False) else "touched"
 
@@ -783,12 +795,13 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         if not args.pcb or not args.net:
             raise StitchError("etch pcb stitch remove needs the PcbDoc host path and --net (and --prefix unless it is stitch-<net>)")
         value = host_plan(bridge_factory(), args.pcb, removal_spec(args.net, args.prefix or f"stitch-{args.net.lower()}"))
-        value = host_apply(bridge_factory(), value, repour=_cli_repour(args), drc=not getattr(args, "no_drc", False)) if not args.dry_run else value
+        value = host_apply(bridge_factory(), value, repour=_cli_repour(args), drc=not getattr(args, "no_drc", False),
+                           allow_stale_pour_rows=_cli_allow_stale(args)) if not args.dry_run else value
     else:
         if not args.plan:
             raise StitchError("etch pcb stitch apply needs --plan (the file etch pcb stitch plan wrote)")
         value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")), repour=_cli_repour(args),
-                           drc=not getattr(args, "no_drc", False))
+                           drc=not getattr(args, "no_drc", False), allow_stale_pour_rows=_cli_allow_stale(args))
     if getattr(args, "out", None):
         Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")
     if args.json or value.get("schema") != PLAN_SCHEMA:

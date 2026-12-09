@@ -353,3 +353,38 @@ def test_scope_hash_keys_pours_by_outline_net_layer_and_settings_not_by_their_fi
     d = geometry()
     d["fills"].append({"kind": "fill", "owner": "free", "net": "GND", "layer": "Top Layer", "corners_mm": [[1, 1], [2, 2]]})
     assert st.scope_hash(d, {"Top Layer"}) != st.scope_hash(a, {"Top Layer"})   # free copper is not fill
+
+
+def test_stale_pour_opt_in_reaches_only_the_routing_writes_and_the_receipt_shows_the_baseline(monkeypatch):
+    # STITCH4 ruling: a repour that refreshes stale pours (DRC rows the write did not cause) is refused natively
+    # (STALE_POUR_DRC_ROWS, rolled back) unless the caller opts in; the opt-in goes to the grid write and its undo only
+    # (pcb.via_fence.apply has no repoured baseline), and the compact receipt shows repour.baseline.
+    _, _, value = _shield_plan()
+    seen = []
+
+    class Bridge:
+        def call(self, action, params):
+            if action == "pcb.copper.inspect":          # compensation baseline read (grid + fence pending)
+                return geometry()
+            seen.append((action, params.get("allow_stale_pour_rows")))
+            base = {"violations_before": 5, "violations_repoured": 182, "stale_pour_rows": 177, "stale_by_rule": {"Clearance": 177},
+                    "repoured_count": 2}
+            repour = {"mode": "touched", "repoured_count": 2, "repoured": [{"name": "GND_L2"}], "baseline": base}
+            out = {"output_sha256": "bb", "changes": [{"op": "create"}], "repour": repour, "drc": {"before": 182, "after": 182}}
+            return out if action == "pcb.routing.topology.apply" else {**out, "repour": {"mode": "touched", "repoured_count": 1}}
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    out = st.host_apply(Bridge(), value, allow_stale_pour_rows=True)
+    assert seen == [("pcb.routing.topology.apply", True), ("pcb.via_fence.apply", None)]
+    assert out["guard"]["allow_stale_pour_rows"] is True
+    assert out["repour"]["baseline"] == {"violations_before": 5, "violations_repoured": 182, "stale_pour_rows": 177, "repoured_count": 2}
+    seen.clear()
+    st.host_apply(Bridge(), value)
+    assert seen == [("pcb.routing.topology.apply", None), ("pcb.via_fence.apply", None)]   # default: no opt-in sent
+
+
+def test_cli_stale_pour_flag_maps_to_the_opt_in():
+    import argparse
+    from etch_for_altium import etch_cli
+    parser = etch_cli.build_parser()
+    args = parser.parse_args(["pcb", "stitch", "apply", "--plan", "p.json", "--allow-stale-pour-rows"])
+    assert st._cli_allow_stale(args) is True and st._cli_allow_stale(argparse.Namespace()) is False
