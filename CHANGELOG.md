@@ -109,6 +109,8 @@ which always share one version number.
 - `library.model_transform.apply` writes nothing when every body already holds its desired transform: it returns
   `"status": "unchanged"` with the input bytes and no backup (the apply receipt now carries `status`). Before, a repeat
   run saved the library again.
+  In a batch where some bodies already hold their transform, `change_count` now counts only the bodies written
+  (before, every requested body).
 - `library.model_transform.preview` and `library.model_transform.apply` refuse extruded, cylinder and sphere bodies with
   `MODEL_TRANSFORM_NOT_STEP_BODY` before anything is written; Altium keeps no model rotation on them, so the write read
   back unrotated and rolled back with `MODEL_TRANSFORM_WRITE_MISMATCH`.

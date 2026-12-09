@@ -37,3 +37,8 @@ def test_over_cap_prints_a_summary_with_exit_0_and_a_failed_write_exits_1(monkey
     monkeypatch.setattr(mcp_server, "_file_reference", refuse)
     assert etch_cli._print_capped(big, inline=False) == 1
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "RESULT_TOO_LARGE"
+
+
+def test_changelog_states_the_model_transform_change_count() -> None:
+    notes = " ".join(_unreleased().split())
+    assert "`change_count` now counts only the bodies written (before, every requested body)" in notes
