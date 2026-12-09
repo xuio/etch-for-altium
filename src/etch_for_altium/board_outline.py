@@ -2,7 +2,9 @@
 
 PCB read-backs (``board_outline`` in pcb inspections and design state) list the
 outline's straight edges and arcs in two separate arrays, so the segment order
-is not visible. ``segments_from_readback`` chains them back into one ordered,
+is not visible there. pcb.inspect also returns ``board_outline_segments_nm`` in
+Altium's own order; ``outline_segments`` uses it. ``segments_from_readback`` (the
+fallback for read-backs without it) chains the lists back into one ordered,
 closed outline in the form ``pcb.board_shape.apply`` accepts, so an outline can
 be pulled, edited (for example one straight corner chamfered) and applied with
 every fillet kept.
@@ -94,3 +96,18 @@ def segments_from_readback(board_outline: dict[str, Any], *, snap_internal: int 
             })
         segments.append(segment)
     return segments
+
+
+def outline_segments(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    """Ordered ``segments_nm`` of a pcb inspection, as ``pcb.board_shape.apply`` takes them.
+
+    Prefers ``board_outline_segments_nm``: Altium's own segment order, read
+    as is (a self-touching spike or a 1-unit arc end gap stays exactly as
+    read, so a pull/apply round trip is a no-op). Read-backs without native
+    order fall back to ``segments_from_readback``, which raises
+    ``OutlineChainError`` when the separate track/arc lists do not chain.
+    """
+    native = snapshot.get("board_outline_segments_nm")
+    if native:
+        return [{key: list(value) if isinstance(value, list) else value for key, value in row.items()} for row in native]
+    return segments_from_readback(snapshot["board_outline"])

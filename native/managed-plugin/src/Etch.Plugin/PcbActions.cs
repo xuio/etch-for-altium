@@ -684,32 +684,40 @@ internal static class PcbActions
             requested = [.. vertices.Take(vertices.Length - 1).Select(value => new PCB.PolySegment { Kind = AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"), Vx = value.x, Vy = value.y })];
         }
         var arcCount = requested.Count(IsArcSegment);
-        if (vertices.Zip(vertices.Skip(1)).Any(pair => pair.First == pair.Second))
-            throw new ApiException(400, "ZERO_LENGTH_EDGE", "Board shape contains a zero-length edge.");
-        // Arcs are checked on their chord polygon: a fillet replaces a corner
-        // inside the chords, so a simple chord polygon stays simple.
-        if (vertices.Length >= 4 && HasSelfIntersection(vertices))
-            throw new ApiException(400, "BOARD_SHAPE_SELF_INTERSECTS", "Board shape must be a simple polygon.");
-        if (arcCount == 0 && SignedDoubleArea(vertices) == 0)
-            throw new ApiException(400, "BOARD_SHAPE_ZERO_AREA", "Board shape must enclose a non-zero area.");
-        var requestedWidth = (long)vertices.Max(value => value.x) - vertices.Min(value => value.x);
-        var requestedHeight = (long)vertices.Max(value => value.y) - vertices.Min(value => value.y);
-        var requestedWidthMm = NativeUnits.CoordToMillimeters(requestedWidth);
-        var requestedHeightMm = NativeUnits.CoordToMillimeters(requestedHeight);
         var allowLargeBoard = JsonFields.Bool(parameters, "allow_large_board", false);
         var allowContentOutsideBoard = JsonFields.Bool(parameters, "allow_content_outside_board", false);
-        if (requestedWidthMm < 0.1 || requestedHeightMm < 0.1)
-            throw new ApiException(400, "BOARD_SHAPE_IMPLAUSIBLY_SMALL", "Board dimensions must each be at least 0.1 mm.", new
-            {
-                width_mm = requestedWidthMm,
-                height_mm = requestedHeightMm
-            });
-        if (!allowLargeBoard && (requestedWidthMm > 1000 || requestedHeightMm > 1000))
-            throw new ApiException(400, "BOARD_SHAPE_IMPLAUSIBLY_LARGE", "A board dimension exceeds 1000 mm. Correct the units or explicitly set allow_large_board=true.", new
-            {
-                width_mm = requestedWidthMm,
-                height_mm = requestedHeightMm
-            });
+        // Shape refusals guard writes only. For segments_nm they run after the
+        // no-op check, so a round trip of a real outline (spike, 1-unit gap)
+        // stays unchanged without a write; any write still gets every check.
+        void RefuseInvalidShape()
+        {
+            if (vertices.Zip(vertices.Skip(1)).Any(pair => pair.First == pair.Second))
+                throw new ApiException(400, "ZERO_LENGTH_EDGE", "Board shape contains a zero-length edge.");
+            // Arcs are checked on their chord polygon: a fillet replaces a corner
+            // inside the chords, so a simple chord polygon stays simple.
+            if (vertices.Length >= 4 && HasSelfIntersection(vertices))
+                throw new ApiException(400, "BOARD_SHAPE_SELF_INTERSECTS", "Board shape must be a simple polygon.");
+            if (arcCount == 0 && SignedDoubleArea(vertices) == 0)
+                throw new ApiException(400, "BOARD_SHAPE_ZERO_AREA", "Board shape must enclose a non-zero area.");
+            var requestedWidth = (long)vertices.Max(value => value.x) - vertices.Min(value => value.x);
+            var requestedHeight = (long)vertices.Max(value => value.y) - vertices.Min(value => value.y);
+            var requestedWidthMm = NativeUnits.CoordToMillimeters(requestedWidth);
+            var requestedHeightMm = NativeUnits.CoordToMillimeters(requestedHeight);
+            if (requestedWidthMm < 0.1 || requestedHeightMm < 0.1)
+                throw new ApiException(400, "BOARD_SHAPE_IMPLAUSIBLY_SMALL", "Board dimensions must each be at least 0.1 mm.", new
+                {
+                    width_mm = requestedWidthMm,
+                    height_mm = requestedHeightMm
+                });
+            if (!allowLargeBoard && (requestedWidthMm > 1000 || requestedHeightMm > 1000))
+                throw new ApiException(400, "BOARD_SHAPE_IMPLAUSIBLY_LARGE", "A board dimension exceeds 1000 mm. Correct the units or explicitly set allow_large_board=true.", new
+                {
+                    width_mm = requestedWidthMm,
+                    height_mm = requestedHeightMm
+                });
+        }
+        if (!hasSegments)
+            RefuseInvalidShape();
         var openDocument = IClientHelper.GetDocumentByPath(client, path);
         if (openDocument is not null && openDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new
@@ -740,9 +748,12 @@ internal static class PcbActions
                 arc_count = arcCount,
                 readback = before.board_outline,
                 segments_nm = SegmentsNm(ReadOutlineSegments(currentOutline)),
+                warnings = OutlineWarnings(ReadOutlineSegments(currentOutline)),
                 authority = "AD26 typed IPCB_BoardOutline segment read-back; no write needed"
             };
         }
+        if (hasSegments)
+            RefuseInvalidShape();
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
@@ -899,11 +910,16 @@ internal static class PcbActions
             authority = "AD26 IPCB_Board/IPCB_LayerStack_V7/IPCB_Rule typed readback"
         };
         var canonical = JsonSerializer.Serialize(payload);
+        // Altium's own outline segment order (line/arc per segment), outside
+        // native_state_hash like rule_system: the hash stays stable across this field.
+        var nativeSegments = PCB.IPCB_BoardHelper.GetState_BoardOutline(board);
         return new Snapshot(payload.path, payload.board_file_name, payload.layers, payload.rules, payload.board_outline, payload.board_dimensions, payload.board_content_bounds,
             payload.impedance_profiles, payload.impedance_rule_constraints, payload.physical_plausibility,
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant(), payload.authority)
         {
-            rule_system = PcbRuleSystem.Of(board)
+            rule_system = PcbRuleSystem.Of(board),
+            board_outline_segments_nm = nativeSegments is null ? null : SegmentsNm(ReadOutlineSegments(nativeSegments)),
+            board_outline_warnings = nativeSegments is null ? null : OutlineWarnings(ReadOutlineSegments(nativeSegments))
         };
     }
 
@@ -1170,6 +1186,28 @@ internal static class PcbActions
             kind = "line",
             vertex_nm = new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }
         })];
+
+    /// <summary>Warning rows for a current outline that is not simple: a vertex visited twice (zero-area spike) or crossing chords. Reported, never repaired.</summary>
+    private static object[] OutlineWarnings(PCB.PolySegment[] segments)
+    {
+        var warnings = new List<object>();
+        foreach (var group in segments.Select((segment, index) => (point: (x: segment.Vx, y: segment.Vy), index)).GroupBy(value => value.point).Where(group => group.Count() > 1))
+            warnings.Add(new
+            {
+                code = "BOARD_OUTLINE_SELF_TOUCHING",
+                vertex_nm = new[] { NativeUnits.CoordToNanometers(group.Key.x), NativeUnits.CoordToNanometers(group.Key.y) },
+                segment_indexes = group.Select(value => value.index).ToArray(),
+                message = "The outline visits this vertex more than once (zero-area spike); a write of this outline is refused as not simple."
+            });
+        (int x, int y)[] closed = [.. segments.Select(value => (x: value.Vx, y: value.Vy)), .. segments.Take(1).Select(value => (x: value.Vx, y: value.Vy))];
+        if (warnings.Count == 0 && closed.Length >= 4 && HasSelfIntersection(closed))
+            warnings.Add(new
+            {
+                code = "BOARD_OUTLINE_SELF_INTERSECTS",
+                message = "Outline chords cross; a write of this outline is refused as not simple."
+            });
+        return [.. warnings];
+    }
 
     private static bool HasSelfIntersection((int x, int y)[] closed)
     {
@@ -1640,5 +1678,9 @@ internal static class PcbActions
     {
         /// <summary>classic | constraint_manager (IPCB_BoardEx.GetState_UseConstraintManager); outside native_state_hash.</summary>
         public string? rule_system { get; init; }
+        /// <summary>Board outline in AD26's native segment order, in the pcb.board_shape.apply segments_nm form; outside native_state_hash.</summary>
+        public object[]? board_outline_segments_nm { get; init; }
+        /// <summary>Outline warnings (self-touching vertex, chord self-intersection); outside native_state_hash.</summary>
+        public object[]? board_outline_warnings { get; init; }
     }
 }

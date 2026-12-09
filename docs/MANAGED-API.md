@@ -927,11 +927,18 @@ widen what a request may do.
   ends of an arc must lie on its circle (1 um). Read-back must match exactly
   (coordinates exact, arc angles within 2 micro-degrees), otherwise the file is
   restored. An outline equal to the current one (any start segment) returns
-  `status: "unchanged"` and writes nothing. The reply carries `segments_nm` in
-  the same form; `etch_for_altium.board_outline.segments_from_readback` turns a
-  `board_outline` read-back (tracks + arcs) into ordered `segments_nm`, so an
-  outline can be pulled, edited (for example one corner chamfered) and applied
-  with its fillets kept.
+  `status: "unchanged"` and writes nothing, with `warnings` (for example
+  `BOARD_OUTLINE_SELF_TOUCHING` naming a vertex the outline visits twice). Shape
+  checks (simple polygon, size) guard writes only, so a round trip of a real
+  outline with a spike or a 1-unit arc end gap stays a no-op; a write of such an
+  outline is still refused. The reply carries `segments_nm` in the same form.
+  `pcb.inspect` returns `board_outline_segments_nm` (Altium's own segment order,
+  as read, outside `native_state_hash`) and `board_outline_warnings`;
+  `etch_for_altium.board_outline.outline_segments(inspection)` uses it, and
+  falls back to `segments_from_readback` (chains the separate track/arc lists,
+  raises `OutlineChainError` when they do not chain). So an outline can be
+  pulled, edited (for example one corner chamfered) and applied with its
+  fillets kept.
 - `pcb.initialize`: create a clean PcbDoc from a native Altium template, remove
   inherited placed/routed geometry, and install a hash-bound board outline.
   Initialization is transactional and requires native close/reopen physical

@@ -377,7 +377,7 @@ def pcb_initialize(
 
 # pcb.inspect  effect=read
 def pcb_inspect(*, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
-    """Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state."""
+    """Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for..."""
 
 
 # pcb.layout.replicate.plan  effect=read

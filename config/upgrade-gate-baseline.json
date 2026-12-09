@@ -1124,7 +1124,7 @@
       },
       {
         "action": "pcb.board_shape.apply",
-        "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
+        "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged, no write, warnings name a self-touching vertex; shape checks guard writes only); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -1481,7 +1481,7 @@
       },
       {
         "action": "pcb.inspect",
-        "description": "Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state.",
+        "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -2929,7 +2929,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:909ced4898c46d0a08ff37aa699f921c59e4c9d053890fbc3e578a691768ed51",
+    "content_hash": "sha256:2f1c2453fd342197e90741ec635d645f746ca2224f4bf569f7b72d1c281c0f34",
     "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
     "native_modules": [
       {
@@ -2988,12 +2988,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:84a2f44672511736c8f1dc77eb3a2448074bae1c04fe6053fa96543f4f7f8aea",
+    "provider_data_sha256": "sha256:0034601641e7e9b015c877c9f60445a7d1aa12c1bf60352a4735d9173628eb4e",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:91e0cd2ba2da55b49c548289813c2a665de058463850c1e6a56cd820e6072452"
+    "worker_sha256": "sha256:5cf78aa3cc474710d4c559009b0523b253deeb9ae074cb0bf095b119297f4c7e"
   },
-  "provider_fingerprint": "sha256:909ced4898c46d0a08ff37aa699f921c59e4c9d053890fbc3e578a691768ed51",
+  "provider_fingerprint": "sha256:2f1c2453fd342197e90741ec635d645f746ca2224f4bf569f7b72d1c281c0f34",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

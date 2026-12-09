@@ -110,3 +110,60 @@ def test_unchanged_outline_is_a_no_op():
     source = _apply_source()
     no_op = source.index('status = "unchanged"')
     assert source.index("OutlineSegmentsMatch(ReadOutlineSegments(currentOutline), requested, allowRotation: true)") < no_op < source.index("File.Copy(path, backup")
+
+
+# BOARD-ARCS3: the read side returns the outline in Altium's own segment order.
+# Real boards (NodeMCU) have a zero-area spike (one vertex visited twice) and a
+# 1-unit gap between an arc end and the next vertex; the native order keeps both
+# as read, while chaining the separate track/arc lists cannot.
+def _spike_native_segments():
+    return [
+        {"kind": "line", "vertex_nm": [93573000, 97153276]},
+        {"kind": "arc", "vertex_nm": [93573000, 97162300], "center_nm": [93573000, 97264300],
+         "radius_nm": 101981, "start_angle_udeg": 270000000, "end_angle_udeg": 270000000},
+        {"kind": "line", "vertex_nm": [93572947, 97166615]},
+        {"kind": "line", "vertex_nm": [93573000, 97162300]},
+        {"kind": "line", "vertex_nm": [93573000, 57895000]},
+        {"kind": "line", "vertex_nm": [10000000, 57895000]},
+    ]
+
+
+def test_native_order_is_used_verbatim_for_a_spike_outline():
+    native = _spike_native_segments()
+    snapshot = {"board_outline": {"tracks": [], "arcs": []}, "board_outline_segments_nm": native}
+    assert board_outline.outline_segments(snapshot) == native
+    assert board_outline.outline_segments(snapshot) is not native, "callers may edit the result"
+
+
+def test_one_unit_arc_end_gap_is_kept_as_read():
+    native = _spike_native_segments()
+    native[2]["vertex_nm"] = [93572947 + 3, 97166615]  # 1 internal unit (2.54 nm) off the arc end
+    got = board_outline.outline_segments({"board_outline_segments_nm": native})
+    assert got[2]["vertex_nm"] == [93572950, 97166615]
+
+
+def test_without_native_order_the_chain_fallback_keeps_its_clear_error():
+    ring = filleted_rectangle()
+    assert board_outline.outline_segments({"board_outline": ring}) == board_outline.segments_from_readback(ring)
+    spike = {"tracks": [_track((0, 0), (100, 0)), _track((100, 0), (100, 50)), _track((100, 50), (100, 0)),
+                        _track((100, 0), (100, 100)), _track((100, 100), (0, 0))], "arcs": []}
+    with pytest.raises(board_outline.OutlineChainError):
+        board_outline.outline_segments({"board_outline": spike})
+
+
+def test_inspect_returns_native_segment_order_outside_the_hash():
+    text = PCB_ACTIONS.read_text(encoding="utf-8")
+    assert re.search(r"board_outline_segments_nm = [^;]*SegmentsNm\(ReadOutlineSegments\(", text)
+    assert re.search(r"board_outline_warnings = [^;]*OutlineWarnings\(ReadOutlineSegments\(", text)
+    assert "public object[]? board_outline_segments_nm { get; init; }" in text
+
+
+def test_self_touching_current_outline_is_reported_not_refused_when_unchanged():
+    source = _apply_source()
+    no_op = source.index('status = "unchanged"')
+    # Shape refusals (self-intersection etc.) only guard writes: for segments_nm
+    # they run after the no-op check, so a round trip of a spiked outline passes.
+    assert no_op < source.rindex("RefuseInvalidShape();") < source.index("File.Copy(path, backup")
+    assert "warnings = OutlineWarnings(" in source[no_op:source.index("File.Copy(path, backup")]
+    text = PCB_ACTIONS.read_text(encoding="utf-8")
+    assert '"BOARD_OUTLINE_SELF_TOUCHING"' in text
