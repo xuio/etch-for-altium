@@ -963,7 +963,7 @@ internal static partial class AnnotationSwapActions
                     blockers.Add(Blocker("PCB_PIN_SWAP_DISABLED", uid));
                 else if (mode == "part" && !componentFlags[0]["enable_part_swapping"]!.GetValue<bool>())
                     blockers.Add(Blocker("PCB_PART_SWAP_DISABLED", uid));
-                var target = parts.Where(p => p["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var target = ComponentParts(parts, uid);
                 var pins = target.SelectMany(p => p["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
                 var pairs = Array(op, "pin_pairs");
                 if (pairs.Length == 0)
@@ -1238,7 +1238,7 @@ internal static partial class AnnotationSwapActions
         foreach (var op in swaps)
         {
             var uid = Required(op, "source_unique_id");
-            var allPins = parts.Where(part => string.Equals(PartStableId(part), uid, StringComparison.OrdinalIgnoreCase)).SelectMany(part => Enumerable.Range(0, part.DM_PinCount()).Select(i => part.Internal_DM_Pins(i)).OfType<INetItem>()).ToArray();
+            var allPins = ComponentNativeParts(parts, uid).SelectMany(part => Enumerable.Range(0, part.DM_PinCount()).Select(i => part.Internal_DM_Pins(i)).OfType<INetItem>()).ToArray();
             foreach (var pair in Array(op, "pin_pairs"))
             {
                 var leftEndpoint = Endpoint(pair, "left");
@@ -1702,7 +1702,7 @@ internal static partial class AnnotationSwapActions
             foreach (var component in components)
             {
                 var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];
-                var pins = context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Where(value => value["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
+                var pins = ComponentParts(context.Mirror["parts"]!.AsArray().OfType<JsonObject>().ToArray(), uid).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
                 if (pins.Length == 0)
                     throw new ApiException(422, "PCB_SWAP_TARGET_PINS_MISSING", $"{uid}: the compiled schematic part has no pins to map onto the PCB pads.");
                 var pads = ComponentPads(board, component, context.PcbPath);
@@ -2571,6 +2571,27 @@ internal static partial class AnnotationSwapActions
     private static int PcbOwnerPartId(int schematicPartId) => schematicPartId > 0 ? schematicPartId - 1 : throw new ApiException(422, "SCHEMATIC_PART_ID_INVALID", schematicPartId.ToString());
     private static JsonObject? PinByEndpoint(JsonObject[] pins, PinEndpoint endpoint) => pins.SingleOrDefault(pin => pin["part_id"]!.GetValue<int>() == endpoint.PartId && pin["number"]!.GetValue<string>().Equals(endpoint.Pin, StringComparison.OrdinalIgnoreCase));
     private static INetItem NativePin(INetItem[] pins, PinEndpoint endpoint) => pins.SingleOrDefault(pin => pin.DM_PartID() == endpoint.PartId && pin.DM_PinNumber().Equals(endpoint.Pin, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(422, "SWAP_PIN_MISSING", $"part {endpoint.PartId} pin {endpoint.Pin}");
+    /// <summary>Every compiled part (gate) of the component that owns <paramref name="uid"/>. Each part of a
+    /// multipart component has its own source unique id, so a part swap names one of them and the
+    /// gates are joined by physical designator; a single-part component returns its own part only.</summary>
+    internal static JsonObject[] ComponentParts(JsonObject[] parts, string uid)
+    {
+        var own = parts.Where(p => (p["source_unique_id"]?.GetValue<string>() ?? "").Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var designator = own.FirstOrDefault()?["designator"]?.GetValue<string>() ?? "";
+        if (own.Length == 0 || designator.Length == 0 || (own[0]["max_part_count"]?.GetValue<int>() ?? 1) < 2)
+            return own;
+        return parts.Where(p => own.Contains(p) || ((p["max_part_count"]?.GetValue<int>() ?? 1) > 1 && (p["designator"]?.GetValue<string>() ?? "").Equals(designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    private static IPart[] ComponentNativeParts(IPart[] parts, string uid)
+    {
+        var own = parts.Where(part => string.Equals(PartStableId(part), uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var designator = own.Length == 0 ? "" : own[0].DM_FullPhysicalDesignator() ?? own[0].DM_PhysicalDesignator() ?? "";
+        if (own.Length == 0 || designator.Length == 0 || own[0].DM_MaxPartCount() < 2)
+            return own;
+        return parts.Where(part => own.Contains(part) || (part.DM_MaxPartCount() > 1 && string.Equals(part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator() ?? "", designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
     private static string MemberKey(string uid, JsonObject pin) => uid + $"/part/{pin["part_id"]!.GetValue<int>()}/pin/" + pin["number"]!.GetValue<string>();
     private static string PartStableId(IPart part) => StableUid(!string.IsNullOrWhiteSpace(part.DM_UniqueIdName()) ? part.DM_UniqueIdName() : !string.IsNullOrWhiteSpace(part.DM_SourceUniqueId()) ? part.DM_SourceUniqueId() : part.DM_UniqueId());
     private static string PartStableId(RT.IPart part) => StableUid(!string.IsNullOrWhiteSpace(part.DM_UniqueIdName()) ? part.DM_UniqueIdName() : !string.IsNullOrWhiteSpace(part.DM_SourceUniqueId()) ? part.DM_SourceUniqueId() : part.DM_UniqueId());

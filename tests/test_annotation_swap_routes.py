@@ -45,3 +45,14 @@ def test_pin_swap_option_reads_the_global_option_through_command_state_not_the_p
     readout = SOURCE[SOURCE.index("internal static JsonObject PinSwapOptionReadout("):]
     readout = readout[:readout.index("private static PcbPinSwapState PcbPinSwapCommandState(")]
     assert "PcbPinSwapCommandState(client)" in readout and "ForegroundLease.ShowDocument(client, document)" in readout
+
+
+def test_part_swap_pins_span_every_gate_of_one_component():
+    # Each gate of a multipart component has its own source unique id; plan, PCB pad map and the
+    # native writer gather the pins of all gates by physical designator, not by one unique id.
+    assert "var target = ComponentParts(parts, uid);" in SOURCE
+    assert "ComponentParts(context.Mirror[\"parts\"]!.AsArray().OfType<JsonObject>().ToArray(), uid)" in SOURCE
+    assert "var allPins = ComponentNativeParts(parts, uid)" in SOURCE
+    helper = SOURCE[SOURCE.index("internal static JsonObject[] ComponentParts("):]
+    helper = helper[:helper.index("private static string MemberKey(")]
+    assert '"max_part_count"' in helper and '"designator"' in helper and "DM_MaxPartCount() > 1" in helper
