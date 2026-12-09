@@ -204,6 +204,48 @@ def _unconditional(body: str, position: int) -> bool:
             and not re.search(r';|=>|\?|&&|\|\|', segment))
 
 
+#: Emptiness tests of a local (one conjunct of an either-of check).
+_EMPTY = (r"(\w+)\.(?:Length|Count)\s*==\s*0", r"(\w+)\s+is\s+null", r"(\w+)\s*==\s*null",
+          r"string\.IsNullOrWhiteSpace\((\w+)\)", r"string\.IsNullOrEmpty\((\w+)\)", r"!\s*(\w+)\.Any\(\)")
+_EITHER = re.compile(r'\bif\s*\((?P<cond>[^()]*(?:\([^()]*\)[^()]*)*)\)\s*throw\s+new\s+\w+\(\s*400\b')
+
+
+def _local_field(before: str, local: str, variables: list[str]) -> str | None:
+    """The one param field the single ``var <local> = ...;`` binding before the check reads, else None."""
+    var = "|".join(map(re.escape, variables))
+    bound = list(re.finditer(rf'\bvar\s+{re.escape(local)}\s*=(?!=)(?P<rhs>[^;]*)', before))
+    if len(bound) != 1:
+        return None
+    rhs = bound[0].group("rhs")
+    found = set(re.findall(rf'\b(?:{var})\.(?:TryGetProperty|GetProperty)\(\s*"([a-z][a-z0-9_]*)"', rhs))
+    found |= set(re.findall(rf'\b[\w.]+\(\s*(?:{var})\s*,\s*"([a-z][a-z0-9_]*)"', rhs))
+    return found.pop() if len(found) == 1 else None
+
+
+def _either_of(body: str, variables: list[str]) -> list[list[str]]:
+    """Either-of groups: a base-level ``if (x.Length == 0 && y is null ...) throw new ...(400, ...)`` where every
+    conjunct tests one local bound from one param field for emptiness. Each field of a group is required unless
+    another one is given (pcb.diff_pairs.plan patterns/pairs)."""
+    groups = []
+    for hit in _EITHER.finditer(body):
+        condition = hit.group("cond")
+        parts = [part.strip() for part in condition.split("&&")]
+        if len(parts) < 2 or "||" in condition or not _unconditional(body, hit.start()) or _guards(body, hit.start()):
+            continue
+        names: list[str] = []
+        for part in parts:
+            local = next((match.group(1) for pattern in _EMPTY if (match := re.fullmatch(pattern, part))), None)
+            field = _local_field(body[:hit.start()], local, variables) if local else None
+            if field is None:
+                names = []
+                break
+            names.append(field)
+        names = list(dict.fromkeys(names))
+        if len(names) >= 2:
+            groups.append(names)
+    return groups
+
+
 def _json_vars(signature: str) -> list[str]:
     return re.findall(r'JsonElement\??\s+(\w+)', signature)
 
@@ -633,6 +675,11 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
                     conditions = row.setdefault("required_if", [])
                     if condition not in conditions:
                         conditions.append(condition)
+        if strict and depth <= 1 and not inherited:
+            for group in _either_of(body, variables):
+                for field in group:
+                    fields.setdefault(field, {}).setdefault(
+                        "required_unless", " || ".join(name for name in group if name != field))
         for error in ERROR.finditer(body):
             errors.setdefault(error.group("code"), int(error.group("status")))
         for error in READER_CODE.finditer(body):
