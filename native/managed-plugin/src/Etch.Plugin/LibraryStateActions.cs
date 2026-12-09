@@ -1522,6 +1522,8 @@ internal static class LibraryStateActions
         item["hole_rotation_deg"] = RoundTrip(s["hole_rotation_deg"]!);
         Set(item, "plated", s, "plated");
         Set(item, "solder_mask_expansion_from_hole_edge", s, "solder_mask_expansion_from_hole_edge");
+        if (s["custom_shapes"] is JsonArray customShapes)
+            item["custom_shapes"] = customShapes.DeepClone(); // pad-local frame: no footprint-origin shift
         return item;
     }
     private static JsonObject Via(JsonObject c, JsonObject s, int ox, int oy, List<JsonObject> blockers)
