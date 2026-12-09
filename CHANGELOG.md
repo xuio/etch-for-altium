@@ -13,6 +13,9 @@ which always share one version number.
   auto-size size (1,000,000 internal = 100 mil) instead of 100 (a flat sliver). `auto_size: true` with a
   `width_internal` above 1,000,000 (the readback floor seed) is refused at plan time with
   `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`. Plan, apply and readback use one rule (`SchematicDirectivePlan.PortGeometry`).
+- Logical connectivity (`logical.connectivity.apply`): ports now resolve their size through the same rule, so a
+  port with `width_internal` above 1,000,000 and no `auto_size` is placed as a fixed-width port instead of being
+  refused with `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`; a port without a width keeps `auto_size: true`.
 
 ## 1.8.10 - 2026-12-09
 

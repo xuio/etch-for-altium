@@ -26,3 +26,19 @@ def test_plan_validation_and_readback_use_the_same_rule():
     port = readback[readback.index('case "port":'):]
     assert "PortGeometry(properties)" in port
     assert 'JsonFields.Bool(properties, "auto_size", true)' not in port
+
+
+LOGICAL = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/LogicalConnectivityActions.cs").read_text()
+
+
+def test_logical_connectivity_port_uses_the_shared_rule():
+    """PORT-LOGICAL-AUTOSIZE: the logical-connectivity port path sent auto_size:true with any width,
+    so a port wider than 1,000,000 was refused at plan. It now resolves (auto_size, width, height)
+    through SchematicDirectivePlan.PortGeometry and passes auto_size explicitly: width-only means a
+    fixed width (auto_size false, width kept); no width keeps auto_size true."""
+    start = LOGICAL.index("private static object Properties(")
+    block = LOGICAL[start:LOGICAL.index('if (kind == "net-label")', start)]
+    assert "SchematicDirectivePlan.PortGeometry(" in block
+    assert ': 1000000' not in block and '!item.TryGetProperty("auto_size"' not in block
+    for field in ("auto_size =", "width_internal =", "height_internal ="):
+        assert field in block
