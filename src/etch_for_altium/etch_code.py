@@ -384,6 +384,160 @@ def session_dir() -> Path:
     return cache_dir() / "code-sessions"
 
 
+#: Session fingerprint modes: "workspace" reads workspace.inspect before each session run; "off" skips it.
+FINGERPRINT_MODES = ("workspace", "off")
+#: Saved snippets (etch_api.skills): one ``<name>.py`` per skill under skills_dir(), first line ``# skill: <doc>``.
+SKILL_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+SKILL_CODE_CAP_BYTES = 16 * 1024
+SKILL_DOC_CHARS = 200
+SKILL_MAX = 200
+SKILL_DOC_PREFIX = "# skill: "
+#: Sandbox call names the host answers from the skill store itself (never sent to Altium, no etch call counted).
+SKILL_OPS = ("save", "load", "run", "list", "delete")
+SKILL_CALL_PREFIX = "etch.skills."
+
+
+class CodeSkillError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code, self.message = code, message
+
+
+def skills_dir() -> Path:
+    """Where etch_api.skills keeps saved snippets (one store per machine user, shared by MCP and `etch run`)."""
+    from .etch_platform import cache_dir
+    return cache_dir() / "code-skills"
+
+
+class CodeSkills:
+    """Host-side store of saved code-mode snippets. Saving only stores text (syntax-checked with compile(), never
+    executed); a skill runs only inside an etch_code run (etch_api.skills.run), under that run's caps and read-only
+    rule."""
+
+    def __init__(self, root: Path | str):
+        self.root = Path(root)
+
+    def _path(self, name: Any) -> Path:
+        if not isinstance(name, str) or not SKILL_NAME.fullmatch(name):
+            raise CodeSkillError("CODE_SKILL_NAME", f"skill name {str(name)[:70]!r}: a Python identifier of at "
+                                                    "most 64 characters (letters, digits, _)")
+        return self.root / f"{name}.py"
+
+    def _read(self, path: Path) -> tuple[str, str]:
+        text = path.read_text(encoding="utf-8")
+        head, _, code = text.partition("\n")
+        return (head[len(SKILL_DOC_PREFIX):] if head.startswith(SKILL_DOC_PREFIX) else ""), code
+
+    def save(self, name: Any, code: Any, doc: Any = "") -> dict[str, Any]:
+        path = self._path(name)
+        if not isinstance(code, str) or not code.strip():
+            raise CodeSkillError("CODE_SKILL_BAD", "code must be a non-empty string")
+        size = len(code.encode())
+        if size > SKILL_CODE_CAP_BYTES:
+            raise CodeSkillError("CODE_SKILL_TOO_LARGE", f"code is {size} bytes, the cap is {SKILL_CODE_CAP_BYTES}")
+        if not isinstance(doc, str) or "\n" in doc or "\r" in doc or len(doc) > SKILL_DOC_CHARS:
+            raise CodeSkillError("CODE_SKILL_BAD", f"doc must be one line of at most {SKILL_DOC_CHARS} characters")
+        try:
+            compile(code, f"<skill {name}>", "exec")   # syntax only; nothing runs
+        except (SyntaxError, ValueError) as exc:
+            raise CodeSkillError("CODE_SKILL_SYNTAX", f"{type(exc).__name__}: {exc}"[:300]) from None
+        replaced = path.exists()
+        if not replaced and len(self.index()) >= SKILL_MAX:
+            raise CodeSkillError("CODE_SKILL_LIMIT", f"{SKILL_MAX} skills saved; delete one first")
+        self.root.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f".{name}.{os.getpid()}.tmp")
+        tmp.write_text(f"{SKILL_DOC_PREFIX}{doc}\n{code}", encoding="utf-8")
+        os.replace(tmp, path)
+        return {"name": name, "doc": doc, "bytes": size, "replaced": replaced}
+
+    def load(self, name: Any) -> dict[str, Any]:
+        path = self._path(name)
+        if not path.is_file():
+            import difflib
+            close = difflib.get_close_matches(name, list(self.index()), 3, 0.5)
+            raise CodeSkillError("CODE_SKILL_UNKNOWN", f"no saved skill {name!r}; closest: {', '.join(close) or 'none'}"
+                                                       "; etch_api.skills.list() lists them")
+        doc, code = self._read(path)
+        return {"name": name, "doc": doc, "code": code}
+
+    def list(self) -> list[dict[str, Any]]:
+        rows = []
+        for path in sorted(self.root.glob("*.py")) if self.root.is_dir() else []:
+            if SKILL_NAME.fullmatch(path.stem):
+                doc, code = self._read(path)
+                rows.append({"name": path.stem, "doc": doc, "bytes": len(code.encode())})
+        return rows
+
+    def index(self) -> dict[str, str]:
+        return {row["name"]: row["doc"] for row in self.list()}
+
+    def delete(self, name: Any) -> dict[str, Any]:
+        path = self._path(name)
+        gone = path.is_file()
+        if gone:
+            path.unlink()
+        return {"name": name, "deleted": gone}
+
+
+def _skill_event(op: str, name: str, code: str | None, after: int, **extra: Any) -> dict[str, Any]:
+    """A trace host event for a skill-store write: name, size and sha256 of the code, never the code itself."""
+    event: dict[str, Any] = {"host": f"skills.{op}", "skill": name, **extra}
+    if code is not None:
+        event.update(bytes=len(code.encode()), sha256=hashlib.sha256(code.encode()).hexdigest())
+    event["after"] = after
+    return event
+
+
+def _with_host_events(trace: list[dict[str, Any]], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Trace with the host events placed after the etch call they followed (``after`` = etch calls before it)."""
+    if not events:
+        return trace
+    out: list[dict[str, Any]] = []
+    pending = iter(events)
+    event = next(pending, None)
+    for n in range(len(trace) + 1):
+        while event is not None and event["after"] <= n:
+            out.append(event)
+            event = next(pending, None)
+        if n < len(trace):
+            out.append(trace[n])
+    return out
+
+
+def _handle_skill(msg: dict[str, Any], skills: CodeSkills | None, events: list[dict[str, Any]] | None = None,
+                  after: int = 0) -> dict[str, Any]:
+    """Answer an etch.skills.* call from the store; save and delete (host-store writes) append a host event."""
+    events = events if events is not None else []
+    op = str(msg.get("name"))[len(SKILL_CALL_PREFIX):]
+    params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
+    if skills is None:
+        return {"ok": False, "code": "CODE_SKILLS_UNAVAILABLE", "message": "this host keeps no saved skills"}
+    try:
+        if op == "save":
+            saved = skills.save(params.get("name"), params.get("code"), params.get("doc", ""))
+            events.append(_skill_event("save", saved["name"], params["code"], after, replaced=saved["replaced"]))
+            return {"ok": True, "result": saved}
+        if op in ("load", "run"):
+            return {"ok": True, "result": skills.load(params.get("name"))}
+        if op == "list":
+            return {"ok": True, "result": skills.list()}
+        if op == "delete":
+            try:
+                old = skills.load(params.get("name"))["code"]
+            except CodeSkillError as exc:
+                if exc.code != "CODE_SKILL_UNKNOWN":
+                    raise
+                old = None
+            gone = skills.delete(params.get("name"))
+            events.append(_skill_event("delete", gone["name"], old, after, deleted=gone["deleted"]))
+            return {"ok": True, "result": gone}
+    except CodeSkillError as exc:
+        return {"ok": False, "code": exc.code, "message": exc.message}
+    except OSError as exc:
+        return {"ok": False, "code": "CODE_SKILL_IO", "message": f"{type(exc).__name__}: {exc}"[:300]}
+    return {"ok": False, "code": "CODE_SKILL_BAD", "message": f"unknown skill operation {op[:40]!r}"}
+
+
 @contextmanager
 def _locked(path: Path):
     """An exclusive lock between `etch` processes (flock; msvcrt on Windows)."""
@@ -661,8 +815,10 @@ def _prelude() -> str:
 
 
 def _run_message(*, script: str, state: dict[str, Any] | None = None, keep: bool = False,
-                 info: dict[str, Any] | None = None) -> dict[str, Any]:
+                 info: dict[str, Any] | None = None, skills: dict[str, str] | None = None) -> dict[str, Any]:
     msg: dict[str, Any] = {"op": "run", "script": script}
+    if skills:
+        msg["skills"] = json.dumps(skills)   # name -> doc line, for etch_api.search/help (family "skills")
     if keep:
         msg["state"] = json.dumps({**(state or {}), "info": info or {}})
     return msg
@@ -674,12 +830,15 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                max_calls: int = DEFAULT_MAX_CALLS, timeout_s: float = DEFAULT_TIMEOUT_S,
                command: list[str] | None = None, pool: RunnerPool | None = None,
                sessions: CodeSessions | None = None, session: str | None = None,
-               fingerprint: Callable[[], str | None] | None = None) -> dict[str, Any]:
+               fingerprint: Callable[[], str | None] | None = None, fingerprint_mode: str = "workspace",
+               skills: CodeSkills | None = None) -> dict[str, Any]:
     """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}.
     ``pool`` supplies a pre-started runner (envelope ``runner``: warm) and starts the next one; without it every run
     starts its own runner (cold). With ``sessions`` the run is a REPL step of ``session`` (default "default"):
     the kept state is restored first and the new one kept after (envelope ``session``); ``fingerprint`` (the open
-    documents' hash, read before the script) clears the state when it changed."""
+    documents' hash, read before the script) clears the state when it changed; ``fingerprint_mode`` "off" never
+    reads it (for an instance with a project this caller did not open: writes and idle still clear). ``skills``: the
+    saved-snippet store behind etch_api.skills (None = no store; a skill runs inside this run, same caps)."""
     t0 = time.monotonic()
     caps = {"max_calls": max_calls, "timeout_s": timeout_s, "output_bytes": OUTPUT_CAP_BYTES}
     base = {"mode": "read-only", "caps": caps}
@@ -689,6 +848,9 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
         return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"script is larger than {SCRIPT_CAP_BYTES} bytes"))
     if isinstance(max_calls, bool) or not isinstance(max_calls, int) or not 1 <= max_calls <= MAX_CALLS_LIMIT:
         return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"max_calls must be an integer 1..{MAX_CALLS_LIMIT}"))
+    if fingerprint_mode not in FINGERPRINT_MODES:
+        return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"fingerprint must be one of "
+                                                                 f"{', '.join(FINGERPRINT_MODES)}"))
     name = SESSION_DEFAULT if session is None else session
     if sessions is not None and (not isinstance(name, str) or not name.strip() or len(name) > SESSION_NAME_CHARS):
         return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"session must be a non-empty string of at most "
@@ -706,7 +868,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     fp = state = cleared = info = None
     if sessions is not None:
         try:
-            fp = fingerprint() if fingerprint is not None else None
+            fp = "off" if fingerprint_mode == "off" else fingerprint() if fingerprint is not None else None
         except Exception:   # noqa: BLE001 (an unreadable fingerprint clears a kept state, it does not fail the run)
             fp = None
         state, cleared = sessions.begin(name, fp)
@@ -716,6 +878,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     base["runner"] = "warm" if warm else "cold"
     proc, lines = runner.proc, runner.lines
     trace: list[dict[str, Any]] = []
+    host_events: list[dict[str, Any]] = []
     safety: list[dict[str, Any]] = []
     done: dict[str, Any] | None = None
     error: dict[str, Any] | None = None
@@ -755,7 +918,13 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                 if not runner.setup_written(t0 + timeout_s - time.monotonic()):
                     error = _error("CODE_TIMEOUT", f"the sandbox did not take its setup within {timeout_s:g} s")
                     break
-                send(_run_message(script=script, state=state, keep=sessions is not None, info=info))
+                try:
+                    index = skills.index() if skills is not None else {}
+                except OSError:
+                    index = {}
+                send(_run_message(script=script, state=state, keep=sessions is not None, info=info, skills=index))
+            elif op == "call" and started and str(msg.get("name")).startswith(SKILL_CALL_PREFIX):
+                send(_handle_skill(msg, skills, host_events, len(trace)))
             elif op == "call" and started:
                 send(_handle_call(msg, call_host, effects, max_calls, trace, safety, fields_map))
             elif op == "done" and started:
@@ -777,7 +946,8 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                            type=script_error.get("type"), traceback=script_error.get("traceback"))
     if sessions is not None:
         base["session"] = _session_block(sessions, name, base["session"], done, state, fp)
-    return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
+    return _finish(base, t0, error=error, result=result, stdout=stdout, trace=_with_host_events(trace, host_events),
+                   safety=safety)
 
 
 def _refusal(name: Any, params: Any, effects: dict[str, str], max_calls: int, used: int,
@@ -927,7 +1097,7 @@ def _session_block(sessions: CodeSessions, name: str, block: dict[str, Any], don
 def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, result: Any = None, stdout: str | None = None,
             trace: list[dict[str, Any]] | None = None, safety: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"ok": error is None, "result": result, "stdout": stdout or "", "error": error,
-                           "calls": len(trace or []), "trace": trace or [], **base}
+                           "calls": sum(1 for e in trace or [] if "host" not in e), "trace": trace or [], **base}
     if safety:
         out["safety"] = safety
         if any(item.get("partial") for item in safety):
