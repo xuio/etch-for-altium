@@ -185,6 +185,14 @@ internal static class PcbConstraintRuleWrite
         if (!PcbRuleSystem.UsesConstraintManager(board))
             throw new ApiException(409, "BOARD_NOT_CONSTRAINT_MANAGER",
                 "The project uses the Constraint Manager but this board still has classic rules (board migration pending: project.constraint_manager.migrate scope=board).", new { path = request.Path });
+        // op delete is refused on Constraint Manager boards (live 2026-12-09, par3): removing the rule object + save leaves the
+        // rule in the board's constraint data (IPCB_BoardEx has only GetState_ConstraintManagerData), so it comes back
+        // on the next open; the public Remove* members of RT_SchConstraintsManager / INetProperties act on schematic
+        // constraints, not on board rules. No half-delete: refuse before anything is opened for writing.
+        if (request.Delete)
+            throw new ApiException(422, "CONSTRAINT_DELETE_CM_UNSUPPORTED",
+                "op delete is not supported on Constraint Manager boards: Altium's public API cannot remove a rule from the board's constraint data (the rule comes back on the next open). Remove it in the Constraint Manager UI; on classic boards pcb.rules.apply removes rules.",
+                new { path = request.Path, rule_name = request.RuleName });
         if (request.Create && !PcbRuleActions.Rules(board).Any(value => string.Equals(value.GetState_Name(), request.RuleName, StringComparison.OrdinalIgnoreCase)))
         {
             var newKind = Kinds.First(value => value.Name == request.ExpectKind);

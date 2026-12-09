@@ -255,3 +255,13 @@ def test_op_delete_is_documented_in_the_catalogue():
     catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
     entry = catalog[catalog.index('new("pcb.constraints.rule.apply"'):]
     assert "op delete" in entry[: entry.index("\n")]
+
+
+def test_op_delete_is_refused_on_constraint_manager_boards():
+    # B14C live (par3, apply 03f32a72): RemovePCBObject + save leaves the rule in the board's constraint data, so it
+    # comes back on a fresh open; no public API removes a rule from that data (census B14D). Refuse, never half-delete.
+    resolve = _between(SOURCE, "private static (IProject Project, PCB.IPCB_Board Board, PCB.IPCB_Rule? Rule, Kind? Kind) Resolve(", "private static PCB.IPCB_Rule NewRule(")
+    refuse = resolve.index('new ApiException(422, "CONSTRAINT_DELETE_CM_UNSUPPORTED"')
+    assert resolve.index('"BOARD_NOT_CONSTRAINT_MANAGER"') < refuse
+    assert refuse < resolve.index("request.Delete && !Present(board, request)") or "request.Delete && !Present(board, request)" not in resolve
+    assert "if (request.Delete)" in resolve[: refuse]

@@ -12,9 +12,9 @@ which always share one version number.
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
   child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
   the action as ACTION_DIALOG_UNKNOWN (seen at save-board in `pcb.constraints.rule.apply`); variants with controls fail closed.
-- `pcb.constraints.rule.plan` / `.apply` take `op` `delete`: removes a named Constraint Manager
-  rule (backup, save, Constraint Manager sync, absence checked after a fresh open and after the sync;
-  a missing rule answers `unchanged`; `values` refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`).
+- `pcb.constraints.rule.plan` / `.apply` take `op` `delete`, which is refused on Constraint Manager boards with
+  `CONSTRAINT_DELETE_CM_UNSUPPORTED` (422): the rule stays in the board's constraint data and comes back on the next
+  open, and no public API removes it (`values` refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`).
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and

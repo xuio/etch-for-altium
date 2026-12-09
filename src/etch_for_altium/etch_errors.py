@@ -66,6 +66,9 @@ CODES: dict[str, Entry] = {
                             "or call without strict to place only the passing sites"),
     "CONSTRAINT_DELETE_VALUES_FORBIDDEN": (False, None, "op delete removes the whole rule; send it without "
                                            "params.values (params.kind is optional and only checked)"),
+    "CONSTRAINT_DELETE_CM_UNSUPPORTED": (False, None, "the public API cannot remove a rule from a Constraint Manager "
+                                         "board's constraint data; remove it in the Constraint Manager UI (classic "
+                                         "boards: pcb.rules.apply)"),
     "CONSTRAINT_VALUES_ORDER": (False, None, "minimum <= preferred <= maximum must hold after the write; read "
                                 "details.fields and details.nanometers and send values that keep the order"),
     "CONNECTIVITY_OPERATION_MUST_RUN_ALONE": (False, None, "this operation runs alone: send it as the only "
