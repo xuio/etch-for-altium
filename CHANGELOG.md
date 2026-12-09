@@ -108,6 +108,9 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
+  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
+  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
