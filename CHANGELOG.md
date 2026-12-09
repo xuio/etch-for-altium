@@ -5,7 +5,29 @@ which always share one version number.
 
 ## Unreleased
 
+- `design.variant.apply` keeps the project's current variant (it used to make the last managed variant current,
+  so `design.variant.delete` then refused that variant with VARIANT_CURRENT_DELETE_DENIED). The current variant
+  and the WasSelected flags are restored after the writes; the receipt quotes `current_variant_before` /
+  `current_variant_after`; a changed current variant after reopen rolls back with VARIANT_CURRENT_NOT_RESTORED.
+- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
+
 ### Added
+
+- `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
+  from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
+  parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
+  hand-built Merkle bundle.
+
+- `design.variant.pull` and the post-apply check of `design.variant.apply`: a fitted or not-fitted variation whose varied
+  Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
+  blocker (before, a variant with a Comment parameter variation rolled back after apply). Other alternate-part text on a
+  non-alternate variation still blocks.
+- `design.variant.plan` and the post-apply check of `design.variant.apply`: the owning component's identity that the
+  pull fills on a variation row (`/altium/properties/component/*`: footprint, library reference, designators, source
+  library and document) is read-only. It no longer blocks a plan as "unpromoted variant fields" and no longer fails
+  convergence (before, applying a new variation from `variant_edit` rolled back with VARIANT_CONVERGENCE_FAILED). A
+  converged variation that requests an alternate part is blocked when its component's library reference differs
+  from that alternate.
 
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`

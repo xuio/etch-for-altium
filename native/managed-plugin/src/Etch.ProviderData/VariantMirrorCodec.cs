@@ -148,10 +148,12 @@ public static class VariantMirrorCodec
                 if (kind == "alternate" && (string.IsNullOrWhiteSpace(alternatePart) || alternateLink?["valid"]?.GetValue<bool>() != true))
                     blockers.Add(Blocker("COMPONENT_VARIATION_ALTERNATE_INVALID", name + ":" + designator));
                 var alternateLinkMeaningful = AlternateLinkMeaningful(alternateLink);
-                if (kind != "alternate" && (!string.IsNullOrEmpty(alternatePart) || alternateLinkMeaningful))
+                var variationParameters = Object(variation, "parameters", "component-variation parameters");
+                // Altium reports the varied Comment as AlternatePart on a non-alternate variation (the writer sets it
+                // empty); that echo is not an alternate part, anything else still is an inconsistency.
+                if (kind != "alternate" && ((!string.IsNullOrEmpty(alternatePart) && !CommentEcho(variationParameters, alternatePart)) || alternateLinkMeaningful))
                     blockers.Add(Blocker("COMPONENT_VARIATION_ALTERNATE_INCONSISTENT", name + ":" + designator));
                 var canonicalAlternateLink = kind == "alternate" || alternateLinkMeaningful ? alternateLink : null;
-                var variationParameters = Object(variation, "parameters", "component-variation parameters");
                 resources.Add(Resource(variantAddress + "/" + componentAddress, "component-variation", new JsonObject
                 {
                     ["variant_address"] = variantAddress,
@@ -272,6 +274,10 @@ public static class VariantMirrorCodec
         return value;
     }
     private static Dictionary<string, JsonObject> Index(JsonArray? values) => (values?.OfType<JsonObject>() ?? []).ToDictionary(value => Required(value, "address"), value => value, StringComparer.Ordinal);
+    private static bool CommentEcho(JsonObject parameters, string alternatePart) =>
+        parameters.Any(pair => string.Equals(pair.Key, "Comment", StringComparison.OrdinalIgnoreCase) &&
+            pair.Value is JsonValue item && item.TryGetValue<string>(out var text) && string.Equals(text, alternatePart, StringComparison.Ordinal));
+
     private static bool AlternateLinkMeaningful(JsonObject? value)
     {
         if (value is null)
