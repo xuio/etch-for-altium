@@ -82,3 +82,22 @@ def test_layer_resolve_checks_the_kind_by_layer_id_not_a_type_test() -> None:
     resolve = SOURCE[SOURCE.index("static (PCB.IPCB_MechanicalLayer? Layer, string Route, List<string> Attempts) Resolve("):SOURCE.index("internal static string Identity(")]
     assert "is PCB.I" not in resolve and "as PCB.I" not in resolve
     assert "AltiumCast.TryTyped(" in resolve and 'identity == "Mechanical " + n' in resolve
+
+
+def test_remove_pairs_that_unpair_a_sided_kind_are_refused_at_plan_time() -> None:
+    refuse = _plan()[_plan().index("static void RefuseUnpairedSidedKinds("):]
+    loop = refuse[refuse.index("foreach (var id in removed.SelectMany("):]
+    # the final kind counts: a kind changed in the same spec wins, else the layer keeps its current kind
+    assert '?? layer.Kind;' in loop
+    assert "IsSidedKind(kind) && !Paired(id)" in loop
+    assert 'cause = "remove_pair"' in loop and '"MECHANICAL_LAYER_KIND_NEEDS_PAIR"' in loop
+
+
+def test_a_kind_held_by_another_layer_is_refused_at_plan_time() -> None:
+    plan = _plan()
+    assert plan.index("RefuseDuplicateKinds(layers, changes);") < plan.index("return changes;")
+    refuse = SOURCE[SOURCE.index("static void RefuseDuplicateKinds("):]
+    refuse = refuse[: refuse.index("\n    }\n")]
+    assert '"MECHANICAL_LAYER_KIND_DUPLICATE"' in refuse and "held_by = holders" in refuse
+    # only a kind change is refused, mlUndefined may repeat, and the final kind of every layer counts
+    assert 'r.Changed && r.Kind != "mlUndefined"' in refuse and "Changed(l) ?? l.Kind" in refuse

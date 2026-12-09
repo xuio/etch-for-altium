@@ -1177,7 +1177,10 @@ widen what a request may do.
   plus-or-minus-45-degree and point guides, and named layer sets. These
   resources are low approval tier. Active
   layer-set identity is asserted only for a unique physical-membership match;
-  ambiguous equivalent presets are left inactive. Native layer-set deletion
+  ambiguous equivalent presets are left inactive. A desired state may mark at
+  most one layer set active; with none active, apply leaves the current set
+  alone (a set made current reads back inactive after save/reopen unless it is
+  the unique match). Native layer-set deletion
   is unavailable and fails before mutation. Application-global hotspot,
   snap-to-object, axis/angular and per-object-class preferences, plus guide
   names/locks/arbitrary angles, are not represented as PcbDoc fields. The
@@ -5383,12 +5386,16 @@ mechanical interface: refused with `MECHANICAL_LAYER_NOT_CREATABLE` (add it in t
 `dry_run: true` returns the plan (`changes: []` when converged); a converged spec applied returns `status: unchanged`.
 A Top/Bottom layer kind (for example `mlAssemblyTop`, `mlComponentOutlineBottom`) persists only on a layer that is in a
 component layer pair (live, AD26): give the pair in the same call; a kind change to a Top/Bottom kind on a layer that
-is not paired after the call is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`, nothing written). A converged
+is not paired after the call is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`, nothing written). So is a `remove_pairs` entry that leaves a layer with a Top/Bottom kind (kept, or set in the same call) outside
+every pair (`cause: remove_pair`): set a kind without a side or pair the layer again in the same call. A layer kind other than
+`mlUndefined` lives on one mechanical layer only (live, AD26: a second layer given the same kind comes back
+`mlUndefined` after reopen), so a kind change to a kind another layer holds after the call is refused at plan time
+(`MECHANICAL_LAYER_KIND_DUPLICATE`, `held_by`). A converged
 spec plans `status: "unchanged"` with `change_count: 0`. Setting an assembly kind may rename the layer to Altium's default (`Top Assembly`). Writes use the object API
 (`SetState_MechLayerEnabled`, `SetState_LayerName`, `IPCB_MechanicalLayerHelper.SetState_Kind`,
 `IPCB_MechanicalLayerPairs.AddPair/RemovePair/SetState_LayerPairKind`) inside PreProcess/PostProcess, then save,
 close, reopen and re-plan (`MECHANICAL_LAYERS_READBACK_MISMATCH` + rollback inside `PCB_MECHANICAL_LAYERS_ROLLED_BACK`
-if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CREATABLE`, `MECHANICAL_LAYER_KIND_NEEDS_PAIR`, `MECHANICAL_LAYER_UNREADABLE`, `MECHANICAL_PAIR_SAME_LAYER`, `MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR`
+if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CREATABLE`, `MECHANICAL_LAYER_KIND_NEEDS_PAIR`, `MECHANICAL_LAYER_KIND_DUPLICATE`, `MECHANICAL_LAYER_UNREADABLE`, `MECHANICAL_PAIR_SAME_LAYER`, `MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR`
 (remove the other pair first), `MECHANICAL_PAIR_ADD_FAILED`, `MECHANICAL_LAYERS_NOTHING_REQUESTED`. Layer sets (view
 configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
 given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /

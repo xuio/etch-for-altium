@@ -405,12 +405,12 @@ def pcb_mechanical_layers_apply(
     pairs: list[Any] = True,
     remove_pairs: list[Any] = False,
 ) -> dict[str, Any]:
-    """Desired mechanical-layer state through the object API: enable, rename and set the kind of mechanical layers..."""
+    """Set mechanical layers and component layer pairs; object API: enable, rename and set the kind of mechanical layers..."""
 
 
 # pcb.mechanical_layers.inspect  effect=read
 def pcb_mechanical_layers_inspect(*, path: str, all: bool = False) -> dict[str, Any]:
-    """List mechanical layers (native identity Mechanical N, name, enabled, kind) and component layer pairs..."""
+    """List mechanical layers and component layer pairs; layers: native identity Mechanical N, name, enabled, kind; pairs..."""
 
 
 # pcb.panel.apply  effect=write-design

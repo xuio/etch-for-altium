@@ -217,8 +217,11 @@ internal static class PcbDocumentResources
         if (removals.Length > 0)
             throw new ApiException(422, "PCB_LAYER_SET_DELETE_UNAVAILABLE", "Native API cannot delete named layer sets.", removals);
         var active = resources.Where(r => Bool(r["spec"]!.AsObject(), "active")).ToArray();
-        if (active.Length != 1)
-            throw new ApiException(422, "PCB_LAYER_SET_ACTIVE_INVALID", "Exactly one desired layer set must be active.");
+        // Zero active is the state the reader reports when no set is the unique
+        // visible-layer match (live: a set made current came back inactive after
+        // save/reopen), so a desired state with no active set must be writable.
+        if (active.Length > 1)
+            throw new ApiException(422, "PCB_LAYER_SET_ACTIVE_INVALID", "At most one desired layer set may be active.");
         var utils = PCB.IPCB_ServerInterfaceHelper.LayerSet(server);
         foreach (var resource in resources.OrderBy(r => NonNegative(r["spec"]!.AsObject(), "position")))
         {

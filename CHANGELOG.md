@@ -26,7 +26,9 @@ which always share one version number.
   identity (`Mechanical N`, from the V7 layer id) or their current name; a disabled layer is reached through the layer
   stack. A Mechanical N above 16 the board has never had is refused (`MECHANICAL_LAYER_NOT_CREATABLE`). A Top/Bottom layer kind on a layer
   that would stay unpaired is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`); a converged plan reports
-  `unchanged` with `change_count` 0. Layer sets stay in
+  `unchanged` with `change_count` 0. A `remove_pairs` entry that would leave a layer with a Top/Bottom kind
+  unpaired is refused the same way (`cause: remove_pair`). A kind change to a kind another mechanical layer already holds is refused
+  (`MECHANICAL_LAYER_KIND_DUPLICATE`): AD26 keeps each kind on one layer only. Layer sets stay in
   `design.pcb` (layer-set resources).
 - `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply`: set millimetre values of one named clearance, width,
   routing via style or differential pairs routing rule on a Constraint Manager board, with the same backup, fresh-reopen
@@ -138,6 +140,10 @@ which always share one version number.
 - The document lease now checks only parameters the catalogue declares as file paths (top-level or nested), so a
   hierarchy string such as a part's `source_hierarchical_path` is no longer refused as a path. Replication plans carry
   each target part's own `source_hierarchical_path` again. Out-of-root declared paths are still refused.
+- `design.pcb.apply`: a desired state with no active layer set is accepted (more than one still refuses
+  `PCB_LAYER_SET_ACTIVE_INVALID`). Before, every layer-set write had to make one set current, which reads back
+  inactive after save/reopen on boards where no set is the unique visible-layer match, so the write always rolled
+  back with `DESIGN_CONVERGENCE_FAILED`.
 
 ### Changed
 

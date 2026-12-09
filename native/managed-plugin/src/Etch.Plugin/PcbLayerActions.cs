@@ -152,7 +152,23 @@ internal static class PcbLayerActions
                 throw new ApiException(409, "MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR", top.Identity + " / " + bottom.Identity, new { pairs = clash, hint = "remove the other pair first (remove_pairs)" });
         }
         RefuseUnpairedSidedKinds(layers, changes, pairs);
+        RefuseDuplicateKinds(layers, changes);
         return changes;
+    }
+
+    /// <summary>AD26 keeps a layer kind other than mlUndefined on one mechanical layer only: a second layer given the
+    /// same kind comes back mlUndefined after save/reopen (live: two layers mlAssemblyNotes). Refused at plan time for a
+    /// kind change whose kind another layer holds after this spec.</summary>
+    static void RefuseDuplicateKinds(Layer[] layers, List<JsonObject> changes)
+    {
+        string? Changed(Layer layer) => changes.FirstOrDefault(c => (string)c["action"]! == "update_layer" && (string)c["layer"]! == layer.Identity)?["diff"]?["kind"]?["to"]?.GetValue<string>();
+        var final = layers.Select(l => (Layer: l, Kind: Changed(l) ?? l.Kind, Changed: Changed(l) is not null)).ToArray();
+        foreach (var row in final.Where(r => r.Changed && r.Kind != "mlUndefined"))
+        {
+            var holders = final.Where(r => r.Kind == row.Kind && r.Layer.Id != row.Layer.Id).Select(r => r.Layer.Identity).ToArray();
+            if (holders.Length > 0)
+                throw new ApiException(409, "MECHANICAL_LAYER_KIND_DUPLICATE", row.Layer.Identity + " " + row.Kind, new { layer = row.Layer.Identity, kind = row.Kind, held_by = holders, hint = "a layer kind other than mlUndefined lives on one mechanical layer only: change the other layer's kind in the same spec or pick another kind" });
+        }
     }
 
     /// <summary>A Top/Bottom kind (mlAssemblyTop, ml3DBodyBottom, ...) persists only on a layer in a component layer pair:
@@ -171,6 +187,16 @@ internal static class PcbLayerActions
             var layer = Find(layers, (string)change["layer"]!);
             if (!Paired(layer.Id))
                 throw new ApiException(409, "MECHANICAL_LAYER_KIND_NEEDS_PAIR", layer.Identity + " " + kind, new { layer = layer.Identity, kind, hint = "a Top/Bottom layer kind needs the layer in a component layer pair: add the pair in the same spec (pairs) or use a kind without a side" });
+        }
+        // remove_pairs must not leave a layer with a sided kind (kept or set here) outside every pair: AD26 would
+        // drop the kind on save/reopen (readback mismatch + rollback). Refused at plan time instead.
+        foreach (var id in removed.SelectMany(r => new[] { r.Item1, r.Item2 }).Distinct())
+        {
+            var layer = layers.First(l => l.Id == id);
+            var update = changes.FirstOrDefault(c => Action(c) == "update_layer" && (string)c["layer"]! == layer.Identity);
+            var kind = update?["diff"]?["kind"]?["to"]?.GetValue<string>() ?? layer.Kind;
+            if (IsSidedKind(kind) && !Paired(id))
+                throw new ApiException(409, "MECHANICAL_LAYER_KIND_NEEDS_PAIR", layer.Identity + " " + kind, new { layer = layer.Identity, kind, cause = "remove_pair", hint = "removing this pair leaves a Top/Bottom layer kind unpaired: also set a kind without a side on the layer (layers) or pair it again in the same spec" });
         }
     }
 
