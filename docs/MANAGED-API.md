@@ -1843,7 +1843,12 @@ widen what a request may do.
   (designator -> the alternate's library reference). An alternate's library link
   (library, library reference, footprint) is copied from a component in the pull
   that already uses that library reference; a reference no component uses, or
-  one whose users disagree on library or footprint, is refused. After apply the
+  one whose users disagree on library or footprint, is refused. Altium stores an
+  alternate as the linked part's Comment next to a full-path library link, so each
+  alternate also needs a `library.inspect` (`include_primitives: true`) output of
+  its library passed as `--library <file>` (repeatable): the link is written by
+  that full path (`identifier_kind` 3) and the alternate is named by the part's
+  Comment; without it, or with no literal Comment, the edit is refused. After apply the
   repeat plan checks that the variation's alternate link reads back valid with
   that library reference (the link's display and validity are Altium-derived; the
   component's own library reference stays the base part). A missing variant is

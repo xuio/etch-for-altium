@@ -267,11 +267,14 @@ public static class VariantPlanCore
 
     /// <summary>A converged variation that requests an alternate part must read back with a valid alternate
     /// library link whose library reference is that part; otherwise the alternate link did not take. (The
-    /// component's own library reference stays the base part while another variant is current.)</summary>
+    /// component's own library reference stays the base part while another variant is current.) The part is the
+    /// desired link's symbol reference: Altium names an alternate by the linked part's Comment, so the name
+    /// (alternate_part) is not the library reference (VARIANT-ALT-NAME-LOST); a row without a link falls back to it.</summary>
     private static string? AlternateMismatch(JsonObject desired, JsonObject? observed)
     {
-        if (Text(desired["spec"]?["alternate_part"]) is not { Length: > 0 } requested || observed is null)
+        if (Text(desired["spec"]?["alternate_part"]) is not { Length: > 0 } name || observed is null)
             return null;
+        var requested = Text(desired["altium"]?["properties"]?["alternate_link"]?["symbol_reference"]) is { Length: > 0 } symbol ? symbol : name;
         var link = observed["altium"]?["properties"]?["alternate_link"] as JsonObject;
         var actual = Text(link?["symbol_reference"]);
         var valid = link?["valid"] is JsonValue flag && flag.TryGetValue<bool>(out var isValid) && isValid;

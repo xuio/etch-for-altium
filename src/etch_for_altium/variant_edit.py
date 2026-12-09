@@ -19,13 +19,18 @@ Edit file (JSON)::
 
 An alternate's library link (library, library reference, footprint) is copied from a component in the pull
 that already uses that library reference; a reference no component uses, or one whose users disagree on
-library or footprint, is refused (the edit never invents a library identity).
+library or footprint, is refused (the edit never invents a library identity). Altium stores an alternate as
+the linked part's Comment next to a full-path library link and derives the name from that link on reopen
+(h4 corpus; a by-name link reads back with an empty name). So each alternate also needs a native
+library.inspect (include_primitives) result of its library (`--library`, repeatable): the link is written
+by that full path and the alternate is named by the part's Comment; without one the edit is refused.
 
 Resources the edit does not name stay as observed (`ownership: observe`) and are ignored by the
 planner. The output mirrors what a later pull of the applied project reads back, so a repeat
 plan against that pull is empty.
 
 Usage: python -m etch_for_altium.variant_edit --observed <dir with manifest.json> --edit edit.json --output <dir>
+       [--library <library.inspect output JSON> ...]
 """
 
 import argparse
@@ -41,7 +46,7 @@ from .design_merkle import VERSION, build_bundle, read_collections, read_root_do
 
 RESOURCE_SCHEMA = "org.etch.project-variant-resource"
 EDIT_FIELDS = {"variant", "internal_name", "unique_id", "parameters", "not_fitted", "parameter_variations", "fitted", "alternates"}
-LIBRARY_IDENTIFIER_NAME_WITH_TYPE = 2  # TLibIdentifierKind eLibIdentifierKind_NameWithType (library file name with extension)
+LIBRARY_IDENTIFIER_FULL_PATH = 3  # TLibIdentifierKind eLibIdentifierKind_FullPath (Any, NameNoType, NameWithType, FullPath)
 VARIANT_FLAGS = ("allow_variation_past_mask", "allow_fabrication_outputs", "overwrite_schematic_symbol", "overwrite_pcb_footprint")
 
 
@@ -88,7 +93,47 @@ def _string_map(value: Any, field: str) -> dict[str, str]:
     return dict(value)
 
 
-def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def _basename(path: str) -> str:
+    return path.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def _is_full_path(path: str) -> bool:
+    return len(path) > 2 and (path[1:3] in (":\\", ":/") or path.startswith("\\\\") or path.startswith("/"))
+
+
+def read_library_inspect(text: str) -> dict[str, Any]:
+    """Parse `etch call library.inspect` output (progress lines, then the job JSON) or a bare result."""
+    start = text.find("{")
+    if start < 0:
+        raise VariantEditError("library file holds no JSON")
+    value = json.loads(text[start:])
+    return value.get("result", value) if isinstance(value, dict) else {}
+
+
+def _library_alternate(libraries: list[dict[str, Any]], designator: str, library: str, library_reference: str) -> tuple[str, str]:
+    """(full library path, Comment) of library_reference in the inspected library whose file name is library."""
+    for lib in libraries:
+        lib = lib.get("result", lib)
+        path = lib.get("path") or ""
+        if _basename(path).lower() != _basename(library).lower():
+            continue
+        for component in lib.get("components") or []:
+            if component.get("name") != library_reference:
+                continue
+            if not _is_full_path(path):
+                raise VariantEditError(f"alternate {designator}: library path {path!r} is not a full path")
+            comments = [p.get("specific", {}).get("value") for p in component.get("primitives") or []
+                        if (p.get("specific") or {}).get("kind") == "parameter" and str((p.get("specific") or {}).get("name", "")).lower() == "comment"]
+            comment = comments[0] if len(comments) == 1 and isinstance(comments[0], str) else ""
+            if not comment.strip() or comment.startswith("="):
+                raise VariantEditError(f"alternate {designator}: {library_reference} in {path} has no Comment value "
+                                       "(inspect it with include_primitives; an indirect '=' Comment is not supported)")
+            return path, comment
+    raise VariantEditError(f"alternate {designator}: {library_reference} needs a library.inspect (include_primitives) of {library}: "
+                           "Altium names an alternate by the part's Comment and links it by full library path")
+
+
+def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any], libraries: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Return (resources with the edit applied, summary). Pure function; raises VariantEditError."""
     unknown = sorted(set(edit) - EDIT_FIELDS)
     if unknown:
@@ -182,10 +227,11 @@ def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any]) -> tuple[l
         if len(identities) > 1 or not next(iter(identities))[0]:
             raise VariantEditError(f"library reference {library_reference} has no single library and footprint in the pull")
         library, footprint = next(iter(identities))
+        library_path, comment = _library_alternate(libraries or [], designator, library, library_reference)
         row = variation_for(designator)
-        row["spec"].update(fitted=True, alternate_part=library_reference)
+        row["spec"].update(fitted=True, alternate_part=comment)
         row["altium"]["properties"].update(kind="alternate", alternate_link={
-            "identifier_kind": LIBRARY_IDENTIFIER_NAME_WITH_TYPE, "library_identifier": library,
+            "identifier_kind": LIBRARY_IDENTIFIER_FULL_PATH, "library_identifier": library_path,
             "symbol_reference": library_reference, "design_item_id": library_reference, "source_library": library,
             "database_table": None, "vault_guid": None, "item_guid": None, "revision_guid": None, "footprint": footprint,
             "same_footprint": footprint == (own.get("footprint") or ""), "display": "", "valid": True, "linked_to_vault": False})
@@ -201,7 +247,7 @@ def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any]) -> tuple[l
     return ordered, summary
 
 
-def build_desired(observed: Path, edit: dict[str, Any], output: Path) -> dict[str, Any]:
+def build_desired(observed: Path, edit: dict[str, Any], output: Path, libraries: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     manifest_path = observed / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("document_kind") != "project-variants":
@@ -210,7 +256,7 @@ def build_desired(observed: Path, edit: dict[str, Any], output: Path) -> dict[st
     if loss.get("complete") is not True or loss.get("blockers"):
         raise VariantEditError("observed bundle is observe-only (loss report not complete)")
     collections = read_collections(manifest_path, observed)
-    resources, summary = apply_edit(collections.get("resources", []), edit)
+    resources, summary = apply_edit(collections.get("resources", []), edit, libraries)
     if output.exists() and any(output.iterdir()):
         raise VariantEditError(f"output directory is not empty: {output}")
     result = build_bundle({
@@ -226,9 +272,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--observed", required=True, type=Path, help="pulled bundle directory (manifest.json + objects/)")
     parser.add_argument("--edit", required=True, type=Path, help="edit JSON file")
     parser.add_argument("--output", required=True, type=Path, help="new, empty directory for the desired bundle")
+    parser.add_argument("--library", action="append", default=[], type=Path,
+                        help="library.inspect (include_primitives) output of an alternate's library; repeatable")
     args = parser.parse_args(argv)
     try:
-        summary = build_desired(args.observed, json.loads(args.edit.read_text(encoding="utf-8")), args.output)
+        libraries = [read_library_inspect(path.read_text(encoding="utf-8")) for path in args.library]
+        summary = build_desired(args.observed, json.loads(args.edit.read_text(encoding="utf-8")), args.output, libraries)
     except (VariantEditError, ValueError, KeyError, OSError) as error:
         print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
         return 2

@@ -22,6 +22,15 @@ from test_variant_comment_echo import CLI, EMPTY_LINK, _component, _snapshot
 from test_variant_convergence_component import _bundle, _plan, _rebuild
 
 
+LIB_PATH = "C:\\Libraries\\Basic.IntLib"
+COMMENT = "1k 0603"  # the alternate's library Comment: Altium's AlternatePart (test_variant_alternate_name)
+
+
+def _libraries() -> list[dict]:
+    from test_variant_alternate_name import inspect_result
+    return [inspect_result(LIB_PATH, "RES_0603", COMMENT)]
+
+
 def _with_donor(snapshot: dict) -> dict:
     snapshot = copy.deepcopy(snapshot)
     donor = _component("R3", "CCCCCCCC")
@@ -33,12 +42,12 @@ def _with_donor(snapshot: dict) -> dict:
 
 def _applied(symbol_reference: str, valid: bool = True) -> dict:
     snapshot = _with_donor(_snapshot("22k"))
-    link = dict(EMPTY_LINK, library_identifier="Basic.IntLib", symbol_reference=symbol_reference, design_item_id=symbol_reference,
+    link = dict(EMPTY_LINK, identifier_kind=3, library_identifier=LIB_PATH, symbol_reference=symbol_reference, design_item_id=symbol_reference,
                 source_library="Basic.IntLib", footprint="RES_0603", same_footprint=False, display="Basic.IntLib - " + symbol_reference,
                 valid=valid)
     snapshot["variants"][0]["variations"].append({
-        "physical_designator": "R2", "unique_id": "\\BBBBBBBB", "kind": "alternate", "alternate_part": "RES_0603",
-        "calculated_alternate_part": "RES_0603", "reference_group_option": "", "parameters": {}, "alternate_link": link})
+        "physical_designator": "R2", "unique_id": "\\BBBBBBBB", "kind": "alternate", "alternate_part": COMMENT,
+        "calculated_alternate_part": COMMENT, "reference_group_option": "", "parameters": {}, "alternate_link": link})
     return snapshot
 
 
@@ -50,14 +59,14 @@ def _row(bundle: Path, designator: str) -> dict:
 @pytest.mark.skipif(not CLI.exists(), reason="ProviderDataCli not built")
 def test_variant_edit_copies_the_alternate_link_from_a_component_in_the_pull(tmp_path):
     observed = _bundle(tmp_path, "observed", _with_donor(_snapshot("22k")))
-    summary = build_desired(observed, {"variant": "Lite", "alternates": {"R2": "RES_0603"}}, tmp_path / "desired")
+    summary = build_desired(observed, {"variant": "Lite", "alternates": {"R2": "RES_0603"}}, tmp_path / "desired", libraries=_libraries())
     row = _row(tmp_path / "desired", "R2")
     assert row["address"] in summary["managed_addresses"]
-    assert row["spec"]["fitted"] is True and row["spec"]["alternate_part"] == "RES_0603"
+    assert row["spec"]["fitted"] is True and row["spec"]["alternate_part"] == COMMENT
     link = row["altium"]["properties"]["alternate_link"]
     assert row["altium"]["properties"]["kind"] == "alternate" and link["valid"] is True
     assert (link["symbol_reference"], link["design_item_id"], link["library_identifier"], link["source_library"],
-            link["footprint"], link["same_footprint"]) == ("RES_0603", "RES_0603", "Basic.IntLib", "Basic.IntLib", "RES_0603", False)
+            link["footprint"], link["same_footprint"]) == ("RES_0603", "RES_0603", LIB_PATH, "Basic.IntLib", "RES_0603", False)
     plan = _plan(tmp_path / "desired", observed)
     assert [op["action"] for op in plan["operations"]] == ["create"]
     assert [b for b in plan["blockers"] if "alternate" in b["reason"]] == []
@@ -71,7 +80,7 @@ def test_variant_edit_copies_the_alternate_link_from_a_component_in_the_pull(tmp
 ])
 def test_readback_checks_the_alternate_links_library_reference(tmp_path, symbol_reference, valid, outcome):
     observed = _bundle(tmp_path, "observed", _with_donor(_snapshot("22k")))
-    build_desired(observed, {"variant": "Lite", "alternates": {"R2": "RES_0603"}}, tmp_path / "desired")
+    build_desired(observed, {"variant": "Lite", "alternates": {"R2": "RES_0603"}}, tmp_path / "desired", libraries=_libraries())
     snapshot = _applied(symbol_reference, valid)
     if not valid:
         snapshot["variants"][0]["variations"][-1]["alternate_link"]["valid"] = True
@@ -102,4 +111,4 @@ def test_readback_checks_the_alternate_links_library_reference(tmp_path, symbol_
 def test_alternate_refusals(tmp_path, alternates, message):
     observed = _bundle(tmp_path, "observed", _with_donor(_snapshot("22k")))
     with pytest.raises(VariantEditError, match=message):
-        build_desired(observed, {"variant": "Lite", "alternates": alternates}, tmp_path / "desired")
+        build_desired(observed, {"variant": "Lite", "alternates": alternates}, tmp_path / "desired", libraries=_libraries())

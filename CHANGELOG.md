@@ -88,6 +88,11 @@ which always share one version number.
 
 ### Fixed
 
+- `variant_edit` alternates: the alternate is named by the linked part's Comment and linked by full library path
+  (`identifier_kind` 3), both read from a `library.inspect` (`include_primitives`) result given as `--library`; Altium
+  stores an alternate that way and read a by-name link back with an empty name (`COMPONENT_VARIATION_ALTERNATE_INVALID
+  alternate_part=empty link=valid`). Without a matching inspect, or with no literal Comment, the edit is refused. The
+  plan's alternate check compares the readback link with the desired link's symbol reference, not with the name.
 - `design.variant.pull`: the compiled multipart identity check folds a `<uid>@<variant>` row onto `<uid>` when the
   suffix names a project variant (Altium lists an alternate's compiled copy that way; it is the same component). Two
   different base uids or sheets still raise COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT; the base row is kept.
