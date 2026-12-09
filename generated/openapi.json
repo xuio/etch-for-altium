@@ -303,6 +303,8 @@
               "pcb.mcad.export_step",
               "pcb.mcad.inspect",
               "pcb.mechanical.validate",
+              "pcb.mechanical_layers.apply",
+              "pcb.mechanical_layers.inspect",
               "pcb.panel.apply",
               "pcb.panel.inspect",
               "pcb.panel.plan",

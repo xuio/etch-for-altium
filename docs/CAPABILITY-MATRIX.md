@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **377**.
+Total actions: **379**.
 
 ## connectivity
 
@@ -217,6 +217,8 @@ Total actions: **377**.
 | `pcb.initialize` | `available` | yes | yes | Create a clean PcbDoc from a native stackup/rule template or, without template_path, through Altium's own new-document route; remove inherited design content, and apply an explicit nanometre board outline with close/reopen verification. |
 | `pcb.inspect` | `available` | no | yes | Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state. |
 | `pcb.maintenance.run` | `available` | yes | yes | Run native all-polygon repour or exact-selection gloss/teardrop maintenance with backup and close/reopen verification. |
+| `pcb.mechanical_layers.apply` | `available` | yes | yes | Desired mechanical-layer state through the object API: enable, rename and set the kind of mechanical layers, add/remove component layer pairs and set their pair kind; dry_run plans, re-plan is empty when applied; hash guard, save/reopen readback, rollback. |
+| `pcb.mechanical_layers.inspect` | `available` | no | yes | List mechanical layers (native identity Mechanical N, name, enabled, kind) and component layer pairs (top/bottom/kind); compact: used or renamed layers only, all=true for every layer; read-only. Layer sets: design.pcb.pull. |
 | `pcb.panel.apply` | `available` | yes | yes | Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership. |
 | `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |
 | `pcb.panel.plan` | `available` | no | yes | Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes. |
