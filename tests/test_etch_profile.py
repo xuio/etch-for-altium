@@ -141,8 +141,23 @@ def test_profile_routes_are_authenticated_signed_and_never_paused():
     assert host.index("Authenticate(context.Request);") < profile
     assert host.index("EtchPause.RequireRouteAllowed(context.Request.HttpMethod, path);") < profile
     assert host.index("await ValidateRouteSignature(context.Request, path, routeBody)") < profile
-    assert '"/v1/upgrade-check/cleanup" or "/v1/profile/start")' in host   # the start body is read once and signed
-    assert "/v1/profile" not in _read("Etch.Plugin/EtchPauseCore.cs")       # never refused by the etch pause
+    # The start body is read once and signed: /v1/profile/start is one of the POST routes whose body is read before
+    # the route signature check. Parse the route set instead of matching one literal (other routes join it).
+    body_read = host.index("byte[]? routeBody = null;")
+    condition = host[body_read:host.index("routeBody = await ReadBoundedBody(", body_read)]
+    assert 'context.Request.HttpMethod == "POST" && path is ' in condition
+    body_routes = set(re.findall(r'"(/v1/[^"]+)"', condition))
+    assert "/v1/profile/start" in body_routes
+    assert {"/v1/artifacts/batch/hashes", "/v1/artifacts/batch/read", "/v1/artifacts/batch/write"} <= body_routes
+    assert re.fullmatch(r'\s*(or\s+)?("/v1/[^"]+"\s*)(or\s+"/v1/[^"]+"\s*)*\)\s*',
+                        condition.split("path is ", 1)[1]), "the body-read condition must be one plain or-pattern of routes"
+    signed = host.index("await ValidateRouteSignature(context.Request, path, routeBody)")
+    assert body_read < signed < host.index('path.StartsWith("/v1/artifacts/batch/", StringComparison.Ordinal)')
+    assert signed < profile
+    pause = _read("Etch.Plugin/EtchPauseCore.cs")
+    assert "/v1/profile" not in pause                                       # never refused by the etch pause
+    assert '"/v1/artifacts/batch/write",' in pause                          # a batch write is refused like POST content
+    assert "/v1/artifacts/batch/hashes" not in pause and "/v1/artifacts/batch/read" not in pause   # reads still work
     signature = _read("Etch.ProviderData/RequestSignatureCore.cs")
     assert 'if (method == "DELETE")' in signature and "return Kind.Route;" in signature
     for route in ('["/v1/profile"]', '["/v1/profile/start"]', '["/v1/profile/stop"]', '["/v1/profile/trace"]'):

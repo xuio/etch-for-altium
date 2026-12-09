@@ -52,6 +52,7 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- Etch pause: `POST /v1/artifacts/batch/write` is refused while agent changes are paused, like the single-object `POST /v1/artifacts/content`; the batch reads still work.
 
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply

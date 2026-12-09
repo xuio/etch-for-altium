@@ -35,7 +35,7 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   optional `X-Etch-Client` header (`cli`, `mcp; mode=<full|restricted|read-only>`, `; label=<text>`).
   See [ETCH-PANEL.md](ETCH-PANEL.md).
 - 409 `ETCH_PAUSED`: the user turned on **Pause changes by agents** in Altium's etch panel. Mutating jobs,
-  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/altium-compat/records`,
+  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/artifacts/batch/write`, `/v1/altium-compat/records`,
   `/v1/upgrade-check/cleanup`, `/v1/dialog-policy/dismiss`, `/v1/etch/sync`, `/v1/etch/user-save`) are
   refused; reads, job cancel and the dialog-latch clear still work, and a running job finishes. The message
   is the hint "etch changes are paused by the user in Altium's etch panel; reads still work". Only the panel
