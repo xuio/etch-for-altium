@@ -2475,7 +2475,7 @@ RESULT_SCRATCH_DIR = "_results"
 #: the plugin's in-memory job-result limit, so anything that would have fit inline still comes back inline.
 INLINE_RESULT_MAX_BYTES = 16 * 1024 * 1024
 #: Replies (MCP tool results, `etch call` / `etch host` output) above this size are not returned inline: a compact
-#: summary plus the path of the full reply come back instead (OUTCAP). ETCH_REPLY_INLINE_MAX_BYTES overrides it.
+#: summary plus the path of the full reply come back instead. ETCH_REPLY_INLINE_MAX_BYTES overrides it.
 REPLY_INLINE_MAX_BYTES = 32 * 1024
 
 

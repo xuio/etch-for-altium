@@ -1,4 +1,4 @@
-"""Shared surface builder for tests/test_cli_mcp_parity.py (H115: every MCP tool has a CLI twin)."""
+"""Shared surface builder for tests/test_cli_mcp_parity.py (every MCP tool has a CLI twin)."""
 from __future__ import annotations
 
 import argparse

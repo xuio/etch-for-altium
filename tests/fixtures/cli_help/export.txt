@@ -1,4 +1,6 @@
-usage: etch export [-h] [--snapshot SNAPSHOT_HANDLE] [--out OUT] [--no-cache] [PROJECT]
+usage: etch export [-h] [--snapshot SNAPSHOT_HANDLE] [--out OUT] [--no-cache]
+                   [--sections KEY[,KEY]]
+                   [PROJECT]
 
 Write the design as JSON: components, placement, nets, BOM, board, stackup, rules
 
@@ -13,6 +15,8 @@ options:
                         ETCH_SNAPSHOT)
   --out OUT             Write here instead of stdout
   --no-cache            Re-read the design even when an export of these files is cached
+  --sections KEY[,KEY]  Only these top-level keys (e.g. components,nets); --out still gets the
+                        whole document
 
 examples:
   etch export boards/main/Main.PrjPcb --out design.json

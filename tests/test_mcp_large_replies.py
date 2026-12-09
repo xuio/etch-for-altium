@@ -88,7 +88,7 @@ def test_an_over_size_reply_that_cannot_be_written_fails_closed(state, tmp_path,
 
 
 def test_default_cap_is_32_kib_and_cli_host_output_obeys_it(state, monkeypatch, capsys):
-    """OUTCAP: MCP replies and `etch call` / `etch host` output share capped_reply: over 32 KiB a summary + path."""
+    """MCP replies and `etch call` / `etch host` output share capped_reply: over 32 KiB a summary + path."""
     from etch_for_altium import etch_cli
     monkeypatch.setattr(etch_ops, "REPLY_INLINE_MAX_BYTES", 32 * 1024)          # the shipped default
     monkeypatch.delenv("ETCH_REPLY_INLINE_MAX_BYTES", raising=False)

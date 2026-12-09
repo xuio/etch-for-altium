@@ -869,9 +869,15 @@ def _daily_check(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
     etch_ops.require_resolvable(project)
     pcbs = _strings(arguments.get("pcb")) or None
     summary = etch_ops.check(bridge, _stager(bridge, log), project, drc=bool(arguments.get("drc")), pcbs=pcbs)
+    return shape_check(summary, limit=arguments.get("limit"), full=bool(arguments.get("full")))
+
+
+def shape_check(summary: dict[str, Any], *, limit: int | None = None, full: bool = False) -> dict[str, Any]:
+    """The compact check reply of etch_check and `etch check --json`: first `limit` rows (40 messages, 20 DRC rows per
+    board by default) plus counts and hints; full keeps every row."""
     value = {**summary, "message_count": len(summary["messages"]), "exit_code": 0 if summary["passed"] else 3}
-    if not arguments.get("full"):
-        limit = int(arguments.get("limit") or 0)
+    if not full:
+        limit = int(limit or 0)
         _cap(value, "messages", limit or 40)
         if value.get("messages_truncated"):
             value["messages_hint"] = "full=true (or a larger limit) returns every message"
@@ -974,11 +980,15 @@ def _daily_export(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
         document, extras = etch_ops.export(bridge, _stager(bridge, log), project), {"exit_code": 0}
     if arguments.get("out"):
         Path(arguments["out"]).expanduser().write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    sections = _strings(arguments.get("sections"))
+    return {**export_sections(document, arguments.get("sections")), **extras}
+
+
+def export_sections(document: dict[str, Any], sections: Any) -> dict[str, Any]:
+    """The sections filter of etch_export and `etch export --sections` (no sections = the whole document)."""
+    sections = _strings(sections)
     # partial/failed_scopes always survive the sections filter: a filtered partial export must not read as complete.
-    value = {key: item for key, item in document.items()
-             if not sections or key in sections or key in ("schema", "version", "content_sha256", "partial", "failed_scopes")}
-    return {**value, **extras}
+    return {key: item for key, item in document.items()
+            if not sections or key in sections or key in ("schema", "version", "content_sha256", "partial", "failed_scopes")}
 
 
 def _daily_ask(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -1024,17 +1034,23 @@ def _daily_islands(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str
         [(str(key), str(value).strip().lower()) for key, value in (arguments.get("rules") or {}).items()]
     report = etch_islands.analyse(document, r_bridge=etch_islands.parse_threshold(arguments.get("r_bridge") or "1M"),
                                   rules=rules, main=arguments.get("main"))
-    sections = _strings(arguments.get("sections"))
+    value = island_sections(report, arguments.get("sections"))
+    if extras.get("warnings"):
+        value["warnings"] = list(value.get("warnings") or []) + extras["warnings"]
+    return {**value, "text": etch_islands.format_text(report), "snapshot": extras.get("snapshot"),
+            "exit_code": extras["exit_code"]}
+
+
+def island_sections(report: dict[str, Any], sections: Any) -> dict[str, Any]:
+    """The sections filter of etch_islands and `etch islands --sections` (no sections = the whole report)."""
+    sections = _strings(sections)
     # warnings and ground-merge review rows (hidden merges across a barrier) survive every sections filter.
     value = {key: item for key, item in report.items()
              if not sections or key in sections or key in ("schema", "version", "main_island", "partial", "failed_scopes",
                                                             "warnings")}
     if sections and "review" not in sections:
         value["review"] = [row for row in report["review"] if row.get("ground_merge")]
-    if extras.get("warnings"):
-        value["warnings"] = list(value.get("warnings") or []) + extras["warnings"]
-    return {**value, "text": etch_islands.format_text(report), "snapshot": extras.get("snapshot"),
-            "exit_code": extras["exit_code"]}
+    return value
 
 
 def _trace_args(arguments: dict[str, Any]) -> dict:
@@ -1460,7 +1476,7 @@ def _file_reference(text: str) -> dict[str, Any] | None:
 
 
 def capped_reply(value: Any) -> tuple[str, bool]:
-    """(JSON text, failed) of one reply under the inline cap (OUTCAP): a reply over etch_ops.reply_inline_max_bytes()
+    """(JSON text, failed) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
     becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
     reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
     failed = False
@@ -1916,7 +1932,7 @@ class McpServer:
         }
 
     def run_host_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        """`etch host <tool>`: one raw host tool with the MCP tool's exact parameters (H115 CLI twin). The CLI user
+        """`etch host <tool>`: one raw host tool with the MCP tool's exact parameters (its CLI twin). The CLI user
         is the person, so the MCP access mode does not apply; unknown or missing arguments fail as over MCP."""
         tool = next((tool for tool in PROFILES["all"] if tool["name"] == name), None)
         if tool is None or name not in etch_mcp_catalog.RAW_TOOLS:

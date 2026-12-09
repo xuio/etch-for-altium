@@ -182,7 +182,7 @@ etch update check | install [--yes] | auto on|off|status | skip X.Y.Z   # Window
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent
 etch call <action> --read-only --compact --fields K   # MCP etch_exec_read shape; --idempotency-key KEY as etch_exec
-etch host <tool> --args '{...}'                       # raw host tool (health, activity, wait-idle, artifacts, ...), MCP params
+etch host wait-idle --args '{"timeout_ms": 500}'     # raw host tool (health, activity, wait-idle, artifacts, ...), MCP params
 etch dev reload | install                              # plugin dev loop: worker hot reload (~25 s) / host install + restart (~50 s)
 ```
 

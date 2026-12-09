@@ -33,7 +33,7 @@ def _error_code(exc: BaseException) -> str:
     return code if isinstance(code, str) and code else type(exc).__name__.upper()
 
 def _print_capped(value: object, inline: bool) -> int:
-    """`etch call` / `etch host` output under the same inline cap as the MCP reply (OUTCAP); --inline prints it all."""
+    """`etch call` / `etch host` output under the same inline cap as the MCP reply; --inline prints it all."""
     if inline:
         _print(value)
         return 0
@@ -150,6 +150,15 @@ def _load_export(args: argparse.Namespace, project: str | None) -> dict:
     return document
 
 
+def _json_object(text: str, flag: str) -> dict:
+    """A JSON object given inline or as a path to a JSON file."""
+    path = Path(text).expanduser()
+    value = json.loads(path.read_text(encoding="utf-8-sig") if not text.lstrip().startswith("{") and path.is_file() else text)
+    if not isinstance(value, dict):
+        raise ValueError(f"{flag} needs a JSON object")
+    return value
+
+
 def _islands(args: argparse.Namespace) -> int:
     """``etch islands``: DC-separated net groups and what bridges them (over the design export)."""
     try:
@@ -163,7 +172,8 @@ def _islands(args: argparse.Namespace) -> int:
         ux.emit_error({"error": {"code": "ISLANDS_" + type(exc).__name__.upper(), "message": str(exc)}}, indent=None)
         return 2
     if args.json:
-        _print(report)
+        from .mcp_server import island_sections
+        _print(island_sections(report, args.sections))
     else:
         print("\n".join(etch_islands.format_text(report)))
     return getattr(args, "_snapshot_exit", 0)
@@ -964,6 +974,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     show_target.add_argument("--uid", help="unique id (with --kind for a PCB component/pad/net)")
     show_target.add_argument("--drc-result", type=Path, help="saved DRC result (JSON); with --index")
     show_target.add_argument("--record", type=Path, help="saved object record or locator (from find/selection)")
+    show_target.add_argument("--violation", help="one DRC violation row as inline JSON or a JSON file")
     show_p.add_argument("--pad")
     show_p.add_argument("--kind", choices=("net", "pad", "component", "primitive", "schematic-pin", "schematic-component"))
     show_p.add_argument("--index", type=int, default=0, help="violations[] row of --drc-result (default 0)")
@@ -1070,6 +1081,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="read from this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
     export_p.add_argument("--out", help="Write here instead of stdout")
     export_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    export_p.add_argument("--sections", type=lambda text: [part.strip() for part in text.split(",") if part.strip()], action="extend", metavar="KEY[,KEY]",
+                          help="Only these top-level keys (e.g. components,nets); --out still gets the whole document")
     view_p = sub.add_parser("view", help="Compact design views from the export: netlist, parts, placement, stackup, "
                                          "part DES, net NAME, near DES --within MM")
     view_p.add_argument("kind", choices=etch_views.KINDS)
@@ -1228,6 +1241,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     islands_p.add_argument("--main", help="Net whose island is the reference (default: the island holding GND)")
     islands_p.add_argument("--json", action="store_true", help="Full report: islands, barriers, bridges, every part's kind/role/reason")
     islands_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    islands_p.add_argument("--sections", type=lambda text: [part.strip() for part in text.split(",") if part.strip()], action="extend", metavar="KEY[,KEY]",
+                           help="--json: only these report keys (warnings and ground-merge review rows always stay)")
     ask_p = sub.add_parser("ask", help="Declarative questions over the compiled nets: unconnected pins, drivers, rails, "
                                        "pins of a net, parts by parameter, classes, pairs, sheets, variants")
     ask_p.add_argument("source", help=f"{', '.join(etch_netquery.SOURCES)} or a preset: "
@@ -1723,7 +1738,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                          "(the hash-bound checks are `etch evidence check`)")
     check.add_argument("path")
     check.add_argument("--pcb", action="append", help="Host project: PcbDoc(s) for --drc")
-    check.add_argument("--limit", type=int, default=40, help="Rows per section in the table")
+    check.add_argument("--limit", type=int, help="Rows per section (default 40 messages, 20 DRC rows per board)")
+    check.add_argument("--full", action="store_true", help="Every message and DRC row (the JSON is compact otherwise)")
     check.add_argument("--json", action="store_true", help="Print the JSON summary")
     check.add_argument("--drc", action="store_true")
 
@@ -1732,9 +1748,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     digest_p.add_argument("--report", required=True)
     digest_p.add_argument("--contract")
     digest_p.add_argument("--output")
-    digest_p.add_argument("--budget", type=int)
-    digest_p.add_argument("--policy-file", type=Path)
-    digest_p.add_argument("--capture-dir", type=Path, help="Optional override; default is the index capture_directory")
+    digest_p.add_argument("--budget", "--budget-bytes", type=int)
+    digest_p.add_argument("--policy-file", "--policy-path", type=Path)
+    digest_p.add_argument("--capture-dir", "--capture-directory", type=Path,
+                          help="Optional override; default is the index capture_directory")
     digest_p.add_argument("--design", action="store_true", help="Digest an org.etch.design-check-report")
 
     query_p = sub.add_parser("query", help="Host connectivity query over the mirror + compiled contract")
@@ -1743,7 +1760,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     query_p.add_argument("--contract")
     query_p.add_argument("--kind", required=True, choices=("net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"))
     query_p.add_argument("--name")
-    query_p.add_argument("--previous")
+    query_p.add_argument("--previous", "--previous-report", help="earlier report for kind new-since")
     query_p.add_argument("--mirror-join", choices=("auto", "owner", "unique-name"))
     query_p.add_argument("--design", action="store_true", help="Query an org.etch.design-check-report")
 
@@ -1839,8 +1856,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         except _HANDLED as exc:
             return _report_error(exc, args)
         if args.json or not sys.stdout.isatty():
-            _print(summary)
-        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(summary, limit=args.limit)))
+            from .mcp_server import shape_check
+            _print(shape_check(summary, limit=args.limit, full=args.full))
+        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(
+            summary, limit=max(len(summary["messages"]), 1) if args.full else args.limit or 40)))
         return 0 if summary["passed"] else 3
     if args.command == "evidence check":
         if args.drc and not args.design:
@@ -2017,7 +2036,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.out:
                 Path(args.out).write_text(json.dumps(read.document, indent=2) + "\n", encoding="utf-8")
             else:
-                _print(read.document)
+                from .mcp_server import export_sections
+                _print(export_sections(read.document, args.sections))
             return read.exit_code
         if args.command == "trace":
             return _trace(args)
@@ -2090,7 +2110,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.command == "show":
                 record = json.loads(args.record.read_text(encoding="utf-8-sig")) if args.record else None
-                violation = etch_live.drc_violation(args.drc_result, args.index) if args.drc_result else None
+                violation = (etch_live.drc_violation(args.drc_result, args.index) if args.drc_result
+                             else _json_object(args.violation, "--violation") if args.violation else None)
                 target = etch_live.show_target(args.document, net=args.net, designator=args.designator, pad=args.pad, pin=args.pin,
                                                uid=args.uid, kind=args.kind, violation=violation, record=record)
                 _print(etch_live.show(bridge, args.document, target, keep_open=args.keep_open))
@@ -2184,7 +2205,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     Path(args.out).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
                     print(f"{len(document['components'])} components, {len(document['nets'])} nets -> {args.out}", file=sys.stderr)
                 else:
-                    _print(document)
+                    from .mcp_server import export_sections
+                    _print(export_sections(document, args.sections))
                 return _empty_export_exit(document)
             if args.command == "diff":
                 if args.review and etch_daily.is_host_path(args.review):

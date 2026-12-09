@@ -1,4 +1,4 @@
-"""CLI parity (H115): every MCP tool, catalogue action and raw host tool has a CLI twin with the same parameters.
+"""CLI parity: every MCP tool, catalogue action and raw host tool has a CLI twin with the same parameters.
 
 Known gaps are listed below with a reason. The test fails on a NEW gap (a tool or param without a CLI spelling, a
 CLI command that is neither a catalogue verb nor CLI_ONLY) and on a STALE entry (a listed gap that is closed now:
@@ -11,11 +11,10 @@ from unittest.mock import Mock
 import pytest
 
 import cli_mcp_parity_map as surface
-from etch_for_altium import etch_cli, etch_mcp_catalog as catalog, mcp_server
+from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as catalog, mcp_server
 
-_SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audit in PARITY"
-_ROUTE = "selects another route that is its own CLI verb or report mode; audit in PARITY"
-_MISSING = "real CLI gap (INTERFACE-MAP sec 7)"
+_SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
+_ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
 _SEARCH = "`etch actions` covers native actions only: no verbs, raw tools, kind or limit (needs `etch search`)"
 _DESCRIBE = "`etch describe` takes one action positional and always prints the notes (needs --verbose, verbs, tools)"
 _RELEASE = "`etch release plan/review` take --desired/--out spellings of the library IR flow"
@@ -25,7 +24,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_apply", "approval_path"): _ROUTE, ("etch_apply", "attribution_ledger_path"): _ROUTE,
     ("etch_apply", "desired_bundle_path"): _ROUTE, ("etch_apply", "plan_path"): _ROUTE,
     ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
-    ("etch_check", "contract_path"): _ROUTE, ("etch_check", "design"): _ROUTE, ("etch_check", "full"): _MISSING,
+    ("etch_check", "contract_path"): _ROUTE, ("etch_check", "design"): _ROUTE,
     ("etch_check", "index_path"): _ROUTE, ("etch_check", "options"): _ROUTE, ("etch_check", "previous_report_path"): _ROUTE,
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
     ("etch_check", "verify_native"): _ROUTE,
@@ -33,10 +32,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_describe", "name"): _DESCRIBE, ("etch_describe", "verbose"): _DESCRIBE,
     ("etch_design_review_queue", "render_result_paths"): _SPELLING,
     ("etch_dialog", "action"): _SPELLING,
-    ("etch_digest", "budget_bytes"): _MISSING, ("etch_digest", "capture_directory"): _MISSING,
-    ("etch_digest", "policy_path"): _MISSING,
     ("etch_eco", "deny_kinds"): _SPELLING,
-    ("etch_export", "sections"): _SPELLING, ("etch_islands", "sections"): _SPELLING,
     ("etch_import", "desired_bundle_path"): _RELEASE,
     ("etch_open", "compile"): "CLI has the inverse flag --no-compile",
     ("etch_plan", "desired_bundle_path"): _RELEASE,
@@ -44,16 +40,14 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_process_policy_inspect", "artifact_path"): _POLICY, ("etch_process_policy_inspect", "probe_action"): _POLICY,
     ("etch_process_policy_inspect", "probe_process"): _POLICY,
     ("etch_project_complete", "board"): _SPELLING,
-    ("etch_query", "previous_report_path"): _MISSING,
     ("etch_render", "library"): "CLI takes the library or document as one positional",
     ("etch_search", "kind"): _SEARCH, ("etch_search", "limit"): _SEARCH, ("etch_search", "query"): _SEARCH,
     ("etch_selection", "objects"): _SPELLING, ("etch_selection", "snapshot_id"): _SPELLING,
     ("etch_sheets", "apply"): _SPELLING, ("etch_sheets", "book"): _SPELLING, ("etch_sheets", "mode"): _SPELLING,
     ("etch_sheets", "pages"): _SPELLING,
-    ("etch_show", "violation"): _MISSING,
     ("etch_spatial", "query"): _SPELLING, ("etch_spatial", "snapshot"): _SPELLING, ("etch_spatial", "verbose"): _SPELLING,
     ("etch_spice", "ports"): _SPELLING, ("etch_spice", "sheets"): _SPELLING,
-    ("etch_status", "cached_only"): _MISSING, ("etch_status", "input_path"): "the offline drift report is `etch drift`",
+    ("etch_status", "cached_only"): "offline drift report only: `etch drift --cached-only`", ("etch_status", "input_path"): "the offline drift report is `etch drift`",
     ("etch_status", "output_path"): "the offline drift report is `etch drift`",
     ("etch_trace", "nets"): _SPELLING, ("etch_trace", "parts"): _SPELLING,
     ("etch_view", "project"): _SPELLING, ("etch_view", "target"): _SPELLING,
@@ -85,8 +79,10 @@ def test_every_mcp_tool_and_param_has_a_cli_twin_or_a_listed_reason():
 
 def test_every_cli_command_is_a_catalogue_verb_or_cli_only():
     verbs = set(catalog.VERBS)
+    # the private lab verbs (etch_lab, present only with the private overlay) are never public CLI surface
     loose = sorted(path for path in surface.commands()
-                   if path not in verbs and not any(verb.startswith(path + " ") or path.startswith(verb + " ")
+                   if path.split()[0] not in ux.PRIVATE_COMMANDS
+                   and path not in verbs and not any(verb.startswith(path + " ") or path.startswith(verb + " ")
                                                     for verb in verbs))
     assert sorted(set(loose) - set(CLI_ONLY)) == [], "CLI commands missing from VERBS and CLI_ONLY"
     assert sorted(set(CLI_ONLY) - set(loose)) == [], "stale CLI_ONLY entries"
