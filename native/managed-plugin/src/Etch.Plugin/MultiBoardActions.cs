@@ -14,6 +14,8 @@ internal static partial class MultiBoardActions
     {
         JsonFields.Only(parameters, "multiboard.inspect params", "path", "artifact_path", "include_native_contract");
         var path = PathValue(parameters, "path", mustExist: true);
+        // The inspected document (an MbsDoc or the PrjMbd itself) is this job's own open, not an unexpected one.
+        AutomationModule.LeaseDocumentPaths([path]);
         var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
         JsonObject? dependencies = null;
         try

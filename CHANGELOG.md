@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- examples/audio4 system driver: reopens both board projects after every multi-board create and reuses an existing wiring diagram; `multiboard.inspect` leases the document it opens (no UNEXPECTED_DOCUMENT_OPENED on a PrjMbd).
+
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 
 ### Added

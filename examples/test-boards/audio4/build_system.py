@@ -86,20 +86,21 @@ class System:
                 "system_path": self.system_dir + "\\Audio4System.MbsDoc", "import_children": True,
                 "assembly_path": self.system_dir + "\\Audio4System.MbaDoc",
                 "assembly_pcb_paths": [self.audio_pcb, self.supply_pcb]})
-        except Exception:
-            # The create reloads the children; when it is refused (e.g. multi-board writes off) they stay closed,
-            # and the later stages (Draftsman export) need the audio project open again.
+        finally:
+            # The children stay closed after the create, whether it succeeded or was refused (e.g. multi-board writes
+            # off); the later stages (harness document, Draftsman export) need both board projects open again.
             for child in (self.audio_prj, self.supply_prj):
                 self.call("multiboard", "workspace.open_project", {"project_path": child})
-            raise
         self.call("multiboard", "multiboard.inspect", {"path": prj})
         self.call("multiboard", "multiboard.assembly.inspect", {"path": self.system_dir + "\\Audio4System.MbaDoc"})
         self.call("multiboard", "multiboard.assembly.validate", {"path": self.system_dir + "\\Audio4System.MbaDoc"})
 
     def harness(self):
         wir = self.audio_dir + "\\SupplyCable.WirDoc"
-        self.call("harness", "harness.document.create", {"path": wir, "kind": "wiring-diagram", "project_path": self.audio_prj,
-                                                         "expected_project_sha256": self.sha(self.audio_prj)})
+        if not self.sha(wir):
+            # A rerun keeps the wiring diagram an earlier run created (and attached); harness.wiring.apply rewrites it.
+            self.call("harness", "harness.document.create", {"path": wir, "kind": "wiring-diagram", "project_path": self.audio_prj,
+                                                             "expected_project_sha256": self.sha(self.audio_prj)})
         m = 10000  # internal units per mil
         self.call("harness", "harness.wiring.apply", {"path": wir, "expected_sha256": self.sha(wir), "connectors": [
             {"id": "P1", "designator": "P1", "at_internal": [2000 * m, 5000 * m], "side": "right",
