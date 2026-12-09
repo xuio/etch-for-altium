@@ -18,6 +18,9 @@ which always share one version number.
   names only. One shared stack-layer lookup now serves via and test-point spans, via-span matching, drill pairs, plane-layer
   edits, the routing-context probes and the via-fence through-via test: the board's own layer name first, then the V6 names
   (Top Layer, Bottom Layer, Mid-Layer n, Internal Plane n) by layer id. `PCB_LAYER_NOT_FOUND` now lists the board's copper layer names.
+- `pcb.drill_pairs.apply` on boards with renamed outer layers: the kept top-to-bottom platform pair is found by layer id,
+  and a pair spec naming "Top Layer"/"Bottom Layer" matches the board's own layer names on readback. Stack layer kinds
+  (signal/plane/other) now come from the layer id instead of an interface type test that always answers yes.
 
 ## 1.8.7 - 2026-12-09
 

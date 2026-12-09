@@ -97,6 +97,11 @@ internal static class RenderLayerResolver
         return stack.FirstOrDefault(row => row.Kind == kind && row.Generic == n);
     }
 
+    /// <summary>Stack-row kind by TV6 layer id (Altium answers every interface type test with yes, so no `is` check):
+    /// Internal Plane range = plane; Top, Bottom and the Mid-Layer range = signal; everything else = other.</summary>
+    internal static string StackKind(int id, int top, int bottom, int mid1, int mid30, int plane1, int plane16) =>
+        id >= plane1 && id <= plane16 ? "plane" : id == top || id == bottom || (id >= mid1 && id <= mid30) ? "signal" : "other";
+
     /// <summary>PCB_LAYER_NOT_FOUND message: the request plus the board's real copper layer names, top to bottom.</summary>
     internal static string StackLayerNotFound(string requested, IReadOnlyList<StackLayerRow> stack) =>
         $"{requested} (board copper layers: {string.Join(", ", stack.Where(row => row.Kind != "other").Select(row => row.Name))})";

@@ -321,7 +321,7 @@
       "category": "known-unguarded"
     },
     "Etch.Plugin/PcbDrillActions.cs|is|PCB.IPCB_LayerObject": {
-      "count": 2,
+      "count": 1,
       "category": "single-kind-source"
     },
     "Etch.Plugin/PcbMirrorActions.cs|as|PCB.IPCB_ElectricalLayer": {
@@ -377,10 +377,6 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/PcbTopologyActions.cs|as|PCB.IPCB_SplitPlane": {
-      "count": 1,
-      "category": "single-kind-source"
-    },
-    "Etch.Plugin/PcbTopologyActions.cs|is|PCB.IPCB_LayerObject": {
       "count": 1,
       "category": "single-kind-source"
     },

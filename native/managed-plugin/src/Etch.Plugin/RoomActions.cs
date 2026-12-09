@@ -1335,6 +1335,8 @@ internal static class RoomActions
         var mid30 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30");
         var plane1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1");
         var plane16 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+        var top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+        var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
         rows = [];
         var layers = new List<PCB.IPCB_LayerObject>();
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
@@ -1342,12 +1344,12 @@ internal static class RoomActions
             {
                 var id = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
                 var plane = id >= plane1 && id <= plane16;
-                var kind = layer is PCB.IPCB_ElectricalLayer ? (plane ? "plane" : "signal") : "other";
+                var kind = RenderLayerResolver.StackKind(id, top, bottom, mid1, mid30, plane1, plane16);
                 int? generic = id >= mid1 && id <= mid30 ? id - mid1 + 1 : plane ? id - plane1 + 1 : null;
                 rows.Add(new(layers.Count, id, value.GetState_LayerName() ?? "", kind, generic));
                 layers.Add(value);
             }
-        var hit = RenderLayerResolver.StackLayer(requested, rows, (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"));
+        var hit = RenderLayerResolver.StackLayer(requested, rows, top, bottom);
         return hit is null ? null : (PCB.IPCB_LayerObjectHelper.V7_LayerID(layers[hit.Index]), hit.Name, hit.LayerId);
     }
     private static bool DimensionMatches(PCB.IPCB_Dimension dimension, JsonElement props)
