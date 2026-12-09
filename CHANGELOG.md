@@ -60,6 +60,11 @@ which always share one version number.
 
 ### Fixed
 
+- Per-instance host pins: a registered build that Altium loads outside the default assembly load context no longer
+  counts as the pinned copy. Only the `etch-host-pin` context does; any other copy loads the pin, resolving Altium/.NET
+  assemblies from its own context. `/v1/health` `host_build` quotes `load_context`, and a pin that is not loaded always
+  carries an error (never `loaded: false, error: null`). `etch dev install --instance` fails as soon as the started
+  instance reports that error instead of waiting for the timeout (HOSTPIN-NONDEFAULT).
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
   no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native

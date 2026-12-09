@@ -603,3 +603,48 @@ def test_bad_pins_are_set_aside_only_at_the_commit_point():
     assert plugin.count("Move-EtchBadHostPins\n") + plugin.count("Move-EtchBadHostPins;") == 4
     install = plugin[plugin.index("$pin=[ordered]@{schema='org.etch.host-pin'"):]
     assert install.index("Move-EtchBadHostPins") < install.index("Write-EtchTextNoFollow $pinPath")
+
+
+# HOSTPIN-NONDEFAULT: on par2 the registered build itself ran outside AssemblyLoadContext.Default; the old loader treated
+# every non-Default context as "already the pinned copy", never loaded the pin and reported loaded:false error:null.
+@pytest.mark.parametrize(("context", "is_default", "redirect", "source"), [
+    ("Default", True, True, "shared"),
+    ("etch-host-pin", False, False, "instance-pin"),
+    ("Altium.PluginContext", False, True, "shared"),
+    (None, False, True, "shared"),
+])
+def test_only_the_host_pin_context_counts_as_the_pinned_copy(tmp_path, context, is_default, redirect, source):
+    out = cli("host-pin-context", tmp_path, {"context": context, "is_default": is_default})
+    assert out == {"redirect": redirect, "source": source}
+
+
+def test_pin_state_never_reports_not_loaded_without_an_error(tmp_path):
+    def state(**values):
+        return cli("host-pin-state", tmp_path, {"own_pin": "r2", "loaded_release": "r1", "context": "Altium.PluginContext",
+                                                "error": None} | values)
+    assert state(loaded_release="r2", context="etch-host-pin") == {"loaded": True, "error": None}
+    # Pin names r2, the registered build r1 runs in a non-pin context and no load error was recorded: say so.
+    out = state()
+    assert out["loaded"] is False and "r2" in out["error"] and "'Altium.PluginContext'" in out["error"]
+    assert "'(unnamed)'" in state(context=None)["error"]
+    # A recorded load error is passed through unchanged.
+    assert state(error="Etch.Plugin.dll does not match the host pin SHA-256") == {
+        "loaded": False, "error": "Etch.Plugin.dll does not match the host pin SHA-256"}
+    # The same release id in a non-pin context is not a loaded pin.
+    assert state(loaded_release="r2")["loaded"] is False
+
+
+def test_loader_uses_the_context_name_rule_and_health_quotes_the_context():
+    host_pin = (SRC / "Etch.Plugin/HostPin.cs").read_text(encoding="utf-8")
+    assert "return null;   // this is already a pinned build" not in host_pin
+    assert "HostPinCore.ShouldRedirect(" in host_pin and "HostPinCore.PinState(" in host_pin
+    assert "load_context =" in host_pin and "HostPinCore.HostSource(" in host_pin
+    # The pinned build resolves Altium/.NET assemblies from the registered build's own context (DXP type identity).
+    assert "_parent.LoadFromAssemblyName(name)" in host_pin
+
+
+def test_dev_install_fails_fast_on_a_pin_load_error():
+    script = (ROOT / "windows/etch-dev-install-host.ps1").read_text(encoding="utf-8")
+    loop = script[script.index("Start-ScheduledTask -TaskName $launchTask"):script.index("} while ((Get-Date) -lt $deadline)")]
+    assert "$health.host_build.pin.error" in loop and "not loaded" in loop
+    assert loop.index("$health.host_build.pin.error") < loop.index("Start-Sleep")
