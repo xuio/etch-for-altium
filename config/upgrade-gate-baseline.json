@@ -2922,7 +2922,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:35f87262de2aae855e30ec0fc92cb8ef7a2ea863acd4132d1b656425d3faf288",
+    "content_hash": "sha256:7f26a81da06584061c8933057a14a8c85ab9185e261b53413c2b858fa2c82bab",
     "host_sha256": "sha256:d899e97cb9beb7bdd88f75e45bc528e859bd728a4d60b593554929aca285e35b",
     "native_modules": [
       {
@@ -2981,12 +2981,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:ab70bad43a5ba9d2fb268642086af4df0c4e4dab3d5158f16ad4723f8c5b9b3f",
+    "provider_data_sha256": "sha256:6032c4eecc8916f469fb4e22e82be1a3401440a104d0aa1bdd3eb22c1bb251e5",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:a15697e02a96f215fa865061ad91bfd0b0b863fedafb3c30696e413e12a4a681"
+    "worker_sha256": "sha256:d40a908cf939ac973a0332d63217f35174d27eb4abecd6d16ecfe8908fd54473"
   },
-  "provider_fingerprint": "sha256:35f87262de2aae855e30ec0fc92cb8ef7a2ea863acd4132d1b656425d3faf288",
+  "provider_fingerprint": "sha256:7f26a81da06584061c8933057a14a8c85ab9185e261b53413c2b858fa2c82bab",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
