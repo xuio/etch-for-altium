@@ -145,7 +145,10 @@ internal static partial class MultiBoardActions
         if (!projectPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "PRJMBD_REQUIRED", projectPath);
         var mbsPath = MultiBoardProjectActions.SystemDocument(project);
-        AutomationModule.LeaseDocumentPaths([projectPath, mbsPath]);
+        // Run ERC opens the child PrjPcb projects it checks; lease them (and their files) up front like multiboard.compare does.
+        var children = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(value => value is not null && value.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)).Select(value => value!).ToArray();
+        AutomationModule.LeaseDocumentPaths([projectPath, mbsPath, .. children, .. MultiBoardProjectActions.ChildFiles(children)]);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var sha = Hash(mbsPath);
         var projectSha = Hash(projectPath);
@@ -162,7 +165,7 @@ internal static partial class MultiBoardActions
             var before = AltiumMessageCapture.Capture();
             var arguments = "ObjectKind=Document";
             NativeProcessPolicy.Dispatch(client, "WorkspaceManager:RunERC", ref arguments, IClientHelper.GetCurrentView(client));
-            System.Windows.Forms.Application.DoEvents();
+            SettleOpenDocuments(client);
             delta = AltiumMessageCapture.Diff(before, AltiumMessageCapture.Capture()).Delta;
             modifiedAfter = document.GetModified();
             if (modifiedAfter && !wasModified)
@@ -199,6 +202,21 @@ internal static partial class MultiBoardActions
             route = "WorkspaceManager:RunERC (ObjectKind=Document) on the focused MbsDoc + Messages panel delta + IProject.DM_Violations",
             authority = "Altium Run ERC of the system document (Design > Run ERC); messages are the rows it added to the Messages panel"
         };
+    }
+
+    // Pump messages until the open-document set is stable for three rounds (max ~3 s): Run ERC may open child projects late.
+    private static void SettleOpenDocuments(IClient client)
+    {
+        var stable = 0;
+        var last = -1;
+        for (var round = 0; round < 30 && stable < 3; round++)
+        {
+            System.Windows.Forms.Application.DoEvents();
+            System.Threading.Thread.Sleep(100);
+            var count = WorkActions.OpenDocumentPaths(client).Length;
+            stable = count == last ? stable + 1 : 0;
+            last = count;
+        }
     }
 
     private sealed record SystemStateData(IProject Project, string ProjectPath, string MbsPath, string Sha256, Desired Desired,
