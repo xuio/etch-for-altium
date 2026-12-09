@@ -217,7 +217,7 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_eco': {'deny_kind': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE},
     'etch_export': {'no_cache': _VERB_ROUTE},
     'etch_ipc': {'pad_shape': _VERB_ROUTE},
-    'etch_job': {'cancel': _VERB_ROUTE, 'wait': _VERB_ROUTE},
+    'etch_job': {'cancel': _VERB_ROUTE, 'job_timeout': _VERB_ROUTE, 'wait': _VERB_ROUTE},
     'etch_mcad': {'no_step': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'vias': _VERB_ROUTE},
     'etch_open': {'no_compile': _VERB_ROUTE},
     'etch_outputs': {'strict_outputs': _VERB_ROUTE},

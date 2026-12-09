@@ -1379,7 +1379,7 @@ VERBS: dict[str, dict] = {
     'upgrade status': _d('read', dict(_UPGRADE_FLAGS)),
     # a manual qualification approves writes on a new Altium build on someone's word: the user's step
     'upgrade qualify': _d('write-host', dict(_UPGRADE_FLAGS), restricted='qualify-manual'),
-    'job': _d('write-host', {"cancel": "value", "id": "handle", "wait": "value"}),
+    'job': _d('write-host', {"cancel": "value", "id": "handle", "job_timeout": "value", "wait": "value"}),
     'settings get': _d('read', {"engine": "value", "keys": "value"}),
     'settings set': _d('write-host', {"assignments": "value", "dry_run": "value"},
                        reaches=[["altium.settings.apply", "unless:dry_run"]]),
@@ -1699,7 +1699,7 @@ TOOLS: dict[str, dict] = {
     'etch_submit': _d('write-host', {
         "action": "nested-action", "idempotency_key": "handle", "params": "action-params",
     }),
-    'etch_job': _d('read', {"job_id": "handle"}),
+    'etch_job': _d('read', {"job_id": "handle", "wait_seconds": "value"}),
     'etch_cancel': _d('write-host', {"job_id": "handle"}),
     'etch_replay': _d('write-host', {"idempotency_key": "handle", "job_id": "handle"}),
     'etch_artifacts': _d('read', {"job_id": "handle"}),
@@ -1778,7 +1778,8 @@ TOOLS: dict[str, dict] = {
         "journal": "output-path", "manifest": "input-path",
     }, restricted='release apply'),
     'etch_search': _d('read', {"include_hidden": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
-    'etch_exec_read': _d('read', {"fields": "value", "name": "value", "params": "value", "verbose": "value"}),
+    'etch_exec_read': _d('read', {"fields": "value", "name": "value", "params": "value", "verbose": "value",
+                                 "wait_seconds": "value"}),
     'etch_exec': _d('write-design', {"fields": "value", "idempotency_key": "handle", "name": "value", "params": "value",
-                                     "verbose": "value"}),
+                                     "verbose": "value", "wait_seconds": "value"}),
 }

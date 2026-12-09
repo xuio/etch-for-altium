@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from etch_for_altium import etch_daily, etch_ops, mcp_server
+from etch_for_altium import etch_async, etch_daily, etch_ops, mcp_server
 from etch_for_altium.mcp_server import McpServer, PROTOCOL_VERSION
 from test_etch_daily_cli import RISK, TOKEN, _repo, env, host, risky_plan  # noqa: F401  (env/host are fixtures)
 
@@ -482,7 +482,7 @@ def test_hybrid_is_the_default_small_annotated_list(monkeypatch):
     tools = listed(McpServer(Mock()))
     names = [tool["name"] for tool in tools]
     assert names == ["etch_status", "etch_summary", "etch_pull", "etch_apply", "etch_check", "etch_render", "etch_find", "etch_show",
-                     "etch_plan", "etch_review", "etch_search", "etch_describe", "etch_exec_read", "etch_exec"]
+                     "etch_plan", "etch_review", "etch_job", "etch_cancel", "etch_search", "etch_describe", "etch_exec_read", "etch_exec"]
     assert len(json.dumps({"tools": tools}, separators=(",", ":"))) <= 12000          # <= ~3k tokens
     for tool in tools:
         hints = tool["annotations"]
@@ -698,10 +698,9 @@ def test_raw_bridge_uses_the_etch_config_in_remote_mode(env, monkeypatch, tmp_pa
 def test_host_job_warnings_extend_the_tool_warnings():
     """B4: bridge.job_warnings used to overwrite value["warnings"]."""
     daily = Mock()
-    daily.job_warnings = []
 
     def call_job(action, params, idempotency_key=None):
-        daily.job_warnings.append("host: unconfirmed Altium")
+        etch_async.note_warning("host: unconfirmed Altium")   # what ManagedBridge.wait_job does per call
         return {"status": "succeeded", "warnings": ["own: partial export"]}
     daily.call_job.side_effect = call_job
     server, _ = daily_server(daily)

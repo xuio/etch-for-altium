@@ -257,4 +257,5 @@ def test_self_test_lines_carry_the_family_count():
 def test_mcp_job_status_mentions_progress_and_passes_it_through():
     source = (ROOT / "src/etch_for_altium/mcp_server.py").read_text(encoding="utf-8")
     assert re.search(r'"name": "etch_job", "description": "[^"]*progress \{label, done, total, rate, eta_s', source)
-    assert '"etch_job": lambda: self.bridge.get_job(arguments["job_id"])' in source   # the host's object, unchanged
+    assert '"etch_job": lambda: self._job_tool(arguments)' in source
+    assert "        if wait <= 0:\n            return self.bridge.get_job(job_id)\n" in source   # the host's object, unchanged

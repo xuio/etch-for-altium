@@ -5,16 +5,18 @@ from .etch_product import env_get, env_has
 
 import argparse
 import contextvars
+import dataclasses
 import hashlib
 import json
 import os
 import re
 from pathlib import Path
 import sys
+import time
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_paging, etch_platform
+from . import etch_async, etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_paging, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -30,6 +32,8 @@ def _schema(properties: dict[str, Any] | None = None, required: list[str] | None
     return value
 
 
+#: Seconds a call waits before it answers with a job handle (etch_exec/etch_exec_read; every tool accepts it).
+_WAIT = {"type": "number", "minimum": 0, "maximum": 600}
 _SNAPSHOT_READ = (" snapshot (or ETCH_SNAPSHOT in the server environment) reads a stored `etch snapshot` handle "
                   "instead: no host contact at all, snapshot warnings in warnings, exit_code 1 when its export is empty.")
 _SNAPSHOT_ARG = {"description": "`etch snapshot` handle (hex prefix); read offline, never the host"}
@@ -447,8 +451,8 @@ TOOLS = [
     {"name": "etch_wait_idle", "description": "Wait for stable native Altium readiness without CPU or UI heuristics.", "inputSchema": _schema({"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 60000}, "stable_ms": {"type": "integer", "minimum": 0, "maximum": 5000}})},
     {"name": "etch_recovery", "description": "Read crash-recovery journals and stale document-lock recovery.", "inputSchema": _schema()},
     {"name": "etch_submit", "description": "Submit a promoted native action without waiting.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
-    {"name": "etch_job", "description": "Read a managed job and its message diagnostics; while it is queued or running, progress {label, done, total, rate, eta_s, elapsed_s, stalled, queue_ahead} says how far it is and about how long is left.", "inputSchema": _schema({"job_id": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$"}}, ["job_id"])},
-    {"name": "etch_cancel", "description": "Cancel a queued job; running native calls fail closed as not cancellable.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
+    {"name": "etch_job", "description": "Read a host job or a call that answered {job_id, status: running}; wait_seconds (default 0) waits for the end: the call's own final reply, else the handle again. While running, progress {label, done, total, rate, eta_s, ...}.", "inputSchema": _schema({"job_id": {"type": "string", "pattern": "^[0-9a-fA-F]{32}$"}, "wait_seconds": _WAIT}, ["job_id"])},
+    {"name": "etch_cancel", "description": "Cancel a queued job (also one behind a running handle); running native calls fail closed as not cancellable.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
     {"name": "etch_replay", "description": "Explicitly replay a terminal immutable job journal with a fresh idempotency key.", "inputSchema": _schema({"job_id": {"type": "string"}, "idempotency_key": {"type": "string"}}, ["job_id", "idempotency_key"])},
     {"name": "etch_artifacts", "description": "List opaque hash-bound artifacts attached to a managed job.", "inputSchema": _schema({"job_id": {"type": "string"}}, ["job_id"])},
     {"name": "etch_download_artifact", "description": "Download and verify one opaque job artifact to the MCP host.", "inputSchema": _schema({"job_id": {"type": "string"}, "artifact_id": {"type": "string"}, "destination": {"type": "string"}}, ["job_id", "artifact_id", "destination"])},
@@ -531,6 +535,8 @@ HYBRID_TOOLS = [etch_mcp_cli_schema.generated(tool, etch_mcp_catalog._parser(), 
 # Compiled-design orientation is the one direct read beyond the daily verbs (about 0.3k tokens); ask (about 0.6k)
 # and erc-config stay in the catalog (etch_exec_read name=ask / erc-config) to keep the default surface small.
 HYBRID_TOOLS.insert(1, next(tool for tool in DAILY_TOOLS if tool["name"] == "etch_summary"))
+# A call that outlives its wait answers with a job handle; these two follow or cancel it directly.
+HYBRID_TOOLS.extend(tool for tool in TOOLS if tool["name"] in ("etch_job", "etch_cancel"))
 
 META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
@@ -544,12 +550,12 @@ META_TOOLS = [
      "inputSchema": _schema({"name": _PATH, "names": _STRINGS, "sections": _STRINGS, "verbose": _BOOL})},
     {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused. "
                                               "fields keeps only these result keys; verbose returns the full job.",
-     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "fields": _STRINGS, "verbose": _BOOL},
-                            ["name"])},
+     "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "fields": _STRINGS, "verbose": _BOOL,
+                             "wait_seconds": _WAIT}, ["name"])},
     {"name": "etch_exec", "description": "Run one catalog name that may change documents. idempotency_key (native "
                                          "actions) makes a retry safe; fields/verbose as etch_exec_read.",
      "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "idempotency_key": _PATH, "fields": _STRINGS,
-                             "verbose": _BOOL}, ["name"])},
+                             "verbose": _BOOL, "wait_seconds": _WAIT}, ["name"])},
 ]
 
 #: Legacy tools that only add to files (no overwrite of design content); every other non-read-only tool
@@ -589,7 +595,9 @@ INSTRUCTIONS = (
     "ask them to run the etch command the refusal names. A READ_ONLY refusal means the user set read-only access: "
     "read, check and render only (renders go to etch's artifact folder). Design files change only through the daily "
     "verbs. Local "
-    "paths must stay inside the project folder or the allowed roots.")
+    "paths must stay inside the project folder or the allowed roots. A call still running after wait_seconds (default 25, "
+    "0 = at once, every tool accepts it) answers {job_id, status: running, eta_s}; follow it with etch_job job_id "
+    "wait_seconds=N (the final reply is the call's own) or stop a queued one with etch_cancel.")
 
 def _etch_status(arguments: dict[str, Any]) -> dict[str, Any]:
     from .dotnet_core import project_status
@@ -1915,6 +1923,8 @@ class McpServer:
         self.profile = profile
         #: Global `etch` options the server was started with (--url/--token-file) for client verbs.
         self.cli_args = list(cli_args or [])
+        #: Calls that answered with a running handle; etch_job/etch_cancel find them by id.
+        self.pending = etch_async.PendingCalls()
 
     @property
     def daily_bridge(self) -> Any:
@@ -1940,7 +1950,7 @@ class McpServer:
                 result={"protocolVersion": version, "capabilities": {"tools": {"listChanged": False}, "resources": {"subscribe": False, "listChanged": False}}, "serverInfo": {"name": "etch", "title": "etch", "version": SERVER_VERSION}, "instructions": INSTRUCTIONS}
             elif method == "ping": result={}
             elif method == "tools/list": result={"tools": self.listed_tools()}
-            elif method == "tools/call": result=self._call_tool(message.get("params") or {})
+            elif method == "tools/call": result=self._call_tool_waiting(message.get("params") or {})
             elif method == "resources/list": result={"resources": RESOURCES}
             elif method == "resources/read": result=self._read_resource(message.get("params") or {})
             elif method == "prompts/list": result={"prompts": []}
@@ -2004,13 +2014,85 @@ class McpServer:
         if name not in handlers:
             raise KeyError(f"unknown tool {name}")
         try:
-            return _text_result(handlers[name]())
+            value = handlers[name]()
+            return value.result if isinstance(value, _FinalReply) else _text_result(value)
         except etch_mcp_catalog.PolicyRefusal as exc:
             return _refused(exc)
         except etch_daily.InputError as exc:
             return _refusal_result(exc.code, str(exc))
         except ManagedBridgeError as exc:
             return _text_result({"status": exc.status, **exc.payload}, failed=True)
+
+    def _call_tool_waiting(self, params: dict[str, Any]) -> dict[str, Any]:
+        """tools/call: run the call on a worker thread; still running after wait_seconds (default 25, every tool
+        accepts it) -> the running handle, the call goes on and etch_job returns its own reply later."""
+        name = params.get("name")
+        arguments = params.get("arguments")
+        if not isinstance(arguments, dict) or name in _NO_HANDLE or (
+                name in ("etch_exec", "etch_exec_read") and arguments.get("name") in _NO_HANDLE):
+            return self._call_tool(params)
+        arguments = dict(arguments)
+        try:
+            wait = etch_async.wait_seconds(arguments.pop("wait_seconds", None))
+        except ValueError as exc:
+            return _refusal_result("ARGUMENT_INVALID", str(exc))
+        inner = dict(params, arguments=arguments)
+        call, finished = self.pending.run(lambda: self._call_tool(inner), wait, name=str(name))
+        if finished:
+            return call.result()
+        return _text_result(self._running(call))
+
+    def _running(self, call: etch_async.PendingCall) -> dict[str, Any]:
+        job = None
+        if call.host_ids:
+            try:
+                job = self.bridge.get_job(call.host_ids[-1], compact=True)
+            except Exception:   # noqa: BLE001  (progress is optional; the handle stands without it)
+                job = None
+        handle_id = call.handle_id
+        return etch_async.running_handle(handle_id, job, elapsed_s=call.elapsed(),
+                                         next_hint=f"etch_job job_id={handle_id} wait_seconds=25")
+
+    def _job_tool(self, arguments: dict[str, Any]) -> Any:
+        """etch_job: a call behind a running handle (its own final reply, or the handle again), else a host job
+        (wait_seconds 0: as it is now; else waits up to that long for the end)."""
+        job_id = str(arguments["job_id"])
+        wait = etch_async.wait_seconds(arguments.get("wait_seconds"), default=0)
+        call = self.pending.get(job_id)
+        if call is not None:
+            if call.done.wait(wait):
+                try:
+                    return _FinalReply(call.result())
+                except Exception as exc:   # noqa: BLE001  (the call's own exception, as a failed reply)
+                    code = getattr(exc, "code", None)
+                    return _FinalReply(_text_result({"error": {"code": code if isinstance(code, str) and code else
+                                                               type(exc).__name__.upper(), "message": str(exc)},
+                                                     "exit_code": 2}, failed=True))
+            return self._running(call)
+        if wait <= 0:
+            return self.bridge.get_job(job_id)
+        if etch_snapshot.handle_from(None):
+            return self.bridge.wait_job(job_id)          # refused: a snapshot is selected
+        started = time.monotonic()
+        try:
+            return dataclasses.replace(_unguarded(self.bridge), wait_timeout_s=wait, on_poll=None).wait_job(job_id)
+        except JobWaitTimeout as exc:
+            return etch_async.running_handle(job_id, exc.job, elapsed_s=time.monotonic() - started,
+                                             next_hint=f"etch_job job_id={job_id} wait_seconds=25")
+
+    def _cancel_tool(self, arguments: dict[str, Any]) -> Any:
+        """etch_cancel: the host cancels a queued job only (nothing ran yet: the one safe cancel point); a running
+        native call fails closed on the host. A call behind a handle without a host job cannot be cancelled."""
+        job_id = str(arguments["job_id"])
+        call = self.pending.get(job_id)
+        if call is None:
+            return self.bridge.cancel_job(job_id)
+        if call.done.is_set():
+            raise etch_daily.InputError("JOB_NOT_CANCELLABLE", f"job {job_id} has finished; read its reply with etch_job")
+        if not call.host_ids:
+            raise etch_daily.InputError("JOB_NOT_CANCELLABLE", f"job {job_id} ({call.name}) has no host job to cancel "
+                                        "(a client-side step is running); wait for it with etch_job")
+        return self.bridge.cancel_job(call.host_ids[-1])
 
     def _host_handlers(self, arguments: dict[str, Any]) -> dict[str, Callable[[], Any]]:
         """Handlers of the hand-written tools; MCP (_call_tool) and `etch host` (run_host_tool) share them."""
@@ -2037,8 +2119,8 @@ class McpServer:
             "etch_wait_idle": lambda: self.bridge.wait_idle(timeout_ms=arguments.get("timeout_ms",30000),stable_ms=arguments.get("stable_ms",250)),
             "etch_recovery": self.bridge.recovery,
             "etch_submit": lambda: self.bridge.submit(arguments["action"],arguments.get("params"),idempotency_key=arguments.get("idempotency_key")),
-            "etch_job": lambda: self.bridge.get_job(arguments["job_id"]),
-            "etch_cancel": lambda: self.bridge.cancel_job(arguments["job_id"]),
+            "etch_job": lambda: self._job_tool(arguments),
+            "etch_cancel": lambda: self._cancel_tool(arguments),
             "etch_replay": lambda: self._guarded_replay(arguments),
             "etch_artifacts": lambda: self.bridge.job_artifacts(arguments["job_id"]),
             "etch_download_artifact": lambda: self.bridge.download_job_artifact(arguments["job_id"],arguments["artifact_id"],Path(arguments["destination"])),
@@ -2149,6 +2231,7 @@ class McpServer:
                     arguments: dict[str, Any], *, shape: dict[str, Any] | None = None) -> dict[str, Any]:
         log: list[str] = []
         bridge = None
+        warnings: list[str] = []
         try:
             if handler is _daily_describe_warning or (handler in SNAPSHOT_READERS and _snapshot_handle(arguments)) or (
                     handler is _daily_spatial and str(arguments.get("source") or "").lower().endswith(".json")):
@@ -2156,9 +2239,8 @@ class McpServer:
             else:
                 etch_snapshot.refuse_live(None, f"the MCP tool {getattr(handler, '__name__', 'tool')}")
                 bridge = self.daily_bridge
-                if isinstance(getattr(bridge, "job_warnings", None), list):
-                    bridge.job_warnings.clear()
-                value, failed = handler(bridge, arguments, log.append), False
+                with etch_async.collect_warnings() as warnings:   # this call's host warnings only
+                    value, failed = handler(bridge, arguments, log.append), False
         except (ManagedBridgeError, ValueError, RuntimeError, OSError) as exc:
             value, failed = _daily_error(exc, bridge), True
         if shape is not None and isinstance(value, dict):
@@ -2167,8 +2249,7 @@ class McpServer:
             log = [line for line in log if not _progress_line(line)]
         if log:
             value["log"] = log[-_LIST_LIMIT:]
-        warnings = getattr(bridge, "job_warnings", None)
-        if isinstance(warnings, list) and warnings and isinstance(value, dict):
+        if warnings and isinstance(value, dict):
             # Host job warnings extend the tool's own warnings (snapshot/partial-export notes), never replace them.
             own = list(value.get("warnings") or [])
             value["warnings"] = own + [warning for warning in warnings if warning not in own]
@@ -2189,6 +2270,21 @@ class McpServer:
 #: Token of the raw client when no credentials are configured: host-only tools (offline etch_status, the
 #: catalog) keep working; native calls fail authentication.
 OFFLINE_TOKEN = "etch-status-offline-no-native-token"
+
+
+#: Tools that never answer with a handle: they are quick, or they are the ones that follow handles.
+_NO_HANDLE = frozenset({"etch_job", "etch_cancel", "etch_search", "etch_describe"})
+
+
+class _FinalReply:
+    """A ready MCP tool result (a finished call's own reply) that the dispatcher passes through unchanged."""
+
+    def __init__(self, result: dict[str, Any]):
+        self.result = result
+
+
+def _unguarded(bridge: Any) -> Any:
+    return object.__getattribute__(bridge, "_bridge") if isinstance(bridge, _LiveGuard) else bridge
 
 
 def raw_bridge(url: str, *, url_explicit: bool, token_file: str | None) -> ManagedBridge:
