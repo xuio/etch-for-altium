@@ -90,7 +90,8 @@ internal static class DocumentCompareActions
                 if (rows.Count >= maxRows)
                     break;
                 var id = item.GetProperty("difference_id").GetString() ?? string.Empty;
-                rows.Add([id.Length > 12 ? id.Substring(0, 12) : id, item.GetProperty("kind").GetString(), item.GetProperty("object_kind").GetString(), item.GetProperty("tree_descriptor").GetString()]);
+                var fields = item.GetProperty("semantic_fields");
+                rows.Add([id.Length > 12 ? id.Substring(0, 12) : id, Short(item.GetProperty("kind").GetString()), Name(fields, "object1_"), Name(fields, "object2_"), item.GetProperty("tree_descriptor").GetString()]);
             }
             result = new
             {
@@ -106,7 +107,7 @@ internal static class DocumentCompareActions
                 identical = records.Length == 0,
                 difference_count = records.Length,
                 by_kind = byKind,
-                columns = new[] { "id", "kind", "object", "descriptor" },
+                columns = new[] { "id", "kind", "first", "second", "descriptor" },
                 rows = detail ? null : rows,
                 truncated = !detail && records.Length > maxRows,
                 differences = detail ? items : null,
@@ -121,6 +122,23 @@ internal static class DocumentCompareActions
         if (changed.Length > 0)
             throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed native source bytes.", new { changed });
         return result;
+    }
+
+    private static string? Short(string? kind) => kind is not null && kind.StartsWith("eDifference_", StringComparison.Ordinal) ? kind.Substring("eDifference_".Length) : kind;
+
+    /// <summary>Compact name of one side of a difference (object1_* = first document, object2_* = second):
+    /// designator, net name or name; null when the side has no object.</summary>
+    private static string? Name(JsonElement fields, string prefix)
+    {
+        if (fields.ValueKind != JsonValueKind.Object)
+            return null;
+        foreach (var key in new[] { "designator", "net_name", "name", "class_name", "pin", "parameter_name" })
+            if (fields.TryGetProperty(prefix + key, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text)
+                return text;
+        foreach (var property in fields.EnumerateObject())
+            if (property.Name.StartsWith(prefix, StringComparison.Ordinal) && !property.Name.EndsWith("unique_id", StringComparison.Ordinal) && property.Value.ValueKind == JsonValueKind.String)
+                return property.Value.GetString();
+        return null;
     }
 
     private static string? Kind(string path) =>
