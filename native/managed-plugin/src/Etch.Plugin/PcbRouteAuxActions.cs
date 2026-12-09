@@ -442,6 +442,49 @@ internal static partial class PcbRoutingPathActions
         start_layer = spec.StartLayer, stop_layer = spec.StopLayer
     }, JsonOptions.Default);
 
+    /// <summary>Conflict of a candidate with a site already accepted for an EARLIER generator of the same plan: same-net sites
+    /// closer than 0.75 of the smaller pitch merge (the earlier one serves both), otherwise Altium hole-to-hole, other-net
+    /// clearance and solder-mask-sliver rules between the two via probes; hole-to-hole also geometrically (rule gap).</summary>
+    static string? SiteConflict(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, FenceSpec spec, (double X, double Y) at,
+        List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)> accepted, PCB.TRuleKind clearance, PCB.TRuleKind holeToHole, PCB.TRuleKind sliver)
+    {
+        foreach (var other in accepted)
+        {
+            if (ReferenceEquals(other.Spec, spec))
+                continue;
+            var d = Math.Sqrt(Math.Pow(other.X - at.X, 2) + Math.Pow(other.Y - at.Y, 2));
+            if (d > 5 * Mm + spec.DiameterNm + other.Spec.DiameterNm)
+                continue;
+            if (Eq(other.Spec.Net, spec.Net) && d < 0.75 * Math.Min(spec.PitchNm, other.Spec.PitchNm))
+                return "merged " + other.Spec.Id;
+            var holeGap = board.Internal_FindDominantRuleForObjectPair(probe, other.Probe, (int)holeToHole) is PCB.IPCB_Rule rule && rule.GetState_DRCEnabled()
+                ? Nm(((PCB.IPCB_HoleToHoleClearanceRule)rule).GetState_Gap()) : 0;
+            if (d - (spec.HoleNm + other.Spec.HoleNm) / 2.0 < holeGap)
+                return "hole_to_hole site " + other.Spec.Id;
+            if (!Eq(other.Spec.Net, spec.Net) && GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, clearance, "PCB_VIA_FENCE_MUTATED").Violation is not null)
+                return "clearance site " + other.Spec.Id;
+            if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null)
+                return "mask_sliver site " + other.Spec.Id;
+        }
+        return null;
+    }
+
+    /// <summary>Net names of the internal plane layers (a through via of that net connects to the plane).</summary>
+    static string[] PlaneNets(PCB.IPCB_Board board)
+    {
+        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
+        var nets = new List<string>();
+        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
+        {
+            var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+            if (id < AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16") || layer is not PCB.IPCB_LayerObject legacy)
+                continue;
+            if (board.GetState_InternalPlaneNetName(PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy)) is { Length: > 0 } net)
+                nets.Add(net);
+        }
+        return nets.ToArray();
+    }
+
     static FencePlan[] PlanFences(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, FenceSpec[] specs, string prefix, Dictionary<string, PCB.IPCB_Net> nets, List<object> stale)
     {
         var objects = PcbTopologyActions.Objects(board);
@@ -449,6 +492,13 @@ internal static partial class PcbRoutingPathActions
         var owners = PcbTopologyActions.AssignOwnership(prefix, specs.Select(spec => spec.Id), "FENCE_OWNERSHIP_DUPLICATE");
         var (edges, contours) = Outline(board);
         var clearance = AltiumEnum.Value<PCB.TRuleKind>("eRule_Clearance");
+        var holeToHole = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance");
+        var sliver = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver");
+        var planeNets = PlaneNets(board);
+        // Every via this prefix owns is regenerated or deleted by this plan: it is no obstacle (re-plan stays a no-op);
+        // the sites accepted for earlier generators of the same plan are checked instead.
+        var foreign = objects.Where(value => !(PcbBoardFinishActions.IsVia(value) && PcbTopologyActions.IsOwnedBy(value, prefix))).ToArray();
+        var accepted = new List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)>();
         var plans = new List<FencePlan>();
         foreach (var spec in specs)
         {
@@ -469,7 +519,14 @@ internal static partial class PcbRoutingPathActions
             if (candidates.Count > 0)
             {
                 var area = new[] { (long)candidates.Min(p => p.X) - (long)(2 * Mm), (long)candidates.Min(p => p.Y) - (long)(2 * Mm), (long)candidates.Max(p => p.X) + (long)(2 * Mm), (long)candidates.Max(p => p.Y) + (long)(2 * Mm) };
-                var solids = Solids(board, objects, true, area).Where(s => s.Copper.Net is null || !Eq(s.Copper.Net, spec.Net)).ToArray();
+                var all = Solids(board, foreign, true, area).ToArray();
+                var solids = all.Where(s => s.Copper.Net is null || !Eq(s.Copper.Net, spec.Net)).ToArray();
+                // Drilled / mask-opened neighbours of any net: Altium hole-to-hole and solder-mask-sliver rules.
+                var drilled = all.Where(s => s.Copper.Kind is "via" or "pad").ToArray();
+                var through = Eq(spec.StartLayer, "Top Layer") && Eq(spec.StopLayer, "Bottom Layer");
+                var mates = all.Where(s => s.Copper.Kind != "keepout" && Eq(s.Copper.Net, spec.Net)
+                    && (through || s.AllLayers || Eq(s.Copper.Layer, spec.StartLayer) || Eq(s.Copper.Layer, spec.StopLayer))).ToArray();
+                var plane = through && planeNets.Any(net => Eq(net, spec.Net));
                 var used = new Dictionary<string, double>(StringComparer.Ordinal);
                 foreach (var at in candidates)
                 {
@@ -480,6 +537,15 @@ internal static partial class PcbRoutingPathActions
                     var box = Box(probe);
                     var hit = solids.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && Hits(board, probe, solid, clearance, "PCB_VIA_FENCE_MUTATED"));
                     if (hit is not null) { Skip("clearance " + hit.Copper.Label, at); continue; }
+                    var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    if (drill is not null) { Skip("hole_to_hole " + drill.Copper.Label, at); continue; }
+                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    if (mask is not null) { Skip("mask_sliver " + mask.Copper.Label, at); continue; }
+                    if (SiteConflict(board, probe, spec, at, accepted, clearance, holeToHole, sliver) is { } conflict) { Skip(conflict, at); continue; }
+                    // A via with no same-net copper (pour, track, pad, plane) on its layers is a Net Antennae violation.
+                    var piece = new RoutingGeometry.Piece(at.X, at.Y, at.X, at.Y, spec.DiameterNm / 2.0);
+                    if (!plane && !mates.Any(m => Overlaps(box, m.Copper.Box, (long)TouchNm) && PiecesGap([piece], m.Pieces) <= TouchNm)) { Skip("no_net_contact", at); continue; }
+                    accepted.Add((at.X, at.Y, spec, probe));
                     sites.Add(((long)Math.Round(at.X), (long)Math.Round(at.Y)));
                 }
             }
