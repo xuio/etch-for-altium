@@ -96,3 +96,8 @@ def test_whole_board_operations_run_alone_and_bind_their_effects_into_the_plan()
 
 def test_remove_net_refuses_a_net_with_members() -> None:
     assert '"NET_NOT_EMPTY"' in SOURCE
+
+
+def test_merge_target_is_the_kept_net_not_the_from_list() -> None:
+    # "from" is an array for merge-nets: reading it as a string failed the apply after the mutation (rolled back live).
+    assert 'JsonFields.String(op, "into") ?? JsonFields.String(op, "from")' in SOURCE

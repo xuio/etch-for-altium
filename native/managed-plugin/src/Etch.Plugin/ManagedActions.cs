@@ -366,6 +366,8 @@ internal static class ManagedActions
         "pcb.connectivity.inspect" => ConnectivityActions.InspectPcb(client, parameters),
         "pcb.connectivity.plan" => ConnectivityActions.Plan(client, parameters),
         "pcb.connectivity.apply" => ConnectivityActions.Apply(client, parameters),
+        "pcb.convert.plan" => PcbConvertActions.Plan(client, parameters),
+        "pcb.convert.apply" => PcbConvertActions.Apply(client, parameters),
         "pcb.component_links.inspect" => ConnectivityActions.InspectPcb(client, parameters, linksOnly: true),
         "pcb.component_links.plan" => ConnectivityActions.Plan(client, parameters, linksOnly: true),
         "pcb.component_links.apply" => ConnectivityActions.Apply(client, parameters, linksOnly: true),

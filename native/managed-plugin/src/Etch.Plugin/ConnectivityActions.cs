@@ -1019,12 +1019,12 @@ internal static class ConnectivityActions
             throw new ApiException(400, "STRING_ARRAY_REQUIRED", name);
         return array.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()! : throw new ApiException(400, "STRING_ARRAY_REQUIRED", name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    private static string OperationTarget(JsonElement op) => JsonFields.String(op, "name") ?? JsonFields.String(op, "designator") ?? JsonFields.String(op, "primitive_unique_id") ?? JsonFields.String(op, "from") ?? "";
+    private static string OperationTarget(JsonElement op) => JsonFields.String(op, "name") ?? JsonFields.String(op, "designator") ?? JsonFields.String(op, "primitive_unique_id") ?? JsonFields.String(op, "into") ?? JsonFields.String(op, "from") ?? "";
     /// <summary>Re-nets one primitive. AD26 writes a primitive's net from the nets' member lists: SetState_Net alone on a pad
     /// that had no net leaves it outside every net, the save drops the net and the reopened pad has none
     /// (CONNECTIVITY_READBACK_MISMATCH). The net's own AddPCBObject makes it a member, as the footprint update does when it
     /// restores pad nets. Route copper often has no unique id: membership is then checked by reference.</summary>
-    private static void Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
+    internal static void Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
     {
         primitive.BeginModify();
         primitive.SetState_Net(net);
@@ -1138,12 +1138,12 @@ internal static class ConnectivityActions
         }
         return shapes;
     }
-    private static PCB.IPCB_Board Board(string path)
+    internal static PCB.IPCB_Board Board(string path)
     {
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         return PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
     }
-    private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
+    internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
         => BoardWalkCache.Walk(board);
     private static PCB.IPCB_Component[] Components(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().ToArray();
     private static PCB.IPCB_Net[] Nets(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray();
@@ -1165,7 +1165,7 @@ internal static class ConnectivityActions
         finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
         return false;
     }
-    private static string? NetName(PCB.IPCB_Primitive primitive)
+    internal static string? NetName(PCB.IPCB_Primitive primitive)
     {
         try
         {
@@ -1259,15 +1259,15 @@ internal static class ConnectivityActions
         return row;
     }
 
-    private static string RequirePath(JsonElement p)
+    internal static string RequirePath(JsonElement p)
     {
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(p, "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
         return path;
     }
-    private static string RequiredString(JsonElement v, string n) => v.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(f.GetString()) ? f.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", n);
-    private static void RequireHash(string path, string expected)
+    internal static string RequiredString(JsonElement v, string n) => v.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(f.GetString()) ? f.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", n);
+    internal static void RequireHash(string path, string expected)
     {
         var actual = HashFile(path);
         if (!FixedHash(expected, actual))
@@ -1277,10 +1277,10 @@ internal static class ConnectivityActions
                 actual
             });
     }
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
-    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
-    private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
-    private static string Backup(string path)
+    internal static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    internal static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+    internal static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
+    internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
@@ -1288,7 +1288,7 @@ internal static class ConnectivityActions
         File.Copy(path, backup, false);
         return backup;
     }
-    private static void Close(IClient client, string path)
+    internal static void Close(IClient client, string path)
     {
         for (var i = 0; i < 3; i++)
         {

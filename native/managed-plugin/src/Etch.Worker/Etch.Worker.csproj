@@ -83,6 +83,7 @@
     <Compile Include="..\Etch.Plugin\DeclaredMoveActions.cs" Link="DeclaredMoveActions.cs" />
     <Compile Include="..\Etch.Plugin\ChangeSetActions.cs" Link="ChangeSetActions.cs" />
     <Compile Include="..\Etch.Plugin\ConnectivityActions.cs" Link="ConnectivityActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbConvertActions.cs" Link="PcbConvertActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanMirrorActions.cs" Link="DraftsmanMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanStateActions.cs" Link="DraftsmanStateActions.cs" />
     <Compile Include="..\Etch.Plugin\DraftsmanDrawingActions.cs" Link="DraftsmanDrawingActions.cs" />
