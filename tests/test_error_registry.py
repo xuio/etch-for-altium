@@ -193,4 +193,4 @@ def test_download_all_stops_after_the_first_failure():
         pass
     else:
         raise AssertionError("download_all swallowed the failure")
-    assert len(calls) <= 2 * etch_daily.DOWNLOAD_WORKERS, len(calls)
+    assert len(calls) <= etch_daily.DOWNLOAD_WORKERS, len(calls)  # only requests already in flight

@@ -23,6 +23,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
+import threading
 from typing import Any, Callable, TextIO
 from urllib.parse import urlencode
 
@@ -760,9 +761,22 @@ def download_all(bridge: ManagedBridge, items: list[tuple[str, str, Path]]) -> N
             bridge.download_artifact(native, digest, target)
         return
     # First failure stops the batch: queued downloads are cancelled, not sent (a refused host, e.g.
-    # REPLAY_CACHE_FULL, otherwise got one more request per remaining object).
+    # REPLAY_CACHE_FULL, otherwise got one more request per remaining object). The shared flag makes this
+    # independent of when the main thread wakes: a worker that picks up an item after a failure sends nothing,
+    # so at most DOWNLOAD_WORKERS requests (those already in flight) go out.
+    failed = threading.Event()
+
+    def fetch(native: str, digest: str, target: Path) -> None:
+        if failed.is_set():
+            return
+        try:
+            bridge.download_artifact(native, digest, target)
+        except BaseException:
+            failed.set()
+            raise
+
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
-        futures = [pool.submit(bridge.download_artifact, *item) for item in items]
+        futures = [pool.submit(fetch, *item) for item in items]
         try:
             for future in futures:
                 future.result()
