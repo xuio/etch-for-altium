@@ -35,7 +35,7 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   optional `X-Etch-Client` header (`cli`, `mcp; mode=<full|restricted|read-only>`, `; label=<text>`).
   See [ETCH-PANEL.md](ETCH-PANEL.md).
 - 409 `ETCH_PAUSED`: the user turned on **Pause changes by agents** in Altium's etch panel. Mutating jobs,
-  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/altium-compat/records`,
+  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/artifacts/batch/write`, `/v1/altium-compat/records`,
   `/v1/upgrade-check/cleanup`, `/v1/dialog-policy/dismiss`, `/v1/etch/sync`, `/v1/etch/user-save`) are
   refused; reads, job cancel and the dialog-latch clear still work, and a running job finishes. The message
   is the hint "etch changes are paused by the user in Altium's etch panel; reads still work". Only the panel
@@ -1510,6 +1510,15 @@ widen what a request may do.
   `<work root>\_results\`, where the work root is the host's own or any folder
   inside an allowed root (a client's `host_work_root`); a larger file is refused
   with `ARTIFACT_TOO_LARGE`.
+- `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read`, `/v1/artifacts/batch/write`:
+  batch forms of the artifact hash, content read and content write routes for
+  sparse design bundles. Each batch is one signed request (one replay nonce),
+  at most 512 items; a read batch returns at most 8 MiB in total. Every item
+  carries its own SHA-256, checked per item; a missing or changed item is
+  reported per path (404/409). A write batch checks every item (hash,
+  overwrite and expected-current binding) before writing any item, then
+  writes each through a temp file and move. Clients that get 404 for the
+  route fall back to the single-file routes; a 413 halves the batch.
 - `/v1/jobs/{id}/artifacts`: discovers only hash-bound files explicitly attached
   to that authenticated job's result or message diagnostics. Downloads use an
   opaque per-artifact identifier and revalidate SHA-256 before streaming.
