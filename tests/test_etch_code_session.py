@@ -1,6 +1,7 @@
 """etch_code REPL sessions (H130-H132): state kept per session, cleared on write / fingerprint change / idle /
 eviction / too large; isolation between sessions. The CodeSessions rules run without a runtime; the sandbox
 persistence tests need Deno + ETCH_PYODIDE_DIR (optional runtime)."""
+import json
 import os
 import shutil
 import sys
@@ -134,6 +135,16 @@ def test_mcp_server_clears_sessions_on_a_non_read_job_only():
 def test_mcp_etch_code_schema_has_session():
     tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
     assert tool["inputSchema"]["properties"]["session"]["type"] == "string"
+
+
+def test_mcp_dispatch_passes_session_through_the_guard(monkeypatch):
+    # the live run found it: the schema listed session, but the guard's declared params for etch_code did not
+    server = mcp_server.McpServer(Mock(), profile="hybrid+code")
+    seen = {}
+    monkeypatch.setattr(server, "_code", lambda arguments: seen.update(arguments) or mcp_server._text_result({"ok": True}))
+    reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": "etch_code", "arguments": {"script": "result = 1", "session": "s1"}}})
+    assert "UNDECLARED" not in json.dumps(reply) and seen.get("session") == "s1"
 
 
 RUNTIME = bool(os.environ.get("ETCH_PYODIDE_DIR") and (os.environ.get("ETCH_DENO") or shutil.which("deno")))
