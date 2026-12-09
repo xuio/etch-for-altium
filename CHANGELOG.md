@@ -3,6 +3,19 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- `system.script.apply` receipt: each open SchDoc/PcbDoc of the targeted
+  projects now also carries `primitives` (count) and `fingerprint`
+  (`sha256:` + 16 hex over the document's primitives, order-free), read
+  before and after the run. A script that edits a document without
+  PreProcess/PostProcess leaves the file bytes and the modified flag
+  unchanged; the receipt used to show such an edit as unchanged and now lists
+  it under `changed`. Each `changed` entry names the differing `fields`.
+  Other documents keep `null` for both.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

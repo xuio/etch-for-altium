@@ -3818,7 +3818,11 @@ gives `SCRIPT_NOT_ALLOWLISTED`.
    `ProjectName` and `ProcName`), with no UI input. The receipt (`etch.system.script.apply.receipt/v1`)
    carries the plan hash, script hash, entry, any process error and a diff of
    the targeted projects' open documents before and after (`changed`,
-   `opened`, `closed`, `unchanged`), the count of other open projects before
+   `opened`, `closed`, `unchanged`). Each document row holds `sha256`,
+   `modified` and, for a SchDoc/PcbDoc open in memory, `primitives` (count)
+   and `fingerprint` (order-free hash of the primitives), so an edit made
+   without PreProcess/PostProcess (same bytes, no modified flag) still shows
+   in `changed`; each `changed` entry lists its differing `fields`. The count of other open projects before
    and after (`other_open_projects`), plus the approval attribution. A
    supplied `approval_path` that is not a string refuses with 409
    `APPROVAL_INPUT_INVALID` (no details), like every generic-channel apply.

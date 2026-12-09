@@ -647,6 +647,15 @@ static int Run(string[] args)
                 var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
                 Console.WriteLine(FpgaPinCompareCore.Compare(spec["designator"]!.GetValue<string>(), parsed, spec["pins"]!.AsArray(), spec["net_map"] as JsonObject).ToJsonString()); return 0;
             }
+            case "script-receipt-diff":
+            {
+                // system.script.apply Pull rows + Diff (ScriptReceiptCore) for {before|after: [{path, sha256, modified, primitives?: [key]}]}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonArray Rows(string side) => new(spec[side]!.AsArray().Select(r => (JsonNode?)Etch.ProviderData.ScriptReceiptCore.Row(
+                    r!["path"]!.GetValue<string>(), r["sha256"]?.GetValue<string>(), r["modified"]?.GetValue<bool>() == true,
+                    r["primitives"] is JsonArray keys ? keys.Select(k => k!.GetValue<string>()).ToArray() : null)).ToArray());
+                Console.WriteLine(Etch.ProviderData.ScriptReceiptCore.Diff(Rows("before"), Rows("after")).ToJsonString()); return 0;
+            }
             case "config-fingerprint":
             {
                 // Secret-free server.json fingerprint (ConfigFileCache.Fingerprint) for a JSON array of texts.

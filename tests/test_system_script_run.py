@@ -65,7 +65,9 @@ def test_receipt_shape():
                 "process_error", "documents"):
         assert f'["{key}"]' in receipt, key
     assert '"etch.system.script.apply.receipt/v1"' in receipt and "Diff(before, after)" in receipt
-    diff = SOURCE[SOURCE.index("internal static JsonObject Diff("):SOURCE.index("private static string Sha256(")]
+    assert "ScriptReceiptCore.Diff(before, after)" in SOURCE and "ScriptReceiptCore.Row(" in PULL
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/ScriptReceiptCore.cs").read_text(encoding="utf-8")
+    diff = core[core.index("public static JsonObject Diff("):]
     for key in ("changed", "opened", "closed", "unchanged"):
         assert f'"{key}"' in diff, key
 

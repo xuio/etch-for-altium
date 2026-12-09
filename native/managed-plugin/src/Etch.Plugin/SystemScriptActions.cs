@@ -183,14 +183,17 @@ internal static class SystemScriptActions
                     throw new ApiException(403, "SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS", "A document of a targeted project lies outside every allowed root; the script is not planned or run.",
                         new { project = target, document_index = j });
                 }
-                rows.Add(new JsonObject
-                {
-                    ["path"] = path, ["sha256"] = File.Exists(path) ? Sha256(path) : null,
-                    ["modified"] = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true
-                });
+                rows.Add(DocumentRow(client, path));
             }
         }
         return (rows, others);
+    }
+
+    /// <summary>One Pull row: file hash, modified flag and, when open in memory, primitive count + fingerprint.</summary>
+    private static JsonObject DocumentRow(IClient client, string path)
+    {
+        var open = IClientHelper.GetDocumentByPath(client, path);
+        return ScriptReceiptCore.Row(path, File.Exists(path) ? Sha256(path) : null, open?.GetModified() == true, open is null ? null : PrimitiveKeys(path));
     }
 
     private static bool SamePath(string? candidate, string target)
@@ -200,20 +203,50 @@ internal static class SystemScriptActions
         catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
-    internal static JsonObject Diff(JsonArray before, JsonArray after)
+    internal static JsonObject Diff(JsonArray before, JsonArray after) => ScriptReceiptCore.Diff(before, after);
+
+    /// <summary>
+    /// Per-primitive keys of a SchDoc/PcbDoc that is already open in memory (fresh iterator walk, no walk cache; nothing
+    /// is opened, saved or flagged). They feed the row's primitive count + fingerprint, so an edit made without
+    /// PreProcess/PostProcess (bytes and modified flag unchanged) still shows as changed. Null for other kinds.
+    /// </summary>
+    private static List<string>? PrimitiveKeys(string path)
     {
-        static Dictionary<string, JsonObject> Index(JsonArray rows) => rows.OfType<JsonObject>()
-            .GroupBy(r => r["path"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var b = Index(before); var a = Index(after);
-        var changed = a.Keys.Where(b.ContainsKey).Where(k => !JsonNode.DeepEquals(a[k], b[k])).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-        return new JsonObject
+        var keys = new List<string>();
+        if (path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
         {
-            ["before"] = before.Count, ["after"] = after.Count,
-            ["changed"] = new JsonArray(changed.Select(k => (JsonNode?)new JsonObject { ["path"] = k, ["before"] = b[k].DeepClone(), ["after"] = a[k].DeepClone() }).ToArray()),
-            ["opened"] = new JsonArray(a.Keys.Except(b.Keys, StringComparer.OrdinalIgnoreCase).Order().Select(k => (JsonNode?)k).ToArray()),
-            ["closed"] = new JsonArray(b.Keys.Except(a.Keys, StringComparer.OrdinalIgnoreCase).Order().Select(k => (JsonNode?)k).ToArray()),
-            ["unchanged"] = a.Keys.Count(k => b.ContainsKey(k)) - changed.Length
-        };
+            var schematic = SCH.GlobalVars.SchServer is { } sch ? SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(sch, path) : null;
+            var iterator = schematic is null ? null : SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic);
+            if (iterator is null) return null;
+            try
+            {
+                for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                {
+                    var at = value is SCHInterfaces.IGraphicalObject graphical ? graphical.GetState_Location() : default;
+                    keys.Add(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}|{value.GetState_UniqueId()}|{at.X},{at.Y}|{value.GetState_IdentifierString()}|{value.GetState_DescriptionString()}"));
+                }
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic!, ref owned); }
+            return keys;
+        }
+        if (path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
+        {
+            var board = PCB.GlobalVars.PCBServer is { } pcb ? PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(pcb, path) : null;
+            var iterator = board is null ? null : PCB.IPCB_BoardHelper.BoardIterator_Create(board);
+            if (iterator is null) return null;
+            try
+            {
+                iterator.SetState_FilterAll();
+                for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                {
+                    var r = PCB.IPCB_PrimitiveHelper.BoundingRectangle(value);
+                    keys.Add(FormattableString.Invariant($"{value.Internal_GetState_ObjectID()}|{value.GetState_UniqueId()}|{value.Internal_GetState_Layer()}|{r.X1},{r.Y1},{r.X2},{r.Y2}"));
+                }
+            }
+            finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board!, ref owned); }
+            return keys;
+        }
+        return null;
     }
 
     private static string Sha256(string path)
