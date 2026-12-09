@@ -43,6 +43,7 @@ Ask the design:
   show              Select and zoom to one object in Altium
   selection         What is selected in Altium right now
   snapshot          Read a project once; answer later without Altium
+  result            Page through a result too large to print
   pcb               Copper queries: gaps, clearance, pairs, one net, parts
 
 Setup and health:

@@ -1,4 +1,4 @@
-"""Every MCP reply over 16 MiB (the bound of etch_call's file results) comes back as a reference to a local file
+"""Every MCP reply over the inline cap (32 KiB) comes back as a reference to a local file
 (path, bytes, sha256, short summary), not inline: etch_export of a large board, etch_exec_read of a verb or a native
 action whose result was spilled to a file. Small replies are unchanged."""
 from __future__ import annotations

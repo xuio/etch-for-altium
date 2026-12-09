@@ -1367,6 +1367,8 @@ VERBS: dict[str, dict] = {
         "snapshot_handle": "value",
     }),
     'erc-config': _d('read', {"all": "value", "project": "input-path"}),
+    # path: confined to <state_dir>/results alone (etch_mcp_catalog.OWN_ROOTS), never to the MCP roots.
+    'result': _d('read', {"cursor": "value", "key": "value", "limit": "value", "path": "input-path"}),
     'trace': _d('read', {
         "depth": "value", "max_fanout": "value", "net": "value", "no_cache": "value", "part": "value",
         "project": "input-path", "snapshot_handle": "value", "stop": "value", "stop_kinds": "value",

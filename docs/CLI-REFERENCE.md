@@ -144,6 +144,7 @@ etch summary path/to/project.PrjPcb|design.json [--erc P|--no-erc] [--json]   # 
 etch ask multi-driver|single-pin-nets|unconnected-pins|rails|cross-sheet|diff-pairs|classes|hierarchy|variants path/to/project.PrjPcb|design.json   # named questions
 etch ask nets|pins|parts|classes|diff_pairs|sheets|variants design.json --where 'FIELD OP VALUE' [--select a,b] [--group-by F] [--sort F] [--variant V] [--limit 50]   # declarative query, no code
 etch erc-config path/to/project.PrjPcb|options.json [--all] [--json]   # ERC levels per violation type and the connection matrix (native read, no compile)
+etch result ~/.cache/etch/results/mcp/<sha>.json [--key components] [--cursor C] [--limit 50]   # one page of a result too large to print (next_cursor pages on)
 etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff between git revisions (default HEAD vs working tree)
 etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs

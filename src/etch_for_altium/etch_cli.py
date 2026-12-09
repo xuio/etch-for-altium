@@ -1270,6 +1270,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     summary_p.add_argument("--no-erc", action="store_true", help="Skip the ERC configuration read")
     summary_p.add_argument("--json", action="store_true", help="JSON result")
     summary_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    result_p = sub.add_parser("result", help="Page through a result that was too large to print (its result_file path)")
+    result_p.add_argument("path", help="result_file.local_path of the reply (under the etch state folder)")
+    result_p.add_argument("--key", help="dotted path of the list to page (default: the longest list), e.g. result.violations")
+    result_p.add_argument("--cursor", help="next_cursor of the previous page")
+    result_p.add_argument("--limit", type=int, help="rows per page (1-1000, default 50; a page also stops at half the reply cap)")
     erc_p = sub.add_parser("erc-config", help="ERC configuration: each violation type's level and the connection matrix "
                                               "(native read, no compile)")
     erc_p.add_argument("project", help="Local .PrjPcb, host project path, or a saved project-options .json (no host)")
@@ -2025,6 +2030,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return _ask_design(args)
         if args.command == "summary":
             return _summary(args)
+        if args.command == "result":
+            from .etch_result_pages import page
+            try:
+                _print(page(args.path, key=args.key, cursor=args.cursor, limit=args.limit))
+            except etch_daily.InputError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
+                return 2
+            return 0
         if args.command == "erc-config":
             return _erc_config(args)
         if args.command == "snapshot" and (args.list or args.prune or args.show_handle is not None or args.scope

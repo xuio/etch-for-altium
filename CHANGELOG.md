@@ -29,6 +29,14 @@ which always share one version number.
   row, inline JSON or a file), `etch export --sections` and `etch islands --json --sections` (same filter as MCP
   `sections`), and the MCP names as flag aliases: `etch digest --budget-bytes / --policy-path /
   --capture-directory`, `etch query --previous-report`. CLI and MCP call the same shaping functions.
+- Paging over a result too large to print: `etch result <result_file.local_path> [--key a.b] [--cursor C]
+  [--limit N]` and MCP `etch_exec_read name=result` (same params) return one page of rows of the list `key` (default:
+  the longest list) with `total`, `offset`, `count` and `next_cursor` (null on the last page). `limit` is 1-1000
+  (default 50) and a page also stops at half the inline cap, so every page fits inline. A cursor is bound to the
+  file's sha256: a file rewritten since then is refused with `CURSOR_STALE`. Only files under the etch results
+  folder (`<state dir>/results`) can be paged; MCP confines `path` to that folder alone (it is not added to the MCP
+  roots) and refuses anything else, including links that point out of it, with `PATH_NOT_ALLOWED`. The summary of
+  a spilled reply names the command.
 
 ### Fixed
 

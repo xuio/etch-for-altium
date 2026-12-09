@@ -1497,8 +1497,9 @@ def capped_reply(value: Any) -> tuple[str, bool]:
         text = json.dumps({**kept, "result_file": reference, "result_inline": False,
                            "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
                            "hint": f"the reply is {reference['bytes']} bytes (over "
-                                   f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())}); read "
-                                   "result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
+                                   f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())}); page it with "
+                                   "etch_exec_read name=result params={path: result_file.local_path} (`etch result "
+                                   "<path>`; key, cursor, limit) or read result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
     return text, failed
 
 
