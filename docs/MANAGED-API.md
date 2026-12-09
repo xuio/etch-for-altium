@@ -1807,7 +1807,16 @@ widen what a request may do.
   tables (bom, drill-table, layer-stack-legend) are accepted on the first sheet
   only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`): on a later sheet Altium raises an
   error dialog and the table loses its position; put them in their own drawing
-  document. The plan reply carries `plan_hash` (the value apply takes as
+  document. Added sheets come from Altium's own Add Sheet
+  (`IDrawingDocumentActions.AddPage`, which sizes the sheet) rather than a bare
+  page object; the refusal stays until tables on such a sheet are proven live.
+  A page may name `sheet_template`, the absolute path of a Draftsman sheet
+  template (`*.DwsDot`) on the Altium host: apply runs the sheet Properties
+  panel's sequence through Altium's Draftsman services (sheet properties from
+  the template, then its title block items and parameters) as op
+  `set_sheet_template`; the readback reports per page `sheet_template`,
+  `sheet_size_mm` and `template_items` (template items are not managed items).
+  The plan reply carries `plan_hash` (the value apply takes as
   `expected_plan_hash`; equal to `content_hash`, which stays). Apply is hash-bound,
   journaled, saves, closes, reopens, reads back and needs an empty second plan;
   any failure restores the file bytes (a created document is removed from the

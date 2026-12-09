@@ -7,6 +7,14 @@ which always share one version number.
 
 ### Added
 
+- `design.draftsman.drawing.plan/apply`: a page may name `sheet_template` (a
+  Draftsman `*.DwsDot` sheet template on the Altium host); apply sets the
+  sheet's properties and title block from it through Altium's Draftsman
+  template and sheet services (op `set_sheet_template`), and the readback
+  reports `sheet_template`, `sheet_size_mm` and `template_items` per page.
+  Added sheets now come from Altium's own Add Sheet, which sizes them. Not yet
+  proven on a live Altium.
+
 - `project.documents.compare`: read-only comparison of two documents of one
   kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document
   comparator (`IWSM_ProjectHelper.DoCompare` in compare-only mode, the engine
