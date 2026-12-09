@@ -43,6 +43,9 @@ internal static class MbaExportActions
         }
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
         var before = MbaMirrorActions.Hash(path);
+        // The lifecycle only treats *_path params with known document extensions as declared, and .MbaDoc is not one:
+        // lease it before the open, or reconciliation fails a successful export with UNEXPECTED_DOCUMENT_OPENED (live 26.12).
+        AutomationModule.LeaseDocumentPaths([path]);
         var (document, clientDocument) = MbaMirrorActions.Open(client, path);
         var wasModified = clientDocument.GetModified();
         var sdk = (MBA2.IMBA2_SDK_Document)document;
