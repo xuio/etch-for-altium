@@ -19,17 +19,37 @@ STEP = ("ISO-10303-21;\r\nHEADER;\r\nFILE_DESCRIPTION(('vendor model'),'2;1');\r
         "#4=MANIFOLD_SOLID_BREP('it''s a b',#5);\r\n"
         "#6=MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',(#7),#8);\r\nENDSEC;\r\nEND-ISO-10303-21;\r\n")
 
+OCC = ("ISO-10303-21;\nHEADER;\nFILE_NAME('Open CASCADE Shape Model','2026-12-09T01:01:30',('Author'),(\n"
+       "    'Open CASCADE'),'Open CASCADE STEP processor 7.9','Open CASCADE 7.9'\n  ,'Unknown');\nENDSEC;\nDATA;\n"
+       "#25 = PRODUCT('Open CASCADE STEP translator 7.9 240',\n  'Open CASCADE STEP translator 7.9 240','',(#26));\n"
+       "#60 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('236','','',#23,#41,$);\n#61=MANIFOLD_SOLID_BREP('',#62);\nENDSEC;\n")
+
 
 # --------------------------------------------------------------------------- 1: model hashes
 def test_client_step_identity_matches_the_provider_step_identity(tmp_path):
     files = [ROOT / "fixtures/footprint-ir/assets/fixture-only.step"]
     for index, payload in enumerate((STEP.encode(), STEP.encode().replace(b"vendor", b"vendor \x91 legacy"),
-                                     STEP.replace("\r\n", "\n").encode(), b"#1=SHELL_BASED_SURFACE_MODEL('',(#2));")):
+                                     STEP.replace("\r\n", "\n").encode(), b"#1=SHELL_BASED_SURFACE_MODEL('',(#2));",
+                                     OCC.encode(), OCC.replace(" 240'", " 92'").encode())):
         files.append(tmp_path / f"m{index}.step")
         files[-1].write_bytes(payload)
     provider = run_json("step-semantic-hash", [str(path) for path in files])
     assert provider == [library_state.semantic_step_hash(path.read_bytes()) for path in files]
-    assert len(set(provider)) == 4      # CRLF and LF payloads are one identity
+    assert len(set(provider)) == 5      # CRLF and LF payloads are one identity, so are both OCC exports
+    assert provider[-1] == provider[-2]
+
+
+def test_step_identity_ignores_the_writer_product_counter_and_keeps_v1_reachable():
+    # Two Altium exports of one embedded model differ only in the writer's per-process product counter.
+    second = OCC.replace(" 240'", " 92'")
+    assert library_state.semantic_step_hash(OCC) == library_state.semantic_step_hash(second)
+    assert library_state.semantic_step_hash(OCC, legacy=True) != library_state.semantic_step_hash(second, legacy=True)
+    assert library_state.semantic_step_hash(OCC) != library_state.semantic_step_hash(OCC.replace("7.9 240", "7.8 240"))
+    source = (NATIVE / "StepSemanticIdentity.cs").read_text()
+    assert '"step-semantic", "v2"' in source and "Matches(" in source
+    for name in ("LibraryStateActions.cs", "LibraryMutationActions.cs"):
+        assert "StepSemanticIdentity.Matches(" in (NATIVE / name).read_text()
+    assert "step-semantic-v2" in (NATIVE / "LibraryStateActions.cs").read_text()
 
 
 def _model_repo(env, body: dict):

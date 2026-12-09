@@ -11,7 +11,7 @@ namespace Etch.ProviderData;
 /// </summary>
 public static class ModelChecksumCache
 {
-    public const string Version = "v1";
+    public const string Version = "v2";
 
     public static string DirectoryFor(string assetDirectory) =>
         Path.Combine(assetDirectory, ".provider-cache", "model-checksum", Version);

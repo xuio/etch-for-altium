@@ -107,6 +107,8 @@ which always share one version number.
 
 ### Fixed
 
+- Library pull and plan: a footprint 3D body pulled into a bundle no longer shows up as a model change in the next plan. Two exports of the same embedded STEP model differed in the writer's per-process product counter (`Open CASCADE STEP translator <version> <n>`), so the STEP model identity changed whenever pull and plan exported separately. The identity now ignores that counter (identity v2; the observed-state, model-checksum and identity caches move to new versions). Bundles pulled with the old identity still validate; their first plan after the upgrade lists each such body once as a model update.
+
 - `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
   hash stays unchanged.
 - `pcb.teardrops.apply` repours the affected polygons, only those on the layers the teardrops touch (`repour`:

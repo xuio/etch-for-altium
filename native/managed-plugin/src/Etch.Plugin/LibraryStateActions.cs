@@ -23,7 +23,7 @@ internal static class LibraryStateActions
     private const string Version = "1.0.0";
     // Bump only when native->bundle observation semantics change. Mutation,
     // review and transport changes must not invalidate a proven observation.
-    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v1-angle-v1-schsave-v1-stable-id-v1";
+    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v2-angle-v1-schsave-v1-stable-id-v1";
     private sealed record Observation(JsonObject? Bundle, string NativeSha256, bool CacheHit, long ElapsedMs, string CachePath, string ContentHash, int ResourceCount, JsonObject LossReport, int StepExtractCount = 0, int StepCacheHits = 0, long BytesHashed = 0, int ComponentsExported = 0, int ComponentsReused = 0, int ComponentsRemoved = 0, bool Incremental = false);
     private sealed record Approval(string Address, string Risk, string? BeforeHash, string? AfterHash);
     private sealed record PlanSidecars(string? SummaryPath, string? ApprovalPath);
@@ -2320,12 +2320,11 @@ internal static class LibraryStateActions
                 throw new ApiException(422, "MODEL_ASSET_PATH_ESCAPE", relative);
             if (!File.Exists(resolved))
                 throw new ApiException(404, "MODEL_ASSET_NOT_FOUND", resolved);
-            var actual = StepSemanticIdentity.HashFileCached(resolved, Path.Combine(assetDirectory, ".provider-cache"));
-            if (!string.Equals(actual, semantic, StringComparison.OrdinalIgnoreCase))
+            if (!StepSemanticIdentity.Matches(resolved, semantic, Path.Combine(assetDirectory, ".provider-cache")))
                 throw new ApiException(409, "MODEL_ASSET_HASH_MISMATCH", relative, new
                 {
                     expected = semantic,
-                    actual
+                    actual = StepSemanticIdentity.HashFileCached(resolved, Path.Combine(assetDirectory, ".provider-cache"))
                 });
             body["model_path"] = resolved;
         }
