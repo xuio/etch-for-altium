@@ -119,8 +119,10 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "bulk": "value",
         "expected_plan_hash": "handle",
         "expected_project_sha256": "handle",
+        "full": "value",
         "project_path": "design-doc",
         "updates": "value",
         "variant_name": "value",
@@ -178,13 +180,15 @@
     },
     {
       "action": "bom.plan",
-      "description": "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields.",
+      "description": "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields; bulk rules match by library reference, designator or sheet and set, remove or rename parameters across the project (changed rows only).",
       "effect": "read",
       "family": "variant-bom",
       "maturity": "available",
       "mutating": false,
       "params": {
+        "bulk": "value",
         "expected_project_sha256": "handle",
+        "full": "value",
         "project_path": "design-doc",
         "updates": "value",
         "variant_name": "value",

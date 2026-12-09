@@ -351,7 +351,7 @@ internal static class CapabilityCatalog
         new("bom.activebom.apply", "variant-bom", "available-experimental", true, "Apply an ActiveBOM plan through the typed SDK BOM manager with backup, save, reopen readback and rollback."),
         new("bom.inspect", "variant-bom", "available", false, "Inspect a canonical component/group BOM from compiled native parts, parameters and project variants."),
         new("bom.diff", "variant-bom", "available", false, "Compare canonical BOM artifacts by stable designator identity."),
-        new("bom.plan", "variant-bom", "available", false, "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields."),
+        new("bom.plan", "variant-bom", "available", false, "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields; bulk rules match by library reference, designator or sheet and set, remove or rename parameters across the project (changed rows only)."),
         new("bom.apply", "variant-bom", "available", true, "Apply a hash-bound bom.plan of source component parameters (unchanged-detect, only changed sheets saved, reopen/compile readback, rollback); its variant-update route stays seed-only under a canaries folder."),
         new("bom.export", "variant-bom", "available", false, "Export canonical JSON/CSV or JLC-compatible CSV; native XLSX/PDF are delegated to OutJobs."),
         new("bom.validate", "variant-bom", "available", false, "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants; reads a CSV BOM or etch's own bom.export JSON."),

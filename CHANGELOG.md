@@ -3,6 +3,13 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+- `bom.plan` / `bom.apply` take `bulk` rules: match components by library reference, designator or sheet
+  (glob, `|` alternatives) and set, remove or rename parameters across all project sheets in one plan.
+  Rows list changed parameters only (`full` for all). CLI: `parameter-bulk`.
+- A parameter that is present with empty text now reads as `""` in plan rows; `old: null` means absent.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added
