@@ -1,0 +1,106 @@
+{
+ "_recording": {
+  "action": "project.review",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "pcb_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "report_path": "out\\project.review\\review.json",
+   "design_report_path": "out\\project.review\\design.json",
+   "drc_report_path": "out\\project.review\\drc.txt",
+   "sync_report_path": "out\\project.review\\sync.json",
+   "sync_artifact_path": "out\\project.review\\sync-artifact.json",
+   "visual_directory": "out\\project.review\\visual",
+   "visual_manifest_path": "out\\project.review\\visual-manifest.json",
+   "semantic_artifact_path": "out\\project.review\\semantic.json",
+   "review_queue_path": "out\\project.review\\queue.json",
+   "review_html_path": "out\\project.review\\review.html"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "61e564421e60423bac6ace336471819c",
+  "action": "project.review",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:00:29.8228914+00:00",
+  "completedUtc": "2026-12-09T18:00:53.6109224+00:00",
+  "result": {
+   "status": "attention",
+   "report_path": "out\\project.review\\review.json",
+   "report_hash": "sha256:77d99e9289e73c51baa8e663e216a3940dc071facb094033977d76b685d52218",
+   "measured_total_ms": 22415,
+   "baseline_total_ms": null,
+   "compile_count": 1,
+   "project_resolution_count": 1,
+   "source_unchanged": true,
+   "review_queue_hash": "sha256:d9b40168500d8304da6817314226b0affdd2f3710ddc031fc398e4a7a76c9e46",
+   "resource_actuals": {
+    "render_count": 6,
+    "native_passes": 6,
+    "document_paths": [
+     "nodemcu\\ActiveBOM.VirtualBOM",
+     "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "nodemcu\\NODEMCU_ESP12.SchDoc"
+    ],
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=ae3924ea4a44f677;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=24784adf2f3a3d2d",
+      "modified_at_open": true
+     }
+    ]
+   },
+   "authority": "one EDP project resolution and one DM_Compile; promoted native check/render actions consume the same compiled snapshot; shared .NET queue and portable receipt"
+  },
+  "resultBytes": 1308,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param pcb_path is an old name, removed in the next minor release: use path",
+    "param": "pcb_path",
+    "replacement": "path",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param visual_directory is an old name, removed in the next minor release: use visual_dir",
+    "param": "visual_directory",
+    "replacement": "visual_dir",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1276.45,
+   "lifecycle_initial_census": 1.296,
+   "queue_wait": 65.423,
+   "dispatch_preflight": 18.566,
+   "native_action": 22466.696,
+   "main_thread_total": 23786.183,
+   "messages_after_and_diff": 12.714,
+   "lifecycle_finish_receipt": 1.501,
+   "lifecycle_finish": 1284.139,
+   "lifecycle_finish_census_before_close": 6.148,
+   "messages_before": 0.59,
+   "action_total": 23786.183
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

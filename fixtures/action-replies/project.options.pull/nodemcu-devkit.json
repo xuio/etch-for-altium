@@ -1,0 +1,297 @@
+{
+ "_recording": {
+  "action": "project.options.pull",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "artifact_path": "out\\options\\desired.json"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "arrays_capped_at": 5,
+   "capped_arrays": 5
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "76c328bd8a8c4287adbdca1bd6e27605",
+  "action": "project.options.pull",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:28.8330394+00:00",
+  "completedUtc": "2026-12-09T17:58:29.269561+00:00",
+  "result": {
+   "schema": "org.etch.project-options",
+   "version": "1.0.0",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "native_sha256": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+   "provider_fingerprint": "sha256:a8909c06d6e83812cf0706584db24dd277e8b3ddeab325b8b3aa1a676e3fc5bd",
+   "comparison_options": [
+    {
+     "object_kind": "eIdNet",
+     "object_kind_value": 36,
+     "min_match_percentage": 75,
+     "min_match_count": 3,
+     "use_name_matching": true,
+     "show_match_dialog": true,
+     "include_all_rules": false
+    },
+    {
+     "object_kind": "eIdComponentClass",
+     "object_kind_value": 47,
+     "min_match_percentage": 75,
+     "min_match_count": 3,
+     "use_name_matching": true,
+     "show_match_dialog": true,
+     "include_all_rules": false
+    },
+    {
+     "object_kind": "eIdNetClass",
+     "object_kind_value": 48,
+     "min_match_percentage": 75,
+     "min_match_count": 3,
+     "use_name_matching": true,
+     "show_match_dialog": true,
+     "include_all_rules": false
+    },
+    {
+     "object_kind": "eIdDifferentialPair",
+     "object_kind_value": 49,
+     "min_match_percentage": 50,
+     "min_match_count": 1,
+     "use_name_matching": false,
+     "show_match_dialog": false,
+     "include_all_rules": false
+    },
+    {
+     "object_kind": "eIdRule",
+     "object_kind_value": 51,
+     "min_match_percentage": 75,
+     "min_match_count": 3,
+     "use_name_matching": true,
+     "show_match_dialog": true,
+     "include_all_rules": false
+    }
+   ],
+   "difference_levels": [
+    {
+     "kind": "eDifference_Undefined",
+     "kind_value": 0,
+     "level": "eDifferenceCheck_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eDifference_ExtraComponent",
+     "kind_value": 1,
+     "level": "eDifferenceCheck_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eDifference_ExtraNet",
+     "kind_value": 2,
+     "level": "eDifferenceCheck_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eDifference_ExtraNode",
+     "kind_value": 3,
+     "level": "eDifferenceCheck_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eDifference_ExtraComponentClass",
+     "kind_value": 4,
+     "level": "eDifferenceCheck_On",
+     "level_value": 1
+    }
+   ],
+   "eco_generation": [
+    {
+     "kind": "eModification_Unknown",
+     "kind_value": 0,
+     "level": "eModificationLevel_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eModification_RemoveNode",
+     "kind_value": 1,
+     "level": "eModificationLevel_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eModification_RemoveComponentClassMember",
+     "kind_value": 2,
+     "level": "eModificationLevel_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eModification_RemoveNetClassMember",
+     "kind_value": 3,
+     "level": "eModificationLevel_On",
+     "level_value": 1
+    },
+    {
+     "kind": "eModification_RemoveChannelClassMember",
+     "kind_value": 4,
+     "level": "eModificationLevel_On",
+     "level_value": 1
+    }
+   ],
+   "net_identifier": {
+    "scope": "eFlatten_Smart",
+    "scope_value": 0,
+    "allow_port_net_names": false,
+    "allow_sheet_entry_net_names": true,
+    "append_sheet_number_to_local_nets": false
+   },
+   "erc_severity": [
+    {
+     "kind": "eError_OffGridObject",
+     "kind_value": 0,
+     "level": "eErrorLevelWarning",
+     "level_value": 1
+    },
+    {
+     "kind": "eError_OffDocumentObject",
+     "kind_value": 1,
+     "level": "eErrorLevelWarning",
+     "level_value": 1
+    },
+    {
+     "kind": "eError_MissingChildDocument",
+     "kind_value": 2,
+     "level": "eErrorLevelError",
+     "level_value": 2
+    },
+    {
+     "kind": "eError_MissingChildProject",
+     "kind_value": 3,
+     "level": "eErrorLevelWarning",
+     "level_value": 1
+    },
+    {
+     "kind": "eError_PortNotLinkedToSheetSymbol",
+     "kind_value": 4,
+     "level": "eErrorLevelError",
+     "level_value": 2
+    }
+   ],
+   "connection_matrix": [
+    {
+     "source": "eCC_PinInput",
+     "source_value": 0,
+     "target": "eCC_PinInput",
+     "target_value": 0,
+     "level": "eErrorLevelNoReport",
+     "level_value": 0
+    },
+    {
+     "source": "eCC_PinInput",
+     "source_value": 0,
+     "target": "eCC_PinIO",
+     "target_value": 1,
+     "level": "eErrorLevelNoReport",
+     "level_value": 0
+    },
+    {
+     "source": "eCC_PinInput",
+     "source_value": 0,
+     "target": "eCC_PinOutput",
+     "target_value": 2,
+     "level": "eErrorLevelNoReport",
+     "level_value": 0
+    },
+    {
+     "source": "eCC_PinInput",
+     "source_value": 0,
+     "target": "eCC_PinOpenCollector",
+     "target_value": 3,
+     "level": "eErrorLevelNoReport",
+     "level_value": 0
+    },
+    {
+     "source": "eCC_PinInput",
+     "source_value": 0,
+     "target": "eCC_PinPassive",
+     "target_value": 4,
+     "level": "eErrorLevelNoReport",
+     "level_value": 0
+    }
+   ],
+   "options": {
+    "pin_swap_by_net_label": true,
+    "pin_swap_by_pin_position": true,
+    "output_path": "nodemcu\\Project Outputs for NODEMCU_ESP12",
+    "relative_output_path": "",
+    "release_zip_path": "",
+    "release_folder_path": "",
+    "log_folder_path": "nodemcu\\Project Logs for NODEMCU_ESP12",
+    "timestamp_output_folder": false,
+    "open_outputs": true,
+    "separate_folder_for_each_output": false,
+    "netlist_single_pin_nets": false,
+    "name_nets_hierarchically": false,
+    "power_port_names_take_priority": false,
+    "report_suppressed_errors_in_messages": false,
+    "reorder_documents_on_compile": true,
+    "push_eco_to_annotation_file": true,
+    "default_pcb_protel": true,
+    "default_pcb_pcad": false,
+    "class_generation": {
+     "component_manual": false,
+     "component_manual_room": false,
+     "net_auto_bus": true,
+     "net_auto_component": false,
+     "net_auto_named_harness": false,
+     "net_manual": true,
+     "net_separate_bus_sections": false
+    }
+   },
+   "semantic_hash": "sha256:9c647b08e880b5d3b71e4559693a07309dd731f535852e81f04dd14e3c710318",
+   "content_hash": "sha256:7cc68393c501a13cf039d6a27296929ecf3e66b3e9f96819d7b15fa171d93a8a",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=ae3924ea4a44f677;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=24784adf2f3a3d2d",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 89709,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   },
+   "Altium 26.12.2.9 is new for etch: run `etch upgrade check` (self test) or `etch upgrade qualify --manual --family project-state --reason \"...\"`, or wait for the maintainer list (`etch update check`)"
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 229.857,
+   "lifecycle_initial_census": 1.428,
+   "queue_wait": 45.215,
+   "dispatch_preflight": 14.15,
+   "native_action": 177.929,
+   "main_thread_total": 435.176,
+   "messages_after_and_diff": 0.173,
+   "lifecycle_finish_receipt": 1.428,
+   "lifecycle_finish": 242.142,
+   "lifecycle_finish_census_before_close": 10.808,
+   "messages_before": 0.258,
+   "action_total": 435.176
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
