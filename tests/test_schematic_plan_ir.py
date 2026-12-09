@@ -303,3 +303,33 @@ def test_routed_apply_record_survives_a_live_receipt_with_timing_floats():
                        "backup_root": r"C:\w\.etch-change-sets\1",
                        "operations": [{"operation": "op-1", "action": "schematic.apply", "status": "applied"}]}
     assert reply["result"] is live                      # the caller still sees the full engine reply
+
+
+def _drifted_label():
+    """A last-applied VBUS label that was hand-edited to HAND-EDIT natively."""
+    desired = ir.desired_from_operations(SHEET, [LABEL])
+    last = applied(desired, observed(("net-label", "LBL1", {"text": "VBUS"})))
+    return last, observed(("net-label", "LBL1", {"text": "HAND-EDIT"}), sha="bb" * 32)
+
+
+def test_routed_apply_blocks_loudly_on_a_drift_conflict_without_writes():
+    """SCHIR-LIVE bug 2: a conflict with no other change returned status 'no-op' (rc 0); it must fail like a
+    conflict next to writes does, naming the address, and call nothing."""
+    last, edited = _drifted_label()
+    calls = []
+    with pytest.raises(ValueError, match="SCHEMATIC_DRIFT_CONFLICT.*net-label/lbl1"):
+        ir.apply_via_plan(lambda action, params: calls.append(action), {"path": SHEET, "operations": [LABEL]},
+                          observe=lambda path: edited, last_applied=last)
+    assert calls == []
+
+
+def test_routed_apply_adopt_rewrites_the_record_without_writing():
+    """SCHIR-LIVE bug 3: on_drift=adopt returned no-op but kept the old record, so the next block run conflicted
+    again. Adopting rewrites the last-applied record from the observed sheet; the sheet is not written."""
+    last, edited = _drifted_label()
+    calls = []
+    reply = ir.apply_via_plan(lambda action, params: calls.append(action), {"path": SHEET, "operations": [LABEL]},
+                              observe=lambda path: edited, last_applied=last, on_drift="adopt")
+    assert calls == [] and reply["status"] == "adopted"
+    again = ir.plan(ir.desired_from_operations(SHEET, [LABEL], reply["applied"]), edited, reply["applied"])
+    assert again["blockers"] == [] and again["summary"]["change_count"] == 0

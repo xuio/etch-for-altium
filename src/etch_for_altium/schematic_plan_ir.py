@@ -312,8 +312,18 @@ def apply_via_plan(call: Callable[[str, dict], dict], params: dict, *, observe: 
     ir_plan = plan(desired, observed, last_applied, on_drift=on_drift)
     if any(op["action"] == "delete" for op in apply_operations(ir_plan)) and not params.get("allow_delete"):
         raise ValueError("DELETE_NOT_ALLOWED: the plan deletes objects; pass allow_delete=true as before")
+    if ir_plan["blockers"]:                 # also when nothing else changes: a conflict is never a quiet no-op
+        names = ", ".join(row["address"] for row in ir_plan["blockers"][:5])
+        raise ValueError(f"SCHEMATIC_DRIFT_CONFLICT: plan has {len(ir_plan['blockers'])} blocker(s) ({names}); "
+                         "the managed objects changed natively since the last apply; re-run with "
+                         "on_drift=overwrite (desired wins) or on_drift=adopt (keep the native edit)")
     if not apply_operations(ir_plan):
-        return {"status": "no-op", "plan": ir_plan["summary"], "plan_hash": ir_plan["content_hash"], "route": "ir"}
+        reply = {"status": "no-op", "plan": ir_plan["summary"], "plan_hash": ir_plan["content_hash"], "route": "ir"}
+        if any(row["reason"] == "native drift adopted" for row in ir_plan["operations"]):
+            # adopt writes nothing to the sheet but moves the baseline, so the next block run sees no drift
+            reply["status"] = "adopted"
+            reply["applied"] = applied_record(desired, observed, ir_plan, receipt=(last_applied or {}).get("receipt"))
+        return reply
     cs = change_set(ir_plan, path, observed.get("native_sha256"), action=action)
     plan_hash, applied = design_state_apply(call, cs, project_path or path)
     record = applied_record(desired, observe(path), ir_plan, receipt=applied.get("result", applied))
