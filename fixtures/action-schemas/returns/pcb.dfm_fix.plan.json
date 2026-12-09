@@ -1,0 +1,83 @@
+{
+ "action": "pcb.dfm_fix.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "apply": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "counts": {
+    "properties": {
+     "fixes": {
+      "type": "integer"
+     },
+     "refused": {
+      "type": "integer"
+     },
+     "reported": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "fixes",
+     "refused",
+     "reported"
+    ],
+    "type": "object"
+   },
+   "fixes": {
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan_sha256": {
+    "type": "string"
+   },
+   "refused": {
+    "type": "array"
+   },
+   "reported": {
+    "type": "array"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "apply",
+   "authority",
+   "counts",
+   "fixes",
+   "path",
+   "plan_sha256",
+   "refused",
+   "reported",
+   "schema",
+   "sha256",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.dfm_fix.plan/nodemcu-devkit.json",
+    "sha256": "e9fb65d7d287dc574a955cffaaf6532607cd914669ae3baa4453f687a4c65202"
+   }
+  ],
+  "replies": 1,
+  "sha256": "2459eff6b295a70416c53141ceee7399403dbf89d315bc75c2975959bcbc69bc"
+ },
+ "version": "1.0.0"
+}

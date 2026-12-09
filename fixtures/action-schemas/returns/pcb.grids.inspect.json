@@ -1,0 +1,133 @@
+{
+ "action": "pcb.grids.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "component_grid_nm": {
+    "type": "integer"
+   },
+   "custom_grid_count": {
+    "type": "integer"
+   },
+   "custom_grids": {
+    "items": {
+     "properties": {
+      "common": {
+       "properties": {
+        "component_grid": {
+         "type": "boolean"
+        },
+        "enabled": {
+         "type": "boolean"
+        },
+        "is_default": {
+         "type": "boolean"
+        },
+        "name": {
+         "type": "string"
+        },
+        "origin_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "priority": {
+         "type": "integer"
+        },
+        "units": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "component_grid",
+        "enabled",
+        "is_default",
+        "name",
+        "origin_nm",
+        "priority",
+        "units"
+       ],
+       "type": "object"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "step_x_nm": {
+       "type": "integer"
+      },
+      "step_y_nm": {
+       "type": "integer"
+      },
+      "type": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "common",
+      "rotation_deg",
+      "step_x_nm",
+      "step_y_nm",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "snap_grid_nm": {
+    "type": "integer"
+   },
+   "status": {
+    "type": "string"
+   },
+   "track_grid_nm": {
+    "type": "integer"
+   },
+   "units": {
+    "type": "string"
+   },
+   "via_grid_nm": {
+    "type": "integer"
+   },
+   "visible_grid_nm": {
+    "type": "integer"
+   }
+  },
+  "required": [
+   "authority",
+   "component_grid_nm",
+   "custom_grid_count",
+   "custom_grids",
+   "path",
+   "sha256",
+   "snap_grid_nm",
+   "status",
+   "track_grid_nm",
+   "units",
+   "via_grid_nm",
+   "visible_grid_nm"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.grids.inspect/nodemcu-devkit.json",
+    "sha256": "7e4b2e2b77ae67ce0072e3aad7e8b77cb54144d379e28428f1da5830d0f576b7"
+   }
+  ],
+  "replies": 1,
+  "sha256": "072ffc7ab1e9e105d2b1e7973278c75084125260368f66978258fd9b19c2782b"
+ },
+ "version": "1.0.0"
+}

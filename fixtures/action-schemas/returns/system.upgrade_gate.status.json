@@ -1,0 +1,107 @@
+{
+ "action": "system.upgrade_gate.status",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "daily": {
+    "properties": {
+     "canary_path": {
+      "type": "string"
+     },
+     "code": {
+      "type": "string"
+     },
+     "detail": {
+      "properties": {
+       "error": {
+        "type": "string"
+       },
+       "native_modules_sha256": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "error",
+       "native_modules_sha256"
+      ],
+      "type": "object"
+     },
+     "message": {
+      "type": "string"
+     },
+     "native_modules_sha256": {
+      "type": "string"
+     },
+     "recovery": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "canary_path",
+     "code",
+     "detail",
+     "message",
+     "native_modules_sha256",
+     "recovery",
+     "status"
+    ],
+    "type": "object"
+   },
+   "release": {
+    "properties": {
+     "accepted_fingerprint": {
+      "type": "null"
+     },
+     "current_fingerprint": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "status_path": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "accepted_fingerprint",
+     "current_fingerprint",
+     "status",
+     "status_path"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "type": "string"
+   },
+   "warning": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "daily",
+   "release",
+   "status",
+   "warning"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:system.upgrade_gate.status/nodemcu-devkit.json",
+    "sha256": "9b011f83a9b1ff0fcaf1c506a803feb9b6ee1d12254d074b4a8badd0be31b908"
+   }
+  ],
+  "replies": 1,
+  "sha256": "b713af8ed37de035efe2d5cdfc743048c6a265cce54a270e0aca84dbc2c18963"
+ },
+ "version": "1.0.0"
+}

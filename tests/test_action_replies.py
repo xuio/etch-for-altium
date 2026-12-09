@@ -13,7 +13,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 REPLIES = ROOT / "fixtures" / "action-replies"
 CATALOGUE = {a["action"]: a for a in json.loads((ROOT / "generated" / "actions.json").read_text("utf-8"))["actions"]}
-RECORDINGS = sorted(REPLIES.glob("*/*.json"))
+# logs-<hash>.json are imported sweep receipts (scripts/import_action_replies.py), checked by tests/test_reply_schemas.py.
+RECORDINGS = sorted(p for p in REPLIES.glob("*/*.json") if not p.name.startswith("logs-"))
 HEADER_KEYS = {"action", "args", "fixture", "etch_version", "date"}
 # A Windows drive path, a macOS/Linux home or a UNC share, and a private-network address. Lab host and user names
 # are not spelled here: the release leak gate scans fixtures/ for them.

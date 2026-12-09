@@ -1,0 +1,115 @@
+{
+ "action": "pcb.routing.paths.check",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_copper": {
+    "type": "integer"
+   },
+   "checked_pairs": {
+    "type": "integer"
+   },
+   "include_pours": {
+    "type": "boolean"
+   },
+   "paging": {
+    "properties": {
+     "aliases": {
+      "properties": {
+       "max_violations": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "max_violations"
+      ],
+      "type": "object"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "aliases",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "planned": {
+    "type": "integer"
+   },
+   "pours_crossed": {
+    "type": "array"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "truncated": {
+    "type": "boolean"
+   },
+   "version": {
+    "type": "string"
+   },
+   "violation_count": {
+    "type": "integer"
+   },
+   "violations": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "board_copper",
+   "checked_pairs",
+   "include_pours",
+   "paging",
+   "path",
+   "planned",
+   "pours_crossed",
+   "read_only_unchanged",
+   "schema",
+   "sha256",
+   "truncated",
+   "version",
+   "violation_count",
+   "violations"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.routing.paths.check/nodemcu-devkit.json",
+    "sha256": "92ed6b00cd8acd8dc9481f569fa1df5ac449abf5cfcc7696904cf1f5f7a51dfd"
+   }
+  ],
+  "replies": 1,
+  "sha256": "94d452c25d7e35bcae674b4884f8e2789a569109dcde55fe609b7e48443a992c"
+ },
+ "version": "1.0.0"
+}

@@ -624,7 +624,7 @@
   "type": "object"
  },
  "source": {
-  "files": 6,
+  "files": 7,
   "listed": [
    {
     "path": "fixtures:pcb.inspect/logs-02f24c5b48f0e160.json",
@@ -649,10 +649,14 @@
    {
     "path": "fixtures:pcb.inspect/logs-a234af410970236c.json",
     "sha256": "fd7de0c1b7c0335abc8e51bc69c242d69a3ae98e9fe4df3df732c44edfd988c6"
+   },
+   {
+    "path": "fixtures:pcb.inspect/nodemcu-devkit.json",
+    "sha256": "9418f7cb05ddefb20569801204440a5936de9610fd552b59e0eb0862eabed5ad"
    }
   ],
-  "replies": 6,
-  "sha256": "b48a534e0e5cc90f653c2433ecc5beaf179caf6a2d181fdbacac278650ed2a6b"
+  "replies": 7,
+  "sha256": "ededd9b55372dfb1cadf04937e5d36bf2893e4b95efceb1cbf36914f162788dc"
  },
  "version": "1.0.0"
 }

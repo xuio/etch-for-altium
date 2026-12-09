@@ -141,11 +141,17 @@ def test_generator_refuses_a_source_outside_the_repo(tmp_path):
         gen.main(["--root", f"logs={outside}"])
 
 
-def test_every_imported_fixture_has_a_header_and_feeds_its_schema():
+def test_every_reply_fixture_is_well_formed_and_feeds_its_schema():
     files = sorted(ACTION_REPLIES.glob("*/*.json"))
     assert files
     for path in files:
         doc = json.loads(path.read_text(encoding="utf-8"))
+        if "_recording" in doc:   # a live recording on a fixture project (RECORD lanes; checked by test_action_replies)
+            action = doc["_recording"]["action"]
+            listed = {row["path"] for row in json.loads((RETURNS / f"{action}.json").read_text())["source"]["listed"]}
+            assert action == path.parent.name
+            assert len(listed) == 20 or f"fixtures:{action}/{path.name}" in listed
+            continue
         header = doc["header"]
         assert header["action"] == path.parent.name and path.stem.startswith(header["source_kind"] + "-")
         assert path.stem.endswith(header["original_sha256"][:16]) and header["replies"] == len(doc["replies"])
@@ -201,6 +207,24 @@ def test_import_keeps_fixture_projects_only_and_applies_the_leak_guard(tmp_path)
     sources = {doc["header"]["original_sha256"] for doc in docs.values()}
     expected = hashlib.sha256((logs / "fixture.json").read_bytes()).hexdigest()
     assert sources == {expected}, "only the recording of a repo fixture project survives"
+
+
+def test_import_keeps_repo_demo_boards_and_drops_other_projects(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import import_action_replies as imp
+    allow = imp.allowlist()
+    assert {"etchdemousbldo", "mixsig4l"} <= allow.anchors and "power" in allow.sheets
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "demo.json").write_text(json.dumps({"jobs": [
+        dict(_logged_receipt("MixSig4L.PcbDoc"), result={"a": "MixSig4L.PcbDoc", "b": "Power.SchDoc"})]}))
+    (logs / "other.json").write_text(json.dumps({"jobs": [_logged_receipt("Private Board.PcbDoc")]}))
+    (logs / "sheet.json").write_text(json.dumps({"jobs": [_logged_receipt("Power.SchDoc")]}))
+    docs = imp.build([("logs", logs)], {"pcb.copper.inspect"}, imp.Sanitizer([]), set(), allow,
+                     [re.compile("(?!)"), re.compile("(?!)")])
+    sources = {doc["header"]["original_sha256"] for doc in docs.values()}
+    expected = hashlib.sha256((logs / "demo.json").read_bytes()).hexdigest()
+    assert sources == {expected}, "a demo-board recording is kept; another project or a bare generic sheet is not"
 
 
 def test_import_refuses_the_cache_and_patterns_inside_the_repo(tmp_path):

@@ -4,8 +4,9 @@ The reply-schema generator (scripts/generate_reply_schemas.py) reads repo files 
 that looks outside: it walks ONE directory of live sweep logs (``--logs``; never the local instance cache, which holds
 receipts of other sessions' projects), finds every succeeded job receipt of a catalogue action, keeps it only when its
 project is a repo fixture (ALLOWLIST: every Altium document its result names must have the file name of a tracked
-document under a ``fixtures/`` directory, e.g. the nodemcu-devkit fixture or a lane's scratch copy of it; a result
-that names no document is dropped), shapes it like the reply an etch_code call gets (compact, see
+document under a ``fixtures/`` directory, e.g. the nodemcu-devkit fixture or a lane's scratch copy of it, or of a
+demo board built by a repo script (DEMO_BUILDERS; its generic sheet names only together with the demo project or
+library name); a result that names no document is dropped), shapes it like the reply an etch_code call gets (compact, see
 generate_reply_schemas.code_reply) and writes one fixture per (source file, action)::
 
     {"header": {"action", "source_kind", "etch_version", "date", "original_sha256", "replies", "trimmed"},
@@ -26,6 +27,7 @@ fixture whose canonical text still matches either pattern after sanitizing is dr
 from __future__ import annotations
 
 import argparse
+import ast
 import getpass
 import hashlib
 import importlib.util
@@ -36,7 +38,7 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_reply_schemas as gen  # noqa: E402
@@ -84,9 +86,50 @@ def documents(job: dict[str, Any]) -> set[str]:
     return {match.group(1).strip().lower() for text in _strings(job.get("result")) for match in _DOC.finditer(text)}
 
 
-def fixture_project(job: dict[str, Any], allow: set[str]) -> bool:
+# Repo scripts that build the demo boards from repo data only; their documents count as fixtures.
+DEMO_BUILDERS = ("scripts/build_demo_board.py", "scripts/build_mixsig_board.py")
+
+
+class Allowlist(NamedTuple):
+    """Document stems a kept recording may name. ``sheets`` (generic demo sheet names such as Power or Main) pass
+    only in a job that also names an ``anchor`` (a demo project or library name)."""
+
+    stems: frozenset[str]
+    sheets: frozenset[str] = frozenset()
+    anchors: frozenset[str] = frozenset()
+
+
+def demo_documents(root: Path = ROOT) -> tuple[set[str], set[str]]:
+    """(anchors, sheets) of the demo boards: the PROJECT constant and library names, and the sheet names, read
+    from the string constants of the repo's demo-board build scripts."""
+    anchors: set[str] = set()
+    sheets: set[str] = set()
+    doc = re.compile(rf"([A-Za-z0-9_-]+)\.({_DOC_EXT})", re.IGNORECASE)
+    for rel in DEMO_BUILDERS:
+        tree = ast.parse((root / rel).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "PROJECT" for t in node.targets)
+                    and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)):
+                anchors.add(node.value.value.lower())
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+                match = doc.fullmatch(node.value)
+                if match:
+                    (sheets if match.group(2).lower() == "schdoc" else anchors).add(match.group(1).lower())
+    return anchors, sheets - anchors
+
+
+def allowlist(root: Path = ROOT) -> Allowlist:
+    anchors, sheets = demo_documents(root)
+    return Allowlist(frozenset(fixture_documents(root) | anchors), frozenset(sheets), frozenset(anchors))
+
+
+def fixture_project(job: dict[str, Any], allow: Allowlist | set[str]) -> bool:
+    if not isinstance(allow, Allowlist):
+        allow = Allowlist(frozenset(allow))
     names = documents(job)
-    return bool(names) and names <= allow
+    if not names or not names <= allow.stems | allow.sheets:
+        return False
+    return not (names - allow.stems) or bool(names & allow.anchors)
 
 
 def load_guard(path: Path) -> list[re.Pattern[str]]:
@@ -191,7 +234,7 @@ def _date(jobs: list[dict[str, Any]]) -> str | None:
 
 
 def build(roots: list[tuple[str, Path]], actions: set[str], sanitizer: Sanitizer, skip: set[str],
-          allow: set[str], guard: list[re.Pattern[str]]) -> dict[str, dict[str, Any]]:
+          allow: Allowlist | set[str], guard: list[re.Pattern[str]]) -> dict[str, dict[str, Any]]:
     """relative fixture path -> fixture document (fixture projects only; guard hits dropped)."""
     out: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
@@ -267,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--logs must be the sweep log directory, not a cache or the repo: {args.logs}")
     roots = [(LABEL, logs)]
     docs = build(roots, gen._actions(), Sanitizer(local_terms() + args.deny), set(args.skip),
-                 fixture_documents(), load_guard(args.leak_patterns))
+                 allowlist(), load_guard(args.leak_patterns))
     write(docs, args.out, {label for label, _ in roots})
     print(f"action-replies: {len(docs)} fixtures, {len({d['header']['action'] for d in docs.values()})} actions, "
           f"{sum(d['header']['replies'] for d in docs.values())} replies -> {args.out}")
