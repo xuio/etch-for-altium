@@ -44,9 +44,10 @@ def pcb_board_shape_apply(
     path: str,
     allow_content_outside_board: bool = False,
     allow_large_board: bool = False,
+    segments_nm: Any = ...,
     vertices_nm: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back..."""
+    """Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with..."""
 
 
 # pcb.collision.check  effect=read
@@ -376,7 +377,7 @@ def pcb_initialize(
 
 # pcb.inspect  effect=read
 def pcb_inspect(*, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
-    """Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state."""
+    """Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for..."""
 
 
 # pcb.layout.replicate.plan  effect=read

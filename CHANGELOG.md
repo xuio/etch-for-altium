@@ -14,7 +14,14 @@ which always share one version number.
 - `etch spice --dialect` accepts only ltspice, fastspice, ngspice, spice3 and
   xyce (argparse choices); the MCP `etch_spice` enum derives from that list.
 - Schematic IR plan path (SCHIR, D3 step 2, preview): `etch release plan <SchDoc> <desired> --scope schematic --observed <bundle>` (MCP `etch_plan` `scope=schematic`) builds an offline three-way plan (last applied / desired / observed) with addresses `schematic/<sheet>/<kind>/<id>` and `<parent>/entry/<id>` for sheet and harness entries, `--on-drift block|overwrite|adopt`, and the change set it applies. `etch pull --scope schematic` pulls a SchDoc or PrjPcb observe bundle. `ETCH_SCHEMATIC_IR=1` routes `schematic.apply` (etch call, MCP etch_call) through plan -> change set -> last-applied record; off by default until live-proven. Old `schematic.apply` params map to the same write.
-- Schematic IR, step 2 (SCHIR2): `design.state.plan`/`design.state.apply` now plan and apply a given `change_set` also when the design-state scope values are unchanged (wire/label/port edits), and accept a change set without `desired_state_path` (change-set-only plan, same backup, rollback and reopen readback). The `ETCH_SCHEMATIC_IR=1` route now applies through `design.state` and also covers `harness.apply`. `schematic.sheet_plan.plan` and `schematic.sheet_book.plan` take `emit_change_set=true` and return a `producer` with a change set of `schematic.apply` children and the generator recorded per object; work a change set cannot express (new pages, sheet symbols, sheet options, blockers) withholds it. The three-way planner module is `schematic_plan_ir` (the 1.8.0 `schematic_ir` vocabulary module is unchanged). `schematic_state.plan_observe` now returns `no-op` for an unchanged managed object, like the host planner.
+- Schematic IR, step 2: `design.state.plan`/`design.state.apply` now plan and apply a given `change_set` also when the design-state scope values are unchanged (wire/label/port edits), and accept a change set without `desired_state_path` (change-set-only plan, same backup, rollback and reopen readback). The `ETCH_SCHEMATIC_IR=1` route now applies through `design.state` and also covers `harness.apply`. `schematic.sheet_plan.plan` and `schematic.sheet_book.plan` take `emit_change_set=true` and return a `producer` with a change set of `schematic.apply` children and the generator recorded per object; work a change set cannot express (new pages, sheet symbols, sheet options, blockers) withholds it. The three-way planner module is `schematic_plan_ir` (the 1.8.0 `schematic_ir` vocabulary module is unchanged). `schematic_state.plan_observe` now returns `no-op` for an unchanged managed object, like the host planner.
+- `pcb.board_shape.apply` writes arcs: new `segments_nm` (ordered line/arc outline segments with centre, radius and
+  start/end angles) next to `vertices_nm`, checked by exact close/reopen read-back with rollback. Changing straight
+  edges of a filleted board keeps its fillets (before, every apply wrote straight edges only and dropped them). An
+  outline equal to the current one is a no-op (`status: "unchanged"`, with `warnings` for a self-touching outline);
+  shape checks guard writes only. `pcb.inspect` adds `board_outline_segments_nm` (native segment order, outside
+  `native_state_hash`) and `board_outline_warnings`; `board_outline.outline_segments` uses them and falls back to
+  `segments_from_readback` for read-backs without native order.
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
   detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
   signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count
@@ -178,15 +185,6 @@ which always share one version number.
   `clone_by_kind`, and a rolled-back transfer includes the `applied` rows.
 - `etch pull` of a board with a board-only component (a logo, fiducial or mounting hole placed from a footprint
   library, with no schematic link) no longer reports a loss that makes the whole board observe-only. Such a component
-  is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`. Only a component
-  with no schematic link, no board UniqueID and no designator still raises `COMPONENT_IDENTITY_UNAVAILABLE`.
-- Schematic IR / compile guard: evaluated special strings (`=CurrentTime`,
-  `=CurrentDate`, `=Time`, `=DocumentFullPathAndName` ...) no longer act as state. Text-bearing SCH IR records
-  (labels, parameters, net labels, power ports, text frames) store and hash their raw text as `identifier` and no
-  `description`, so two refreshes of an unchanged sheet give the same parameter address and the plan between them
-  has 0 blockers (parameter addresses of earlier bundles change once). `schematic.inspect` primitive rows of text
-  objects carry `raw_text`; the compile-transient guard compares it, so a clock that ticks between the identifier
-  and description reads no longer fails with `COMPILE_TRANSIENT_NATIVE_DRIFT`.
   is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`; the keepouts,
   dimensions, pads and footprint copper it owns carry the same key, so placement apply finds it. A component with no
   schematic link, no board UniqueID and no designator is observe-only on its own: the loss report names it under
@@ -195,6 +193,13 @@ which always share one version number.
   copper of a board-only component now carries its component key, the segment hash of that copper changes once
   compared with a pull from an older worker; rows pulled by an older worker carry an empty key and are read as owned
   by an unkeyed component (observe-only with review notes), not as board-level keepouts.
+- Schematic IR / compile guard: evaluated special strings (`=CurrentTime`,
+  `=CurrentDate`, `=Time`, `=DocumentFullPathAndName` ...) no longer act as state. Text-bearing SCH IR records
+  (labels, parameters, net labels, power ports, text frames) store and hash their raw text as `identifier` and no
+  `description`, so two refreshes of an unchanged sheet give the same parameter address and the plan between them
+  has 0 blockers (parameter addresses of earlier bundles change once). `schematic.inspect` primitive rows of text
+  objects carry `raw_text`; the compile-transient guard compares it, so a clock that ticks between the identifier
+  and description reads no longer fails with `COMPILE_TRANSIENT_NATIVE_DRIFT`.
 
 ## 1.8.10 - 2026-12-09
 

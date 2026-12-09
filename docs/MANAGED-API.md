@@ -926,6 +926,28 @@ widen what a request may do.
   reviewer, reason, optional expiry and threshold. Validation reports every
   disposition and passes only when there are zero unwaived or expired
   collisions.
+- `pcb.board_shape.apply`: set the board outline, bound to `expected_native_hash`,
+  with backup, safe save, close/reopen read-back and rollback. Send either
+  `vertices_nm` (a closed polygon of straight edges) or `segments_nm`, an ordered
+  list of outline segments in the native poly-segment form:
+  `{"kind": "line", "vertex_nm": [x, y]}` or `{"kind": "arc", "vertex_nm": [x, y],
+  "center_nm": [x, y], "radius_nm": r, "start_angle_udeg": a1, "end_angle_udeg": a2}`.
+  Each segment starts at its vertex and ends at the next segment's vertex; both
+  ends of an arc must lie on its circle (1 um). Read-back must match exactly
+  (coordinates exact, arc angles within 2 micro-degrees), otherwise the file is
+  restored. An outline equal to the current one (any start segment) returns
+  `status: "unchanged"` and writes nothing, with `warnings` (for example
+  `BOARD_OUTLINE_SELF_TOUCHING` naming a vertex the outline visits twice). Shape
+  checks (simple polygon, size) guard writes only, so a round trip of a real
+  outline with a spike or a 1-unit arc end gap stays a no-op; a write of such an
+  outline is still refused. The reply carries `segments_nm` in the same form.
+  `pcb.inspect` returns `board_outline_segments_nm` (Altium's own segment order,
+  as read, outside `native_state_hash`) and `board_outline_warnings`;
+  `etch_for_altium.board_outline.outline_segments(inspection)` uses it, and
+  falls back to `segments_from_readback` (chains the separate track/arc lists,
+  raises `OutlineChainError` when they do not chain). So an outline can be
+  pulled, edited (for example one corner chamfered) and applied with its
+  fillets kept.
 - `pcb.initialize`: create a clean PcbDoc from a native Altium template, remove
   inherited placed/routed geometry, and install a hash-bound board outline
   (`vertices_nm` is required; a missing outline is refused before any file is

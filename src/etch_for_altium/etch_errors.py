@@ -45,6 +45,7 @@ CODES: dict[str, Entry] = {
     "UNDECLARED": (False, "search", ""),
     "UNKNOWN_ACTION": (False, "search", ""),
     "INVALID_PARAMS": (False, "describe", ""),
+    "ARC_ENDPOINT_OFF_CIRCLE": (False, "describe", ""),
     "USAGE": (False, "describe", ""),
     # pcb route/stitch apply: repouring stale pours added DRC rows; rolled back. Repour first or opt in
     # with --allow-stale-pour-rows (a user decision, not a retry).

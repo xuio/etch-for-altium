@@ -622,7 +622,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.board_setup.inspect': _d('read', {"path": "design-doc"}),
     'pcb.board_shape.apply': _d('write-design', {
         "allow_content_outside_board": "value", "allow_large_board": "value", "expected_native_hash": "handle",
-        "path": "design-doc", "vertices_nm": "value",
+        "path": "design-doc", "segments_nm": "value", "vertices_nm": "value",
     }),
     'pcb.collision.check': _d('read', {
         "artifact_path": "output-path", "include_free_bodies": "value", "max_pairs": "value", "pairs": "value",
