@@ -21,6 +21,15 @@ public static class ScriptReceiptCore
         ["primitives"] = primitiveKeys?.Count, ["fingerprint"] = primitiveKeys is null ? null : Fingerprint(primitiveKeys)
     };
 
+    /// <summary>
+    /// One schematic primitive key: object kind, unique id, location and the RAW stored text. rawText is the unconverted
+    /// text of a text-bearing object (label, parameter, net label, power port, text frame), e.g. "=CurrentTime"; Altium's
+    /// identifier/description strings carry the EVALUATED text (the current time, date, path), which would make two reads
+    /// of an unchanged sheet differ. Objects without stored text use the identifier. Shared by script receipts and SCH IR.
+    /// </summary>
+    public static string SchKey(string objectId, string uniqueId, int x, int y, string? identifier, string? rawText) =>
+        FormattableString.Invariant($"{objectId}|{uniqueId}|{x},{y}|{rawText ?? identifier}");
+
     /// <summary>Order-free hash of the per-primitive keys (iteration order alone is not a change): "sha256:" + 16 hex.</summary>
     public static string Fingerprint(IEnumerable<string> primitiveKeys)
     {

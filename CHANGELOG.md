@@ -14,6 +14,9 @@ which always share one version number.
   PreProcess/PostProcess leaves the file bytes and the modified flag
   unchanged; the receipt used to show such an edit as unchanged and now lists
   it under `changed`. Each `changed` entry names the differing `fields`.
+  Schematic primitive keys use the raw stored text of labels, parameters and
+  text frames (e.g. `=CurrentTime`), not the evaluated display text, so two
+  reads of an unchanged sheet give the same fingerprint.
   Other documents keep `null` for both.
 
 ## 1.8.10 - 2026-12-09

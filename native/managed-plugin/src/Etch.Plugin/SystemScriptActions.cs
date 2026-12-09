@@ -223,7 +223,9 @@ internal static class SystemScriptActions
                 for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
                 {
                     var at = value is SCHInterfaces.IGraphicalObject graphical ? graphical.GetState_Location() : default;
-                    keys.Add(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}|{value.GetState_UniqueId()}|{at.X},{at.Y}|{value.GetState_IdentifierString()}|{value.GetState_DescriptionString()}"));
+                    // Raw stored text ("=CurrentTime"), never the evaluated identifier/description (volatile on an unchanged sheet).
+                    var raw = value is SCH.ISch_Label or SCH.ISch_TextFrame ? ((SCH.ISch_GraphicalObject)value).GetState_Text() : null;
+                    keys.Add(ScriptReceiptCore.SchKey(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}"), value.GetState_UniqueId(), at.X, at.Y, raw is null ? value.GetState_IdentifierString() : null, raw));
                 }
             }
             finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic!, ref owned); }

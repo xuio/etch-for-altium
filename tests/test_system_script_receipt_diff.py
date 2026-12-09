@@ -64,3 +64,28 @@ def test_fingerprint_is_compact(tmp_path):
     change = diff(tmp_path, [row(BASE)], [row(BASE[:5])])["changed"][0]
     for side in ("before", "after"):
         assert re.fullmatch(r"sha256:[0-9a-f]{16}", change[side]["fingerprint"])
+
+
+def sch_row(objects: list[dict]) -> dict:
+    return {"path": DOC, "sha256": SHA, "modified": False, "sch_objects": objects}
+
+
+def sheet(time_text: str, title_raw: str = "Probe") -> list[dict]:
+    # A CurrentTime system parameter: Altium's identifier/description show the EVALUATED time, the stored text is "=CurrentTime".
+    return [
+        {"object_id": "eParameter", "unique_id": "AAAA", "x": 100, "y": 200, "identifier": time_text, "raw_text": "=CurrentTime"},
+        {"object_id": "eLabel", "unique_id": "BBBB", "x": 300, "y": 400, "identifier": title_raw, "raw_text": title_raw},
+        {"object_id": "eWire", "unique_id": "CCCC", "x": 0, "y": 0, "identifier": "Wire", "raw_text": None},
+    ]
+
+
+def test_evaluated_system_parameter_text_is_not_a_change(tmp_path):
+    # SCRIPT-LIVE flag 1: two reads of an UNCHANGED sheet one second apart ("9:37:23 AM" vs "9:37:24 AM") gave changed 1.
+    out = diff(tmp_path, [sch_row(sheet("9:37:23 AM"))], [sch_row(sheet("9:37:24 AM"))])
+    assert out["changed"] == [] and out["unchanged"] == 1
+
+
+def test_raw_text_edit_at_same_count_changes_only_the_fingerprint(tmp_path):
+    change = diff(tmp_path, [sch_row(sheet("9:37:23 AM"))], [sch_row(sheet("9:37:23 AM", "Probe2"))])["changed"][0]
+    assert change["before"]["primitives"] == change["after"]["primitives"] == 3
+    assert change["fields"] == ["fingerprint"]
