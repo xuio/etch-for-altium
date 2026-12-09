@@ -235,6 +235,7 @@
     <Compile Include="..\Etch.Plugin\SheetHierarchyPlan.cs" Link="SheetHierarchyPlan.cs" />
     <Compile Include="..\Etch.Plugin\ChannelActions.cs" Link="ChannelActions.cs" />
     <Compile Include="..\Etch.Plugin\RoomActions.cs" Link="RoomActions.cs" />
+    <Compile Include="..\Etch.Plugin\RoomReplicateActions.cs" Link="RoomReplicateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPrimitiveActions.cs" Link="PcbPrimitiveActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbLayerActions.cs" Link="PcbLayerActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />

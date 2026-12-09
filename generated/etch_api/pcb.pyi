@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb (51 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb (52 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -369,6 +369,19 @@ def pcb_initialize(
 # pcb.inspect  effect=read
 def pcb_inspect(*, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
     """Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state."""
+
+
+# pcb.layout.replicate.plan  effect=read
+def pcb_layout_replicate_plan(
+    *,
+    path: str,
+    source_room: str,
+    copper: bool = False,
+    placement: bool = True,
+    room_shape: bool = True,
+    target_rooms: list[Any] = ...,
+) -> dict[str, Any]:
+    """Multi-channel layout replication (copy room formats): from a source room, plan every matched channel part's pose..."""
 
 
 # pcb.maintenance.run  effect=write-design

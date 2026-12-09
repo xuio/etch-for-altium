@@ -88,6 +88,9 @@ which always share one version number.
   (split first, assign in a second apply). Region sub-stack assignment is live-proven since
   `layer_stacks` (see above). A readback mismatch now reports the in-memory and reopened state. Bending
   lines and rigid-flex mode stay in `pcb.construction.apply`.
+- `pcb.layout.replicate.plan`: multi-channel layout replication (copy room formats). From a source room it plans each
+  matched channel part's pose, the room shape and optionally the channel copper for the target rooms, applied with
+  `pcb.room.apply`. Copper already on a target's mapped nets blocks the plan (`target-room-has-copper`).
 
 ### Fixed
 
@@ -112,6 +115,9 @@ which always share one version number.
   active-low and the other Altium pin symbols). Before, the read left them
   out, so applying a library recreated such pins without them. The fields
   are left out when a pin has none, so existing bundles hash as before.
+- The document lease now checks only parameters the catalogue declares as file paths (top-level or nested), so a
+  hierarchy string such as a part's `source_hierarchical_path` is no longer refused as a path. Replication plans carry
+  each target part's own `source_hierarchical_path` again. Out-of-root declared paths are still refused.
 
 ### Changed
 

@@ -196,6 +196,7 @@
     "pcb.import",
     "pcb.initialize",
     "pcb.inspect",
+    "pcb.layout.replicate.plan",
     "pcb.maintenance.run",
     "pcb.mcad.apply",
     "pcb.mcad.export_step",

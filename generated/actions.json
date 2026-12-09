@@ -3124,6 +3124,22 @@
       }
     },
     {
+      "action": "pcb.layout.replicate.plan",
+      "description": "Multi-channel layout replication (copy room formats): from a source room, plan every matched channel part's pose, the room shape and optionally the channel copper for the target rooms; apply with pcb.room.apply.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "copper": "value",
+        "path": "design-doc",
+        "placement": "value",
+        "room_shape": "value",
+        "source_room": "value",
+        "target_rooms": "value"
+      }
+    },
+    {
       "action": "pcb.maintenance.run",
       "description": "Run native all-polygon repour or exact-selection gloss/teardrop maintenance with backup and close/reopen verification.",
       "effect": "write-design",

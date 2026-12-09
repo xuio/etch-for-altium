@@ -71,6 +71,27 @@ static int Run(string[] args)
                 catch (ParameterBulkCore.BulkError error) { Console.WriteLine(new JsonObject { ["code"] = error.Code, ["error"] = error.Message }.ToJsonString()); }
                 return 0;
             }
+            case "declared-path-guard":
+            {
+                // DeclaredPathKeys.GuardedPaths (host document lease) over --params with a prefix root check (--root):
+                // the checked paths, or the first refusal as PATH_NOT_ALLOWED.
+                using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "params")));
+                var root = Required(options, "root");
+                var action = Values(options, "action").FirstOrDefault();
+                try
+                {
+                    var paths = new JsonArray();
+                    foreach (var path in DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, supplied =>
+                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied)))
+                        paths.Add((JsonNode?)path);
+                    Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
+                }
+                catch (InvalidOperationException refused)
+                {
+                    Console.WriteLine(new JsonObject { ["error"] = "PATH_NOT_ALLOWED", ["path"] = refused.Message }.ToJsonString());
+                }
+                return 0;
+            }
             case "close-decision":
             {
                 // LifecycleRecovery.CloseDecision for --modified, --stale, --force (true/false).

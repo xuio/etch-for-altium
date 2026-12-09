@@ -5119,6 +5119,18 @@ similarly requires `allow_replace_owned`. `pcb.room.inspect` can limit geometry
 to `managed_addresses`, which are resolved to deterministic native ownership
 indices. See `REUSABLE-BLOCKS.md` for the complete lifecycle and contracts.
 
+`pcb.layout.replicate.plan` (read-only; CLI twin `etch call pcb.layout.replicate.plan`) copies a source room's
+layout to the other channels of a multi-channel board. Parts are matched across channels by the last segment of their
+source unique id; each target keeps the source's relative layout, translated by the difference of the rooms'
+lower-left corners. Parameters: `path`, `source_room`, optional `target_rooms` (default: every room that shares a
+channel part with the source), `placement` (default true), `room_shape` (default true) and `copper` (default false).
+The reply carries `status` (`planned`, `blocked` or `no-op`), `expected_sha256`, a per-target summary (matched,
+moved, locked, copper copied and skipped nets, unmatched parts) and a `pcb.room.apply` plan; `apply_with` names the
+exact apply call. Conflicts block the plan: `target-room-has-copper` (copper on the target's mapped nets that a
+replication did not create), `component-without-source-id`, `channel-key-ambiguous`. Placement operations carry the
+target part's own `source_hierarchical_path`. The document lease checks only parameters the catalogue declares as
+file paths, so such hierarchy strings are not treated as paths.
+
 ### Schematic hierarchy (sheet symbols and child sheets)
 
 | Action | Mutating | Parameters | Result / refusals |
