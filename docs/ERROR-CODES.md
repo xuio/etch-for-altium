@@ -53,6 +53,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_LAYER_SET_DELETE_UNAVAILABLE` | no | none: the desired root drops a named layer set and the native API cannot delete one; keep every set in the desired root (an observe set is kept as is), delete it in Altium by hand |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |

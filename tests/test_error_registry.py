@@ -167,3 +167,30 @@ def test_every_next_cli_command_parses_with_the_cli():
         except SystemExit as exc:
             bad[kind] = (cli, exc.code)
     assert not bad, bad
+
+
+def test_replay_cache_full_does_not_point_at_wait_idle():
+    retryable, kind, reason = etch_errors.CODES["REPLAY_CACHE_FULL"]
+    assert retryable and kind is None and "replay window" in reason
+
+
+def test_download_all_stops_after_the_first_failure():
+    import threading
+    from pathlib import Path
+    from etch_for_altium import etch_daily
+    calls, lock = [], threading.Lock()
+
+    class Bridge:
+        def download_artifact(self, native, digest, target):
+            with lock:
+                calls.append(native)
+            raise RuntimeError("REPLAY_CACHE_FULL")
+
+    items = [(f"C:\\x\\{i}", "0" * 64, Path(f"/nonexistent/{i}")) for i in range(400)]
+    try:
+        etch_daily.download_all(Bridge(), items)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("download_all swallowed the failure")
+    assert len(calls) <= 2 * etch_daily.DOWNLOAD_WORKERS, len(calls)
