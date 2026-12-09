@@ -125,3 +125,39 @@ def annotate(job: Any, spec: dict[str, Any] | None) -> Any:
     if spec.get("aliases"):
         paging["aliases"] = {old: f"{new} (the old name works for one release)" for old, new in spec["aliases"].items()}
     return {**job, "result": {**result, "paging": paging}}
+
+
+#: Multi-row reads whose rows come back columnar in the compact reply (verbose keeps the row objects): action ->
+#: result keys. Chosen by measured reply bytes (CHANGELOG); the native {columns, rows} tables already are.
+COLUMNAR: dict[str, tuple[str, ...]] = {
+    "pcb.query": ("matches",),
+    "sch.query": ("matches",),
+    "altium.selection.get": ("objects",),
+    "project.compile": ("violations", "messages"),
+    "project.compile_diagnostics": ("violations", "messages"),
+    "pcb.routing.paths.check": ("violations",),
+}
+#: Row keys that only a later write needs (object locators): left out of compact rows unless `fields` names them.
+LOCATOR_KEYS = ("locator",)
+
+
+def columnar(result: dict[str, Any], action: str, fields: list[str] | None = None) -> tuple[dict[str, Any], list[str]]:
+    """(result with each COLUMNAR list of row objects as {columns, rows}, the keys converted). Columns are the row
+    keys in first-seen order (a row without a key has null there); locator columns only when `fields` names them."""
+    keys = [key for key in COLUMNAR.get(action, ()) if isinstance(result.get(key), list) and len(result[key]) > 1
+            and all(isinstance(row, dict) for row in result[key])]
+    if not keys:
+        return result, []
+    wanted = set(fields or ())
+    out, dropped = dict(result), set()
+    for key in keys:
+        columns: list[str] = []
+        for row in result[key]:
+            columns.extend(name for name in row if name not in columns)
+        dropped.update(name for name in columns if name in LOCATOR_KEYS and name not in wanted)
+        columns = [name for name in columns if name not in LOCATOR_KEYS or name in wanted]
+        out[key] = {"columns": columns, "rows": [[row.get(name) for name in columns] for row in result[key]]}
+    if dropped:
+        out["columns_omitted"] = {name: f'fields=["{name}"] (etch call --fields {name}) or verbose returns it'
+                                  for name in sorted(dropped)}
+    return out, keys

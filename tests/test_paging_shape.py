@@ -80,3 +80,45 @@ def test_the_job_route_maps_and_annotates(tmp_path) -> None:
     job = etch_ops.call_job_file_result(Bridge(), settings, "pcb.routing.paths.check", {"primitives": [], "limit": 2})
     assert seen == {"primitives": [], "max_violations": 2}
     assert job["result"]["paging"]["truncated"] is True and "narrow the read" in job["result"]["paging"]["hint"]
+
+
+def _records(n: int) -> list[dict]:
+    return [{"kind": "Pad", "designator": f"U{i}", "net": None if i else "GND",
+             "locator": {"identity": "unique_id", "unique_id": f"U{i:04d}", "fingerprint_sha256": "ab" * 32}}
+            for i in range(n)]
+
+
+def test_compact_multi_row_reads_are_columnar_without_locators() -> None:
+    from etch_for_altium import mcp_server
+    job = {"status": "succeeded", "result": {"expression": "IsPad", "matches": _records(3), "truncated": False}}
+    shaped = mcp_server._shape_job(job, {"verbose": False, "fields": [], "name": "pcb.query"})
+    table = shaped["result"]["matches"]
+    assert table["columns"] == ["kind", "designator", "net"]
+    assert table["rows"] == [["Pad", "U0", "GND"], ["Pad", "U1", None], ["Pad", "U2", None]]
+    assert "locator" in shaped["result"]["columns_omitted"]
+    assert mcp_server._shape_job(job, {"verbose": True, "fields": [], "name": "pcb.query"})["result"]["matches"] == _records(3)
+
+
+def test_locators_come_back_when_fields_names_them() -> None:
+    from etch_for_altium import mcp_server
+    job = {"status": "succeeded", "result": {"matches": _records(2), "expression": "IsPad"}}
+    shaped = mcp_server._shape_job(job, {"verbose": False, "fields": ["locator"], "name": "sch.query"})
+    assert shaped["result"]["matches"]["columns"][-1] == "locator"
+    assert "expression" in shaped["fields_omitted"] and "columns_omitted" not in shaped["result"]
+
+
+def test_single_rows_and_other_actions_keep_row_objects() -> None:
+    from etch_for_altium import etch_paging
+    assert etch_paging.columnar({"matches": _records(1)}, "pcb.query") == ({"matches": _records(1)}, [])
+    assert etch_paging.columnar({"matches": _records(3)}, "pcb.board.inspect")[1] == []
+
+
+def test_cli_compact_call_and_mcp_shape_alike() -> None:
+    from etch_for_altium import mcp_server
+    job = {"status": "succeeded", "result": {"violations": [{"kind": "c", "net": "A"}, {"kind": "c", "net": "B"}],
+                                             "truncated": True}}
+    _, spec = etch_paging.to_native("pcb.routing.paths.check", {"limit": 2})
+    job = etch_paging.annotate(job, spec)
+    shaped = mcp_server._shape_job(job, {"verbose": False, "fields": [], "name": "pcb.routing.paths.check"})
+    assert shaped["result"]["violations"] == {"columns": ["kind", "net"], "rows": [["c", "A"], ["c", "B"]]}
+    assert shaped["result"]["paging"]["truncated"] is True

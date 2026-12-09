@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_mcp_catalog, etch_platform
+from . import etch_mcp_catalog, etch_paging, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -1723,7 +1723,7 @@ def _compact_verb(value: dict[str, Any]) -> dict[str, Any]:
 #: Keys `fields` never removes, at the top level and inside result: the outcome, partial success, approval
 #: prompts and the receipts, backups and hashes that prove what was written.
 _ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline",
-                                         "paging"}
+                                         "paging", "columns_omitted"}
 
 
 def _safety_key(key: str) -> bool:
@@ -1771,8 +1771,16 @@ def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
         hint = _error_hint(str(shape.get("name") or ""), error)
         if hint:
             value["hint"] = hint
-    if shape.get("fields"):
-        value = _select_fields(value, list(shape["fields"]))
+    fields = list(shape.get("fields") or [])
+    if not shape.get("verbose") and isinstance(value.get("result"), dict):
+        # Big multi-row reads come back columnar, locators only when fields names them (etch_paging.COLUMNAR).
+        result, converted = etch_paging.columnar(value["result"], str(shape.get("name") or ""), fields)
+        if converted:
+            value = {**value, "result": result}
+            if any(name in etch_paging.LOCATOR_KEYS for name in fields):
+                fields += converted
+    if fields:
+        value = _select_fields(value, fields)
     return value
 
 
