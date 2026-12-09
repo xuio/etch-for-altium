@@ -204,6 +204,7 @@ internal static class PcbHoleActions
         var backdrills = new List<object>();
         var counterholes = new List<object>();
         int viaCount = 0, padHoleCount = 0, backdrillCount = 0, counterholeCount = 0;
+        var probeErrors = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var primitive in PcbTopologyActions.Objects(board))
         {
             var kind = AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID());
@@ -211,18 +212,19 @@ internal static class PcbHoleActions
             {
                 viaCount++;
                 var via = (PCB.IPCB_Via)primitive;
-                var raw = (RT_PCB.IPCB_Via)(object)via;
-                if (raw.GetState_IsBackdrill() || (object)via is RT_PCB.IPCB_BackDrilling { } probe && probe.GetState_IsBackdrill())
+                var raw = Probe(probeErrors, "via.IPCB_Via", () => (RT_PCB.IPCB_Via)(object)via, null);
+                if (Probe(probeErrors, "via.GetState_IsBackdrill", () => raw?.GetState_IsBackdrill() == true, false)
+                    || Probe(probeErrors, "via.IPCB_BackDrilling", () => (object)via is RT_PCB.IPCB_BackDrilling { } probe && probe.GetState_IsBackdrill(), false))
                 {
                     backdrillCount++;
                     if (backdrills.Count < ListLimit)
                         backdrills.Add(BackdrillRow("via", ViaAddress(via), NetName(primitive), via, names));
                 }
-                if (raw.IsCounterHole())
+                if (raw is not null && Probe(probeErrors, "via.IsCounterHole", () => raw.IsCounterHole(), false))
                 {
                     counterholeCount++;
                     if (counterholes.Count < ListLimit)
-                        counterholes.Add(new { kind = "via", target = ViaAddress(via), counterholes = Params(raw.GetCounterHole_Params()) is { } one ? new[] { one } : [], writable = false });
+                        counterholes.Add(new { kind = "via", target = ViaAddress(via), counterholes = Probe(probeErrors, "via.GetCounterHole_Params", () => Params(raw.GetCounterHole_Params()), null) is { } one ? new[] { one } : [], writable = false });
                 }
             }
             else if (kind == "ePadObject")
@@ -231,13 +233,13 @@ internal static class PcbHoleActions
                 if (pad.GetState_HoleSize() <= 0)
                     continue;
                 padHoleCount++;
-                if ((object)pad is RT_PCB.IPCB_BackDrilling { } bd && bd.GetState_IsBackdrill())
+                if (Probe(probeErrors, "pad.IPCB_BackDrilling", () => (object)pad is RT_PCB.IPCB_BackDrilling { } bd && bd.GetState_IsBackdrill(), false))
                 {
                     backdrillCount++;
                     if (backdrills.Count < ListLimit)
                         backdrills.Add(BackdrillRow("pad", PadAddress(pad), NetName(primitive), pad, names));
                 }
-                var rows = PadCounterholes(pad);
+                var rows = Probe(probeErrors, "pad.GetProperty_CounterHoles", () => PadCounterholes(pad), []);
                 if (rows.Length > 0)
                 {
                     counterholeCount++;
@@ -246,9 +248,9 @@ internal static class PcbHoleActions
                 }
             }
         }
-        var rules = PcbTopologyActions.Objects(board).OfType<PCB.IPCB_Rule>()
+        var rules = Probe(probeErrors, "rules.eRule_BackDrilling", () => PcbTopologyActions.Objects(board).OfType<PCB.IPCB_Rule>()
             .Where(rule => AltiumEnum.NameOf(PCB.IPCB_RuleHelper.GetState_RuleKind(rule)) == "eRule_BackDrilling")
-            .Select(rule => new { name = rule.GetState_Name(), scope1 = rule.GetState_Scope1Expression(), properties = PcbRuleActions.Properties(rule, board) }).ToArray();
+            .Select(rule => (object)new { name = rule.GetState_Name(), scope1 = rule.GetState_Scope1Expression(), properties = PcbRuleActions.Properties(rule, board) }).ToArray(), []);
         return new
         {
             via_count = viaCount,
@@ -258,8 +260,22 @@ internal static class PcbHoleActions
             counterholed = counterholeCount,
             counterholes,
             backdrill_rules = rules,
-            truncated = backdrillCount > ListLimit || counterholeCount > ListLimit
+            truncated = backdrillCount > ListLimit || counterholeCount > ListLimit,
+            probe_errors = probeErrors.Count == 0 ? null : probeErrors
         };
+    }
+
+    /// <summary>One native readback that may be unsupported on this Altium build or object: the first error per probe
+    /// is reported (probe_errors) instead of failing the whole inspection.</summary>
+    static T Probe<T>(IDictionary<string, string> errors, string name, Func<T> read, T fallback)
+    {
+        try { return read(); }
+        catch (Exception error) when (error is not ApiException)
+        {
+            if (!errors.ContainsKey(name))
+                errors[name] = error.GetType().Name + ": " + error.Message;
+            return fallback;
+        }
     }
 
     static object BackdrillRow(string kind, string target, string net, object primitive, IReadOnlyDictionary<uint, string> names)
