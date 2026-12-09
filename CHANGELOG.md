@@ -3,6 +3,15 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+- `multiboard.erc`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
+  parameters, no dialog) and returns the Messages rows it added (severity, text, document, source) plus the project's
+  compile violations, with a `clean` / `warnings` / `errors` status. Read-only: the system document and project bytes
+  are checked before and after; the child projects Run ERC opens are declared up front and closed again.
+- `multiboard.system.plan` warns when a planned connection uses an entry that another connection already uses
+  (Altium accepts it; the plan stays valid).
+
 ## 1.8.6 - 2026-12-09
 
 ### Added

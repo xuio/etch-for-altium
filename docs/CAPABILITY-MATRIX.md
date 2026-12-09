@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **377**.
+Total actions: **378**.
 
 ## connectivity
 
@@ -70,6 +70,7 @@ Total actions: **377**.
 | `multiboard.assembly.validate` | `available` | no | reduced: native Check Collisions cross-check unavailable (run Check Collisions in the UI) | Etch-side cross-board native-BREP collision check in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers. |
 | `multiboard.assembly.waivers.apply` | `available` | yes | yes | Write reviewed project-local collision waivers bound to the exact MbaDoc hash and stable collision identity. |
 | `multiboard.author` | `available` | yes | **release only** | Remove native MbsDoc connections and modules with close/reopen verification; a module with attached connections is removed in two saves (its connections first); module/connection cloning is disabled (MULTIBOARD_AUTHOR_OPERATION_DISABLED). |
+| `multiboard.erc` | `available` | no | yes | Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the Messages rows it added plus the PrjMbd compile violations, with a clean/warnings/errors status; read-only (MbsDoc and PrjMbd bytes checked). |
 | `multiboard.import_children` | `available` | yes | yes | Altium's Import from child projects without the UI: plan the comparator differences of the PrjMbd, or apply them (all or by id prefix) to the MbsDoc with hash guard, save and readback. |
 | `multiboard.inspect` | `available` | no | reduced: no native model contract detail | Inspect MbsDoc modules, virtual modules, connections, conflicts and harness definitions through the native SystemDesigner logical model. |
 | `multiboard.project.create` | `available` | yes | yes | Create a new multi-board project without a template: PrjMbd, MbsDoc and optional MbaDoc made by Altium itself, child projects added, Import from child projects run, close/reload readback of membership and modules. |
