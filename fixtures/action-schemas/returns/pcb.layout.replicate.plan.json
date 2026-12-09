@@ -1,0 +1,210 @@
+{
+ "action": "pcb.layout.replicate.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "apply_with": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "expected_sha256": {
+    "type": "string"
+   },
+   "match": {
+    "type": "string"
+   },
+   "operation_count": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan": {
+    "properties": {
+     "applicable": {
+      "type": "boolean"
+     },
+     "bind_instance_classes": {
+      "type": "boolean"
+     },
+     "conflicts": {
+      "type": "array"
+     },
+     "operations": {
+      "items": {
+       "properties": {
+        "action": {
+         "enum": [
+          "create"
+         ],
+         "type": "string"
+        },
+        "address": {
+         "type": "string"
+        },
+        "family": {
+         "type": "string"
+        },
+        "instance_id": {
+         "type": "string"
+        },
+        "properties": {
+         "properties": {
+          "at_nm": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "designator": {
+           "type": "string"
+          },
+          "locked": {
+           "type": "boolean"
+          },
+          "points_nm": {
+           "items": {
+            "type": "array"
+           },
+           "type": "array"
+          },
+          "room": {
+           "type": "string"
+          },
+          "rotation_udeg": {
+           "type": "integer"
+          },
+          "side": {
+           "enum": [
+            "top"
+           ],
+           "type": "string"
+          },
+          "source_hierarchical_path": {
+           "type": "string"
+          }
+         },
+         "required": [],
+         "type": "object"
+        }
+       },
+       "required": [
+        "action",
+        "address",
+        "family",
+        "instance_id",
+        "properties"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "plan_hash": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "applicable",
+     "bind_instance_classes",
+     "conflicts",
+     "operations",
+     "plan_hash"
+    ],
+    "type": "object"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "source_room": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "targets": {
+    "items": {
+     "properties": {
+      "copper_copied": {
+       "type": "integer"
+      },
+      "copper_skipped_nets": {
+       "type": "array"
+      },
+      "locked": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "matched": {
+       "type": "integer"
+      },
+      "moved": {
+       "type": "integer"
+      },
+      "offset_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "room": {
+       "type": "string"
+      },
+      "room_shape": {
+       "type": "boolean"
+      },
+      "unmatched_source": {
+       "type": "array"
+      },
+      "unmatched_target": {
+       "type": "array"
+      }
+     },
+     "required": [
+      "copper_copied",
+      "copper_skipped_nets",
+      "locked",
+      "matched",
+      "moved",
+      "offset_nm",
+      "room",
+      "room_shape",
+      "unmatched_source",
+      "unmatched_target"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "apply_with",
+   "authority",
+   "expected_sha256",
+   "match",
+   "operation_count",
+   "path",
+   "plan",
+   "read_only_unchanged",
+   "source_room",
+   "status",
+   "targets"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.layout.replicate.plan/audio4-channels.json",
+    "sha256": "8b647b42d6f78da110b0246c57d166c4f4e1730fc2ad90802be1abc106e281c3"
+   }
+  ],
+  "replies": 1,
+  "sha256": "d667cdab76b79c691ddf3b3e03e5c02ffcfd0d953b6162a43cfd3db38f8c35a2"
+ },
+ "version": "1.0.0"
+}

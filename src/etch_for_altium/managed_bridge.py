@@ -524,6 +524,9 @@ class ManagedBridge:
     cancel_on_interrupt: bool = False
     #: ``call_job`` raises :class:`JobDetached` right after submit instead of waiting.
     detach: bool = False
+    #: Called with (action, params) before every job is submitted (the MCP server clears its etch_code sessions
+    #: on a non-read action there, whatever route submitted it).
+    before_submit: Callable[[str, dict], Any] | None = field(default=None, compare=False, repr=False)
     on_submit: Callable[[dict], Any] | None = field(default=None, compare=False, repr=False)
     on_poll: Callable[[dict, float], Any] | None = field(default=None, compare=False, repr=False)
     #: PEM CA bundle for an https base_url (the host's self-signed host-only certificate).
@@ -804,6 +807,24 @@ class ManagedBridge:
         return {"path": str(destination), "sha256": actual, "size": size,
                 "media_type": headers.get("content-type")}
 
+    def artifact_batch(self, op: str, items: list[dict]) -> list[dict] | None:
+        """One signed ``POST /v1/artifacts/batch/<op>`` (``hashes``, ``read`` or ``write``) for many small files.
+
+        Every item keeps its own sha256 check on the host (and the caller checks read content again); one request
+        claims one replay-cache nonce instead of one per file. Returns the reply ``items``, or None when the host
+        predates the batch routes (404 ROUTE_NOT_FOUND, remembered): callers then use the single-file routes."""
+        if getattr(self, "_artifact_batch_missing", False):
+            return None
+        try:
+            value = self._request("POST", "/v1/artifacts/batch/" + op, {"items": items})
+        except ManagedBridgeError as exc:
+            error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+            if exc.status == 404 and isinstance(error, dict) and error.get("code") == "ROUTE_NOT_FOUND":
+                object.__setattr__(self, "_artifact_batch_missing", True)   # frozen dataclass: per-bridge memo
+                return None
+            raise
+        return value["items"]
+
     def upload_artifact(self, source: Path, native_path: str, *, overwrite: bool = False,
                         expected_current_sha256: str | None = None) -> dict:
         """Atomically stage a content-addressed host file inside the allowed VM workspace."""
@@ -914,6 +935,8 @@ class ManagedBridge:
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
         refuse_non_cam_path(action, params)
+        if self.before_submit is not None:
+            self.before_submit(action, dict(params or {}))
         from .project_scaffold import expand_request
         request: dict = {"action": action, "params": expand_request(action, params) or {}}
         if self_test is not None:

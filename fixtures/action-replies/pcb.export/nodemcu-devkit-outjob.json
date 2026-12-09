@@ -1,0 +1,169 @@
+{
+ "_recording": {
+  "action": "pcb.export",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "format": "gerber",
+   "outjob_path": "nodemcu\\NODEMCU_ESP12.OutJob",
+   "output_medium": "Folder Structure",
+   "output_directory": "out\\pcb.export"
+  },
+  "fixture": "open-source/nodemcu-devkit + OutJob built by outjob.outputs.apply (gerber, nc-drill, pick-place, bom, step)",
+  "etch_version": "etch 1.8.10",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "arrays_capped_at": 5,
+   "capped_arrays": 1
+  }
+ },
+ "reply": {
+  "process_id": 27224,
+  "id": "5058c1d47f634454b2b270569bc18004",
+  "action": "pcb.export",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:42:08.1808755+00:00",
+  "completedUtc": "2026-12-09T18:42:27.4717947+00:00",
+  "result": {
+   "status": "succeeded",
+   "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "outjob": "nodemcu\\NODEMCU_ESP12.OutJob",
+   "output_kind": "folder",
+   "output_medium": "Folder Structure",
+   "variant_name": null,
+   "variant_outputs": [],
+   "configured_output_path": "nodemcu\\Project Outputs for NODEMCU_ESP12\\",
+   "effective_output_base_path": "out\\pcb.export",
+   "native_source_files": [],
+   "overwrite_existing": true,
+   "open_output": false,
+   "target_medium_before_run": "Print Job",
+   "target_medium_restored": true,
+   "native_hash_before_run": "05b26b7e1e1efe2f78e1d120a0f4b1fe3317afdc9f074328ca3ef8c94cd36515",
+   "native_hash_after_run": "05b26b7e1e1efe2f78e1d120a0f4b1fe3317afdc9f074328ca3ef8c94cd36515",
+   "silent_file_generation": false,
+   "configuration_count": 5,
+   "native_results": [
+    {
+     "output": "Gerber Files",
+     "generator": "Gerber",
+     "accepted": true
+    },
+    {
+     "output": "NC Drill Files",
+     "generator": "NC Drill",
+     "accepted": true
+    },
+    {
+     "output": "Generates pick and place files",
+     "generator": "Pick Place",
+     "accepted": true
+    },
+    {
+     "output": "Simple BOM",
+     "generator": "SimpleBOM",
+     "accepted": true
+    },
+    {
+     "output": "Export STEP",
+     "generator": "ExportSTEP",
+     "accepted": true
+    }
+   ],
+   "native_fallback_used": false,
+   "expects_bom": false,
+   "bom_report_outputs": [],
+   "missing_intermediate_warnings": [],
+   "skipped_outputs": [],
+   "warnings": [],
+   "empty_by_design_files": [
+    "out\\pcb.export\\NODEMCU_ESP12-macro.APR_LIB"
+   ],
+   "incompatible_outputs": [],
+   "page_settings": [],
+   "process": "IWSM_Outputer.DM_Generate_OutputFilesTo",
+   "parameters": "",
+   "output_directory": "out\\pcb.export",
+   "files": [
+    {
+     "path": "out\\pcb.export\\NODEMCU_ESP12-macro.APR_LIB",
+     "bytes": 0,
+     "last_write_utc": "2026-12-09T18:42:14.8561195Z",
+     "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+     "path": "out\\pcb.export\\NODEMCU_ESP12-RoundHoles.TXT",
+     "bytes": 4483,
+     "last_write_utc": "2026-12-09T18:42:15.4506358Z",
+     "sha256": "2630f05688186fd264af89e4890387f86b05e3c8982da50c07490b26efde7e69"
+    },
+    {
+     "path": "out\\pcb.export\\NODEMCU_ESP12-SlotHoles.TXT",
+     "bytes": 233,
+     "last_write_utc": "2026-12-09T18:42:15.4582014Z",
+     "sha256": "79f03f6a8dbd38034918ed8151e3c90ab6267c7160908d8c23e56d402dd80e07"
+    },
+    {
+     "path": "out\\pcb.export\\NODEMCU_ESP12.apr",
+     "bytes": 4800,
+     "last_write_utc": "2026-12-09T18:42:14.8551190Z",
+     "sha256": "cdddff0ee70c61689bc828768d9e51e72a7266d17174b07732b3b50986560ad3"
+    },
+    {
+     "path": "out\\pcb.export\\NODEMCU_ESP12.BOM",
+     "bytes": 2583,
+     "last_write_utc": "2026-12-09T18:42:18.1674651Z",
+     "sha256": "56a8ff49ef67696d82d62dd2bd65a50c3c7292c07e35d078ed76b58884031bc9"
+    }
+   ],
+   "hard_copy_submission": null,
+   "authority": "exact declared medium/variant with transient target selection and byte-exact restoration, typed container compatibility/page/overwrite preflight, native IWSM output generation first with synchronous Altium OutputBatch fallback only after typed rejection, per-generator folder fail-closed batching, live activity reporting, fresh-artifact collection, required BOM presence and SHA-256 outputs",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:8a2949dd99311f92b4de58479413d01bc58e013ba48869410b383703dae99f48",
+      "fingerprint_at_open": "docn=3;doc=8d6ba5d3c4d17ac3;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=194fe33a4d715b95",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 8847,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param output_directory is an old name, removed in the next minor release: use out_dir",
+    "param": "output_directory",
+    "replacement": "out_dir",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 201.481,
+   "lifecycle_initial_census": 2.809,
+   "queue_wait": 50.046,
+   "dispatch_preflight": 20.396,
+   "native_action": 19055.784,
+   "main_thread_total": 19289.086,
+   "messages_after_and_diff": 0.671,
+   "lifecycle_finish_receipt": 2.629,
+   "lifecycle_finish": 211.322,
+   "lifecycle_finish_census_before_close": 7.118,
+   "messages_before": 0.122,
+   "action_total": 19289.086
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

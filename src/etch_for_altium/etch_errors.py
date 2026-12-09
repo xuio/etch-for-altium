@@ -56,6 +56,8 @@ CODES: dict[str, Entry] = {
     "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION": (False, None, _STATE),
     "DRAFTSMAN_ANCHOR_NOT_FOUND": (False, None, "move start_mm/end_mm onto a board-view point (outline vertex, pad or "
                                    "hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet"),
+    "DRAFTSMAN_ANGULAR_LINES_PARALLEL": (False, None, "move line1_mm/line2_mm onto two board-view lines that meet "
+                                         "at an angle (not parallel, not the same line)"),
     "MBA_EXPORT_FORMAT_DIALOG_BOUND": (False, None, "Altium writes this format only through its save dialog; use format step or parasolid"),
     "ETCH_PAUSED": (True, "wait", ""),
     "REPLAY_CACHE_FULL": (True, None, "too many signed requests inside the host's replay window (default 60 s); "

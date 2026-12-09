@@ -5,8 +5,6 @@ which always share one version number.
 
 ## Unreleased
 
-- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
-
 ### Added
 
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
@@ -30,6 +28,12 @@ which always share one version number.
   shape checks guard writes only. `pcb.inspect` adds `board_outline_segments_nm` (native segment order, outside
   `native_state_hash`) and `board_outline_warnings`; `board_outline.outline_segments` uses them and falls back to
   `segments_from_readback` for read-backs without native order.
+- `etch_code` REPL sessions: optional `session` argument (default `"default"`); variables, defs, imports and read
+  data are kept between runs of one MCP server and cleared on every non-read etch job, on a workspace fingerprint
+  change, after 30 min idle, LRU above 8 sessions, or above 8 MB; the reply's `session` block says why.
+  `etch_api.session.reset()` / `info()` in scripts. `etch run` stays stateless for now.
+- `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
+  holds no replies (an empty log directory no longer deletes the committed fixtures).
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
   detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
   signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count
@@ -51,6 +55,7 @@ which always share one version number.
 
 ### Changed
 
+- Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
 - Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
   to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
   `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
@@ -65,6 +70,11 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+
+- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
+- Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
+- Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
+- Etch pause: `POST /v1/artifacts/batch/write` is refused while agent changes are paused, like the single-object `POST /v1/artifacts/content`; the batch reads still work.
 
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
@@ -223,6 +233,12 @@ which always share one version number.
   refused at once with 409 `COMPARE_SAME_PROJECT_UNSUPPORTED`; copy the project folder and pass the copy as
   `second_project_path` (two-project compares are unchanged).
 
+- Read actions that load a project hidden no longer compile it with a bare `DM_Compile` on unloaded, unleased
+  sheets (vacuous compiled graph, `UNEXPECTED_DOCUMENT_OPENED`): `bom.inspect`, `bom.validate`, `project.review`,
+  `design.cross_probe.inspect`, `design.swap_optimizer.probe`, `project.documents.compare`, the upgrade gate, the
+  xSignal-class read of PCB inspection, multi-board child connectors and the compiled pin-terminal reads now use the
+  shared leased, guarded compile (`load_mode` loaded), as `project.compile.explain` does since COMPILE-EXPLAIN-DIVERGE.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
@@ -253,10 +269,17 @@ which always share one version number.
   setters; a hole-size rule in percent mode is refused (`CONSTRAINT_RULE_MODE_UNSUPPORTED`).
 - `pcb.constraints.inspect` gains opt-in `open_schematic_manager` (needs `project_path`, Constraint Manager projects only): opens the schematic-side Constraint Manager with Altium's registered `ConstraintsManager2:OpenSchConstraintsManager`, reads every logical document's constraint manager again (`schematic_manager.readback`), closes the views it opened and fails with `READ_ONLY_INSPECTION_MUTATED_FILE` if any project-folder file changed. No dialog is admitted.
 - `pcb.constraints.rule.plan/apply` take `op: "create"`: adds a missing Constraint Manager rule of the given `kind` (for example `minimum-annular-ring`, `matched-lengths`, `max-min-length`) through Altium's public rule factory, with the same backup, save, Constraint Manager sync, fresh-open readback and stale-hash refusal as an edit. A repeated create with the same values is `unchanged`; an existing rule with other values is refused (`CONSTRAINT_RULE_EXISTS`), never replaced. Classic boards keep using `pcb.rules.apply`.
+- `design.draftsman.drawing.plan`/`apply`: `angular-dimension` items (`line1_mm`, `line2_mm`
+  on two straight edges of a board view, `at_mm` text point). Each line point snaps to the
+  closest board-view line within the snap distance, as Altium's own placement does; the
+  dimension measures the angle of the sector between the two lines that holds `at_mm`, and
+  its arc runs through `at_mm` around the lines' intersection. Parallel lines: 422
+  `DRAFTSMAN_ANGULAR_LINES_PARALLEL`. A plan that moves a line re-sends `at_mm`.
 - `design.draftsman.drawing.plan`/`apply`: `radial-dimension` items (`target_mm` on a hole,
   round pad or arc edge of a board view, `at_mm` text point, `value` `radius` | `diameter`).
   The target snaps to the closest arc within the snap distance as Altium's own placement does;
-  the leader runs from the arc centre to `at_mm`.
+  the leader runs from the arc centre to `at_mm`. Only board-primitive arcs (outline corners,
+  cutouts, holes, round pads) snap, not component outline graphics of an assembly view.
 - `design.draftsman.drawing.plan/apply` offers `ordinate-dimension` (`origin_mm`,
   `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
   point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the
@@ -314,6 +337,7 @@ which always share one version number.
 
 ### Fixed
 
+- `project.compile.explain` / `project.compile_incremental` no longer fail on a freshly loaded project: a fresh snapshot gave `INCREMENTAL_COMPILE_DIVERGED` (the incremental snapshot came from unloaded sheets) and `verify_full: false` gave `UNEXPECTED_DOCUMENT_OPENED`. Full compiles now use the guarded `project.compile` route (sheets leased and loaded), and the new mode `full-native-sources-not-loaded` reports that case. `INCREMENTAL_COMPILE_DIVERGED` details now include `mode`.
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
@@ -362,6 +386,11 @@ which always share one version number.
   `FIELD_REQUIRED`).
 - `design.snippet.place.apply`: a failed apply also removes the copies it had added to the open document
   before the file is restored.
+- A layer-set spec that sets `active_layer_id` is now blocked at plan time (`design.pcb.plan`, `etch release plan`,
+  MCP `etch_plan`; the .NET and Python planners agree): the blocker row carries `code`
+  `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` and the plan summary lists it in `blocker_codes` (present only when a blocker
+  has a code, so other plans keep their hash). Before, it planned one operation and the host refused it only at apply,
+  with a rollback. `schemas/design-plan-2.0.0.schema.json` allows the two optional fields.
 - `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
   required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
   and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host

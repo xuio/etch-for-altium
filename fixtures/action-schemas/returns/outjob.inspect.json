@@ -50,13 +50,22 @@
        "type": "string"
       },
       "open_output": {
-       "type": "boolean"
+       "type": [
+        "boolean",
+        "null"
+       ]
       },
       "output_base_path": {
-       "type": "string"
+       "type": [
+        "null",
+        "string"
+       ]
       },
       "output_path": {
-       "type": "string"
+       "type": [
+        "null",
+        "string"
+       ]
       },
       "targeted": {
        "type": "boolean"
@@ -116,6 +125,9 @@
     "type": "object"
    },
    "schema": {
+    "enum": [
+     "org.etch.outjob-native-state"
+    ],
     "type": "string"
    },
    "sha256": {
@@ -142,15 +154,19 @@
   "type": "object"
  },
  "source": {
-  "files": 1,
+  "files": 2,
   "listed": [
+   {
+    "path": "fixtures:outjob.inspect/nodemcu-devkit-outjob.json",
+    "sha256": "45640be5966fb8e137b6f3b7b3d163eb2166da29f801299ecd3e68153d156587"
+   },
    {
     "path": "repo:outjob.inspect.json",
     "sha256": "a2d5f47c13d19f7ffdb6e08b3a46f8cd887a52a159f0ecb6903e1718c591a360"
    }
   ],
-  "replies": 1,
-  "sha256": "a2485c30eefc945a88d05afff098820256448340446421713131179e4b4ce1aa"
+  "replies": 2,
+  "sha256": "2d79281ac0a295dce67a0d5e7b96c11f4e0f91a98ce32db8085de4e5de8ff6a0"
  },
  "version": "1.0.0"
 }

@@ -214,6 +214,7 @@ def test_import_keeps_repo_demo_boards_and_drops_other_projects(tmp_path):
     import import_action_replies as imp
     allow = imp.allowlist()
     assert {"etchdemousbldo", "mixsig4l"} <= allow.anchors and "power" in allow.sheets
+    assert "etchaudio4" in allow.stems and set(imp.TEST_BOARDS) == {"etchaudio4"}, "test boards are named one by one"
     logs = tmp_path / "logs"
     logs.mkdir()
     (logs / "demo.json").write_text(json.dumps({"jobs": [
@@ -239,3 +240,23 @@ def test_import_refuses_the_cache_and_patterns_inside_the_repo(tmp_path):
     with pytest.raises(SystemExit):
         imp.load_guard(ROOT / "scripts" / "generate_reply_schemas.py")
     assert len(imp.load_guard(patterns)) == 2
+
+
+def test_import_never_prunes_committed_fixtures_on_an_empty_log_dir(tmp_path, capsys):
+    """IMPORT-PRUNE-EMPTY: an empty --logs directory once deleted every committed logs-*.json fixture."""
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import import_action_replies as imp
+    empty = tmp_path / "nologs"
+    empty.mkdir()
+    out = tmp_path / "out"
+    kept = out / "pcb.copper.inspect" / "logs-0123456789abcdef.json"
+    kept.parent.mkdir(parents=True)
+    kept.write_text("{}\n")
+    patterns = tmp_path / "p.py"
+    patterns.write_text("import re\nLEAK = re.compile('(?!)')\nNEVER = re.compile('(?!)')\n")
+    base = ["--logs", str(empty), "--leak-patterns", str(patterns), "--out", str(out)]
+    assert imp.main(base) == 0
+    assert kept.exists(), "without --prune the import only adds/updates fixtures"
+    assert imp.main(base + ["--prune"]) != 0
+    assert kept.exists(), "--prune with no recordings found refuses instead of deleting every fixture"
+    assert "refus" in capsys.readouterr().err.lower()
