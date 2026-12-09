@@ -81,7 +81,8 @@ a root, so give it `--root`. `etch doctor` lists the effective roots
 (`mcp roots`).
 
 ```sh
-etch-mcp                 # hybrid surface (default)
+etch-mcp                 # hybrid surface plus etch_code (default profile hybrid+code)
+etch-mcp --profile hybrid  # hybrid surface without etch_code (also ETCH_MCP_PROFILE=hybrid)
 etch-mcp --all-tools     # the full legacy tool list (also ETCH_MCP_PROFILE=all)
 ```
 
@@ -446,9 +447,9 @@ test-only params are left out. The files are generated with the catalogue
 The stubs describe the API only: there is no script runner yet, and calls still go
 through `etch_exec` / `etch call`. Load the stub of the names you need, not the whole package.
 
-### Code mode (preview)
+### Code mode
 
-`ETCH_MCP_PROFILE=hybrid+code` adds one tool to the hybrid surface: `etch_code {script, max_calls?}` (CLI twin:
+The default profile `hybrid+code` lists one tool in addition to every hybrid tool: `etch_code {script, max_calls?}` (CLI twin:
 `etch run <script|-> [--max-calls N] [--json]`). The script is Python run in Pyodide on Deno with no network, file,
 process or environment access; `etch_api` is pre-bound (no import needed) and
 `etch_api.<family>.<function>(**params)` (the names of the typed stubs, canonical param names accepted) runs one
@@ -458,9 +459,18 @@ call raises `etch_api.EtchCallError` with the etch code. Set `result` to answer.
 plan/apply calls. Caps: `max_calls` (default 32), 120 s wall clock, 64 KB script and output. The reply is
 `{ok, result, stdout, error, calls, trace, safety?}`.
 
+When to use which: use `etch_code` for three or more etch calls, for filtering or aggregating large replies and for
+loops; use a normal tool for a single lookup or a single change (writes always go through the normal plan/apply
+tools). `etch-mcp --profile hybrid` (or `ETCH_MCP_PROFILE=hybrid`) lists the plain hybrid set without `etch_code`.
+
 The runtime is optional and not part of the package: install Deno (PATH or `ETCH_DENO`) and point `ETCH_PYODIDE_DIR`
 at a Pyodide 0.28 dist folder (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.wasm`, `python_stdlib.zip`,
 `pyodide-lock.json`, `package.json`; about 12 MB). Without it `etch_code` answers `CODE_RUNTIME_MISSING`.
+
+Start-up: the first run makes a Pyodide memory snapshot (about 2 s once, 21 MB in `~/.cache/etch/code-sandbox/`,
+taken before any user code); every runner then starts from it. The MCP server also keeps one pre-started,
+never-used runner after its first `etch_code` call. Runners stay one-use, so no state carries from one run to the
+next. `ETCH_CODE_SNAPSHOT=0` turns the snapshot off. The envelope's `runner` says `warm` or `cold`.
 
 ## Agent skills
 

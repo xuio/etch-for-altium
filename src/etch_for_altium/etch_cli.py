@@ -1051,7 +1051,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_warning_p = sub.add_parser("describe-warning", help="Full text of a warning printed as a short code "
                                                                   "(e.g. SNAP-LIBS-3f2a1c); no host")
     describe_warning_p.add_argument("code")
-    run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (preview; needs Deno "
+    run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (code mode; needs Deno "
                                        "and ETCH_PYODIDE_DIR)")
     run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`")
     run_p.add_argument("--max-calls", type=int, default=32, help="etch calls allowed (default 32, MCP max_calls)")

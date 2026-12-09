@@ -183,6 +183,23 @@ which always share one version number.
 - `design.snippet.create.apply` shows the source document through the foreground lease before it focuses the view,
   and its result has a `focus` field (`current`, `set` or `retried`).
 - `design.snippet.place.apply` takes a test-only `fault_after` (number of copied objects) to prove that rollback.
+- MCP default profile is now `hybrid+code`: `etch_code` is listed in addition to every hybrid tool (about 200 more
+  tokens of tool definitions once). `etch-mcp --profile hybrid` (or `ETCH_MCP_PROFILE=hybrid`) lists the previous
+  hybrid set; `--profile all` / `--all-tools` are unchanged. Guideline (in the tool description and
+  `docs/CLIENTS-AND-MCP.md`): use `etch_code` for three or more etch calls, filtering or aggregating large replies and
+  loops; use a normal tool for a single lookup or change. The CLI twin `etch run` is unchanged.
+- Code mode start-up: the MCP server keeps one pre-started, never-used sandbox runner after its first `etch_code`
+  call; a run takes it and the next one starts at once. Runners stay one-use (killed after their run, never put
+  back). The envelope reports `runner: warm|cold`. `etch run` (one shot) starts its own runner as before.
+- Code mode runners start from a Pyodide memory snapshot (taken once per Deno + Pyodide + runner build, right after
+  load and before any user code, by a runner that only reads the dist and writes that one file; cached under
+  `~/.cache/etch/code-sandbox/`). Each run still gets a new runner from the unchanged snapshot, so nothing a script
+  sets survives into the next run. If the snapshot cannot be made the runner starts plainly;
+  `ETCH_CODE_SNAPSHOT=0` turns it off.
+- Code mode: `etch_api.gather(f.defer(**params), ...)` runs independent reads concurrently (up to 4 at a time) and
+  returns the results in order; every call is checked (cap, catalogue, read-only) like a single call and counts
+  against `max_calls`; `return_exceptions=True` keeps failed calls in place. Altium itself still runs jobs one at a
+  time; what overlaps is HTTP, the plugin's result serialization and client-side shaping.
 
 ## 1.8.9 - 2026-12-09
 

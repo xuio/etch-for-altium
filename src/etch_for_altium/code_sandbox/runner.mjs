@@ -1,5 +1,7 @@
-// etch code mode (preview): sandbox runner. Deno child of etch, Pyodide (CPython on WebAssembly) inside.
-// Started by etch_code.py as: deno run --no-prompt --no-config --allow-read=<pyodide dir> runner.mjs <pyodide dir>
+// etch code mode: sandbox runner. Deno child of etch, Pyodide (CPython on WebAssembly) inside.
+// Started by etch_code.py as: deno run --no-prompt --no-config --allow-read=<pyodide dir>[,<snapshot>] runner.mjs <pyodide dir>
+//   [--snapshot <file>]   start from a Pyodide memory snapshot (taken right after load, before any user code)
+//   [--make-snapshot <file>]  (with --allow-write=<file> only) load, write the snapshot, exit; never runs user code
 // No --allow-net / --allow-run / --allow-write / --allow-env: Deno refuses those effects even if a script reaches the JS side.
 // Protocol: one JSON object per line. host -> runner: {"op":"run","prelude":...,"script":...,"surface":{...}} | {"op":"exit"}.
 // runner -> host: {"op":"ready","ms"} once, {"op":"call","name","params"} per proxied call (host answers one line),
@@ -36,7 +38,18 @@ function send(obj) {
 const indexURL = D.args[0].endsWith("/") ? D.args[0] : D.args[0] + "/";
 const t0 = performance.now();
 const { loadPyodide } = await import(new URL("pyodide.mjs", "file://" + indexURL).href);
-const py = await loadPyodide({ indexURL, stdout: () => {}, stderr: () => {} });
+const flag = D.args[1];
+const file = D.args[2];
+const opts = { indexURL, stdout: () => {}, stderr: () => {} };
+if (flag === "--make-snapshot") opts._makeSnapshot = true;
+if (flag === "--snapshot") opts._loadSnapshot = D.readFileSync(file);
+const py = await loadPyodide(opts);
+if (flag === "--make-snapshot") {
+  const snap = py.makeMemorySnapshot();
+  D.writeFileSync(file, snap);
+  send({ op: "snapshot", bytes: snap.length, ms: Math.round(performance.now() - t0), runtime: "pyodide " + py.version });
+  D.exit(0);
+}
 // Scripts can reach JS (and the Deno namespace) through the `js` module; Pyodide needs `Deno` at run time, so it stays.
 // The boundary is the permission set above (probe 2026-12-09: Deno file reads outside the dist dir, Deno.Command and
 // network are refused). A script can still write protocol lines itself: the host counts, checks and authorizes every call.
@@ -44,7 +57,8 @@ const hostCall = (req) => {
   send({ op: "call", ...JSON.parse(req) });
   return readLineSync();
 };
-send({ op: "ready", ms: Math.round(performance.now() - t0), runtime: "pyodide " + py.version });
+send({ op: "ready", ms: Math.round(performance.now() - t0),
+       runtime: "pyodide " + py.version + (flag === "--snapshot" ? " (snapshot)" : "") });
 
 for (;;) {
   let line;

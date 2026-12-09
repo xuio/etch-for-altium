@@ -1,6 +1,6 @@
-"""etch code mode (preview, ETCH_MCP_PROFILE=hybrid+code): run one Python script in a WebAssembly sandbox (Pyodide on
-Deno, code_sandbox/runner.mjs) whose only way out is ``etch_api.<family>.<function>(**params)``. Each proxied call comes
-back to this host, which counts it, refuses anything that is not a read (this preview is READ-ONLY: CODE_WRITE_REFUSED),
+"""etch code mode (MCP etch_code in the default profile hybrid+code; CLI twin etch run): run one Python script in a
+WebAssembly sandbox (Pyodide on Deno, code_sandbox/runner.mjs) whose only way out is ``etch_api.<family>.<function>(**params)``. Each proxied call comes
+back to this host, which counts it, refuses anything that is not a read (code mode is READ-ONLY: CODE_WRITE_REFUSED),
 and only then hands it to ``call_host`` (the MCP/CLI side runs authorize() + the ordinary job there).
 
 Caps: 120 s wall (the runner is killed), 32 calls by default (max 200), 64 KB script and 64 KB output. One runner per run:
@@ -73,15 +73,148 @@ def runtime_command(env: dict[str, str] | None = None) -> list[str]:
                                   "folder (pyodide.mjs, pyodide.asm.js, pyodide.asm.wasm, python_stdlib.zip, "
                                   "pyodide-lock.json, package.json)")
     dist = str(Path(dist).resolve())
+    snap = None if env.get("ETCH_CODE_SNAPSHOT", "1").strip() == "0" else _snapshot_for(deno, dist)
     # No --allow-net/run/write/env: Deno refuses those even if a script reaches the JS side through `js`.
-    return [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", f"--allow-read={dist}",
-            str(SANDBOX_DIR / "runner.mjs"), dist]
+    read = f"--allow-read={dist}" + (f",{snap}" if snap else "")
+    return [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", read,
+            str(SANDBOX_DIR / "runner.mjs"), dist, *(["--snapshot", str(snap)] if snap else [])]
+
+
+SNAPSHOT_FILES = ("pyodide.mjs", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip")
+_SNAPSHOTS: dict[tuple, dict[str, Any]] = {}
+_SNAPSHOT_LOCK = threading.Lock()
+
+
+def snapshot_dir() -> Path:
+    from .etch_platform import cache_dir
+    return cache_dir() / "code-sandbox"
+
+
+def _snapshot_key(deno: str, dist: str) -> tuple:
+    files = [Path(dist, name) for name in SNAPSHOT_FILES] + [SANDBOX_DIR / "runner.mjs", Path(deno)]
+    return tuple((str(f), *(lambda st: (st.st_size, st.st_mtime_ns))(f.stat())) if f.exists() else (str(f),)
+                 for f in files)
+
+
+def _snapshot_for(deno: str, dist: str) -> Path | None:
+    """The memory snapshot for this Deno + Pyodide + runner (made once, ~2 s, by a runner that never sees user code);
+    None (plain start) when it cannot be made. Each run's runner loads it read-only, so a run never changes it."""
+    import hashlib
+    key = _snapshot_key(deno, dist)
+    with _SNAPSHOT_LOCK:
+        known = _SNAPSHOTS.get(key)
+        if known is not None:
+            return known.get("path")
+        digest = hashlib.sha256()
+        for entry in key:
+            path = Path(entry[0])
+            digest.update(path.name.encode() + b"\0" + (path.read_bytes() if path.name != Path(deno).name
+                                                        else repr(entry).encode()) + b"\0")
+        target = snapshot_dir() / f"pyodide-{digest.hexdigest()[:20]}.snap"
+        reason = None
+        if not target.is_file() or target.stat().st_size == 0:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+            reason = _make_snapshot(deno, dist, tmp)
+            if reason is None and tmp.is_file() and tmp.stat().st_size > 0:
+                os.replace(tmp, target)
+            else:
+                reason = reason or "the snapshot runner wrote no file"
+                tmp.unlink(missing_ok=True)
+        _SNAPSHOTS[key] = {"state": "failed", "reason": reason} if reason else {"state": "ready", "path": target}
+        return None if reason else target
+
+
+def _make_snapshot(deno: str, dist: str, target: Path) -> str | None:
+    """Run the runner in --make-snapshot mode (read the dist, write only ``target``); None on success, else why not."""
+    cmd = [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", f"--allow-read={dist}",
+           f"--allow-write={target}", str(SANDBOX_DIR / "runner.mjs"), dist, "--make-snapshot", str(target)]
+    try:
+        done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"snapshot runner failed: {type(exc).__name__}"
+    if done.returncode != 0 or b'"op":"snapshot"' not in done.stdout:
+        return f"snapshot runner exit {done.returncode}: {done.stderr.decode(errors='replace')[-300:]}"
+    return None
+
+
+def snapshot_status(env: dict[str, str] | None = None) -> dict[str, Any]:
+    """{state: ready|failed|off|missing, path?, reason?} for the runtime this environment selects."""
+    env = dict(os.environ if env is None else env)
+    if env.get("ETCH_CODE_SNAPSHOT", "1").strip() == "0":
+        return {"state": "off"}
+    try:
+        cmd = runtime_command(env)
+    except CodeModeUnavailable as exc:
+        return {"state": "missing", "reason": str(exc)}
+    known = _SNAPSHOTS.get(_snapshot_key(cmd[0], cmd[cmd.index(str(SANDBOX_DIR / "runner.mjs")) + 1])) or {}
+    return {key: str(value) for key, value in known.items()}
 
 
 def _reader(stream: Any, lines: queue.Queue) -> None:
     for line in iter(stream.readline, b""):
         lines.put(line)
     lines.put(None)
+
+
+class _Runner:
+    """One sandbox process plus the queue its stdout lines arrive on. Used for exactly one run, then killed."""
+
+    def __init__(self, cmd: list[str]):
+        self.cmd = tuple(cmd)
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.lines: queue.Queue = queue.Queue()
+        threading.Thread(target=_reader, args=(self.proc.stdout, self.lines), daemon=True).start()
+
+    def kill(self) -> None:
+        try:
+            self.proc.kill()
+            self.proc.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+class RunnerPool:
+    """Keeps ONE fresh, never-used runner started so the next run skips the runtime start-up. A run takes the waiting
+    runner out of the pool (it is never handed out twice and never put back) and a new one starts at once; runners
+    stay one-use. Long-lived hosts (the MCP server) own a pool; one-shot callers (`etch run`) pass none."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._waiting: _Runner | None = None
+        self._closed = False
+
+    def take(self, cmd: list[str]) -> tuple[_Runner, bool]:
+        """(runner, warm): the waiting runner when it was started for ``cmd`` and is alive, else a new one; either
+        way a replacement for ``cmd`` starts before this returns."""
+        with self._lock:
+            waiting, self._waiting = self._waiting, None
+        warm = waiting is not None and waiting.cmd == tuple(cmd) and waiting.proc.poll() is None
+        if waiting is not None and not warm:
+            waiting.kill()
+        runner = waiting if warm else _Runner(cmd)
+        self._refill(cmd)
+        return runner, warm
+
+    def _refill(self, cmd: list[str]) -> None:
+        fresh = None if self._closed else _Runner(cmd)
+        with self._lock:
+            stale, self._waiting = self._waiting, fresh
+            if self._closed and fresh is not None:
+                stale, self._waiting = fresh, None
+        if stale is not None:
+            stale.kill()
+
+    def waiting_pid(self) -> int | None:
+        with self._lock:
+            return self._waiting.proc.pid if self._waiting is not None else None
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            waiting, self._waiting = self._waiting, None
+        if waiting is not None:
+            waiting.kill()
 
 
 def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
@@ -91,8 +224,10 @@ def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
 def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                surface_map: dict[str, dict[str, str]] | None = None, effects: dict[str, str] | None = None,
                max_calls: int = DEFAULT_MAX_CALLS, timeout_s: float = DEFAULT_TIMEOUT_S,
-               command: list[str] | None = None) -> dict[str, Any]:
-    """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}."""
+               command: list[str] | None = None, pool: RunnerPool | None = None) -> dict[str, Any]:
+    """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}.
+    ``pool`` supplies a pre-started runner (envelope ``runner``: warm) and starts the next one; without it every run
+    starts its own runner (cold)."""
     t0 = time.monotonic()
     caps = {"max_calls": max_calls, "timeout_s": timeout_s, "output_bytes": OUTPUT_CAP_BYTES}
     base = {"mode": "read-only", "caps": caps}
@@ -109,9 +244,9 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     except CodeModeUnavailable as exc:
         return _finish(base, t0, error=_error(exc.code, str(exc)))
     prelude = (SANDBOX_DIR / "prelude.py").read_text(encoding="utf-8")
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    lines: queue.Queue = queue.Queue()
-    threading.Thread(target=_reader, args=(proc.stdout, lines), daemon=True).start()
+    runner, warm = pool.take(cmd) if pool is not None else (_Runner(cmd), False)
+    base["runner"] = "warm" if warm else "cold"
+    proc, lines = runner.proc, runner.lines
     trace: list[dict[str, Any]] = []
     safety: list[dict[str, Any]] = []
     done: dict[str, Any] | None = None
@@ -158,8 +293,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     except OSError:
         error = _error("CODE_SANDBOX_CRASH", "the sandbox closed its input")
     finally:
-        proc.kill()
-        proc.wait(5)
+        runner.kill()   # one use per runner, whatever happened
     result = stdout = None
     if done is not None:
         result, stdout = done.get("result"), done.get("stdout") or ""
@@ -170,41 +304,98 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
 
 
+def _refusal(name: Any, params: Any, effects: dict[str, str], max_calls: int, used: int) -> dict[str, Any] | None:
+    if used >= max_calls:
+        return {"ok": False, "code": "CODE_CALL_CAP", "message": f"more than {max_calls} etch calls in one script"}
+    if not isinstance(name, str) or name not in effects:
+        return {"ok": False, "code": "CODE_UNKNOWN_ACTION", "message": f"{str(name)[:120]!r} is not in the catalogue"}
+    if not isinstance(params, dict):
+        return {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
+    if effects[name] not in READ_EFFECTS:
+        return {"ok": False, "code": "CODE_WRITE_REFUSED",
+                "message": f"code mode is read-only: {name} has effect {effects[name] or 'unknown'}; "
+                           "run it as a direct etch call (plan/apply)"}
+    return None
+
+
+def _invoke(name: str, params: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any],
+            entry: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """(reply, lifted safety keys or None) for one authorized read."""
+    picked = None
+    try:
+        result = call_host(name, params)
+        reply = {"ok": True, "result": result}
+        if isinstance(result, dict):
+            if result.get("job_id"):
+                entry["job"] = result["job_id"]
+            picked = {key: result[key] for key in SAFETY_KEYS if result.get(key) not in (None, False, [], {}, "")} or None
+    except CodeCallRefused as exc:
+        reply = {"ok": False, "code": exc.code, "message": exc.message}
+    except Exception as exc:  # noqa: BLE001 (one failed call is the script's to handle)
+        reply = {"ok": False, "code": "CODE_HOST_ERROR", "message": f"{type(exc).__name__}: {exc}"[:500]}
+    return reply, picked
+
+
 def _handle_call(msg: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
                  max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
+    if "batch" in msg:
+        return _handle_batch(msg["batch"], call_host, effects, max_calls, trace, safety)
     name, params = msg.get("name"), msg.get("params")
     entry: dict[str, Any] = {"i": len(trace) + 1, "name": str(name)[:120]}
     t = time.monotonic()
-    reply: dict[str, Any]
-    if len(trace) >= max_calls:
-        reply = {"ok": False, "code": "CODE_CALL_CAP", "message": f"more than {max_calls} etch calls in one script"}
-    elif not isinstance(name, str) or name not in effects:
-        reply = {"ok": False, "code": "CODE_UNKNOWN_ACTION", "message": f"{str(name)[:120]!r} is not in the catalogue"}
-    elif not isinstance(params, dict):
-        reply = {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
-    elif effects[name] not in READ_EFFECTS:
-        reply = {"ok": False, "code": "CODE_WRITE_REFUSED",
-                 "message": f"code mode is read-only (preview): {name} has effect {effects[name] or 'unknown'}; "
-                            "run it as a direct etch call (plan/apply)"}
-    else:
-        try:
-            result = call_host(name, params)
-            reply = {"ok": True, "result": result}
-            if isinstance(result, dict):
-                if result.get("job_id"):
-                    entry["job"] = result["job_id"]
-                picked = {key: result[key] for key in SAFETY_KEYS if result.get(key) not in (None, False, [], {}, "")}
-                if picked:
-                    safety.append({"call": entry["i"], "name": name, **picked})
-        except CodeCallRefused as exc:
-            reply = {"ok": False, "code": exc.code, "message": exc.message}
-        except Exception as exc:  # noqa: BLE001 (one failed call is the script's to handle)
-            reply = {"ok": False, "code": "CODE_HOST_ERROR", "message": f"{type(exc).__name__}: {exc}"[:500]}
+    reply = _refusal(name, params, effects, max_calls, len(trace))
+    picked = None
+    if reply is None:
+        reply, picked = _invoke(name, params, call_host, entry)
+    if picked:
+        safety.append({"call": entry["i"], "name": name, **picked})
     entry["code"] = "OK" if reply.get("ok") else reply["code"]
     entry["ms"] = round((time.monotonic() - t) * 1000, 1)
     if len(trace) <= max_calls:  # one over-cap entry is kept, later ones only count
         trace.append(entry)
     return reply
+
+
+#: Concurrent host calls per etch_api.gather. Altium runs jobs one at a time on its main thread (the plugin
+#: serializes them); what overlaps is the rest of each call: HTTP, the plugin's completion lane (result
+#: serialization) and client-side shaping. Code mode is read-only, so no write or plan/apply ever runs here.
+GATHER_PARALLEL = 4
+
+
+def _handle_batch(batch: Any, call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
+                  max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
+    """etch_api.gather: check every item in order (cap, catalogue, read-only) like single calls, then run the allowed
+    ones on up to GATHER_PARALLEL threads; trace and safety stay in item order."""
+    from concurrent.futures import ThreadPoolExecutor
+    if not isinstance(batch, list) or not batch:
+        return {"ok": False, "code": "CODE_BAD_PARAMS", "message": "gather needs at least one deferred call"}
+    t = time.monotonic()
+    used = len(trace)
+    slots: list[tuple[dict[str, Any], Any, Any, dict[str, Any] | None]] = []
+    for item in batch:
+        name, params = (item.get("name"), item.get("params")) if isinstance(item, dict) else (None, None)
+        entry = {"i": used + 1, "name": str(name)[:120], "gather": True}
+        refusal = _refusal(name, params, effects, max_calls, used)
+        used += 1
+        slots.append((entry, name, params, refusal))
+    todo = [slot for slot in slots if slot[3] is None]
+    replies: dict[int, tuple[dict[str, Any], dict[str, Any] | None]] = {}
+    if todo:
+        with ThreadPoolExecutor(max_workers=min(GATHER_PARALLEL, len(todo))) as pool:
+            futures = {slot[0]["i"]: pool.submit(_invoke, slot[1], slot[2], call_host, slot[0]) for slot in todo}
+            replies = {i: future.result() for i, future in futures.items()}
+    results = []
+    ms = round((time.monotonic() - t) * 1000, 1)
+    for entry, name, _params, refusal in slots:
+        reply, picked = (refusal, None) if refusal is not None else replies[entry["i"]]
+        if picked:
+            safety.append({"call": entry["i"], "name": name, **picked})
+        entry["code"] = "OK" if reply.get("ok") else reply["code"]
+        entry["ms"] = ms
+        if len(trace) <= max_calls:
+            trace.append(entry)
+        results.append(reply)
+    return {"ok": True, "results": results}
 
 
 def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, result: Any = None, stdout: str | None = None,
