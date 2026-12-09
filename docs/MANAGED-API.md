@@ -2359,8 +2359,13 @@ widen what a request may do.
   used. CLI twin: `etch call design.snippet.<verb> --params '{...}'`.
 - `project.documents.compare`: Altium's own document comparator between two
   documents of one kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc), each in its own
-  project (`first_project_path`, optional `second_project_path`, default the
-  first). Route: compile both projects, then
+  project (`first_project_path`, `second_project_path`). Both documents must be
+  in two different projects: a same-project pair (no `second_project_path`, or
+  the same project twice) is refused at once with 409
+  `COMPARE_SAME_PROJECT_UNSUPPORTED`, because Altium's comparator raises a modal
+  error on its main thread there and never returns. To compare two versions of
+  one board, copy the project folder and pass the copy as `second_project_path`.
+  Route: compile both projects, then
   `IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2,
   eCompareOnly)`; the Show Physical Differences chooser is never opened and no
   ECO is created. Sides: `first` is the name of object1 (present in the first
