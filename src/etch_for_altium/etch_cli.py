@@ -34,6 +34,8 @@ def _error_code(exc: BaseException) -> str:
 
 def _print_capped(value: object, inline: bool) -> int:
     """`etch call` / `etch host` output under the same inline cap as the MCP reply; --inline prints it all."""
+    from . import etch_errors
+    value = etch_errors.annotate(value)
     if inline:
         _print(value)
         return 0
@@ -792,6 +794,9 @@ def main(argv: list[str] | None = None) -> int:
     if selected.local or selected.remote:       # same as ETCH_MODE; wins over the config file
         os.environ["ETCH_MODE"] = "local" if selected.local else "remote"
     profile, profile_trace, argv = _profile_flags(list(argv) if argv is not None else sys.argv[1:])
+    from . import etch_errors
+    words = [word for word in argv if not word.startswith("-")]
+    token = etch_errors.CALL_NAME.set(words[0] if words else "")    # the verb an error's next call names
     try:
         with instance_context(selected.instance):
             return _profiled_main(argv, profile_trace) if profile else _main(argv)
@@ -799,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
         code = getattr(exc, "code", None) or "INSTANCE_CONFIG_INVALID"
         ux.emit_error({"error": {"code": code, "message": str(exc)}}, hint=etch_daily.error_hint(exc), indent=None)
         return 2
+    finally:
+        etch_errors.CALL_NAME.reset(token)        # in-process runs (etch_exec) never leak it into later replies
 
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
@@ -2403,6 +2410,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
                 return _print_capped(value, args.inline)
             if args.command == "call":
+                from . import etch_errors
+                etch_errors.CALL_NAME.set(args.action)      # error replies name this action in their next call
                 params = _options(args.params, args.params_file)
                 if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
                     from . import etch_mcp_catalog

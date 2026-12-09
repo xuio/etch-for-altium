@@ -63,3 +63,26 @@ def test_annotation_shapes():
     unknown = {"error": {"code": "SOMETHING_NEW_QQQ"}}
     assert etch_errors.annotate(unknown) is unknown                 # unregistered: unchanged, never invented
     assert etch_errors.annotate({"ok": True}) == {"ok": True}
+
+
+def test_mcp_reply_and_cli_error_carry_the_same_annotation(monkeypatch):
+    import io
+    import json
+
+    from etch_for_altium import etch_cli_ux, mcp_server
+    payload = {"error": {"code": "ARGUMENT_INVALID", "message": "bad"}, "exit_code": 2}
+    token = etch_errors.CALL_NAME.set("board.inspect")
+    try:
+        text, failed = mcp_server.capped_reply(payload)
+        stream = io.StringIO()
+        monkeypatch.setenv("ETCH_ERRORS", "json")
+        etch_cli_ux.emit_error(payload, indent=None, stream=stream)
+    finally:
+        etch_errors.CALL_NAME.reset(token)
+    mcp, cli = json.loads(text), json.loads(stream.getvalue())
+    assert mcp == cli and mcp["exit_code"] == 2 and not failed
+    assert mcp["error"]["retryable"] is False
+    assert mcp["error"]["next"] == {"mcp": "etch_describe name=board.inspect", "cli": "etch describe board.inspect"}
+    assert etch_errors.CALL_NAME.get() == ""
+    human = etch_cli_ux.error_lines(cli, stream=io.StringIO())
+    assert human[-1].endswith("etch describe board.inspect") and not any("retryable" in line for line in human)

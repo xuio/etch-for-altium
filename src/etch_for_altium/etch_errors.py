@@ -8,7 +8,11 @@ wins). tests/test_error_registry.py fails on an emitted code that resolves to ne
 from __future__ import annotations
 
 import re
+from contextvars import ContextVar
 from typing import Any
+
+#: The action/verb the current CLI command runs (`etch call X`), for replies that do not name it themselves.
+CALL_NAME: ContextVar[str] = ContextVar("etch_error_call_name", default="")
 
 #: Next-call kinds -> (MCP call, CLI command). ``{name}`` = the action or verb the error came from, ``{plan}`` = the
 #: plan action of an apply, ``{job}`` = the job id.
@@ -213,7 +217,7 @@ def annotate(value: Any, *, name: str = "") -> Any:
     """A reply with its top-level ``error`` object annotated (job envelopes name their action and id)."""
     if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
         return value
-    name = name or str(value.get("action") or "")
+    name = name or str(value.get("action") or "") or CALL_NAME.get()
     job = str(value.get("id") or value.get("job_id") or "")
     error = annotate_error(value["error"], name=name, job=job)
     return value if error is value["error"] else {**value, "error": error}

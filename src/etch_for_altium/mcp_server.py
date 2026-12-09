@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_mcp_catalog, etch_platform
+from . import etch_errors, etch_mcp_catalog, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -1484,6 +1484,7 @@ def capped_reply(value: Any) -> tuple[str, bool]:
     becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
     reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
     failed = False
+    value = etch_errors.annotate(value)          # retryable + next from the error registry (no-op on success)
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
@@ -1761,6 +1762,7 @@ def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
                 if key not in _JOB_NOISE and not (item is None or (key in ("warnings", "progress") and not item))}
         dropped = sorted(key for key in value if key not in kept and value[key] not in (None, [], {}, ""))
         value = {**kept, **({"omitted": dropped, "more": "verbose=true"} if dropped else {})}
+    value = etch_errors.annotate(value, name=str(shape.get("name") or ""))
     error = value.get("error")
     if isinstance(error, dict) and "hint" not in value:
         hint = _error_hint(str(shape.get("name") or ""), error)
@@ -1858,7 +1860,9 @@ class McpServer:
                 return _refused(exc)
             except (KeyError, TypeError, ValueError) as exc:
                 message = str(exc.args[0]) if exc.args else str(exc)
-                return _text_result({"error": {"code": "INVALID_PARAMS", "message": message}, "exit_code": 2}, failed=True)
+                return _text_result(etch_errors.annotate({"error": {"code": "INVALID_PARAMS", "message": message}, "exit_code": 2},
+                                                         name=str(arguments.get("name") or arguments.get("action") or "")),
+                                    failed=True)
         if not isinstance(arguments, dict):
             raise etch_daily.InputError("ARGUMENT_INVALID", "arguments must be an object")
         tool = next((tool for tool in PROFILES["all" if internal else self.profile] if tool["name"] == name), None)
@@ -2009,7 +2013,7 @@ class McpServer:
             code, out, err = run_cli(argv)
         finally:
             _READ_ONLY_RUN.reset(token)
-        value = _cli_result(code, out, err)
+        value = etch_errors.annotate(_cli_result(code, out, err), name=name)
         if name == "apply" and isinstance(value, dict):      # first: the approval prompt is never shaped away
             value = etch_mcp_catalog.risk_stop(value, params.get("path"),
                                                params.get("desired_positional") or params.get("desired"))
