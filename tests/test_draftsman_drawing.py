@@ -277,3 +277,13 @@ def test_ordinate_dimension_snaps_lays_its_zero_line_and_converges():
     # because Altium's RemoveAnchor never removes the first one.
     assert "SnapOrdinate(model, page, ordinate, at, origin)" in ACTIONS and "ordinate.RemoveDuplicatedAnchors()" in ACTIONS
     assert "zero.X + ordinate.ZeroLineDirection.X * ordinate.ZeroLineLength" in ACTIONS
+
+
+def test_new_component_views_get_altium_display_settings_after_finish():
+    # Altium's ComponentViewCreator initialises a new component view from the Draftsman preferences once it knows its
+    # component; a view constructed without that draws nothing (DR2).
+    body = ACTIONS[ACTIONS.index("foreach (var (item, entry) in added)"):]
+    body = body[:body.index("if (dimensions.Count > 0")]
+    assert "Finish(model.Document, item, entry);" in body
+    assert "component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>())" in body
+    assert body.index("Finish(model.Document") < body.index("InitializeComponentSettings")

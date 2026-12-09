@@ -616,7 +616,13 @@ internal static class DraftsmanDrawingActions
                 new { source = model.Document.SourceDocumentName, native = error.Message });
         }
         foreach (var (item, entry) in added)
+        {
             Finish(model.Document, item, entry);
+            // Altium's own placement gives a new component view its display settings (shown, colour, geometry source,
+            // reference marker) from the Draftsman preferences once the view knows its component; without them it draws nothing.
+            if (item is ComponentView component)
+                component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>());
+        }
         if (dimensions.Count > 0 || ordinates.Count > 0)
         {
             // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
@@ -735,9 +741,7 @@ internal static class DraftsmanDrawingActions
     {
         if (!File.Exists(template))
             throw new ApiException(422, "DRAFTSMAN_TEMPLATE_NOT_FOUND", "The sheet template file does not exist on the Altium host.", new { template });
-        var module = client.GetServerModuleByName("PcbDrawing") as DrawingServerModule
-            ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server module is not loaded.");
-        var services = module.ComponentCompositionService ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server has no composition service.");
+        var services = DraftsmanServices(client);
         var templates = services.Resolve<ITemplateService>();
         var properties = templates.GetSheetPropertiesFromTemplate(template)
             ?? throw new ApiException(422, "DRAFTSMAN_TEMPLATE_INVALID", "Altium could not read a sheet from the template.", new { template });
@@ -878,6 +882,14 @@ internal static class DraftsmanDrawingActions
         }
         if (item is not NoteDocumentItem && (item.Size.IsEmpty || item.Size.Width <= 0 || item.Size.Height <= 0))
             item.Size = item is BoardViewBase board && Frame(board) is { } frame ? frame : new System.Windows.Size(80d * 96d / 25.4d, 60d * 96d / 25.4d);
+    }
+
+    /// <summary>The Draftsman server's composition service (template and preference services).</summary>
+    private static IComponentCompositionService DraftsmanServices(IClient client)
+    {
+        var module = client.GetServerModuleByName("PcbDrawing") as DrawingServerModule
+            ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server module is not loaded.");
+        return module.ComponentCompositionService ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server has no composition service.");
     }
 
     /// <summary>After UpdateBoard has measured the board: a new board view without a spec size takes the frame of the

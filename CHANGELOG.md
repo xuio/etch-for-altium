@@ -28,6 +28,10 @@ which always share one version number.
   the end anchor; apply wrote it as an absolute point, so the text rendered far off the
   sheet position while the readback reported `at_mm` unchanged. Apply writes the offset
   after snapping, the readback adds it back, and a plan that moves an end re-sends `at_mm`.
+- `design.draftsman.drawing.apply`: a new `component-view` now draws its component. Apply
+  converged but the view rendered empty in the drawing and its PDF export; apply now gives
+  each new component view Altium's display settings from the Draftsman preferences, as
+  Altium's own placement does.
 
 ## 1.8.8 - 2026-12-09
 
