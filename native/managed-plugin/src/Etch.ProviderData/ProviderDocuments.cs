@@ -124,6 +124,11 @@ public static class ProviderDocuments
 
     public static string QualifiedHash(JsonNode value) => "sha256:" + Hash(value);
 
+    // Hash of one sub-tree (a settings family, a row list) in a fixed envelope. The envelope key must be one the
+    // canonical writer does not interpret: under "value" (parameter text, string or null only) any object or array
+    // threw "The node must be of type 'JsonValue'".
+    public static string QualifiedNodeHash(JsonNode value) => QualifiedHash(new JsonObject { { "node", value.DeepClone() } });
+
     public static void StampAndWrite(string path, JsonObject value)
     {
         value["content_hash"] = QualifiedHash(value);

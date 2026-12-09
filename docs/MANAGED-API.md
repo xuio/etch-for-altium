@@ -554,6 +554,13 @@ widen what a request may do.
   second plan of an applied state has `change_count` 0, and `bom.apply` of
   such a plan returns `status: "unchanged"` without opening, saving or
   compiling anything. Only sheets with a change are saved.
+  `bom.plan` / `bom.apply` also take `bulk` rules (the Parameter Manager
+  equivalent): each rule matches components by library reference, designator
+  or sheet (glob patterns, `|` for alternatives) and sets, removes or renames
+  one parameter on every match across all project sheets, in one plan with one
+  hash. Rows list the changed parameters only (`full` lists every row); a
+  parameter present with empty text reads `""`, an absent one `null`. CLI twin:
+  `etch call bom.plan` / `etch call bom.apply`.
   `bom.apply` is `available` for source parameter updates. Its
   `variant_updates` route is the legacy seed-only variant writer: outside a
   `canaries` folder it is refused before any sheet is written
@@ -2093,6 +2100,14 @@ widen what a request may do.
   any failure. `design.sync.check`, `pcb.eco.plan`/apply receipts, and
   `logical.connectivity.plan`/apply bind the resulting semantic hash, so a
   settings change invalidates work whose meaning it could alter.
+  The plan hashes each changed family as its own sub-tree (the same qualified
+  node hash for every family shape: tables, enums, nested objects), so a plan
+  with any changed family is stable across key order. Apply refuses a project
+  outside a `canaries` folder (`PROJECT_OPTIONS_CANDIDATE_REQUIRED`). Inside one it
+  follows the candidate-target rule of `design.pcb.apply`: without `approval_path`
+  it applies with no sealed approval (receipt `approval: "candidate-target"`, no
+  attribution entry); a path with a reparse point on the way, or a supplied
+  `approval_path`, needs the sealed, single-use decision bound to the plan hash.
 - The Python visual-inspection layer can turn resolved diagnostics into an
   `agent-review-queue.json` that joins focused Altium canvases, semantic diffs,
   and explicit waivers. Every waiver requires a diagnostic ID, reviewer, and
@@ -3571,6 +3586,7 @@ from the drive root to the target; a failed attribute read refuses):
 | `schematic.sheet_book.apply` | applies, no approval | not allowed |
 | `schematic.sheet_plan.apply` | applies, no approval | sealed `approval_path` |
 | `design.pcb.apply` | applies without ledger or sealed approval; receipt `approval: "candidate-target"` | `approval_ledger_path` plus sealed `approval_path` |
+| `project.options.apply` | applies without sealed approval when `approval_path` is absent (the project must also be under `<work root>\canaries\`, else 403 `PROJECT_OPTIONS_CANDIDATE_REQUIRED`); receipt `approval: "candidate-target"`, no attribution entry | not allowed |
 | `design.annotation_swap.apply` | applies without sealed approval when `approval_path` is absent and the project, board and every derived resource (schematics, `.Annotation`) are candidate targets (else 403 `ANNOTATION_SWAP_APPROVAL_REQUIRED`); receipt `approval: "candidate-target"`, no attribution entry | sealed `approval_path` plus `attribution_ledger_path` |
 
 ### Test-only approvals (development builds only)

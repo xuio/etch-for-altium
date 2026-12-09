@@ -87,6 +87,10 @@ which always share one version number.
   (diff schema version 2.1.0).
 - `multiboard.assembly.export` leases the MbaDoc before it opens it: the export wrote its file but the job failed with
   `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` because `.MbaDoc` paths were not counted as the call's own documents.
+- `project.options.plan` failed with "The node must be of type 'JsonValue'" whenever a family with a table or
+  nested object changed (for example the ERC severity table): changed families are now hashed as a neutral node,
+  key-order independent.
+- `bom.plan` no longer lists `expected_plan_hash` among its parameters; `bom.apply` has its own parameter list.
 
 ### Changed
 
@@ -154,6 +158,13 @@ which always share one version number.
   ignored (deprecated). Stitching over pours stays in `etch pcb stitch`.
 - Action parameter hints (`generated/action-params.json`) now type object and array parameters that a handler checks
   by `ValueKind` (for example `scope` of `pcb.unroute.*`, `target` of `design.show`).
+- `bom.plan` / `bom.apply` take `bulk` rules: match components by library reference, designator or sheet
+  (glob, `|` alternatives) and set, remove or rename parameters across all project sheets in one plan.
+  Rows list changed parameters only (`full` for all). CLI: `etch call bom.plan`.
+- A parameter that is present with empty text now reads as `""` in plan rows; `old: null` means absent.
+- `project.options.apply` on a project in a canaries folder applies without a sealed approval (same
+  candidate-target rule as `design.pcb.apply`; receipt `approval: "candidate-target"`). A supplied
+  `approval_path` is still checked; projects outside a canaries folder stay refused.
 
 ## 1.8.6 - 2026-12-09
 

@@ -44,6 +44,33 @@ static int Run(string[] args)
                     results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "parameter-bulk":
+            {
+                // ParameterBulkCore (bom.plan bulk rules) for {rules, components:[{source_path, unique_id, designator,
+                // library_reference, parameters}]}: expanded edits with changed rows, or {error, code}.
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "spec")));
+                try
+                {
+                    var rules = ParameterBulkCore.ParseRules(spec.RootElement.GetProperty("rules"));
+                    var components = spec.RootElement.GetProperty("components").EnumerateArray().Select(c => new ParameterBulkCore.Component(
+                        c.GetProperty("source_path").GetString()!, c.GetProperty("unique_id").GetString()!, c.GetProperty("designator").GetString()!,
+                        c.GetProperty("library_reference").GetString()!,
+                        new SortedDictionary<string, string>(c.GetProperty("parameters").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!), StringComparer.OrdinalIgnoreCase))).ToArray();
+                    var edits = new JsonArray();
+                    foreach (var edit in ParameterBulkCore.Expand(rules, components))
+                    {
+                        var (effective, rows) = ParameterBulkCore.Diff(edit, components.First(c => c.UniqueId == edit.UniqueId).Parameters);
+                        edits.Add(new JsonObject
+                        {
+                            ["unique_id"] = effective.UniqueId, ["designator"] = effective.Designator, ["changed"] = ParameterBulkCore.HasChanges(effective),
+                            ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonObject { ["sheet"] = r.Sheet, ["op"] = r.Op, ["parameter"] = r.Parameter, ["old"] = r.Old, ["new"] = r.New }).ToArray())
+                        });
+                    }
+                    Console.WriteLine(new JsonObject { ["edits"] = edits }.ToJsonString());
+                }
+                catch (ParameterBulkCore.BulkError error) { Console.WriteLine(new JsonObject { ["code"] = error.Code, ["error"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
             case "close-decision":
             {
                 // LifecycleRecovery.CloseDecision for --modified, --stale, --force (true/false).
@@ -274,6 +301,15 @@ static int Run(string[] args)
                     }
                     catch (Etch.ProviderData.ProjectPackageException error) { results.Add((JsonNode?)new JsonObject { ["error"] = error.Code }); }
                 }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "node-hash":
+            {
+                // ProviderDocuments.QualifiedNodeHash (per-family before/after hashes of a settings plan) for a JSON
+                // array of nodes; tests pin that objects and arrays hash (project.options.plan with a changed family).
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.ProviderData.ProviderDocuments.QualifiedNodeHash(item ?? JsonValue.Create((string?)null)!));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
             case "step-semantic-hash":
