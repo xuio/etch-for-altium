@@ -275,6 +275,7 @@
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantMirrorActions.cs" Link="VariantMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantStateActions.cs" Link="VariantStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\SystemScriptActions.cs" Link="SystemScriptActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantDeleteActions.cs" Link="VariantDeleteActions.cs" />
     <Compile Include="..\Etch.Plugin\VisualInspectionActions.cs" Link="VisualInspectionActions.cs" />
     <Compile Include="..\Etch.Plugin\WorkspaceActions.cs" Link="WorkspaceActions.cs" />

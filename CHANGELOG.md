@@ -63,6 +63,13 @@ which always share one version number.
   A snippet etch opens for a plan, readback or apply is closed again even when
   the step fails, and a snippet the caller had open stays open.
   CLI: `etch call design.snippet.<verb> --params '{...}'`.
+- `system.script.plan` / `system.script.apply` (experimental): run one
+  DelphiScript, VBScript or JScript entry procedure inside Altium. A script
+  runs only when its SHA-256 is on the host's `script-allowlist.json` (no list:
+  every script is refused). Apply needs a sealed approval on every target. Its
+  receipt holds the script hash, the entry and a diff of the open documents.
+  Hidden from a default MCP search; refused in read-only access; the user's
+  step in restricted access.
 
 ### Fixed
 

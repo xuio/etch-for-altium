@@ -117,6 +117,8 @@ public static partial class DeclaredPathKeys
         "schlib_bundle_path",
         "schlib_path",
         "scratch_directory",
+        "script_path",
+        "script_project_path",
         "second_path",
         "second_project_path",
         "second_report_path",

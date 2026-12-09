@@ -1,4 +1,4 @@
-"""etch API stubs, family system (27 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family system (29 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -129,6 +129,29 @@ def system_process_policy_inspect(
     probe_storage_key: str = ...,
 ) -> dict[str, Any]:
     """Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without..."""
+
+
+# system.script.apply  effect=destructive, restricted
+def system_script_apply(
+    *,
+    expected_plan_hash: str,
+    plan_path: str,
+    receipt_path: str,
+    approval_path: str = ...,
+    attribution_ledger_path: str = ...,
+) -> dict[str, Any]:
+    """Destructive: run one host-allowlisted script entry procedure under a sealed approval of the exact..."""
+
+
+# system.script.plan  effect=read
+def system_script_plan(
+    *,
+    entry: str,
+    plan_path: str,
+    script_path: str,
+    script_project_path: str = ...,
+) -> dict[str, Any]:
+    """Read-only: hash a DelphiScript/VBScript/JScript file, refuse unless the SHA-256 is on the host script allowlist, and..."""
 
 
 # system.server_commands  effect=read

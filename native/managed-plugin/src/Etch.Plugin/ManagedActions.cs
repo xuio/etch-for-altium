@@ -139,6 +139,8 @@ internal static class ManagedActions
         "design.variant.plan" => VariantStateActions.Plan(parameters),
         "design.variant.apply" => VariantStateActions.Apply(client, parameters),
         "design.variant.delete" => VariantDeleteActions.Delete(client, parameters),
+        "system.script.apply" => SystemScriptActions.Apply(client, parameters),
+        "system.script.plan" => SystemScriptActions.Plan(client, parameters),
         "design.variant.delete_plan" => VariantDeleteActions.Plan(client, parameters),
         "variant.apply" => VariantActions.Apply(parameters),
         "bom.activebom.inspect" => ActiveBomActions.Inspect(client, parameters),

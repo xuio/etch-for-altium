@@ -383,6 +383,8 @@
  "system.occ_probe":{"step_path":"C:\\AltiumAutomation\\canaries\\demo\\out.step"},
  "system.ping":{},
  "system.process_policy.inspect":{},
+ "system.script.apply":{"expected_plan_hash":"<expected_plan_hash>","plan_path":"C:\\AltiumAutomation\\canaries\\demo\\script-plan.json","receipt_path":"C:\\AltiumAutomation\\canaries\\demo\\script-receipt.json"},
+ "system.script.plan":{"entry":"Run","plan_path":"C:\\AltiumAutomation\\canaries\\demo\\script-plan.json","script_path":"C:\\AltiumAutomation\\canaries\\demo\\scripts\\count.pas"},
  "system.server_commands":{},
  "system.servers":{},
  "system.upgrade_gate.accept_canary":{},
