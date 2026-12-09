@@ -32,7 +32,10 @@ which always share one version number.
   dimensions, pads and footprint copper it owns carry the same key, so placement apply finds it. A component with no
   schematic link, no board UniqueID and no designator is observe-only on its own: the loss report names it under
   `reviewed_observe_only` (`COMPONENT_IDENTITY_UNAVAILABLE`, plus `KEEPOUT_OWNER_UNKEYED`, `DIMENSION_OWNER_UNKEYED`,
-  `NET_ENDPOINT_OWNER_UNKEYED` for the rows it owns) and the rest of the board stays plannable.
+  `NET_ENDPOINT_OWNER_UNKEYED` for the rows it owns) and the rest of the board stays plannable. Because footprint
+  copper of a board-only component now carries its component key, the segment hash of that copper changes once
+  compared with a pull from an older worker; rows pulled by an older worker carry an empty key and are read as owned
+  by an unkeyed component (observe-only with review notes), not as board-level keepouts.
 
 ## 1.8.10 - 2026-12-09
 
