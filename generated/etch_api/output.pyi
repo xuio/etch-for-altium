@@ -94,18 +94,18 @@ def outjob_inspect(*, path: str, artifact_path: str = ..., project_path: str = .
 # outjob.outputs.apply  effect=write-design
 def outjob_outputs_apply(
     *,
+    outputs: list[Any],
+    path: str,
     expected_plan_sha256: str = ...,
     expected_project_sha256: str = ...,
     expected_sha256: str = ...,
-    outputs: list[Any] = ...,
-    path: str = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill..."""
 
 
 # outjob.outputs.plan  effect=read
-def outjob_outputs_plan(*, outputs: list[Any] = ..., path: str = ..., project_path: str = ...) -> dict[str, Any]:
+def outjob_outputs_plan(*, outputs: list[Any], path: str, project_path: str = ...) -> dict[str, Any]:
     """Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber..."""
 
 
@@ -156,6 +156,7 @@ def project_package_unpack(*, archive_path: str, destination: str) -> dict[str, 
 def release_run(
     *,
     artifact_path: str,
+    expected_products: list[Any],
     output_directory: str,
     path: str,
     plan_hash: str,
@@ -163,7 +164,6 @@ def release_run(
     run_id: str,
     document_paths: list[str] = ...,
     expected_paths: list[str] = ...,
-    expected_products: list[Any] = ...,
     library_paths: list[str] = ...,
     output_kind: str = ...,
     output_medium: str = ...,
@@ -175,6 +175,7 @@ def release_run(
 # si_pi.carriers.capture  effect=write-artifact
 def si_pi_carriers_capture(
     *,
+    carriers: list[Any],
     expected_outjob_sha256: str,
     expected_pcb_manifest_hash: str,
     expected_pcb_sha256: str,
@@ -187,7 +188,6 @@ def si_pi_carriers_capture(
     project_path: str,
     receipt_path: str,
     artifact_path: str = ...,
-    carriers: list[Any] = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
     """Capture opaque primary IPC-2581 and secondary ODB++ carriers; isolated native Folder Structure media, bound to exact..."""

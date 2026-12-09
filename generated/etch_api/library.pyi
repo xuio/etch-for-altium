@@ -8,10 +8,10 @@ from typing import Any, Literal
 # ipc_footprint.batch  effect=write-design
 def ipc_footprint_batch(
     *,
+    output_directory: str,
     generate_report: bool = True,
     input_files: list[Any] = ...,
     no_3d_model: bool = False,
-    output_directory: str = ...,
     output_mode: str = "per-input-file",
     probe_only: bool = True,
     produce_step_model: Any = ...,
@@ -180,11 +180,11 @@ def library_model_transform_preview(
     expected_sha256: str,
     output_directory: str,
     path: str,
+    transforms: list[Any],
     body_unique_id: str = ...,
     freeze_screen: bool = True,
     height: int = 1000,
     seat: str = ...,
-    transforms: list[Any] = ...,
     views: list[str] = ...,
     width: int = 1600,
     zooms: list[Any] = ...,
@@ -264,12 +264,12 @@ def library_template_validate(*, path: str = ...) -> dict[str, Any]:
 # library.transfer.apply  effect=write-design
 def library_transfer_apply(
     *,
+    components: list[Any],
     destination_path: str,
     expected_destination_sha256: str,
     expected_source_sha256: str,
     source_path: str,
     collision_policy: str = ...,
-    components: list[Any] = ...,
 ) -> dict[str, Any]:
     """Clone selected complete native symbols or footprints into another library, preserving unselected components and..."""
 
@@ -277,11 +277,11 @@ def library_transfer_apply(
 # library.transfer.plan  effect=read
 def library_transfer_plan(
     *,
+    components: list[Any],
     destination_path: str,
     expected_destination_sha256: str,
     expected_source_sha256: str,
     source_path: str,
     collision_policy: str = ...,
-    components: list[Any] = ...,
 ) -> dict[str, Any]:
     """Plan hash-bound whole-symbol or whole-footprint transfer between same-kind native libraries with collision detection..."""

@@ -109,6 +109,53 @@ def test_extractor_handles_require_lists_early_returns_and_hyphenated_actions(tm
     assert not any(spec.get("required") for spec in fields.values())
 
 
+def test_required_reads_inside_a_value_check_block_are_conditional_requirements(tmp_path):
+    params = _module("action_params")
+    (tmp_path / "ManagedActions.cs").write_text(
+        'internal static class ManagedActions\n{\n    private static object Dispatch(string action, JsonElement parameters) => action switch\n    {\n'
+        '        "demo.export" => DemoActions.Export(parameters),\n    };\n}\n')
+    (tmp_path / "DemoActions.cs").write_text('''internal static class DemoActions
+{
+    private static readonly string[] Batch = ["a", "b"];
+
+    internal static object Export(JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "demo", "format", "dir", "medium", "kind", "plain");
+        var format = JsonFields.String(parameters, "format")?.ToLowerInvariant() ?? throw new ApiException(400, "FIELD_REQUIRED", "format");
+        if (Batch.Contains(format, StringComparer.OrdinalIgnoreCase))
+        {
+            var request = new { dir = Required(parameters, "dir"), medium = Required(parameters, "medium") };
+            return request;
+        }
+        if (format == "c" && parameters.TryGetProperty("dir", out _))
+        {
+            var dir = Required(parameters, "dir");
+            var kind = Required(parameters, "kind");
+            return dir;
+        }
+        var raw = JsonFields.String(parameters, "plain");
+        if (raw == "x")
+        {
+            Required(parameters, "medium");
+        }
+        return format;
+    }
+}
+''')
+    fields = json.loads(params.params_manifest(tmp_path, [{"action": "demo.export"}]))["actions"]["demo.export"]["params"]
+    assert fields["medium"]["required_if"] == 'format is "a" or "b"'   # raw == "x" runs only after block 2, which returns without medium
+    assert fields["dir"]["required_if"] == 'format is "a" or "b"'      # block 2 tests dir's own presence: says nothing
+    assert "required_if" not in fields["kind"]                           # block 1 returns without kind: block 2 may be skipped
+    assert not any(spec.get("required") for name, spec in fields.items() if name != "format")
+
+
+def test_pcb_export_outjob_params_are_required_for_outjob_formats():
+    fields = json.loads((ROOT / "generated" / "action-params.json").read_text())["actions"]["pcb.export"]["params"]
+    for name in ("project_path", "outjob_path", "output_directory", "output_medium"):
+        assert fields[name]["required_if"].startswith('format is "gerber" or "gerber-x2"'), name
+    assert "required_if" not in fields["variant_name"] and "required_if" not in fields["output_kind"]
+
+
 def test_extractor_reads_fields_types_defaults_required_enums_and_errors(tmp_path):
     params = _module("action_params")
     (tmp_path / "ManagedActions.cs").write_text(
@@ -151,7 +198,7 @@ def test_extractor_reads_fields_types_defaults_required_enums_and_errors(tmp_pat
     assert read["params"]["mode"] == {"enum": ["fast", "full"], "type": "string"}
     assert read["params"]["limit"] == {"default": 50, "type": "integer"}
     assert read["params"]["flag"] == {"default": False, "type": "boolean"}
-    assert read["params"]["extra"] == {"type": "string"}  # required only on one branch
+    assert read["params"]["extra"] == {"type": "string", "required_if": "flag is true"}  # required on the flag branch
     assert {"MODE_INVALID", "PATH_REQUIRED", "EXTRA_REQUIRED", "UNKNOWN_FIELD"} <= set(read["errors"])
     assert hints["demo.none"]["params"] == {}
     assert hints["demo.missing"] == {"derived": "no-dispatch"}

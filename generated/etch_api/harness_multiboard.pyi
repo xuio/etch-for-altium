@@ -41,9 +41,9 @@ def harness_inspect(*, project_path: str = ...) -> dict[str, Any]:
 # harness.wiring.apply  effect=write-design
 def harness_wiring_apply(
     *,
+    connectors: list[Any],
     expected_sha256: str,
     path: str,
-    connectors: list[Any] = ...,
     wires: list[Any] = ...,
 ) -> dict[str, Any]:
     """Write Harness Design wiring diagram content (*.WirDoc): harness connectors with pins and pin-to-pin harness wires..."""
@@ -143,9 +143,9 @@ def multiboard_assembly_validate(
 def multiboard_assembly_waivers_apply(
     *,
     expected_sha256: str,
+    waivers: list[Any],
     path: str = ...,
     waiver_path: str = ...,
-    waivers: list[Any] = ...,
 ) -> dict[str, Any]:
     """Write reviewed project-local collision waivers bound to the exact MbaDoc hash and stable collision identity."""
 

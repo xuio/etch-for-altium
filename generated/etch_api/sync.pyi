@@ -11,10 +11,10 @@ def sync_document_contract(*, path: str = ...) -> dict[str, Any]:
 
 
 # sync.mutation_guard.probe  effect=write-design
-def sync_mutation_guard_probe(*, path: str = ...) -> dict[str, Any]:
+def sync_mutation_guard_probe(*, path: str) -> dict[str, Any]:
     """Prove every mutating dispatcher action runs inside the central self-write lease and receives a post-action..."""
 
 
 # sync.self_write_guard.probe  effect=read
-def sync_self_write_guard_probe(*, path: str = ...) -> dict[str, Any]:
+def sync_self_write_guard_probe(*, path: str) -> dict[str, Any]:
     """Self-write guard probe: Prove the cross-assembly self-write lease and exact file-hash suppression state without..."""
