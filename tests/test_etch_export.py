@@ -91,7 +91,8 @@ def test_partial_and_empty_exports_are_never_cached(tmp_path, monkeypatch):
     assert empty.calls == 2 and not list((stager.settings.state_dir / "exports").glob("*.json"))
 
 
-def test_the_unreachable_host_hint_names_the_listener_allowlist():
+def test_the_unreachable_host_hint_names_the_listener_allowlist(monkeypatch):
+    monkeypatch.setenv("ETCH_MODE", "remote")   # the hint is the remote-mode one
     hint = etch_daily.connection_hint("https://host:8766/")
     assert "etch setup --allow-remote" in hint and "listener allowlist" in hint and "`etch doctor`" in hint
 
