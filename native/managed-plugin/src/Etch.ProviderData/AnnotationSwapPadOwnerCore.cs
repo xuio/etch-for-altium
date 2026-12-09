@@ -129,6 +129,7 @@ public static class AnnotationSwapPadOwnerCore
         var eligible = SingleWalkEligible(components, pads);
         var fast = Rows(components, pads, routed).ToJsonString();
         var fastMs = watch.Elapsed.TotalMilliseconds;
+        var repeat = Rows(components, pads, routed).ToJsonString();
         watch.Restart();
         var reference = ReferenceRows(components, pads, routed, (component, name) => byName.TryGetValue((component, name), out var hit) ? hit : null).ToJsonString();
         var referenceMs = watch.Elapsed.TotalMilliseconds;
@@ -138,6 +139,7 @@ public static class AnnotationSwapPadOwnerCore
             ["pads"] = pads.Count,
             ["eligible"] = eligible,
             ["identical"] = fast == reference,
+            ["repeat_identical"] = fast == repeat,
             ["row_count"] = JsonNode.Parse(fast)!.AsArray().Count,
             ["single_walk_ms"] = Math.Round(fastMs, 1),
             ["reference_ms"] = Math.Round(referenceMs, 1),

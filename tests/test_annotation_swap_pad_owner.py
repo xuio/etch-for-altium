@@ -25,6 +25,7 @@ def test_single_walk_rows_identical_to_per_component_scan(components, pads, seed
     body = selftest(components, pads, seed)
     assert body["eligible"] is True
     assert body["identical"] is True
+    assert body["repeat_identical"] is True  # a second walk over the same board gives the same rows, no cache needed
     # every component row + every pad row (duplicate pad names inside a component become unowned rows, not lost)
     assert body["row_count"] == body["components"] + body["pads"]
 
@@ -33,3 +34,10 @@ def test_single_walk_time_bound_on_1000_part_board():
     body = selftest(1046, 8, 7)
     assert body["pads"] > 8000
     assert body["single_walk_ms"] < 2000
+
+
+def test_inspect_reads_pad_ownership_fresh_without_cross_call_cache():
+    """Owner rule: no result cache across calls (an on-disk hash key also misses unsaved in-memory edits)."""
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/AnnotationSwapActions.cs").read_text()
+    assert "PadStateCache" not in source and "CachedPcbPadRows" not in source and "pad_state_cache_key" not in source
+    assert "var padRows = PcbPadOwnerRows(pcbPath);" in source
