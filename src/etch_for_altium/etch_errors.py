@@ -115,6 +115,10 @@ CODES: dict[str, Entry] = {
     # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
     "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
                                       "swap whose two pins are on the same part, or use the default update method"),
+    # host start: an interrupted job's restart rollback left files it could not restore safely (JOURNAL-NO-RESTART-ROLLBACK)
+    "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
+                                             "was changed since or lost its backup, so it was left as found; compare "
+                                             "details.files (path, backup, hashes) and restore or keep each file by hand"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

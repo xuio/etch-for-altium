@@ -113,11 +113,15 @@ internal static class ReloadableWorkerHost
             // worker is a no-op: Invoke returns null).
             try { worker.Invoke("AttachProgress", (object?)JobProgress.Current); }
             catch (Exception) { }
+            try { worker.Invoke("AttachRollback", (object?)Etch.ProviderData.RestartRollbackCore.Current); }
+            catch (Exception) { }
             return Decode(worker.Invoke("Execute", client, dispatcher, (Action<string[]>)DocumentLifecycleSession.LeaseDocumentPaths, (Action<string[]>)DocumentLifecycleSession.RetainNativeDependencyPaths, action, parameters.GetRawText()), action);
         }
         finally
         {
             try { worker.Invoke("AttachProgress", (object?)null); }
+            catch (Exception) { }
+            try { worker.Invoke("AttachRollback", (object?)null); }
             catch (Exception) { }
             InvocationComplete();
         }

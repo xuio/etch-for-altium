@@ -76,6 +76,7 @@ which always share one version number.
 
 ### Fixed
 
+- A writing job interrupted by an Altium host restart no longer leaves its changed files behind silently (JOURNAL-NO-RESTART-ROLLBACK). Each native save a job records (today: project membership adds, e.g. a Draftsman drawing apply that adds the drawing to the PrjPCB) goes into the job's rollback ledger; at host start an interrupted job restores each file from its backup only while the file still has the hash the job wrote and the backup the hash before. A file changed since, or with a missing or different backup, is left as found and the job gets JOB_RESTART_ROLLBACK_NEEDS_ATTENTION; the result is in the job's `restart_rollback` and in `recovery.completed`.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

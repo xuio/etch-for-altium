@@ -54,6 +54,9 @@ public sealed class WorkerEntry
     /// <summary>Attach (null: detach) the running job's progress sink before <see cref="Execute"/>; an older host never
     /// calls it, and an older worker without it simply reports no progress.</summary>
     public void AttachProgress(object? sink) => Etch.Plugin.JobProgress.Attach(sink as Action<int, string?, double, double>);
+    /// <summary>Attach (null: detach) the running job's restart-rollback recorder (JOURNAL-NO-RESTART-ROLLBACK); an older host
+    /// never calls it and the worker then records nothing.</summary>
+    public void AttachRollback(object? recorder) => Etch.ProviderData.RestartRollbackCore.Attach(recorder as Action<string, string, string?, string>);
     public string SessionSummary(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.SessionSummary(id));
     public string CancelSession(string id) => Envelope(() => Etch.Plugin.IpcFootprintActions.CancelSession(id));
 

@@ -477,6 +477,7 @@ internal sealed class MainThreadDispatcher
                 }
             };
             JobProgress.Attach(job.Progress.Sink);
+            JobJournal.AttachRollback(job.Id);
             job.TimingsMs["queue_wait"] = Math.Round((job.StartedUtc.Value - job.CreatedUtc).TotalMilliseconds, 3);
             if (batchIndex > 0)
                 job.TimingsMs["batch_index"] = batchIndex;
@@ -621,7 +622,7 @@ internal sealed class MainThreadDispatcher
                     if (capability?.Mutating == true && outcome == "succeeded")
                         EtchLibrarySync.NoteManagedWrites(job.Params);
                 }
-                finally { JobProgress.Attach(null); DocumentLifecycleSession.End(lifecycle); selfWriteLease?.Dispose(); ForegroundLease.Release(); }
+                finally { JobProgress.Attach(null); JobJournal.AttachRollback(null); DocumentLifecycleSession.End(lifecycle); selfWriteLease?.Dispose(); ForegroundLease.Release(); }
                 job.DocumentLease?.Dispose();
                 job.DocumentLease = null;
                 if (writerAcquired)
@@ -706,6 +707,7 @@ internal sealed class MainThreadDispatcher
         // in-memory state. An immediate replay must never observe a
         // succeeded job whose durable receipt still says running.
         JobJournal.Persist(job, outcome);
+        JobJournal.ClearRollback(job.Id);   // terminal: the action's own rollback (if any) has run; nothing to restore at restart
         job.Status = outcome;
         PublishTerminal(job, outcome, null);
         AccessLog.RecordJob(job, mutating, outcome, milliseconds);

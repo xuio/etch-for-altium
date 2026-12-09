@@ -550,6 +550,9 @@ internal static class OutJobActions
             var unreadable = missing.Where(path => project.DM_IndexOfSourceDocument(path) < 0).ToArray();
             if (unreadable.Length > 0)
                 throw new ApiException(422, "PROJECT_DOCUMENT_ADD_READBACK_MISMATCH", "Added documents are not project members after save.", unreadable);
+            var after = FileSha256(projectPath);
+            // A host restart from here until the job's terminal receipt restores the project from this backup (restart rollback).
+            Etch.ProviderData.RestartRollbackCore.Record(projectPath, backup, before, after);
             return new
             {
                 status = "added",
@@ -557,7 +560,7 @@ internal static class OutJobActions
                 added = missing,
                 backup,
                 input_project_sha256 = before,
-                output_project_sha256 = FileSha256(projectPath),
+                output_project_sha256 = after,
                 libraries = LibrarySources(project),
                 authority = "typed IProject.DM_AddSourceDocument, safe-save and immediate native membership readback"
             };
