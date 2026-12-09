@@ -348,10 +348,21 @@ public static class PcbMirrorCodec
         }
 
         var componentClassAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var cls in Items(snapshot, "classes").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
+        var usedClassAddresses = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var cls in Items(snapshot, "classes").OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item["native_member_kind"]?.ToJsonString() ?? "", StringComparer.Ordinal)
+            .ThenBy(item => item["name"]?.GetValue<string>(), StringComparer.Ordinal))
         {
             var name = cls["name"]?.GetValue<string>() ?? "";
             var kind = cls["class_kind"]?.GetValue<string>() ?? "native";
+            // Altium allows one name in several native member kinds (e.g. a pad class and a layer class): the first keeps
+            // the plain address, later ones add the member kind (then an ordinal) so every class address stays unique.
+            var memberKind = cls["native_member_kind"]?.ToJsonString() ?? "";
+            var mintedClass = Mint("pcb/class/", kind + ":" + name);
+            if (usedClassAddresses.Contains(mintedClass))
+                mintedClass = Mint("pcb/class/", kind + ":" + memberKind + ":" + name);
+            for (var ordinal = 2; usedClassAddresses.Contains(mintedClass); ordinal++)
+                mintedClass = Mint("pcb/class/", kind + ":" + memberKind + ":" + name + "#" + ordinal);
             var members = new JsonArray();
             foreach (var member in cls["members"]?.AsArray().Select(item => item?.GetValue<string>() ?? "") ?? [])
             {
@@ -362,9 +373,9 @@ public static class PcbMirrorCodec
                 if (resolved is null)
                 {
                     if (kind is "net" or "component" or "differential-pair" or "xsignal")
-                        AddBlocker(blockers, "CLASS_MEMBER_UNRESOLVED", Mint("pcb/class/", kind + ":" + name), $"Class member '{member}' cannot be mapped to a stable {kind} resource address.", "class-membership", cls);
+                        AddBlocker(blockers, "CLASS_MEMBER_UNRESOLVED", mintedClass, $"Class member '{member}' cannot be mapped to a stable {kind} resource address.", "class-membership", cls);
                     else
-                        AddReviewed(reviewed, Mint("pcb/class/", kind + ":" + name), "NATIVE_CLASS_MEMBERSHIP_OBSERVED",
+                        AddReviewed(reviewed, mintedClass, "NATIVE_CLASS_MEMBERSHIP_OBSERVED",
                             $"Native {kind} class member '{member}' is retained by Altium but has no promoted stable-address projection.");
                 }
                 else
@@ -372,7 +383,8 @@ public static class PcbMirrorCodec
             }
             var classUniqueId = cls["native_unique_id"]?.GetValue<string>() ?? "";
             var classAddress = classUniqueId.Length > 0 && priorClass.TryGetValue(classUniqueId, out var retainedClass)
-                ? retainedClass : Mint("pcb/class/", kind + ":" + name);
+                && !usedClassAddresses.Contains(retainedClass) ? retainedClass : mintedClass;
+            usedClassAddresses.Add(classAddress);
             var classOwnership = classUniqueId.StartsWith("etch:", StringComparison.Ordinal)
                 && (classUniqueId == "etch:" + classAddress || priorClass.GetValueOrDefault(classUniqueId) == classAddress) ? "managed" : "observe";
             var classResource = Resource(classAddress, "class", classOwnership, new JsonObject

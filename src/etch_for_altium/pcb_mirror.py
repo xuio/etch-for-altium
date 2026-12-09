@@ -65,6 +65,11 @@ def _mint(prefix: str, seed: str) -> str:
     return prefix + hashlib.sha256(seed.encode()).hexdigest()[:20]
 
 
+def _member_kind(cls: dict) -> str:
+    value = cls.get("native_member_kind")
+    return "" if value is None else json.dumps(value)
+
+
 def _escape(value: str) -> str:
     return quote(value, safe="-_.~").replace("%", "~").lower()
 
@@ -339,10 +344,20 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
                                    "IPCB_ImpedanceProfile", {"identity": "master-stack profile name", "calculated": calculated}))
 
     component_class_addresses: dict[str, str] = {}
-    for cls in sorted(snapshot.get("classes", []), key=lambda r: r.get("name", "").lower()):
+    used_class_addresses: set[str] = set()
+    for cls in sorted(snapshot.get("classes", []), key=lambda r: (r.get("name", "").lower(), _member_kind(r), r.get("name", ""))):
         name, kind = cls.get("name", ""), cls.get("class_kind", "native")
         native_unique_id = cls.get("native_unique_id", "")
-        address = prior_class.get(native_unique_id) or _mint("pcb/class/", f"{kind}:{name}"); members = []
+        # One name may exist in several native member kinds: later ones add the member kind (then an ordinal).
+        minted = _mint("pcb/class/", f"{kind}:{name}")
+        if minted in used_class_addresses:
+            minted = _mint("pcb/class/", f"{kind}:{_member_kind(cls)}:{name}")
+        ordinal = 2
+        while minted in used_class_addresses:
+            minted = _mint("pcb/class/", f"{kind}:{_member_kind(cls)}:{name}#{ordinal}"); ordinal += 1
+        retained = prior_class.get(native_unique_id)
+        address = retained if retained and retained not in used_class_addresses else minted; members = []
+        used_class_addresses.add(address)
         for member in cls.get("members", []):
             resolved = next((v for k, v in net_addresses.items() if kind == "net" and k.lower() == str(member).lower()), None)
             if kind == "component": resolved = next((v for k, v in component_by_designator.items() if k.lower() == str(member).lower()), None)
