@@ -3,6 +3,12 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `pcb.constraints.rule.plan/apply` take `op: "create"`: adds a missing Constraint Manager rule of the given `kind` (for example `minimum-annular-ring`, `matched-lengths`, `max-min-length`) through Altium's public rule factory, with the same backup, save, Constraint Manager sync, fresh-open readback and stale-hash refusal as an edit. A repeated create with the same values is `unchanged`; an existing rule with other values is refused (`CONSTRAINT_RULE_EXISTS`), never replaced. Classic boards keep using `pcb.rules.apply`.
+
 ## 1.8.8 - 2026-12-09
 
 ### Added

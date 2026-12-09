@@ -107,7 +107,7 @@ internal static class PcbConstraintRuleWrite
 
     /// <summary>Generic = pcb.constraints.rule.* (params.values, any supported kind); otherwise the clearance pair
     /// (params.minimum_mm on a clearance rule, its original output shape).</summary>
-    private sealed record Request(string Path, string ProjectPath, string RuleName, string? ExpectKind, IReadOnlyDictionary<string, long> Values, bool Generic)
+    private sealed record Request(string Path, string ProjectPath, string RuleName, string? ExpectKind, IReadOnlyDictionary<string, long> Values, bool Generic, bool Create = false)
     {
         internal string ApplyName => Generic ? RuleApplyAction : ApplyAction;
     }
@@ -123,7 +123,10 @@ internal static class PcbConstraintRuleWrite
 
     private static Request ReadRule(JsonElement parameters, string action, params string[] extra)
     {
-        JsonFields.Only(parameters, action + " params", ["path", "project_path", "rule_name", "kind", "values", .. extra]);
+        JsonFields.Only(parameters, action + " params", ["path", "project_path", "rule_name", "kind", "values", "op", .. extra]);
+        var op = JsonFields.String(parameters, "op") ?? "edit";
+        if (op is not ("edit" or "create"))
+            throw new ApiException(400, "CONSTRAINT_OP_INVALID", "params.op must be edit (default: set values of an existing rule) or create (add a missing rule).", new { op });
         var (path, projectPath, name) = ReadTarget(parameters, action);
         if (!parameters.TryGetProperty("values", out var given) || given.ValueKind != JsonValueKind.Object || !given.EnumerateObject().Any())
             throw new ApiException(400, "CONSTRAINT_VALUES_REQUIRED", action + " requires params.values: millimetre values keyed by the rule kind's fields; unnamed fields stay as they are.", new { fields = KindFields() });
@@ -133,7 +136,9 @@ internal static class PcbConstraintRuleWrite
         var kind = JsonFields.String(parameters, "kind");
         if (kind is not null && Kinds.All(value => value.Name != kind))
             throw new ApiException(400, "CONSTRAINT_KIND_INVALID", "params.kind must be one of the supported rule kinds.", new { kinds = Kinds.Select(value => value.Name).ToArray() });
-        return new(path, projectPath, name, kind, values, true);
+        if (op == "create" && kind is null)
+            throw new ApiException(400, "CONSTRAINT_KIND_REQUIRED", "op create requires params.kind (the kind of the rule to add).", new { kinds = Kinds.Select(value => value.Name).ToArray() });
+        return new(path, projectPath, name, kind, values, true, op == "create");
     }
 
     private static (string Path, string ProjectPath, string RuleName) ReadTarget(JsonElement parameters, string action)
@@ -154,8 +159,9 @@ internal static class PcbConstraintRuleWrite
         return (long)Math.Round(mm * 1_000_000);
     }
 
-    /// <summary>Validates project, board and rule; returns the open board, its rule and the rule's kind.</summary>
-    private static (IProject Project, PCB.IPCB_Board Board, PCB.IPCB_Rule Rule, Kind Kind) Resolve(IClient client, Request request)
+    /// <summary>Validates project, board and rule; returns the open board, its rule and the rule's kind. For op create a
+    /// missing rule gives Rule = null (the kind comes from params.kind); an existing one is resolved like an edit.</summary>
+    private static (IProject Project, PCB.IPCB_Board Board, PCB.IPCB_Rule? Rule, Kind Kind) Resolve(IClient client, Request request)
     {
         if (!File.Exists(request.Path))
             throw new ApiException(404, "FILE_NOT_FOUND", request.Path);
@@ -169,8 +175,27 @@ internal static class PcbConstraintRuleWrite
         if (!PcbRuleSystem.UsesConstraintManager(board))
             throw new ApiException(409, "BOARD_NOT_CONSTRAINT_MANAGER",
                 "The project uses the Constraint Manager but this board still has classic rules (board migration pending: project.constraint_manager.migrate scope=board).", new { path = request.Path });
+        if (request.Create && !PcbRuleActions.Rules(board).Any(value => string.Equals(value.GetState_Name(), request.RuleName, StringComparison.OrdinalIgnoreCase)))
+        {
+            var newKind = Kinds.First(value => value.Name == request.ExpectKind);
+            CheckValues(newKind, request);
+            return (project, board, null, newKind);
+        }
         var (rule, kind) = FindRule(board, request);
         return (project, board, rule, kind);
+    }
+
+    /// <summary>A free (not yet added) rule object of the kind from Altium's public rule factory, named and scoped to All
+    /// like a rule added in the Constraint Manager; the board takes it only inside the apply's PreProcess.</summary>
+    private static PCB.IPCB_Rule NewRule(Kind kind, string name)
+    {
+        var rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", ""), kind.Native())
+            ?? throw new ApiException(422, "RULE_CREATE_FAILED", kind.Name);
+        rule.SetState_Name(name);
+        rule.SetState_Scope1Expression("All");
+        rule.SetState_Scope2Expression("All");
+        rule.SetState_DRCEnabled(true);
+        return rule;
     }
 
     private static (PCB.IPCB_Rule Rule, Kind Kind) FindRule(PCB.IPCB_Board board, Request request)
@@ -186,15 +211,29 @@ internal static class PcbConstraintRuleWrite
         if (kind is null)
             throw new ApiException(409, "CONSTRAINT_RULE_KIND_UNSUPPORTED", "The named rule's kind has no Constraint Manager write; supported kinds are listed.",
                 new { rule_name = request.RuleName, supported = Kinds.Select(value => value.Name).ToArray() });
+        CheckValues(kind, request);
+        if (kind.Refuse?.Invoke(rule) is { } refusal)
+            throw new ApiException(409, "CONSTRAINT_RULE_MODE_UNSUPPORTED", refusal, new { rule_name = request.RuleName, kind = kind.Name });
+        return (rule, kind);
+    }
+
+    private static void CheckValues(Kind kind, Request request)
+    {
         var unknown = request.Values.Keys.Where(key => kind.Fields.All(field => field.Key != key)).ToArray();
         if (unknown.Length != 0)
             throw new ApiException(400, "CONSTRAINT_VALUE_UNKNOWN", $"A {kind.Name} rule takes only its listed fields.", new { unknown, fields = kind.Fields.Select(field => field.Key).ToArray() });
         var unsigned = kind.Fields.Where(field => !field.Signed && request.Values.TryGetValue(field.Key, out var value) && value <= 0).Select(field => field.Key).ToArray();
         if (unsigned.Length != 0)
             throw new ApiException(400, "CONSTRAINT_VALUE_INVALID", "These fields must be above 0 (only mask expansions take zero or negative values).", new { fields = unsigned });
-        if (kind.Refuse?.Invoke(rule) is { } refusal)
-            throw new ApiException(409, "CONSTRAINT_RULE_MODE_UNSUPPORTED", refusal, new { rule_name = request.RuleName, kind = kind.Name });
-        return (rule, kind);
+    }
+
+    /// <summary>op create on a rule that already exists: unchanged when every requested value holds, else refused (an
+    /// existing rule is edited with op edit, never replaced).</summary>
+    private static void RefuseExisting(Request request, bool creating, Dictionary<string, long[]> state)
+    {
+        if (request.Create && !creating && !Holds(state, request.Values))
+            throw new ApiException(409, "CONSTRAINT_RULE_EXISTS", "A rule of this name already exists with other values; use op edit to change it.",
+                new { rule_name = request.RuleName, current = Show(state), planned = ShowWanted(request.Values) });
     }
 
     /// <summary>Every field's current value in nanometres: one per signal layer for layer-scoped fields.</summary>
@@ -253,14 +292,17 @@ internal static class PcbConstraintRuleWrite
     {
         var wasOpen = IClientHelper.GetDocumentByPath(client, request.Path) is not null;
         var sha = PcbRuleSystem.Sha256(request.Path);
-        var (_, board, rule, kind) = Resolve(client, request);
+        var (_, board, found, kind) = Resolve(client, request);
+        var creating = found is null;
+        var rule = found ?? NewRule(kind, request.RuleName);
         var current = ReadValues(board, rule, kind);
+        RefuseExisting(request, creating, current);
         CheckOrder(kind, current, request.Values);
         var modified = IClientHelper.GetDocumentByPath(client, request.Path)?.GetModified() == true;
         if (PcbRuleSystem.Sha256(request.Path) != sha)
             throw new ApiException(500, "PCB_CONSTRAINTS_PLAN_MUTATED_FILE", request.Path);
-        var status = Holds(current, request.Values) ? "unchanged" : "planned";
-        var isMatrix = IsMatrix(rule, kind);
+        var status = !creating && Holds(current, request.Values) ? "unchanged" : "planned";
+        var isMatrix = !creating && IsMatrix(rule, kind);
         if (!request.Generic)
             return new
             {
@@ -272,8 +314,9 @@ internal static class PcbConstraintRuleWrite
             };
         return new
         {
-            status, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, rule_system = PcbRuleSystem.Of(board),
-            current = Show(current), planned = ShowWanted(request.Values), fields = kind.Fields.Select(field => field.Key).ToArray(),
+            status, operation = request.Create ? "create" : "edit", rule_exists = !creating,
+            path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, rule_system = PcbRuleSystem.Of(board),
+            current = creating ? null : Show(current), factory_defaults = creating ? Show(current) : null, planned = ShowWanted(request.Values), fields = kind.Fields.Select(field => field.Key).ToArray(),
             layer_scope = kind.Fields.Any(field => field.PerLayer) ? "every signal layer" : null, is_matrix = isMatrix,
             expected_sha256 = "sha256:" + sha, board_was_open = wasOpen, unsaved_changes = modified,
             apply = RuleApplyAction + " with the same params and expected_sha256",
@@ -300,17 +343,20 @@ internal static class PcbConstraintRuleWrite
         AutomationModule.LeaseDocumentPaths([request.ProjectPath, request.Path]);
         if (IClientHelper.GetDocumentByPath(client, request.Path) is { } dirty && dirty.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.Path);
-        var (project, board, rule, kind) = Resolve(client, request);
+        var (project, board, found, kind) = Resolve(client, request);
         if (IProjectHelper.DM_ServerDocument(project) is { } projectDocument && projectDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.ProjectPath);
+        var creating = found is null;
+        var rule = found ?? NewRule(kind, request.RuleName);
         var before = ReadValues(board, rule, kind);
+        RefuseExisting(request, creating, before);
         var beforeData = ((RT_PCB.IPCB_BoardEx)(object)board).GetState_ConstraintManagerData() ?? "";
-        if (IsMatrix(rule, kind))
+        if (!creating && IsMatrix(rule, kind))
             throw new ApiException(409, "CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED", "The clearance constraint uses the per-object-type matrix; the apply writes the single minimum only.");
         CheckOrder(kind, before, request.Values);
-        if (Holds(before, request.Values))
+        if (!creating && Holds(before, request.Values))
             return request.Generic
-                ? new { status = "unchanged", changed = false, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, values = Show(before), files_changed = Array.Empty<string>(), sha256 = actual }
+                ? new { status = "unchanged", changed = false, operation = request.Create ? "create" : "edit", path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, values = Show(before), files_changed = Array.Empty<string>(), sha256 = actual }
                 : new { status = "unchanged", changed = false, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, minimum_nm = before["gap_mm"][0], files_changed = Array.Empty<string>(), sha256 = actual };
 
         var folder = Path.GetDirectoryName(request.ProjectPath)!;
@@ -335,13 +381,13 @@ internal static class PcbConstraintRuleWrite
             _policy = policy;
             // Route (live-proven 2026-12-09 on a CM board): the public rule object takes the new values; the board save
             // keeps them, and the Constraint Manager's open + Save below syncs them into the board's constraint data.
-            phase = "edit-object";
+            phase = creating ? "create-object" : "edit-object";
             var layers = kind.Fields.Any(field => field.PerLayer) ? PcbRuleActions.SignalLayers(board) : [];
             var pcbServer = PCB.GlobalVars.PCBServer!;
             pcbServer.PreProcess();
             try
             {
-                rule.BeginModify();
+                if (!creating) rule.BeginModify();
                 try
                 {
                     foreach (var field in kind.Fields.Where(field => request.Values.ContainsKey(field.Key)))
@@ -351,7 +397,11 @@ internal static class PcbConstraintRuleWrite
                         else foreach (var layer in layers) field.Set(rule, layer, coord);
                     }
                 }
-                finally { rule.EndModify(); }
+                finally { if (!creating) rule.EndModify(); }
+                // op create: the configured factory object joins the board only now, inside PreProcess (same pattern as
+                // pcb.rules.apply on classic boards); the save + Constraint Manager sync below then carry it like an edit.
+                if (creating)
+                    board.AddPCBObject(rule);
             }
             finally { pcbServer.PostProcess(); }
             IClientHelper.GetDocumentByPath(client, request.Path)?.SetModified(true);
@@ -461,8 +511,9 @@ internal static class PcbConstraintRuleWrite
             };
         return new
         {
-            status = "applied", dialogs, changed = true, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name,
-            before = Show(before), after = Show(after), model, constraint_data_length = afterData.Length,
+            status = "applied", dialogs, changed = true, operation = request.Create ? "create" : "edit", created = creating,
+            path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name,
+            before = creating ? null : Show(before), factory_defaults = creating ? Show(before) : null, after = Show(after), model, constraint_data_length = afterData.Length,
             files_changed = changedFiles, backup, sha256 = PcbRuleSystem.Sha256(request.Path), authority
         };
     }

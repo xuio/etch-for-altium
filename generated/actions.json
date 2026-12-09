@@ -2563,6 +2563,7 @@
       "params": {
         "expected_sha256": "handle",
         "kind": "value",
+        "op": "value",
         "path": "design-doc",
         "project_path": "design-doc",
         "rule_name": "value",
@@ -2578,6 +2579,7 @@
       "mutating": false,
       "params": {
         "kind": "value",
+        "op": "value",
         "path": "design-doc",
         "project_path": "design-doc",
         "rule_name": "value",

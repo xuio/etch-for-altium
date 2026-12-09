@@ -73,7 +73,7 @@ def test_apply_reads_back_from_a_fresh_open_and_rolls_back_on_any_failure():
 def test_advanced_key_box_is_admitted_only_after_the_constraint_manager_document_closes():
     session = APPLY.index("ActionDialogPolicy.Start(request.ApplyName, PcbBoardConstraintMigration.AdvancedKeyErrorOnly")
     arm = APPLY.index("PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);")
-    assert session < APPLY.index('phase = "edit-object"') < APPLY.index('phase = "close-constraint-manager-view"') < arm < APPLY.index('phase = "close-board"')
+    assert session < APPLY.index('phase = creating ? "create-object" : "edit-object"') < APPLY.index('phase = "close-constraint-manager-view"') < arm < APPLY.index('phase = "close-board"')
     sync = _between(APPLY, 'phase = "sync-cm-open"', 'phase = "sync-cm-reopen"')
     assert sync.index('phase = "sync-cm-save"') < sync.index("PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);")
     assert APPLY.index("PcbBoardConstraintMigration.DisarmAdvancedKeyError();") < session
@@ -176,8 +176,44 @@ def test_cmwrite9_kinds_write_public_setters_mask_expansions_are_signed_and_hole
 def test_clearance_pair_keeps_its_params_and_output_and_the_generic_pair_binds_its_own_dialog_session():
     read = _between(SOURCE, "private static Request ReadClearance(", "private static (string Path, string ProjectPath, string RuleName) ReadTarget(")
     assert '["path", "project_path", "rule_name", "minimum_mm", .. extra]' in read and '["gap_mm"] = Millimetres(value, "params.minimum_mm"' in read
-    assert '["path", "project_path", "rule_name", "kind", "values", .. extra]' in read
+    assert '["path", "project_path", "rule_name", "kind", "values", "op", .. extra]' in read
     for field in ("current_minimum_nm = ", "planned_minimum_nm = ", "before_minimum_nm = ", "after_minimum_nm = ", "minimum_nm = before"):
         assert field in SOURCE, field
     assert "ActionDialogPolicy.Start(request.ApplyName," in APPLY
     assert 'actual = "sha256:" + actual' in APPLY
+
+
+CREATE_APPLY = _between(SOURCE, "private static object ApplyCore(", "private static void Pump(")
+
+
+def test_op_create_adds_a_missing_rule_through_the_public_factory_inside_preprocess():
+    read_rule = _between(SOURCE, "private static Request ReadRule(", "private static (string Path, string ProjectPath, string RuleName) ReadTarget(")
+    assert '"op"' in read_rule and "CONSTRAINT_OP_INVALID" in read_rule and "CONSTRAINT_KIND_REQUIRED" in read_rule
+    new_rule = _between(SOURCE, "private static PCB.IPCB_Rule NewRule(", "private static (PCB.IPCB_Rule Rule, Kind Kind) FindRule(")
+    assert "IPCB_ServerInterfaceHelper.PCBRuleFactory(" in new_rule and "SetState_Name(name)" in new_rule
+    assert "AddPCBObject" not in new_rule  # a free object until the apply's PreProcess
+    pre = CREATE_APPLY.index("pcbServer.PreProcess();")
+    add = CREATE_APPLY.index("board.AddPCBObject(rule);")
+    post = CREATE_APPLY.index("pcbServer.PostProcess();")
+    assert pre < add < post
+    # The backup is taken before the board changes; the new rule rides the same save, sync and fresh-open readback.
+    assert CREATE_APPLY.index("Directory.CreateDirectory(backup);") < add < CREATE_APPLY.index('phase = "sync-cm-open";')
+    assert "AddPCBObject" not in PLAN and "PCBRuleFactory" not in PLAN
+
+
+def test_op_create_never_replaces_an_existing_rule_and_is_idempotent():
+    refuse = _between(SOURCE, "private static void RefuseExisting(", "private static Dictionary<string, long[]> ReadValues(")
+    assert "CONSTRAINT_RULE_EXISTS" in refuse and "!Holds(state, request.Values)" in refuse
+    assert "RemovePCBObject" not in SOURCE
+    # Guards run before the backup; an existing rule with the requested values answers unchanged.
+    assert CREATE_APPLY.index("RefuseExisting(request, creating, before);") < CREATE_APPLY.index("Directory.CreateDirectory(backup);")
+    assert "!creating && Holds(before, request.Values)" in CREATE_APPLY
+
+
+def test_op_is_accepted_by_mcp_for_both_rule_actions():
+    from etch_for_altium import etch_mcp_capabilities as caps
+
+    text = Path(caps.__file__).read_text()
+    for action in ("pcb.constraints.rule.plan", "pcb.constraints.rule.apply"):
+        entry = text[text.index(f"'{action}'"):]
+        assert '"op": "value"' in entry[: entry.index("}") + 1]

@@ -149,6 +149,7 @@ def pcb_constraints_rule_apply(
     *,
     expected_sha256: str,
     kind: str = ...,
+    op: str = ...,
     path: str = ...,
     project_path: str = ...,
     rule_name: str = ...,
@@ -162,6 +163,7 @@ def pcb_constraints_rule_apply(
 def pcb_constraints_rule_plan(
     *,
     kind: str = ...,
+    op: str = ...,
     path: str = ...,
     project_path: str = ...,
     rule_name: str = ...,
