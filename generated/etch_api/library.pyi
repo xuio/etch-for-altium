@@ -77,7 +77,7 @@ def library_apply(
 
 # library.component_rule_check  effect=read
 def library_component_rule_check(*, mode: str = ..., path: str = ...) -> dict[str, Any]:
-    """Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented..."""
+    """Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented..."""
 
 
 # library.initialize  effect=write-design
@@ -141,7 +141,7 @@ def library_model_transform_board_export_probe(
     ipc2581_output_directory: str = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
-    """Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional..."""
+    """Stage one exact footprint in an empty disposable PcbDoc; export it through the registered ExportSTEP and optional..."""
 
 
 # library.model_transform.export_probe  effect=read
@@ -189,7 +189,7 @@ def library_model_transform_preview(
     width: int = 1600,
     zooms: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Write 1..24 candidate model transforms onto a disposable PcbLib copy, render each with native top/front/right views..."""
+    """Write 1..24 candidate model transforms onto a disposable PcbLib copy; render each with native top/front/right views..."""
 
 
 # library.package.compile  effect=write-design

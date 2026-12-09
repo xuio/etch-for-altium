@@ -145,7 +145,7 @@ def design_variant_delete(
     attribution_ledger_path: str = ...,
     navigation_right_keys: int = ...,
 ) -> dict[str, Any]:
-    """Delete one project variant by explicit native UID, only under an approved design.variant.delete_plan that still..."""
+    """Delete one project variant by explicit native UID; only under an approved design.variant.delete_plan that still..."""
 
 
 # design.variant.delete_plan  effect=read

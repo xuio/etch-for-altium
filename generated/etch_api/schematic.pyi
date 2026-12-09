@@ -220,7 +220,7 @@ def schematic_channels_apply(
 
 # schematic.channels.inspect  effect=read
 def schematic_channels_inspect(*, artifact_path: str = ..., project_path: str = ...) -> dict[str, Any]:
-    """Compile a multi-channel project and read back its Repeat() sheet symbols, channel naming options and compiled..."""
+    """Compile a multi-channel project; read back its Repeat() sheet symbols, channel naming options and compiled channels..."""
 
 
 # schematic.channels.plan  effect=read

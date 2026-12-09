@@ -37,7 +37,7 @@ def pcb_export(
     project_path: str = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
-    """Run installed native DXF/IDF exporters, route STEP through a project OutJob's ExportSTEP outputer (project_path +..."""
+    """Run installed native DXF/IDF exporters; route STEP through a project OutJob's ExportSTEP outputer (project_path +..."""
 
 
 # pcb.import  effect=write-design
@@ -58,7 +58,7 @@ def pcb_import(
     unmapped_layer_policy: Any = "error",
     unsupported_entity_policy: Any = "error",
 ) -> dict[str, Any]:
-    """Import DXF headlessly through Altium.Dxf plus typed IPCB factories, or run installed IDF/IPC-2581 importers, with..."""
+    """Import DXF headlessly through Altium.Dxf plus typed IPCB factories; or run installed IDF/IPC-2581 importers, with..."""
 
 
 # pcb.mcad.apply  effect=write-design

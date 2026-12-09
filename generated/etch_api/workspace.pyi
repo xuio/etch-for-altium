@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 # altium.selection.get  effect=read
 def altium_selection_get(*, page: int = 0, page_size: int = 200, snapshot_id: str = ...) -> dict[str, Any]:
-    """Passive immutable snapshot of the operator's current selection in the current view's PcbDoc/SchDoc as paged object..."""
+    """Passive immutable snapshot of the operator's current selection; current view's PcbDoc/SchDoc, paged object records..."""
 
 
 # altium.selection.validate  effect=read
@@ -40,7 +40,7 @@ def design_workspace_apply(
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
 ) -> dict[str, Any]:
-    """Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state..."""
+    """Apply an approved candidate DsnWrk plan; native live-workspace import/export with byte-exact operator-state..."""
 
 
 # design.workspace.plan  effect=read

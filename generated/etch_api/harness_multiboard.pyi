@@ -25,7 +25,7 @@ def harness_document_create(
     expected_project_sha256: str = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
-    """Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc) through Altium's own..."""
+    """Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc); through Altium's own..."""
 
 
 # harness.document.inspect  effect=read
@@ -59,7 +59,7 @@ def multiboard_apply(
     replace: bool = False,
     template_path: str = ...,
 ) -> dict[str, Any]:
-    """Materialize an MbsDoc from a reviewed native template, or an empty one Altium creates itself when template_path is..."""
+    """Materialize an MbsDoc from a reviewed native template; or an empty one Altium creates itself when template_path is..."""
 
 
 # multiboard.assembly.apply  effect=write-design
@@ -74,7 +74,7 @@ def multiboard_assembly_apply(
     path: str = ...,
     step_parts: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Apply typed IMBA2 transforms and mate operations with backup rollback and forced close/reopen readback.; plus..."""
+    """Apply typed IMBA2 transforms and mate operations; backup rollback and forced close/reopen readback; plus add-only..."""
 
 
 # multiboard.assembly.export  effect=read
@@ -136,7 +136,7 @@ def multiboard_assembly_validate(
     scratch_directory: str = ...,
     waiver_path: str = ...,
 ) -> dict[str, Any]:
-    """Etch-side cross-board native-BREP collision check in the installed OCC kernel (primary verdict, engine-tagged..."""
+    """Etch-side cross-board native-BREP collision check; runs in the installed OCC kernel (primary verdict, engine-tagged..."""
 
 
 # multiboard.assembly.waivers.apply  effect=write-design

@@ -80,7 +80,7 @@ def pcb_via_types_apply(
 
 # pcb.via_types.inspect  effect=read
 def pcb_via_types_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
-    """Inspect the layer-stack via types (native drill pairs) with the vias that use each, the via spans that have no type..."""
+    """Inspect the layer-stack via types (native drill pairs); with the vias that use each, the via spans that have no type..."""
 
 
 # pcb.via_types.plan  effect=read

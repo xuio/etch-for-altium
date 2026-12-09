@@ -219,7 +219,7 @@ def pcb_routing_tuning_apply(
     repour: Literal["auto", "never"] = "auto",
     targets: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Hash-bound length tuning with explicit native tracks (one etch tuning ownership per net, re-tune in place), polygon..."""
+    """Hash-bound length tuning with explicit native tracks; one etch tuning ownership per net (re-tune in place), polygon..."""
 
 
 # pcb.routing.tuning.plan  effect=read
@@ -307,7 +307,7 @@ def pcb_teardrops_apply(
     repour: Literal["auto", "never"] = "auto",
     teardrops: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard..."""
+    """Apply reviewed explicit teardrop contours as native net-bound copper regions; idempotent ownership, a DRC guard..."""
 
 
 # pcb.teardrops.inspect  effect=read

@@ -151,7 +151,7 @@ def library_state_apply(
 
 # library.state.canonicalize  effect=read
 def library_state_canonicalize(*, input_path: str, output_path: str, artifact_path: str = ...) -> dict[str, Any]:
-    """Canonicalize and hash a provider JSON document with the plugin's exact normalization contract, without opening a..."""
+    """Canonicalize and hash a provider JSON document; the plugin's exact normalization contract, without opening a..."""
 
 
 # library.state.lock.inspect  effect=read
@@ -177,7 +177,7 @@ def library_state_plan(
     response_mode: str = "full",
     summary_path: str = ...,
 ) -> dict[str, Any]:
-    """Refresh native library state and create an immutable whole-library semantic plan with prevent_destroy..."""
+    """Refresh native library state; create an immutable whole-library semantic plan with prevent_destroy, ignore_changes..."""
 
 
 # library.state.review  effect=write-host
@@ -202,4 +202,4 @@ def library_state_review(
     views: Any = ...,
     width: int = ...,
 ) -> dict[str, Any]:
-    """Stale-check a saved plan against fresh native state and render only its affected existing resources, with exact..."""
+    """Stale-check a saved plan against fresh native state; render only its affected existing resources, with exact..."""

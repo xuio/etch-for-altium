@@ -20,7 +20,7 @@ def design_check(
     run_eco: bool = True,
     run_mba_validation: bool = True,
 ) -> dict[str, Any]:
-    """Compile and hash-bind native project status, schematic-to-PCB ECO drift, PCB DRC, PcbDoc-to-MbaDoc child sync..."""
+    """Compile and hash-bind project checks: native project status, schematic-to-PCB ECO drift, PCB DRC, PcbDoc-to-MbaDoc..."""
 
 
 # design.cross_probe.inspect  effect=read
@@ -72,7 +72,7 @@ def design_pcb_apply(
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
 ) -> dict[str, Any]:
-    """Apply an exact approved board-state plan for stackup, rules, classes, endpoint-identified From-To/xSignal intent..."""
+    """Apply an exact approved board-state plan: stackup, rules, classes, endpoint-identified From-To/xSignal intent..."""
 
 
 # design.pcb.census  effect=read
@@ -98,7 +98,7 @@ def design_pcb_plan(
     approval_ledger_path: str = ...,
     artifact_path: str = ...,
 ) -> dict[str, Any]:
-    """Build a loss-gated IR-v2 PcbDoc plan with exact approval tuples for promoted stackup, plane assignment, durable..."""
+    """Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed..."""
 
 
 # design.pcb.pull  effect=read
@@ -111,7 +111,7 @@ def design_pcb_pull(
     policy_hash: str = ...,
     snapshot_path: str = ...,
 ) -> dict[str, Any]:
-    """Pull a saved native PcbDoc through one serial iterator into a verified IR-v2 Merkle mirror with stable correlation..."""
+    """Pull a saved native PcbDoc into a verified IR-v2 Merkle mirror; one serial iterator, stable correlation, split/merge..."""
 
 
 # design.pin_swap_option.set  effect=write-design
@@ -161,7 +161,7 @@ def design_sync_check(
     cache_directory: str = ...,
     force_cold_compare: bool = False,
 ) -> dict[str, Any]:
-    """Compile and inspect SCH-to-PCB synchronization through Altium's compare-only typed difference manager, returning..."""
+    """Compile and inspect SCH-to-PCB synchronization; through Altium's compare-only typed difference manager, returning..."""
 
 
 # pcb.component_primitives.inspect  effect=read
@@ -323,4 +323,4 @@ def project_review(
     views: Any = ...,
     width: int = 1280,
 ) -> dict[str, Any]:
-    """Resolve and compile one project exactly once, then reuse the same compiled snapshot for Messages, stable..."""
+    """Resolve and compile one project exactly once; then reuse the same compiled snapshot for Messages, stable..."""

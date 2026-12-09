@@ -35,7 +35,7 @@ def design_outjob_apply(
     attribution_ledger_path: str = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
-    """Apply a clean exact OutJob plan through typed IWSM setters with backup/journal, forced-fault rollback..."""
+    """Apply a clean exact OutJob plan; typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull..."""
 
 
 # design.outjob.plan  effect=read
@@ -146,7 +146,7 @@ def project_package_apply(
 
 # project.package.unpack  effect=write-artifact
 def project_package_unpack(*, archive_path: str, destination: str) -> dict[str, Any]:
-    """Verify a project bundle against its manifest and unpack it into an empty folder inside the work root, refusing entry..."""
+    """Verify a project bundle against its manifest; unpack it into an empty folder inside the work root, refusing entry..."""
 
 
 # release.run  effect=write-artifact
@@ -166,7 +166,7 @@ def release_run(
     output_medium: str = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
-    """Preflight native OutJob source/project/container bindings, generate into a dedicated empty local root, validate..."""
+    """Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate..."""
 
 
 # si_pi.carriers.capture  effect=write-artifact
@@ -187,4 +187,4 @@ def si_pi_carriers_capture(
     carriers: list[Any] = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
-    """Capture opaque primary IPC-2581 and secondary ODB++ carriers from isolated native Folder Structure media, bound to..."""
+    """Capture opaque primary IPC-2581 and secondary ODB++ carriers; isolated native Folder Structure media, bound to exact..."""

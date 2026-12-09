@@ -120,7 +120,7 @@ def project_documents_compare(
     report_path: str = ...,
     second_project_path: str = ...,
 ) -> dict[str, Any]:
-    """Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own comparator..."""
+    """Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator..."""
 
 
 # project.import  effect=write-design

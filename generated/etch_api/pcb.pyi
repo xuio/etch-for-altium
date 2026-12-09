@@ -282,7 +282,7 @@ def pcb_eco_from_schematic(
     policy: dict[str, Any] = ...,
     selected_difference_ids: Any = ...,
 ) -> dict[str, Any]:
-    """Apply an exact approved native ECO plan through Altium's typed Difference.CreateECO and silent ChangeManager..."""
+    """Apply an exact approved native ECO plan; Altium's typed Difference.CreateECO and silent ChangeManager execution path..."""
 
 
 # pcb.footprints_update.apply  effect=write-design
@@ -443,7 +443,7 @@ def pcb_primitives_inspect(
     layer: str = ...,
     owned_only: bool = False,
 ) -> dict[str, Any]:
-    """List free PCB text, fills, regions and coordinates, and on request (kind dimension) board dimensions with their..."""
+    """List free PCB text, fills, regions and coordinates; on request (kind dimension) board dimensions with their measured..."""
 
 
 # pcb.query  effect=read
@@ -472,7 +472,7 @@ def pcb_reannotate_plan(
     project_path: str = ...,
     start_index: int = ...,
 ) -> dict[str, Any]:
-    """Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the..."""
+    """Positional PCB re-annotation plan (top then bottom, processing order, start index); with the back-annotation to the..."""
 
 
 # pcb.room.apply  effect=write-design
@@ -515,7 +515,7 @@ def pcb_rules_apply(
     remove: list[Any] = ...,
     rules: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Create, replace or remove typed scalar design rules with save/reopen readback and rollback.; Component Clearance..."""
+    """Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode..."""
 
 
 # pcb.rules.export  effect=read
@@ -540,7 +540,7 @@ def pcb_rules_import(
     expected_rule_names: list[str] = ...,
     mode: str = ...,
 ) -> dict[str, Any]:
-    """Import an Altium-authored .RUL file through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule..."""
+    """Import an Altium-authored .RUL file; through Altium's own Rules Editor (Import Rules..., all file rules, Default..."""
 
 
 # pcb.stackup.apply  effect=write-design

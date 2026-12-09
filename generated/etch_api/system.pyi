@@ -64,7 +64,7 @@ def settings_import(*, profile: dict[str, Any] = "org.etch.settings-profile", pr
 
 # settings.inspect  effect=read
 def settings_inspect(*, keys: list[str] = ..., sections: list[str] = ...) -> dict[str, Any]:
-    """Reviewed Altium preferences with risk class, approval tier (low/approval) and effect (live/restart), fingerprints..."""
+    """Reviewed Altium preferences: risk class, approval tier (low/approval) and effect (live/restart), fingerprints, the..."""
 
 
 # settings.plan  effect=read
@@ -163,7 +163,7 @@ def system_upgrade_gate_run(
     schlib_path: str,
     artifact_path: str = ...,
 ) -> dict[str, Any]:
-    """Run the reviewed compact compatibility candidate, verify complete action/family coverage and atomically authorize..."""
+    """Run the reviewed compact compatibility candidate; verify complete action/family coverage and atomically authorize..."""
 
 
 # system.upgrade_gate.status  effect=read

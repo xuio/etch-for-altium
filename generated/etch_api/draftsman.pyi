@@ -20,7 +20,7 @@ def design_draftsman_apply(
     artifact_path: str = ...,
     attribution_ledger_path: str = ...,
 ) -> dict[str, Any]:
-    """Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte..."""
+    """Apply a clean candidate Draftsman plan; typed drill-documentation setters, view preflight, durable journal, byte..."""
 
 
 # design.draftsman.capture  effect=read
@@ -95,7 +95,7 @@ def design_draftsman_plan(
     plan_path: str,
     artifact_path: str = ...,
 ) -> dict[str, Any]:
-    """Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including..."""
+    """Build an Altium-free Draftsman plan; exact native, desired, observed, policy and provider guards, including typed..."""
 
 
 # design.draftsman.pull  effect=read
@@ -107,7 +107,7 @@ def design_draftsman_pull(
     policy_hash: str = ...,
     snapshot_path: str = ...,
 ) -> dict[str, Any]:
-    """Mirror a saved PCBDwf into strict IR-v2 with stable page/item identity, calibrated DIP geometry, typed drill intent..."""
+    """Mirror a saved PCBDwf into strict IR-v2; stable page/item identity, calibrated DIP geometry, typed drill intent..."""
 
 
 # design.draftsman.query  effect=read
@@ -118,7 +118,7 @@ def design_draftsman_query(
     artifact_path: str = ...,
     dirty_addresses: list[Any] = ...,
 ) -> dict[str, Any]:
-    """Summarize Draftsman pages/item families and drill documentation, and select page-addressed captures from changed..."""
+    """Summarize Draftsman pages/item families and drill documentation; select page-addressed captures from changed..."""
 
 
 # draftsman.export_pdf  effect=read

@@ -2,7 +2,7 @@
   "actions": [
     {
       "action": "altium.selection.get",
-      "description": "Passive immutable snapshot of the operator's current selection in the current view's PcbDoc/SchDoc as paged object records with summary, context and passive schematic-to-PCB mapping; guarded double read, no Show/Open/Compile/foreground lease.",
+      "description": "Passive immutable snapshot of the operator's current selection; current view's PcbDoc/SchDoc, paged object records with summary, context and passive schematic-to-PCB mapping; guarded double read, no Show/Open/Compile/foreground lease.",
       "effect": "read",
       "family": "workspace",
       "maturity": "available",
@@ -362,7 +362,7 @@
     },
     {
       "action": "design.check",
-      "description": "Compile and hash-bind native project status, schematic-to-PCB ECO drift, PCB DRC, PcbDoc-to-MbaDoc child sync, MbaDoc collision validation, Messages rows and content-selected capture requests.",
+      "description": "Compile and hash-bind project checks: native project status, schematic-to-PCB ECO drift, PCB DRC, PcbDoc-to-MbaDoc child sync, MbaDoc collision validation, Messages rows and content-selected capture requests.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
@@ -401,7 +401,7 @@
     },
     {
       "action": "design.draftsman.apply",
-      "description": "Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof.",
+      "description": "Apply a clean candidate Draftsman plan; typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof.",
       "effect": "write-design",
       "family": "draftsman",
       "maturity": "available",
@@ -506,7 +506,7 @@
     },
     {
       "action": "design.draftsman.plan",
-      "description": "Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent.",
+      "description": "Build an Altium-free Draftsman plan; exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent.",
       "effect": "read",
       "family": "draftsman",
       "maturity": "available",
@@ -521,7 +521,7 @@
     },
     {
       "action": "design.draftsman.pull",
-      "description": "Mirror a saved PCBDwf into strict IR-v2 with stable page/item identity, calibrated DIP geometry, typed drill intent, Altium-generated drill evidence, explicit loss and native-hash cache.",
+      "description": "Mirror a saved PCBDwf into strict IR-v2; stable page/item identity, calibrated DIP geometry, typed drill intent, Altium-generated drill evidence, explicit loss and native-hash cache.",
       "effect": "read",
       "family": "draftsman",
       "maturity": "available",
@@ -536,7 +536,7 @@
     },
     {
       "action": "design.draftsman.query",
-      "description": "Summarize Draftsman pages/item families and drill documentation, and select page-addressed captures from changed resource hashes without touching Altium.",
+      "description": "Summarize Draftsman pages/item families and drill documentation; select page-addressed captures from changed resource hashes without touching Altium.",
       "effect": "read",
       "family": "draftsman",
       "maturity": "available",
@@ -565,7 +565,7 @@
     },
     {
       "action": "design.outjob.apply",
-      "description": "Apply a clean exact OutJob plan through typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan.",
+      "description": "Apply a clean exact OutJob plan; typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan.",
       "effect": "write-design",
       "family": "output",
       "maturity": "available",
@@ -631,7 +631,7 @@
     },
     {
       "action": "design.pcb.apply",
-      "description": "Apply an exact approved board-state plan for stackup, rules, classes, endpoint-identified From-To/xSignal intent, rooms, explicitly declared component transforms, polygon outline/net/layer/settings plus document-scoped pour order/shelving, internal via templates and controlled-impedance intent in one serial native transaction. Altium performs exactly one polygon repour when polygon state changes; apply then safe-saves, reopens, re-exports, requires an empty second plan and proves no unrelated churn. Byte-exact rollback is journaled; route geometry and undeclared component placement are never written.",
+      "description": "Apply an exact approved board-state plan: stackup, rules, classes, endpoint-identified From-To/xSignal intent, rooms, explicitly declared component transforms, polygon outline/net/layer/settings plus document-scoped pour order/shelving, internal via templates and controlled-impedance intent in one serial native transaction. Altium performs exactly one polygon repour when polygon state changes; apply then safe-saves, reopens, re-exports, requires an empty second plan and proves no unrelated churn. Byte-exact rollback is journaled; route geometry and undeclared component placement are never written.",
       "effect": "write-design",
       "family": "pcb-state",
       "maturity": "available",
@@ -669,7 +669,7 @@
     },
     {
       "action": "design.pcb.plan",
-      "description": "Build a loss-gated IR-v2 PcbDoc plan with exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles.",
+      "description": "Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
@@ -687,7 +687,7 @@
     },
     {
       "action": "design.pcb.pull",
-      "description": "Pull a saved native PcbDoc through one serial iterator into a verified IR-v2 Merkle mirror with stable correlation, split/merge lineage, endpoint-identified native From-To/xSignal intent, confinement-room intent, exact component placement, full polygon outline/net/layer/settings intent and document-scoped native pour order/shelving. Poured copper results and route/tuning geometry remain derived or observe-only.",
+      "description": "Pull a saved native PcbDoc into a verified IR-v2 Merkle mirror; one serial iterator, stable correlation, split/merge lineage, endpoint-identified native From-To/xSignal intent, confinement-room intent, exact component placement, full polygon outline/net/layer/settings intent and document-scoped native pour order/shelving. Poured copper results and route/tuning geometry remain derived or observe-only.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
@@ -824,7 +824,7 @@
     },
     {
       "action": "design.sync.check",
-      "description": "Compile and inspect SCH-to-PCB synchronization through Altium's compare-only typed difference manager, returning stable difference IDs without creating or performing ECO actions.",
+      "description": "Compile and inspect SCH-to-PCB synchronization; through Altium's compare-only typed difference manager, returning stable difference IDs without creating or performing ECO actions.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
@@ -865,7 +865,7 @@
     },
     {
       "action": "design.variant.delete",
-      "description": "Delete one project variant by explicit native UID, only under an approved design.variant.delete_plan that still reproduces (same approval request, ledger and plan hash as design.variant.apply), through Altium's Variant Management dialog (description-verified Edit, Delete, Yes, OK), with backup, standard save, close/reopen census readback and byte-exact rollback; needs the interactive foreground.",
+      "description": "Delete one project variant by explicit native UID; only under an approved design.variant.delete_plan that still reproduces (same approval request, ledger and plan hash as design.variant.apply), through Altium's Variant Management dialog (description-verified Edit, Delete, Yes, OK), with backup, standard save, close/reopen census readback and byte-exact rollback; needs the interactive foreground.",
       "effect": "destructive",
       "family": "variant-bom",
       "maturity": "available-experimental",
@@ -952,7 +952,7 @@
     },
     {
       "action": "design.workspace.apply",
-      "description": "Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof.",
+      "description": "Apply an approved candidate DsnWrk plan; native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof.",
       "effect": "write-design",
       "family": "workspace",
       "maturity": "available",
@@ -1097,7 +1097,7 @@
     },
     {
       "action": "harness.document.create",
-      "description": "Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc) through Altium's own new-document route, optionally attach it to a project (hash-guarded, readback, rollback), and read it back; content goes in with harness.wiring.apply.",
+      "description": "Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc); through Altium's own new-document route, optionally attach it to a project (hash-guarded, readback, rollback), and read it back; content goes in with harness.wiring.apply.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -1254,7 +1254,7 @@
     },
     {
       "action": "library.component_rule_check",
-      "description": "Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
+      "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
       "effect": "read",
       "family": "library",
       "maturity": "canary-required",
@@ -1405,7 +1405,7 @@
     },
     {
       "action": "library.model_transform.board_export_probe",
-      "description": "Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics.",
+      "description": "Stage one exact footprint in an empty disposable PcbDoc; export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics.",
       "effect": "read",
       "family": "library",
       "maturity": "canary-required",
@@ -1466,7 +1466,7 @@
     },
     {
       "action": "library.model_transform.preview",
-      "description": "Write 1..24 candidate model transforms onto a disposable PcbLib copy, render each with native top/front/right views and measure the body against pads and courtyard; the stamped receipt is what apply accepts (LLM-in-the-loop placement).",
+      "description": "Write 1..24 candidate model transforms onto a disposable PcbLib copy; render each with native top/front/right views and measure the body against pads and courtyard; the stamped receipt is what apply accepts (LLM-in-the-loop placement).",
       "effect": "read",
       "family": "library",
       "maturity": "available",
@@ -1681,7 +1681,7 @@
     },
     {
       "action": "library.state.canonicalize",
-      "description": "Canonicalize and hash a provider JSON document with the plugin's exact normalization contract, without opening a document or touching the Altium object model.",
+      "description": "Canonicalize and hash a provider JSON document; the plugin's exact normalization contract, without opening a document or touching the Altium object model.",
       "effect": "read",
       "family": "library-state",
       "maturity": "available",
@@ -1706,7 +1706,7 @@
     },
     {
       "action": "library.state.plan",
-      "description": "Refresh native library state and create an immutable whole-library semantic plan with prevent_destroy, ignore_changes and hash-bound electrical-risk approvals.",
+      "description": "Refresh native library state; create an immutable whole-library semantic plan with prevent_destroy, ignore_changes and hash-bound electrical-risk approvals.",
       "effect": "write-host",
       "family": "library-state",
       "maturity": "available",
@@ -1730,7 +1730,7 @@
     },
     {
       "action": "library.state.review",
-      "description": "Stale-check a saved plan against fresh native state and render only its affected existing resources, with exact property deltas and a hash-bound review artifact.",
+      "description": "Stale-check a saved plan against fresh native state; render only its affected existing resources, with exact property deltas and a hash-bound review artifact.",
       "effect": "write-host",
       "family": "library-state",
       "maturity": "available",
@@ -1860,7 +1860,7 @@
     },
     {
       "action": "multiboard.apply",
-      "description": "Materialize an MbsDoc from a reviewed native template, or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
+      "description": "Materialize an MbsDoc from a reviewed native template; or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -1876,7 +1876,7 @@
     },
     {
       "action": "multiboard.assembly.apply",
-      "description": "Apply typed IMBA2 transforms and mate operations with backup rollback and forced close/reopen readback.; plus add-only enclosure STEP parts (step_parts).",
+      "description": "Apply typed IMBA2 transforms and mate operations; backup rollback and forced close/reopen readback; plus add-only enclosure STEP parts (step_parts).",
       "effect": "write-design",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -1965,7 +1965,7 @@
     },
     {
       "action": "multiboard.assembly.validate",
-      "description": "Etch-side cross-board native-BREP collision check in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers.",
+      "description": "Etch-side cross-board native-BREP collision check; runs in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers.",
       "effect": "read",
       "family": "harness-multiboard",
       "maturity": "available",
@@ -2819,7 +2819,7 @@
     },
     {
       "action": "pcb.eco_from_schematic",
-      "description": "Apply an exact approved native ECO plan through Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback.",
+      "description": "Apply an exact approved native ECO plan; Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -2884,7 +2884,7 @@
     },
     {
       "action": "pcb.export",
-      "description": "Run installed native DXF/IDF exporters, route STEP through a project OutJob's ExportSTEP outputer (project_path + outjob_path + output_directory) when no native STEP export command is registered, and route manufacturing exchange formats through a native OutJob.",
+      "description": "Run installed native DXF/IDF exporters; route STEP through a project OutJob's ExportSTEP outputer (project_path + outjob_path + output_directory) when no native STEP export command is registered, and route manufacturing exchange formats through a native OutJob.",
       "effect": "read",
       "family": "import-export",
       "maturity": "available-native-guarded",
@@ -3074,7 +3074,7 @@
     },
     {
       "action": "pcb.import",
-      "description": "Import DXF headlessly through Altium.Dxf plus typed IPCB factories, or run installed IDF/IPC-2581 importers, with explicit units/layers, rollback and PcbDoc readback.",
+      "description": "Import DXF headlessly through Altium.Dxf plus typed IPCB factories; or run installed IDF/IPC-2581 importers, with explicit units/layers, rollback and PcbDoc readback.",
       "effect": "write-design",
       "family": "import-export",
       "maturity": "available-native-guarded",
@@ -3383,7 +3383,7 @@
     },
     {
       "action": "pcb.primitives.inspect",
-      "description": "List free PCB text, fills, regions and coordinates, and on request (kind dimension) board dimensions with their measured value (layer/kind filters, compact rows, full=true for native detail); read-only.",
+      "description": "List free PCB text, fills, regions and coordinates; on request (kind dimension) board dimensions with their measured value (layer/kind filters, compact rows, full=true for native detail); read-only.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -3427,7 +3427,7 @@
     },
     {
       "action": "pcb.reannotate.plan",
-      "description": "Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the project's SchDocs by old designator.",
+      "description": "Positional PCB re-annotation plan (top then bottom, processing order, start index); with the back-annotation to the project's SchDocs by old designator.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -3661,7 +3661,7 @@
     },
     {
       "action": "pcb.routing.tuning.apply",
-      "description": "Hash-bound length tuning with explicit native tracks (one etch tuning ownership per net, re-tune in place), polygon repour, save/reopen routed-length readback within tolerance, empty re-plan and no new DRC violations; restores the file otherwise.",
+      "description": "Hash-bound length tuning with explicit native tracks; one etch tuning ownership per net (re-tune in place), polygon repour, save/reopen routed-length readback within tolerance, empty re-plan and no new DRC violations; restores the file otherwise.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",
@@ -3712,7 +3712,7 @@
     },
     {
       "action": "pcb.rules.apply",
-      "description": "Create, replace or remove typed scalar design rules with save/reopen readback and rollback.; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
+      "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -3742,7 +3742,7 @@
     },
     {
       "action": "pcb.rules.import",
-      "description": "Import an Altium-authored .RUL file through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure.",
+      "description": "Import an Altium-authored .RUL file; through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -3846,7 +3846,7 @@
     },
     {
       "action": "pcb.teardrops.apply",
-      "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing.",
+      "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions; idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",
@@ -4036,7 +4036,7 @@
     },
     {
       "action": "pcb.via_types.inspect",
-      "description": "Inspect the layer-stack via types (native drill pairs) with the vias that use each, the via spans that have no type yet, and the pad/via template links.",
+      "description": "Inspect the layer-stack via types (native drill pairs); with the vias that use each, the via spans that have no type yet, and the pad/via template links.",
       "effect": "read",
       "family": "pcb-construction",
       "maturity": "available",
@@ -4254,7 +4254,7 @@
     },
     {
       "action": "project.documents.compare",
-      "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. Project vs PCB is design.sync.check.",
+      "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. Project vs PCB is design.sync.check.",
       "effect": "read",
       "family": "project",
       "maturity": "available",
@@ -4354,7 +4354,7 @@
     },
     {
       "action": "project.package.unpack",
-      "description": "Verify a project bundle against its manifest and unpack it into an empty folder inside the work root, refusing entry names that leave the destination; returns the unpacked project path.",
+      "description": "Verify a project bundle against its manifest; unpack it into an empty folder inside the work root, refusing entry names that leave the destination; returns the unpacked project path.",
       "effect": "write-artifact",
       "family": "output",
       "maturity": "available",
@@ -4392,7 +4392,7 @@
     },
     {
       "action": "project.review",
-      "description": "Resolve and compile one project exactly once, then reuse the same compiled snapshot for Messages, stable synchronization inspection, native DRC, captures and a shared-.NET review queue in one portable hash-bound report.",
+      "description": "Resolve and compile one project exactly once; then reuse the same compiled snapshot for Messages, stable synchronization inspection, native DRC, captures and a shared-.NET review queue in one portable hash-bound report.",
       "effect": "read",
       "family": "pcb-state",
       "maturity": "available",
@@ -4492,7 +4492,7 @@
     },
     {
       "action": "release.run",
-      "description": "Preflight native OutJob source/project/container bindings, generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
+      "description": "Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
       "effect": "write-artifact",
       "family": "output",
       "maturity": "available",
@@ -4810,7 +4810,7 @@
     },
     {
       "action": "schematic.channels.inspect",
-      "description": "Compile a multi-channel project and read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel).",
+      "description": "Compile a multi-channel project; read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel).",
       "effect": "read",
       "family": "schematic",
       "maturity": "available",
@@ -5354,7 +5354,7 @@
     },
     {
       "action": "settings.inspect",
-      "description": "Reviewed Altium preferences with risk class, approval tier (low/approval) and effect (live/restart), fingerprints, the engine fingerprint and the routes of project/document settings owned by their typed writers; denied names are never read.",
+      "description": "Reviewed Altium preferences: risk class, approval tier (low/approval) and effect (live/restart), fingerprints, the engine fingerprint and the routes of project/document settings owned by their typed writers; denied names are never read.",
       "effect": "read",
       "family": "system",
       "maturity": "available",
@@ -5390,7 +5390,7 @@
     },
     {
       "action": "si_pi.carriers.capture",
-      "description": "Capture opaque primary IPC-2581 and secondary ODB++ carriers from isolated native Folder Structure media, bound to exact project, PCB, verified managed layer-stack, variant, OutJob and generator-settings hashes; payloads are never parsed or rewritten.",
+      "description": "Capture opaque primary IPC-2581 and secondary ODB++ carriers; isolated native Folder Structure media, bound to exact project, PCB, verified managed layer-stack, variant, OutJob and generator-settings hashes; payloads are never parsed or rewritten.",
       "effect": "write-artifact",
       "family": "output",
       "maturity": "available",
@@ -5648,7 +5648,7 @@
     },
     {
       "action": "system.upgrade_gate.run",
-      "description": "Run the reviewed compact compatibility candidate, verify complete action/family coverage and atomically authorize this exact provider fingerprint for candidate applies.",
+      "description": "Run the reviewed compact compatibility candidate; verify complete action/family coverage and atomically authorize this exact provider fingerprint for candidate applies.",
       "effect": "write-host",
       "family": "system",
       "maturity": "available",
