@@ -140,6 +140,32 @@ def test_required_unless_forms_translate_to_any_of() -> None:
     assert schema["x-required-unless"] == {"odd": "Something(parameters) > 2"}
 
 
+def test_required_if_conditions_translate_to_any_of_not() -> None:
+    hint = {"params": {"format": {"type": "string"}, "src": {"type": "string"},
+                       "out": {"type": "string", "required_if": 'format is "a" or "b" || format is "c" && src'},
+                       "odd": {"type": "string", "required_if": "Weird(format) > 2"},
+                       "on": {"type": "boolean"}, "when_on": {"type": "string", "required_if": "on is true"},
+                       "local": {"type": "string", "required_if": "planNow (local)"}}}
+    schema = etch_schemas.param_schema("x", hint)
+    _invalid(schema, {"on": True})
+    _valid(schema, {"on": False})
+    _invalid(schema, {"format": "A"})
+    _invalid(schema, {"format": "c", "src": "s"})
+    _valid(schema, {"format": "c"})
+    _valid(schema, {"format": "z"})
+    _valid(schema, {"format": "b", "out": "o"})
+    assert schema["x-required-if"] == {"odd": "Weird(format) > 2", "local": "planNow (local)"}
+
+
+def test_pcb_export_schema_needs_the_outjob_params_for_an_outjob_format() -> None:
+    schema = DOCUMENT["params"]["pcb.export"]
+    full = {"format": "gerber", "project_path": "p.PrjPcb", "outjob_path": "o.OutJob", "output_directory": "out",
+            "output_medium": "Gerber"}
+    _valid(schema, full)
+    _invalid(schema, {key: value for key, value in full.items() if key != "output_medium"})
+    _valid(schema, {"format": "zzz"})                                   # other formats: no OutJob params needed
+
+
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
 def test_example_params_validate_and_pass_the_mcp_guard(name: str) -> None:
     _valid(DOCUMENT["params"][name], EXAMPLES[name])

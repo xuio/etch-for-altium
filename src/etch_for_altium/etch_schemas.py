@@ -39,6 +39,8 @@ def _field(spec: dict[str, Any]) -> dict[str, Any]:
         out["default"] = spec["default"]
     if spec.get("required_unless"):
         out["description"] = f"required unless {spec['required_unless']}"
+    if spec.get("required_if"):
+        out["description"] = "; ".join(filter(None, [out.get("description"), f"required if {spec['required_if']}"]))
     return out
 
 
@@ -58,6 +60,7 @@ _UNLESS_FORMS: tuple[tuple[re.Pattern[str], Any], ...] = (
      lambda m: {"required": [m[1]], "properties": {m[1]: {"type": "string"}}}),
     (re.compile(r"^IsSchLib\(parameters\)$"),         # LibraryMutationActions.IsSchLib: path ends .SchLib, any case
      lambda m: {"required": ["path"], "properties": {"path": {"type": "string", "pattern": _ci(".SchLib") + "$"}}}),
+    (re.compile(r"^(\w+) is true$"), lambda m: {"required": [m[1]], "properties": {m[1]: {"const": True}}}),
     (re.compile(r'^(\w+) is ("[^"]+"(?: or "[^"]+")*)$'),   # the handler lowercases the value first (BomActions)
      lambda m: {"required": [m[1]], "properties": {m[1]: {
          "type": "string", "pattern": "^(" + "|".join(_ci(v) for v in re.findall(r'"([^"]+)"', m[2])) + ")$"}}}),
@@ -73,6 +76,25 @@ def unless_branches(text: str) -> list[dict[str, Any]] | None:
             return None
         branches.append(found[0](found[1]))
     return branches
+
+
+def if_conditions(text: str, names: Any = ()) -> list[dict[str, Any]] | None:
+    """The JSON Schema conditions of one required_if text: alternatives joined by ``||``, each a conjunction of
+    required_unless forms joined by ``&&``; None = a part no form reads or one naming no field in ``names`` (a C#
+    local such as ``readOnly`` is not a param)."""
+    conditions = []
+    for alternative in text.split(" || "):
+        merged: dict[str, Any] = {"required": []}
+        for part in (branches := unless_branches(" || ".join(p.strip() for p in alternative.split(" && ")))) or []:
+            merged["required"] += [name for name in part.get("required", []) if name not in merged["required"]]
+            for name, rule in part.get("properties", {}).items():
+                if name in merged.setdefault("properties", {}) and merged["properties"][name] != rule:
+                    return None
+                merged["properties"][name] = rule
+        if branches is None or not set(merged["required"]) <= set(names):
+            return None
+        conditions.append(merged)
+    return conditions
 
 
 def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | None = None) -> dict[str, Any] | None:
@@ -98,10 +120,20 @@ def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | Non
                 unread[name] = spec["required_unless"]
             else:
                 conditional.append({"anyOf": [{"required": [name]}, *branches]})
+    unread_if = {}
+    for name, spec in fields.items():                  # required_if -> allOf[anyOf[required name | not condition]]
+        if spec.get("required_if") and spec.get("required") is not True:
+            conditions = if_conditions(spec["required_if"], fields)
+            if conditions is None:
+                unread_if[name] = spec["required_if"]
+            else:
+                conditional += [{"anyOf": [{"required": [name]}, {"not": condition}]} for condition in conditions]
     if conditional:
         schema["allOf"] = conditional
     if unread:
         schema["x-required-unless"] = unread
+    if unread_if:
+        schema["x-required-if"] = unread_if
     if hint.get("closed", True):                       # UNKNOWN_FIELD check found in the handler
         schema["additionalProperties"] = False
     return schema

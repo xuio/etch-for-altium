@@ -201,6 +201,8 @@ def describe_lines(value: dict[str, Any]) -> list[str]:
                 parts.append("required")
             elif spec.get("required_unless"):
                 parts.append(f"required unless {spec['required_unless']}")
+            if not spec.get("required") and spec.get("required_if"):
+                parts.append(f"required if {spec['required_if']}")
             if "default" in spec:
                 parts.append(f"default {json.dumps(spec['default'])}")
             if "enum" in spec:

@@ -13,7 +13,10 @@ with their literal fallbacks (type, default), ``Required*`` / ``JsonFields.Requi
 ``required`` means: read with a throw-if-missing at the handler's base level (or in a helper it always
 calls) and not behind an early ``if (...) return ...;``. A field that is only required after such an
 early return gets ``required_unless`` = the guard condition(s) instead, unless the returned branch's
-helper requires it too. Checks inside other branches (nested blocks, deeper helpers) are not reported
+helper requires it too. A field read with a throw at the first level of a base-level ``if (C) { ... }`` block gets
+``required_if`` = C (several blocks: joined by `` || ``), when no open early return or earlier returning block
+precedes that block; C is rewritten to the readable forms (``field is "a" or "b"``, ``field``) where the
+source allows it (string-array ``Contains``, ``local == "x"`` on a lowercased local, ``TryGetProperty``, a Bool local as ``field is true``). Checks inside other branches (nested blocks, deeper helpers) are not reported
 as required. Limits: a line-based reading of C#, not a compiler; ``if`` blocks with braces around a
 return, switch arms and loops are not followed as guards.
 
@@ -35,6 +38,8 @@ ERROR = re.compile(r'(?:ApiException|AnnotateRefusal)\(\s*(?P<status>\d{3}),\s*"
 GETTER = r'(?:JsonFields\.)?(?P<fn>[A-Z]\w*)\(\s*{var}\s*,\s*"(?P<field>[a-z][a-z0-9_]*)"(?=(?P<rest>[^;]*))'
 LITERAL_DEFAULT = re.compile(r'^\s*,\s*(?P<value>-?\d+(?:\.\d+)?|true|false|"[^"]*"|[A-Z]\w*)\s*[,)]')
 CONST = re.compile(r'\bconst\s+(?:int|long|double|bool|string)\s+(?P<name>[A-Z]\w*)\s*=\s*(?P<value>-?\d+(?:\.\d+)?|true|false|"[^"]*")\s*;')
+STRING_SET = re.compile(r'\bstatic\s+readonly\s+[\w<>\[\],? ]+?\s+(?P<name>[A-Z]\w*)\s*=\s*'
+                        r'(?:new\s*[\w<>\[\]]*\s*(?:\([^()]*\))?\s*)?[\[{](?P<items>\s*"[^"]*"(?:\s*,\s*"[^"]*")*\s*,?\s*)[\]}]\s*;')
 EARLY_RETURN = re.compile(r'^(?P<indent>[ \t]*)if\s*\((?P<cond>.*)\)\s*return\b(?P<ret>[^;]*);', re.M)
 # JsonFields helpers whose second argument is not "the one field read here" (Require lists fields,
 # Only/UnknownFields take a context string): never read them as typed getters with a fallback.
@@ -116,6 +121,7 @@ class Source:
         self.methods: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
         self.by_name: dict[str, list[tuple[str, str, str]]] = {}
         self.constants: dict[str, object] = {}
+        self.string_sets: dict[str, list[str] | None] = {}  # static readonly string lists; None = name bound twice
         self.returns: dict[str, set[str | None]] = {}  # getter name -> param types of its overloads taking a JsonElement
         self.public: set[tuple[str, str, str]] = set()  # public methods: never followed for error codes
         self.owner_of: dict[tuple[str, str, str], set[str]] = {}
@@ -137,6 +143,11 @@ class Source:
                 self.by_name.setdefault(match.group("name"), []).append(entry)
                 if re.match(r'\s*(?:this\s+)?JsonElement\??\s', match.group("sig")):
                     self.returns.setdefault(match.group("name"), set()).add(cs_type(match.group("ret")))
+            for found in STRING_SET.finditer(text):
+                items = re.findall(r'"([^"]*)"', found.group("items"))
+                known = self.string_sets.setdefault(found.group("name"), items)
+                if known != items:
+                    self.string_sets[found.group("name")] = None
             for const in CONST.finditer(text):
                 self.constants.setdefault(const.group("name"), json.loads(const.group("value")))
 
@@ -249,6 +260,81 @@ def _reads(body: str, variables: list[str]) -> list[dict[str, object]]:
                 reads.append({"field": probe.group("field"), "pos": probe.start(), "fn": "TryGetProperty", "rest": "",
                               "local": None, "throws": True})
     return reads
+
+
+def _blocks(body: str) -> list[tuple[str, int, int]]:
+    """Base-level ``if (C) { ... }`` blocks (not ``else if``): (condition, block start, block end)."""
+    base, blocks = _base_indent(body), []
+    for head in re.finditer(r'^(?P<indent>[ \t]*)if\s*\(', body, re.M):
+        if len(head.group("indent")) != base:
+            continue
+        depth, close = 0, -1
+        for index in range(head.end() - 1, len(body)):
+            depth += {"(": 1, ")": -1}.get(body[index], 0)
+            if depth == 0:
+                close = index
+                break
+        brace = re.match(r'\s*\{', body[close + 1:]) if close != -1 else None
+        if brace:
+            start, end = _body(body, close + brace.end())
+            blocks.append((body[head.end():close].strip(), start, end))
+    return blocks
+
+
+def _returns(block: str) -> bool:
+    """True when a block leaves the method on its own first level (``return`` or ``throw``)."""
+    inner = _base_indent(block)
+    return re.search(r'^[ \t]{%d}(?:return|throw)\b' % inner, block, re.M) is not None
+
+
+def _readable(source: Source, body: str, var: str, condition: str) -> str:
+    """Rewrite a block condition into the required_unless text forms where the source allows it."""
+    if "||" in condition:
+        return condition
+    def field_of(local: str) -> tuple[str, bool] | None:
+        bound = re.search(rf'\bvar\s+{local}\s*=\s*[^;]*?\(\s*{var}\s*,\s*"([a-z][a-z0-9_]*)"\s*\)(?P<tail>[^;]*);', body)
+        return (bound.group(1), "ToLower" in bound.group("tail")) if bound else None
+    parts = []
+    for part in (piece.strip() for piece in condition.split("&&")):
+        contains = re.fullmatch(r'(\w+)\.Contains\(\s*(\w+)\s*(?:,\s*StringComparer\.(\w+))?\s*\)', part)
+        equals = re.fullmatch(r'(\w+)\s*==\s*("[^"]*")', part)
+        flag = re.fullmatch(r'[a-z]\w*', part)
+        probe = re.fullmatch(rf'{var}\.TryGetProperty\(\s*"([a-z][a-z0-9_]*)"\s*,\s*out\s+_\s*\)', part)
+        if contains and source.string_sets.get(contains.group(1)) and (bound := field_of(contains.group(2))) \
+                and (bound[1] or (contains.group(3) or "").endswith("IgnoreCase")):
+            part = f'{bound[0]} is ' + " or ".join(f'"{item}"' for item in source.string_sets[contains.group(1)])
+        elif equals and (bound := field_of(equals.group(1))) and bound[1]:
+            part = f'{bound[0]} is {equals.group(2)}'
+        elif probe:
+            part = probe.group(1)
+        elif flag:      # a C# local, never a field name: a Bool read reads as "field is true", anything else stays unread
+            bound = re.search(rf'\bvar\s+{part}\s*=\s*(?:JsonFields\.)?Bool\(\s*{var}\s*,\s*"([a-z][a-z0-9_]*)"\s*(?:,\s*false\s*)?\)\s*;', body)
+            part = f"{bound.group(1)} is true" if bound else f"{part} (local)"
+        parts.append(part)
+    return " && ".join(parts)
+
+
+def _block_condition(source: Source, signature: str, body: str, variables: list[str], field: str, position: int,
+                     inherited: list[Guard], owner: str) -> str | None:
+    """The condition under which a throwing read inside a base-level ``if`` block makes ``field`` required, or
+    None when the read is not on such a block's first level or an earlier exit may skip the block."""
+    if any(field not in _branch_required(source, guard) for guard in inherited):
+        return None
+    for condition, start, end in _blocks(body):
+        if not start < position < end:
+            continue
+        block = body[start:end]
+        if not _unconditional(block, position - start) or _guards(block, position - start):
+            return None
+        if any(field not in _branch_required(source, (owner, cond, ret, tuple(variables)))
+               for cond, ret in _guards(body, start)):
+            return None
+        for _, other_start, other_end in _blocks(body):
+            other = body[other_start:other_end]
+            if other_end <= start and _returns(other) and field not in _always_required(("", signature, other)):
+                return None
+        return _readable(source, body, variables[0], condition)
+    return None
 
 
 def _always_required(entry: tuple[str, str, str]) -> set[str]:
@@ -505,6 +591,12 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
                     row.setdefault("required_unless", " || ".join(dict.fromkeys(open_guards)))
                 else:
                     row["required"] = True
+            elif strict and read["throws"]:
+                condition = _block_condition(source, signature, body, variables, field, position, inherited, owner)
+                if condition and field not in (part.strip() for part in condition.split("&&")):  # "if k given, k" says nothing
+                    conditions = row.setdefault("required_if", [])
+                    if condition not in conditions:
+                        conditions.append(condition)
         for error in ERROR.finditer(body):
             errors.setdefault(error.group("code"), int(error.group("status")))
         for error in READER_CODE.finditer(body):
@@ -528,6 +620,9 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
     for row in fields.values():
         if row.get("required"):
             row.pop("required_unless", None)
+            row.pop("required_if", None)
+        elif "required_if" in row:
+            row["required_if"] = " || ".join(row["required_if"])
     if allowed is not None:
         fields = {name: fields.get(name, {}) for name in allowed}
     result: dict[str, object] = {"derived": f"{scope[0][0][0]}:{method}", "params": fields,

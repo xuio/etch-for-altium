@@ -106,7 +106,7 @@ def rows() -> list[tuple[str, str, str]]:
             out.append(("handler-only", action, key))
         for _code, key in sorted(set(REQUIRED_THROW.findall(body))):
             spec = fields.get(key)
-            if spec is not None and not spec.get("required") and not spec.get("required_unless"):
+            if spec is not None and not spec.get("required") and not spec.get("required_unless") and not spec.get("required_if"):
                 out.append(("unmarked-required", action, key))
     return out
 
