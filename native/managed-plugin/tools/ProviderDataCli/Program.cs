@@ -231,6 +231,18 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "library-untouched-guard":
+            {
+                // LibraryApplyGuards.UntouchedChanges for a JSON array of {before: [resource], after: [resource], changes: [plan op]};
+                // both hashes are SHA-256 of the compact spec JSON here (the plugin passes its canonical/effective hashes).
+                static string Hash(JsonNode spec) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(spec.ToJsonString()))).ToLowerInvariant();
+                static Dictionary<string, JsonObject> Index(JsonNode? list) => list!.AsArray().OfType<JsonObject>().ToDictionary(value => value["address"]!.GetValue<string>(), value => value, StringComparer.Ordinal);
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add(Etch.LibraryApplyGuards.UntouchedChanges(Index(item!["before"]), Index(item["after"]), item["changes"]!.AsArray(),
+                        (before, _) => Hash(before["spec"]!), Hash));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "work-result-slot":
             {
                 // ArtifactDownloadLimitCore.IsResultSlot for a JSON array of {path, work_root} -> bool.

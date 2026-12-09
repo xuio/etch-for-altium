@@ -3,6 +3,13 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- Library pull and plan: a footprint 3D body pulled into a bundle no longer shows up as a model change in the next plan. Two exports of the same embedded STEP model differed in the writer's per-process product counter (`Open CASCADE STEP translator <version> <n>`), so the STEP model identity changed whenever pull and plan exported separately. The identity now ignores that counter (identity v2; the observed-state, model-checksum and identity caches move to new versions). Bundles pulled with the old identity still validate; their first plan after the upgrade lists each such body once as a model update.
+- Library converge: an apply now refuses with `LIBRARY_COLLATERAL_CHANGE` when a footprint or symbol the plan did not touch reads back differently, and restores the original library byte-exact. The native save rewrites the whole library; on a legacy-format PcbLib (no `Library/Models` storage, e.g. older Altium examples) Altium upgrades every footprint and re-tessellates the arc outlines of extruded 3D bodies, which silently changed 3 untouched footprints of the Spirit Level example. The apply readback now observes the whole staged library instead of reusing the pre-apply state for untouched resources, so this is caught and the observed cache is never stale. Applies on large libraries take one full observation longer. Workaround for a legacy library: re-save it once in Altium, pull, then converge.
+
 ## 1.8.6 - 2026-12-09
 
 ### Added
@@ -107,7 +114,6 @@ which always share one version number.
 
 ### Fixed
 
-- Library pull and plan: a footprint 3D body pulled into a bundle no longer shows up as a model change in the next plan. Two exports of the same embedded STEP model differed in the writer's per-process product counter (`Open CASCADE STEP translator <version> <n>`), so the STEP model identity changed whenever pull and plan exported separately. The identity now ignores that counter (identity v2; the observed-state, model-checksum and identity caches move to new versions). Bundles pulled with the old identity still validate; their first plan after the upgrade lists each such body once as a model update.
 
 - `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
   hash stays unchanged.
