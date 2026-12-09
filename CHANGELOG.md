@@ -3,6 +3,19 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply`: set millimetre values of one named clearance, width,
+  routing via style or differential pairs routing rule on a Constraint Manager board, with the same backup, fresh-reopen
+  readback, restore and refusals as `pcb.constraints.clearance.apply`. Width and differential pair values are written on
+  every signal layer; min <= preferred <= max is checked. Read-back values are on Altium's coordinate grid (0.3 mm reads
+  back as 299999 nm).
+
+### Changed
+- The dialog policy registry admits Altium's "given key 'Advanced'" error box (exact fingerprint, close only, checked
+  afterwards) during `pcb.constraints.rule.apply` too.
+
 ## 1.8.6 - 2026-12-09
 
 ### Added

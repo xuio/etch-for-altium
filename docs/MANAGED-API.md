@@ -4247,6 +4247,24 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   (`CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED`). Any later failure restores the project folder from the backup
   (`CONSTRAINT_WRITE_ROLLED_BACK`). Altium's "given key 'Advanced'" error box is admitted only after the Constraint
   Manager document closes, under the same registry policies and fingerprint as the board migration (`dialogs` in the result).
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply` (`path` of a PcbDoc, `project_path`, `rule_name`, optional
+  `kind`, `values`; the apply also needs `expected_sha256`): the same plan/apply flow, backup, readback, restore and
+  refusals as the clearance pair, for one named rule of these kinds, with millimetre values keyed by field (fields not
+  named stay as they are):
+  - `clearance`: `gap_mm`.
+  - `width`: `min_mm`, `preferred_mm`, `max_mm` (written on every signal layer).
+  - `routing-via-style`: `min_diameter_mm`, `preferred_diameter_mm`, `max_diameter_mm`, `min_hole_mm`,
+    `preferred_hole_mm`, `max_hole_mm`.
+  - `differential-pairs-routing`: `min_width_mm`, `preferred_width_mm`, `max_width_mm`, `min_gap_mm`, `preferred_gap_mm`,
+    `max_gap_mm` (written on every signal layer) and `max_uncoupled_mm`.
+  The plan reports the rule's kind, its current values in nm (per signal layer where they differ) and the writable
+  fields. min <= preferred <= max is checked after merging with the current values (`CONSTRAINT_VALUES_ORDER`). Other
+  refusals: `CONSTRAINT_VALUES_REQUIRED`, `CONSTRAINT_VALUE_UNKNOWN`, `CONSTRAINT_KIND_INVALID`,
+  `CONSTRAINT_RULE_KIND_MISMATCH` (the given `kind` differs from the rule's), `CONSTRAINT_RULE_KIND_UNSUPPORTED`,
+  `CONSTRAINT_RULE_NOT_FOUND`. Altium stores lengths on its internal coordinate grid, so a read-back value can differ
+  from the requested one by one grid unit (for example 0.3 mm reads back as 299999 nm). The "given key 'Advanced'" error
+  box is admitted under the same registry policies as for `pcb.constraints.clearance.apply`. The clearance pair stays
+  available with its own params.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
