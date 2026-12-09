@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable
 
-from . import etch_actions, etch_platform
+from . import etch_actions, etch_paging, etch_platform
 from . import etch_mcp_capabilities as caps
 
 #: Client verbs reachable through etch_exec (name -> read-only), from the capability declarations
@@ -420,7 +420,8 @@ def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict
     if not isinstance(call.params, dict):
         raise PolicyRefusal(f"{name}: params must be an object", "INVALID")
     params = dict(call.params)
-    keys = _verb_keys(name, params) if kind == "verb" else {key: key for key in params}
+    shared = etch_paging.shared_keys(name) if kind == "action" else {}     # limit / page borrow the native role
+    keys = _verb_keys(name, params) if kind == "verb" else {key: shared.get(key, key) for key in params}
     roles = {key: decl["params"].get(dest) for key, dest in keys.items()}
     undeclared = sorted(key for key, spec in roles.items() if spec is None)
     if undeclared and kind == "verb":

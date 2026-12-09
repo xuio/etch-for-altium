@@ -1722,7 +1722,8 @@ def _compact_verb(value: dict[str, Any]) -> dict[str, Any]:
 
 #: Keys `fields` never removes, at the top level and inside result: the outcome, partial success, approval
 #: prompts and the receipts, backups and hashes that prove what was written.
-_ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline"}
+_ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline",
+                                         "paging"}
 
 
 def _safety_key(key: str) -> bool:

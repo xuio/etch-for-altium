@@ -2510,6 +2510,17 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
 
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
+    """One native job for MCP (etch_exec / etch_call) and `etch call`: the shared paging names (``limit``, ``page``)
+    are mapped to the action's own params first and the result gets ``paging`` (etch_paging); then
+    :func:`_call_job_file_result`."""
+    from . import etch_paging
+    params, paging = etch_paging.to_native(action, params)
+    return etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
+                                                      inline=inline), paging)
+
+
+def _call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
+                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
     """``bridge.call_job``; for :data:`FILE_RESULT_ACTIONS` the result comes back as a file, never in the job reply.
 
     Without a caller ``artifact_path`` the plugin writes the result to
