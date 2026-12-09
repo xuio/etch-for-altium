@@ -924,7 +924,9 @@ widen what a request may do.
   disposition and passes only when there are zero unwaived or expired
   collisions.
 - `pcb.initialize`: create a clean PcbDoc from a native Altium template, remove
-  inherited placed/routed geometry, and install a hash-bound board outline.
+  inherited placed/routed geometry, and install a hash-bound board outline
+  (`vertices_nm` is required; a missing outline is refused before any file is
+  created).
   Initialization is transactional and requires native close/reopen physical
   plausibility. Copying a populated PcbDoc and only replacing its outline is
   rejected when inherited content falls outside the requested board. Pass

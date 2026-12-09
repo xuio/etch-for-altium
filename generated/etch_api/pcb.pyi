@@ -366,10 +366,10 @@ def pcb_impedance_apply(
 def pcb_initialize(
     *,
     output_path: str,
+    vertices_nm: list[Any],
     allow_content_outside_board: bool = False,
     overwrite: bool = False,
     template_path: str = ...,
-    vertices_nm: list[Any] = ...,
 ) -> dict[str, Any]:
     """Create a clean PcbDoc from a native stackup/rule template or, without template_path, through Altium's own..."""
 
