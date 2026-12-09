@@ -19,6 +19,10 @@ which always share one version number.
   (`other_open_projects`): never listed, hashed or named. A targeted
   document outside the allowed roots refuses with
   `SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS`.
+  The script plan has the shared plan shape (one `script.run` operation at
+  tier `top`, empty `blockers`, `policy_hash`, `provider_fingerprint`), so
+  `plan.review` and `plan.approve` accept it; apply refuses a plan written
+  under another policy or provider (`SCRIPT_PLAN_STALE`).
 
 ### Fixed
 
