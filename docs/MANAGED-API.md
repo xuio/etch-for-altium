@@ -1960,16 +1960,23 @@ widen what a request may do.
   `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
   fabrication-view, component-view, bom, note, drill-table, drill-view,
-  layer-stack-legend, center-mark, datum-feature or surface-finish, and optional
+  layer-stack-legend, transmission-line-table, wiring-list, connection-table,
+  table, center-mark, datum-feature or surface-finish, and optional
   `side`, `at_mm`, `size_mm`; for a note `lines` and `width_mm` (Altium numbers
   note lines itself); for a component-view the required `designator`; for a
   datum-feature its `label` and for a surface-finish its first requirement as
-  `label`). The annotation kinds (center-mark, datum-feature, surface-finish) are
+  `label`). transmission-line-table, wiring-list and connection-table are bound
+  to the source board through their public (document, board) constructors;
+  `table` is Altium's generic table (public (document) constructor, no board
+  needed). None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
-  so `size_mm` is refused. The planner refuses realistic-view and projection-view
+  so `size_mm` is refused. The planner refuses realistic-view, projection-view,
+  wiring-list and connection-table
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
-  drawing does not save); existing items of these kinds are still read back.
+  drawing does not save; a placed wiring-list or connection-table makes Altium
+  raise a blocking Error dialog when the drawing updates from the board, live
+  Altium 26.12); existing items of these kinds are still read back.
   section-view, detail-view and region-view are refused with the same code: Altium's
   public API offers no constructor that binds them to the board. A new
   fabrication-view starts on the top layer, as Altium's own placement does, so it
@@ -4769,7 +4776,16 @@ the smaller pitch merge into the earlier one: `merged <id>`), or no same-net cop
 site (a via needs same-net pour copper, a region/fill, an internal plane of the net, or
 same-net copper on at least two of its layers; a multi-layer pad counts as all layers:
 `no_net_contact` / `dead_end <kinds>`, which would be Net Antennae violations; pour the
-polygons first) skips it with the reason.
+polygons first) skips it with the reason. A site that fails hole-to-hole or the mask sliver only against an
+earlier site of the SAME generator (a segment joint) is moved along its path (the segment's
+offset line, or the shield outline) by the smallest shift up to a quarter pitch (steps of
+1/40 pitch, away from that site first) that passes every check above; only if none passes is
+it skipped. The row reports `moved` (count per reason), `moved_count` and `moved_sample`
+(`<reason> [x, y] -> [x, y] (<shift> nm)`).
+Every site (new or shifted) also needs a copper edge-to-edge gap, to every accepted site and every
+board via of ANY net (same net included), of at least the pair's dominant DRC-enabled clearance rule
+gap, else the board's smallest clearance rule gap; touching copper always fails (`copper_gap <via>` /
+`copper_gap site <id>`; a same-generator `copper_gap site` is a joint conflict and tries the shifts).
 Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
 baseline runs before planning and the after-DRC before the readback re-plan, so the detached
 probe vias of the site checks never reach either DRC.
