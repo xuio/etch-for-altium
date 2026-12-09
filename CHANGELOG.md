@@ -10,6 +10,13 @@ which always share one version number.
   Rows list changed parameters only (`full` for all). CLI: `parameter-bulk`.
 - A parameter that is present with empty text now reads as `""` in plan rows; `old: null` means absent.
 
+### Fixed
+
+- `project.options.plan` failed with "The node must be of type 'JsonValue'" whenever a family with a table or
+  nested object changed (for example the ERC severity table): changed families are now hashed as a neutral node,
+  key-order independent.
+- `bom.plan` no longer lists `expected_plan_hash` among its parameters; `bom.apply` has its own parameter list.
+
 ## 1.8.6 - 2026-12-09
 
 ### Added
