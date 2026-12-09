@@ -3,6 +3,28 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `pcb.via_types.inspect/plan/apply`: read via types (drill pairs) with their via counts, create types
+  (regular, microvia, backdrill), create one type per used via span without one (`from_used`), and assign
+  vias by net or `at_mm` to a span. Apply is hash-bound, saves, reopens and re-plans to empty.
+- `pcb.holes.inspect`: per-hole back drilling (stop layers, unused stubs, oversize), pad and via
+  counterholes, and the back-drilling rules; native probes that AD26 does not support are listed in
+  `holes.probe_errors` instead of failing the call.
+- `pcb.counterholes.plan/apply`: counterbore or countersink on plated or non-plated pad holes (top or
+  bottom; diameter and depth or angle). Pads without counterholes get a new list from AD26's counterhole
+  factory. Sizes match within 1 um on re-plan because AD26 stores them with a small conversion loss.
+- `pcb.rules.apply` rule kind `back-drilling` (stub length, oversize tolerances optional, default 0).
+
+### Notes
+
+- Point selectors in these actions are `at_mm` `[x, y]` in board millimetres from the board origin, the
+  frame `pcb.copper.inspect` reports; plan targets use the same frame.
+- AD26 represents each pad counterhole as a net-less via-kind drill object (backdrill flag set), so via
+  counts in `pcb.copper.inspect`, `pcb.via_types.inspect` and `pcb.holes.inspect` include them.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added

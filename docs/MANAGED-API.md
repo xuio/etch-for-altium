@@ -2803,6 +2803,21 @@ platform-required full-stack regular pair is preserved during replace, and
 per-pair plot flags are inspection-only because Altium normalizes them to
 output-owned state.
 
+`pcb.via_types.inspect/plan/apply` manages via types: `create` `{start_layer,
+stop_layer, kind}` (kind regular, microvia or backdrill), `from_used` (one type per
+used via span without a type) and `assign` (`net` or `at_mm`, plus `start_layer` and
+`stop_layer`). `pcb.holes.inspect` reads per-hole back drilling, pad and via
+counterholes and the back-drilling rules. Per-via back-drill state is read-only;
+back drilling is set by a via type of kind backdrill plus a `pcb.rules.apply` rule of
+kind `back-drilling` (`stub_nm`, optional `oversize_plus_nm`/`oversize_minus_nm`).
+`pcb.counterholes.plan/apply` sets counterbore (`diameter_nm`, `depth_nm`) or
+countersink (`diameter_nm`, `angle_degrees`) on pad holes, top or bottom; targets are
+`pad` (`designator-pad`) or `at_mm`. `at_mm` is `[x, y]` in board millimetres from the
+board origin, the `pcb.copper.inspect` frame. Via counterholes are read-only. AD26
+stores counterhole sizes with a loss of about 2e-6 relative, so re-plan compares
+sizes within 1 um. AD26 adds a net-less via-kind drill object per pad counterhole,
+and polygons must be repoured after adding counterholes (check `pcb.drc`).
+
 `pcb.eco.preview` assigns a content-derived `difference_id` to every native
 comparator result. Apply accepts stable IDs or indices plus allow/deny kind
 lists, default action, maximum action count and an all-actionable requirement.
