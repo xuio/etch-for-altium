@@ -11,6 +11,8 @@ which always share one version number.
   the handler-source params) and result schemas for `etch_ask`, `etch_summary`, `pcb.query` and `sch.query`;
   `etch describe <name> --schema` and MCP `etch_describe sections=["schema"]` return them (same JSON). One example
   per action plus recorded replies are checked by a contract test; `scripts/generate_action_schemas.py --check` runs in CI.
+  Client verbs have param schemas generated from their CLI options (closed, checked against what `etch_exec` accepts);
+  `outjob.inspect` has a result schema; `counts.results_need_capture` lists the read-set names still without one.
 - `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
 - `etch describe` takes any verb, action, raw host tool or direct tool name and `--verbose`.
 - `etch status --input/--output/--cached-only` gives the offline drift report, like MCP `etch_status input_path`.
