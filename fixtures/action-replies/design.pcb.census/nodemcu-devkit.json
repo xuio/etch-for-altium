@@ -1,0 +1,3778 @@
+{
+ "_recording": {
+  "action": "design.pcb.census",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.capability_matrix": 15,
+    "reply.result.primitive_samples.arc": 24,
+    "reply.result.primitive_samples.class": 18,
+    "reply.result.primitive_samples.component": 24,
+    "reply.result.primitive_samples.component-body": 24,
+    "reply.result.primitive_samples.fill": 24,
+    "reply.result.primitive_samples.net": 24,
+    "reply.result.primitive_samples.pad": 24,
+    "reply.result.primitive_samples.polygon[].detail.geometry.points_nm": 6,
+    "reply.result.primitive_samples.region": 24,
+    "reply.result.primitive_samples.region[].detail.geometry.contours[].points_nm": 7,
+    "reply.result.primitive_samples.rule": 24,
+    "reply.result.primitive_samples.text": 24,
+    "reply.result.primitive_samples.track": 24,
+    "reply.result.primitive_samples.via": 24,
+    "reply.result.primitive_samples.violation": 24,
+    "reply.result.property_contracts.arc.readable": 75,
+    "reply.result.property_contracts.class.readable": 68,
+    "reply.result.property_contracts.component-body.readable": 72,
+    "reply.result.property_contracts.component.readable": 107,
+    "reply.result.property_contracts.differential-pair.readable": 69,
+    "reply.result.property_contracts.fill.readable": 77,
+    "reply.result.property_contracts.net.readable": 81,
+    "reply.result.property_contracts.pad.readable": 99,
+    "reply.result.property_contracts.polygon.readable": 99,
+    "reply.result.property_contracts.region.readable": 70,
+    "reply.result.property_contracts.rule.readable": 79,
+    "reply.result.property_contracts.text.readable": 116,
+    "reply.result.property_contracts.track.readable": 70,
+    "reply.result.property_contracts.via.readable": 81,
+    "reply.result.property_contracts.violation.readable": 65,
+    "reply.result.route_topology": 36
+   },
+   "array_count": 32
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "4620f0630d6348d6aeb3c76f983748dd",
+  "action": "design.pcb.census",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:37:03.9930165+00:00",
+  "completedUtc": "2026-12-09T17:37:10.7547104+00:00",
+  "result": {
+   "schema": "org.etch.pcb-native-census",
+   "version": "2.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "native_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "read_only_proof": {
+    "before_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+    "after_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+    "modified_before": false,
+    "modified_after": false,
+    "unchanged": true
+   },
+   "object_counts": {
+    "arc": 258,
+    "class": 18,
+    "component": 38,
+    "component-body": 66,
+    "differential-pair": 1,
+    "fill": 28,
+    "net": 35,
+    "pad": 148,
+    "polygon": 2,
+    "region": 39,
+    "rule": 38,
+    "text": 144,
+    "track": 8416,
+    "via": 266,
+    "violation": 372
+   },
+   "primitive_samples": {
+    "arc": [
+     {
+      "family": "arc",
+      "object_id": 1,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "arc",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "center_nm": [
+         69469000,
+         94446999
+        ],
+        "radius_nm": 150000,
+        "line_width_nm": 299999,
+        "start_angle_udeg": 0,
+        "end_angle_udeg": 360000000
+       }
+      }
+     },
+     {
+      "family": "arc",
+      "object_id": 1,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "R15",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "arc",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "center_nm": [
+         67613799,
+         65362501
+        ],
+        "radius_nm": 599999,
+        "line_width_nm": 127000,
+        "start_angle_udeg": 321709837,
+        "end_angle_udeg": 38290163
+       }
+      }
+     },
+     {
+      "family": "arc",
+      "object_id": 1,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "R15",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "arc",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "center_nm": [
+         67004199,
+         65362501
+        ],
+        "radius_nm": 599999,
+        "line_width_nm": 127000,
+        "start_angle_udeg": 141709837,
+        "end_angle_udeg": 218290163
+       }
+      }
+     },
+     {
+      "family": "arc",
+      "object_id": 1,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "R14",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "arc",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "center_nm": [
+         73277999,
+         64448101
+        ],
+        "radius_nm": 599999,
+        "line_width_nm": 127000,
+        "start_angle_udeg": 321709837,
+        "end_angle_udeg": 38290163
+       }
+      }
+     },
+     {
+      "family": "arc",
+      "object_id": 1,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "R14",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "arc",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "center_nm": [
+         72668399,
+         64448101
+        ],
+        "radius_nm": 599999,
+        "line_width_nm": 127000,
+        "start_angle_udeg": 141709837,
+        "end_angle_udeg": 218290163
+       }
+      }
+     }
+    ],
+    "class": [
+     {
+      "family": "class",
+      "object_id": 15,
+      "unique_id": "EKCUMDFR",
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "EKCUMDFR",
+       "ownership_index": 0,
+       "family": "eClassObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eClassObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "class",
+      "object_id": 15,
+      "unique_id": "IGHMHLLK",
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "IGHMHLLK",
+       "ownership_index": 0,
+       "family": "eClassObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eClassObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "class",
+      "object_id": 15,
+      "unique_id": "LOXTIALK",
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "LOXTIALK",
+       "ownership_index": 0,
+       "family": "eClassObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eClassObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "class",
+      "object_id": 15,
+      "unique_id": "QLADECTB",
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "QLADECTB",
+       "ownership_index": 0,
+       "family": "eClassObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eClassObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "class",
+      "object_id": 15,
+      "unique_id": "LFKUGPYC",
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "LFKUGPYC",
+       "ownership_index": 0,
+       "family": "eClassObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eClassObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "component": [
+     {
+      "family": "component",
+      "object_id": 9,
+      "unique_id": "DQLVISXY",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "DQLVISXY",
+       "ownership_index": 0,
+       "family": "eComponentObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component",
+      "object_id": 9,
+      "unique_id": "KNIHQPJD",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "KNIHQPJD",
+       "ownership_index": 0,
+       "family": "eComponentObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component",
+      "object_id": 9,
+      "unique_id": "WHLOCHDX",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "WHLOCHDX",
+       "ownership_index": 0,
+       "family": "eComponentObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component",
+      "object_id": 9,
+      "unique_id": "JYQHTJBN",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "JYQHTJBN",
+       "ownership_index": 0,
+       "family": "eComponentObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component",
+      "object_id": 9,
+      "unique_id": "WSNGBXNF",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "WSNGBXNF",
+       "ownership_index": 0,
+       "family": "eComponentObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "component-body": [
+     {
+      "family": "component-body",
+      "object_id": 12,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Mechanical 13",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eComponentBodyObject",
+       "layer": "Mechanical 13",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentBodyObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component-body",
+      "object_id": 12,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Mechanical 13",
+      "net": "<none>",
+      "component": "R15",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eComponentBodyObject",
+       "layer": "Mechanical 13",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentBodyObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component-body",
+      "object_id": 12,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Mechanical 13",
+      "net": "<none>",
+      "component": "C2",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eComponentBodyObject",
+       "layer": "Mechanical 13",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentBodyObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component-body",
+      "object_id": 12,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Mechanical 13",
+      "net": "<none>",
+      "component": "R14",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eComponentBodyObject",
+       "layer": "Mechanical 13",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentBodyObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "component-body",
+      "object_id": 12,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Mechanical 13",
+      "net": "<none>",
+      "component": "R13",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eComponentBodyObject",
+       "layer": "Mechanical 13",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eComponentBodyObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "differential-pair": [
+     {
+      "family": "differential-pair",
+      "object_id": 18,
+      "unique_id": "RTWDCHCS",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "RTWDCHCS",
+       "ownership_index": 0,
+       "family": "eDifferentialPairObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eDifferentialPairObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "fill": [
+     {
+      "family": "fill",
+      "object_id": 6,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "D1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "fill",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         70585597,
+         67653482
+        ],
+        "width_nm": 2600000,
+        "height_nm": 1024997,
+        "rotation_udeg": 360000000
+       }
+      }
+     },
+     {
+      "family": "fill",
+      "object_id": 6,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "D1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "fill",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         69467595,
+         68265495
+        ],
+        "width_nm": 2250001,
+        "height_nm": 363997,
+        "rotation_udeg": 270000000
+       }
+      }
+     },
+     {
+      "family": "fill",
+      "object_id": 6,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "D1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "fill",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         71703598,
+         68265500
+        ],
+        "width_nm": 2250001,
+        "height_nm": 363995,
+        "rotation_udeg": 90000000
+       }
+      }
+     },
+     {
+      "family": "fill",
+      "object_id": 6,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "fill",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         89120386,
+         77389401
+        ],
+        "width_nm": 2474773,
+        "height_nm": 228600,
+        "rotation_udeg": 0
+       }
+      }
+     },
+     {
+      "family": "fill",
+      "object_id": 6,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "fill",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         87997299,
+         72334801
+        ],
+        "width_nm": 10337800,
+        "height_nm": 228600,
+        "rotation_udeg": 90000000
+       }
+      }
+     }
+    ],
+    "net": [
+     {
+      "family": "net",
+      "object_id": 8,
+      "unique_id": "NMANIQJH",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "NMANIQJH",
+       "ownership_index": 0,
+       "family": "eNetObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eNetObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "net",
+      "object_id": 8,
+      "unique_id": "UNXVASEM",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "UNXVASEM",
+       "ownership_index": 0,
+       "family": "eNetObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eNetObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "net",
+      "object_id": 8,
+      "unique_id": "KMRNHUMI",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "KMRNHUMI",
+       "ownership_index": 0,
+       "family": "eNetObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eNetObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "net",
+      "object_id": 8,
+      "unique_id": "DRMPUXRE",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "DRMPUXRE",
+       "ownership_index": 0,
+       "family": "eNetObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eNetObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "net",
+      "object_id": 8,
+      "unique_id": "AXCAKBYB",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "AXCAKBYB",
+       "ownership_index": 0,
+       "family": "eNetObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eNetObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "pad": [
+     {
+      "family": "pad",
+      "object_id": 2,
+      "unique_id": "TAFTNFWA",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "GPIO13",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": "TAFTNFWA",
+       "ownership_index": 0,
+       "family": "ePadObject",
+       "layer": "Top Layer",
+       "net_name": "GPIO13",
+       "locked": false,
+       "geometry": {
+        "kind": "ePadObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "pad",
+      "object_id": 2,
+      "unique_id": "MKYJTVAK",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "GPIO12",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": "MKYJTVAK",
+       "ownership_index": 0,
+       "family": "ePadObject",
+       "layer": "Top Layer",
+       "net_name": "GPIO12",
+       "locked": false,
+       "geometry": {
+        "kind": "ePadObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "pad",
+      "object_id": 2,
+      "unique_id": "HBJCYNLI",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "GPIO14",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": "HBJCYNLI",
+       "ownership_index": 0,
+       "family": "ePadObject",
+       "layer": "Top Layer",
+       "net_name": "GPIO14",
+       "locked": false,
+       "geometry": {
+        "kind": "ePadObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "pad",
+      "object_id": 2,
+      "unique_id": "PGNWJIRO",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "GPIO16",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": "PGNWJIRO",
+       "ownership_index": 0,
+       "family": "ePadObject",
+       "layer": "Top Layer",
+       "net_name": "GPIO16",
+       "locked": false,
+       "geometry": {
+        "kind": "ePadObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "pad",
+      "object_id": 2,
+      "unique_id": "REKIWYBT",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "EN",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": "REKIWYBT",
+       "ownership_index": 0,
+       "family": "ePadObject",
+       "layer": "Top Layer",
+       "net_name": "EN",
+       "locked": false,
+       "geometry": {
+        "kind": "ePadObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "polygon": [
+     {
+      "family": "polygon",
+      "object_id": 10,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Bottom Layer",
+      "net": "GND",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "polygon",
+       "layer": "Bottom Layer",
+       "net_name": "GND",
+       "locked": false,
+       "geometry": {
+        "name": "Bottom Layer-GND",
+        "points_nm": [
+         [
+          62940199,
+          95842501
+         ],
+         [
+          62940187,
+          95842488
+         ],
+         [
+          62940187,
+          54694501
+         ],
+         [
+          93243456,
+          54694501
+         ],
+         [
+          93420212,
+          54883985
+         ]
+        ],
+        "track_width_nm": 203200,
+        "grid_nm": 508000,
+        "min_track_nm": 76200,
+        "pour_over": 1,
+        "hatch_style": 5,
+        "remove_islands": true,
+        "island_area_internal": 250015000225,
+        "remove_narrow_necks": true,
+        "neck_width_nm": 127000,
+        "clip_acute_corners": false,
+        "mitre_corners": false,
+        "arc_approximation_nm": 12700,
+        "poured": true
+       }
+      }
+     },
+     {
+      "family": "polygon",
+      "object_id": 10,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "GND",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "polygon",
+       "layer": "Top Layer",
+       "net_name": "GND",
+       "locked": false,
+       "geometry": {
+        "name": "Top Layer-GND",
+        "points_nm": [
+         [
+          62940199,
+          95817101
+         ],
+         [
+          62940187,
+          95817088
+         ],
+         [
+          62940187,
+          54694501
+         ],
+         [
+          93243456,
+          54694501
+         ],
+         [
+          93420212,
+          54883868
+         ]
+        ],
+        "track_width_nm": 203200,
+        "grid_nm": 508000,
+        "min_track_nm": 76200,
+        "pour_over": 1,
+        "hatch_style": 5,
+        "remove_islands": true,
+        "island_area_internal": 250015000225,
+        "remove_narrow_necks": true,
+        "neck_width_nm": 127000,
+        "clip_acute_corners": false,
+        "mitre_corners": false,
+        "arc_approximation_nm": 12700,
+        "poured": true
+       }
+      }
+     }
+    ],
+    "region": [
+     {
+      "family": "region",
+      "object_id": 11,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Bottom Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "region",
+       "layer": "Bottom Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "name": null,
+        "region_kind": 0,
+        "keepout": false,
+        "contours": [
+         {
+          "hole": false,
+          "points_nm": [
+           [
+            69435741,
+            94191501
+           ],
+           [
+            69091063,
+            94191501
+           ],
+           [
+            67906643,
+            93007078
+           ],
+           [
+            67739247,
+            92822387
+           ],
+           [
+            67462613,
+            92408375
+           ]
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "family": "region",
+      "object_id": 11,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Bottom Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "region",
+       "layer": "Bottom Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "name": null,
+        "region_kind": 0,
+        "keepout": false,
+        "contours": [
+         {
+          "hole": false,
+          "points_nm": [
+           [
+            86054199,
+            94369301
+           ],
+           [
+            83962685,
+            94369301
+           ],
+           [
+            83928519,
+            94369301
+           ],
+           [
+            83861501,
+            94355968
+           ],
+           [
+            83798372,
+            94329819
+           ]
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "family": "region",
+      "object_id": 11,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Bottom Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "region",
+       "layer": "Bottom Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "name": null,
+        "region_kind": 0,
+        "keepout": false,
+        "contours": [
+         {
+          "hole": false,
+          "points_nm": [
+           [
+            93558134,
+            57665036
+           ],
+           [
+            93416829,
+            56934941
+           ],
+           [
+            92759644,
+            55782525
+           ],
+           [
+            91952021,
+            55092747
+           ],
+           [
+            91477389,
+            54850911
+           ]
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "family": "region",
+      "object_id": 11,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Bottom Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "region",
+       "layer": "Bottom Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "name": null,
+        "region_kind": 0,
+        "keepout": false,
+        "contours": [
+         {
+          "hole": false,
+          "points_nm": [
+           [
+            66978799,
+            57234501
+           ],
+           [
+            66969051,
+            57244249
+           ],
+           [
+            63320496,
+            57244249
+           ],
+           [
+            62981035,
+            57583710
+           ],
+           [
+            62990999,
+            95944101
+           ]
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "family": "region",
+      "object_id": 11,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Bottom Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "region",
+       "layer": "Bottom Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "name": null,
+        "region_kind": 0,
+        "keepout": false,
+        "contours": [
+         {
+          "hole": false,
+          "points_nm": [
+           [
+            89508599,
+            57234501
+           ],
+           [
+            92962999,
+            57224536
+           ],
+           [
+            93245236,
+            57320104
+           ],
+           [
+            93441538,
+            57544284
+           ],
+           [
+            93470999,
+            57767901
+           ]
+          ]
+         }
+        ]
+       }
+      }
+     }
+    ],
+    "rule": [
+     {
+      "family": "rule",
+      "object_id": 16,
+      "unique_id": "LWPPJWCF",
+      "union_index": 0,
+      "layer": "<none>",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "LWPPJWCF",
+       "ownership_index": 0,
+       "family": "eRuleObject",
+       "layer": null,
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eRuleObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "rule",
+      "object_id": 16,
+      "unique_id": "FYQVSOJC",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "FYQVSOJC",
+       "ownership_index": 0,
+       "family": "eRuleObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eRuleObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "rule",
+      "object_id": 16,
+      "unique_id": "AQOJFDPI",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "AQOJFDPI",
+       "ownership_index": 0,
+       "family": "eRuleObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eRuleObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "rule",
+      "object_id": 16,
+      "unique_id": "GWARMYES",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "GWARMYES",
+       "ownership_index": 0,
+       "family": "eRuleObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eRuleObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "rule",
+      "object_id": 16,
+      "unique_id": "UQNWFYSU",
+      "union_index": 0,
+      "layer": "Top Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": "UQNWFYSU",
+       "ownership_index": 0,
+       "family": "eRuleObject",
+       "layer": "Top Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eRuleObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ],
+    "text": [
+     {
+      "family": "text",
+      "object_id": 5,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "text",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         66013599,
+         58555301
+        ],
+        "text": "5V",
+        "text_height_nm": 1524000,
+        "stroke_width_nm": 254000,
+        "rotation_udeg": 360000000
+       }
+      }
+     },
+     {
+      "family": "text",
+      "object_id": 5,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "text",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         66013599,
+         61093485
+        ],
+        "text": "GND",
+        "text_height_nm": 1524000,
+        "stroke_width_nm": 254000,
+        "rotation_udeg": 360000000
+       }
+      }
+     },
+     {
+      "family": "text",
+      "object_id": 5,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "text",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         66013599,
+         63631669
+        ],
+        "text": "RST",
+        "text_height_nm": 1524000,
+        "stroke_width_nm": 254000,
+        "rotation_udeg": 360000000
+       }
+      }
+     },
+     {
+      "family": "text",
+      "object_id": 5,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "text",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         66013599,
+         66169852
+        ],
+        "text": "EN",
+        "text_height_nm": 1524000,
+        "stroke_width_nm": 254000,
+        "rotation_udeg": 360000000
+       }
+      }
+     },
+     {
+      "family": "text",
+      "object_id": 5,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "text",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         66013599,
+         68708036
+        ],
+        "text": "3V3",
+        "text_height_nm": 1524000,
+        "stroke_width_nm": 254000,
+        "rotation_udeg": 360000000
+       }
+      }
+     }
+    ],
+    "track": [
+     {
+      "family": "track",
+      "object_id": 4,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "track",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "start_nm": [
+         70147498,
+         77522667
+        ],
+        "end_nm": [
+         86314831,
+         77522667
+        ],
+        "width_nm": 254000
+       }
+      }
+     },
+     {
+      "family": "track",
+      "object_id": 4,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "track",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "start_nm": [
+         70147498,
+         101462002
+        ],
+        "end_nm": [
+         86314831,
+         101462002
+        ],
+        "width_nm": 254000
+       }
+      }
+     },
+     {
+      "family": "track",
+      "object_id": 4,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "track",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "start_nm": [
+         86314831,
+         77522667
+        ],
+        "end_nm": [
+         86314831,
+         78174832
+        ],
+        "width_nm": 254000
+       }
+      }
+     },
+     {
+      "family": "track",
+      "object_id": 4,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "track",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "start_nm": [
+         86314831,
+         94007168
+        ],
+        "end_nm": [
+         86314831,
+         101462002
+        ],
+        "width_nm": 254000
+       }
+      }
+     },
+     {
+      "family": "track",
+      "object_id": 4,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Top Overlay",
+      "net": "<none>",
+      "component": "U1",
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "track",
+       "layer": "Top Overlay",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "start_nm": [
+         70147498,
+         77522667
+        ],
+        "end_nm": [
+         70147498,
+         78174502
+        ],
+        "width_nm": 254000
+       }
+      }
+     }
+    ],
+    "via": [
+     {
+      "family": "via",
+      "object_id": 3,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "NRST",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "via",
+       "layer": "Multi-Layer",
+       "net_name": "NRST",
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         70102999,
+         63686101
+        ],
+        "diameter_nm": 599999,
+        "hole_diameter_nm": 299999,
+        "start_layer": "Top Layer",
+        "stop_layer": "Bottom Layer"
+       }
+      }
+     },
+     {
+      "family": "via",
+      "object_id": 3,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "GND",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "via",
+       "layer": "Multi-Layer",
+       "net_name": "GND",
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         80174099,
+         57336101
+        ],
+        "diameter_nm": 599999,
+        "hole_diameter_nm": 299999,
+        "start_layer": "Top Layer",
+        "stop_layer": "Bottom Layer"
+       }
+      }
+     },
+     {
+      "family": "via",
+      "object_id": 3,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "GND",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "via",
+       "layer": "Multi-Layer",
+       "net_name": "GND",
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         79373999,
+         57336101
+        ],
+        "diameter_nm": 599999,
+        "hole_diameter_nm": 299999,
+        "start_layer": "Top Layer",
+        "stop_layer": "Bottom Layer"
+       }
+      }
+     },
+     {
+      "family": "via",
+      "object_id": 3,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "GND",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "via",
+       "layer": "Multi-Layer",
+       "net_name": "GND",
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         78573899,
+         57336101
+        ],
+        "diameter_nm": 599999,
+        "hole_diameter_nm": 299999,
+        "start_layer": "Top Layer",
+        "stop_layer": "Bottom Layer"
+       }
+      }
+     },
+     {
+      "family": "via",
+      "object_id": 3,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "GND",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "via",
+       "layer": "Multi-Layer",
+       "net_name": "GND",
+       "locked": false,
+       "geometry": {
+        "at_nm": [
+         77773799,
+         57336101
+        ],
+        "diameter_nm": 599999,
+        "hole_diameter_nm": 299999,
+        "start_layer": "Top Layer",
+        "stop_layer": "Bottom Layer"
+       }
+      }
+     }
+    ],
+    "violation": [
+     {
+      "family": "violation",
+      "object_id": 19,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eViolationObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eViolationObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "violation",
+      "object_id": 19,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eViolationObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eViolationObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "violation",
+      "object_id": 19,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eViolationObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eViolationObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "violation",
+      "object_id": 19,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eViolationObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eViolationObject",
+        "supported_readback": false
+       }
+      }
+     },
+     {
+      "family": "violation",
+      "object_id": 19,
+      "unique_id": null,
+      "union_index": 0,
+      "layer": "Multi-Layer",
+      "net": "<none>",
+      "component": null,
+      "moveable": true,
+      "detail": {
+       "unique_id": null,
+       "ownership_index": 0,
+       "family": "eViolationObject",
+       "layer": "Multi-Layer",
+       "net_name": null,
+       "locked": false,
+       "geometry": {
+        "kind": "eViolationObject",
+        "supported_readback": false
+       }
+      }
+     }
+    ]
+   },
+   "property_contracts": {
+    "arc": {
+     "interface_name": "PCB.IPCB_Arc",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_CenterX",
+      "GetState_CenterY",
+      "GetState_DRCError",
+      "GetState_DescriptorString"
+     ],
+     "rejected": [],
+     "family": "arc"
+    },
+    "class": {
+     "interface_name": "PCB.IPCB_ObjectClass",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_DRCError",
+      "GetState_DescriptorString",
+      "GetState_DetailString",
+      "GetState_DrawAsPreview"
+     ],
+     "rejected": [],
+     "family": "class"
+    },
+    "component": {
+     "interface_name": "PCB.IPCB_Component",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_AxisCount",
+      "GetState_ChannelOffset",
+      "GetState_CommentOn",
+      "GetState_DRCError"
+     ],
+     "rejected": [],
+     "family": "component"
+    },
+    "component-body": {
+     "interface_name": "PCB.IPCB_ComponentBody",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_Area",
+      "GetState_CavityHeight",
+      "GetState_DRCError",
+      "GetState_DescriptorString"
+     ],
+     "rejected": [],
+     "family": "component-body"
+    },
+    "differential-pair": {
+     "interface_name": "PCB.IPCB_DifferentialPair",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_DRCError",
+      "GetState_DescriptorString",
+      "GetState_DetailString",
+      "GetState_DrawAsPreview"
+     ],
+     "rejected": [],
+     "family": "differential-pair"
+    },
+    "fill": {
+     "interface_name": "PCB.IPCB_Fill",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_DRCError",
+      "GetState_DescriptorString",
+      "GetState_DetailString",
+      "GetState_DrawAsPreview"
+     ],
+     "rejected": [],
+     "family": "fill"
+    },
+    "net": {
+     "interface_name": "PCB.IPCB_Net",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_Color",
+      "GetState_ConnectivelyInvalid",
+      "GetState_ConnectsVisible",
+      "GetState_DRCError"
+     ],
+     "rejected": [],
+     "family": "net"
+    },
+    "pad": {
+     "interface_name": "PCB.IPCB_Pad",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_BotXSize",
+      "GetState_BotYSize",
+      "GetState_DRCError",
+      "GetState_DescriptorString"
+     ],
+     "rejected": [],
+     "family": "pad"
+    },
+    "polygon": {
+     "interface_name": "PCB.IPCB_Polygon",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_ArcApproximation",
+      "GetState_ArcPourMode",
+      "GetState_AreaSize",
+      "GetState_AutoGenerateName"
+     ],
+     "rejected": [],
+     "family": "polygon"
+    },
+    "region": {
+     "interface_name": "PCB.IPCB_Region",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_Area",
+      "GetState_CavityHeight",
+      "GetState_DRCError",
+      "GetState_DescriptorString"
+     ],
+     "rejected": [],
+     "family": "region"
+    },
+    "rule": {
+     "interface_name": "PCB.IPCB_Rule",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_CollisionExpansion",
+      "GetState_Comment",
+      "GetState_DRCEnabled",
+      "GetState_DRCError"
+     ],
+     "rejected": [],
+     "family": "rule"
+    },
+    "text": {
+     "interface_name": "PCB.IPCB_Text",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_BarCodeBitPattern",
+      "GetState_BarCodeFontName",
+      "GetState_BarCodeFullHeight",
+      "GetState_BarCodeFullWidth"
+     ],
+     "rejected": [],
+     "family": "text"
+    },
+    "track": {
+     "interface_name": "PCB.IPCB_Track",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_DRCError",
+      "GetState_DescriptorString",
+      "GetState_DetailString",
+      "GetState_DrawAsPreview"
+     ],
+     "rejected": [],
+     "family": "track"
+    },
+    "via": {
+     "interface_name": "PCB.IPCB_Via",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_DRCError",
+      "GetState_DescriptorString",
+      "GetState_DetailString",
+      "GetState_DrawAsPreview"
+     ],
+     "rejected": [],
+     "family": "via"
+    },
+    "violation": {
+     "interface_name": "PCB.IPCB_Primitive",
+     "readable": [
+      "GetState_AllowGlobalEdit",
+      "GetState_DRCError",
+      "GetState_DescriptorString",
+      "GetState_DetailString",
+      "GetState_DrawAsPreview"
+     ],
+     "rejected": [],
+     "family": "violation"
+    }
+   },
+   "property_samples": {
+    "arc": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_CenterX": 27350000,
+      "GetState_CenterY": 37183858,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Arc (-344.961mil,195.059mil) on Top Overlay",
+      "GetState_DetailString": "Net:  Radius:5.906mil Angle1:0.00 Angle2:360.00",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": true,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_EndAngle": 360,
+      "GetState_EndX": 27409055,
+      "GetState_EndY": 37183858,
+      "GetState_Handle": null,
+      "GetState_Identifier": "Arc[2735mil,3718.386mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": true,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_LineWidth": 118110,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_ObjectIDString": "Arc",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_Radius": 59055,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_StartAngle": 0,
+      "GetState_StartX": 27409055,
+      "GetState_StartY": 37183858,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 33,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 1,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 1,
+      "IsFreePrimitive": false,
+      "IsHidden": false
+     }
+    ],
+    "class": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Primitive On Layer : Multi Layer",
+      "GetState_DetailString": null,
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": "CELSIGEA\\EKCUMDFR",
+      "GetState_Identifier": "All xSignals",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Name": "All xSignals",
+      "GetState_ObjectIDString": "Class",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_SuperClass": true,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": "EKCUMDFR",
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 74,
+      "Internal_GetState_MemberKind": 10,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 15,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 22,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ],
+    "component": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_AxisCount": 0,
+      "GetState_ChannelOffset": 28,
+      "GetState_CommentOn": false,
+      "GetState_DRCError": false,
+      "GetState_DefaultPCB3DModel": null,
+      "GetState_DescriptorString": "SMT Small Component R15-12k (-430mil,-950mil) on Top Layer",
+      "GetState_DetailString": "Component R15 Comment:12k Footprint: SMT_R_0402",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_EnablePartSwapping": false,
+      "GetState_EnablePinSwapping": false,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_FlippedOnLayer": false,
+      "GetState_FootprintConfigurableParameters_Encoded": null,
+      "GetState_FootprintConfiguratorName": null,
+      "GetState_FootprintDescription": "Surface mount resistor 0402",
+      "GetState_GroupNum": 0,
+      "GetState_Handle": "CELSIGEA\\DQLVISXY",
+      "GetState_Height": 118110,
+      "GetState_Identifier": "R15",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsBGA": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_ItemGUID": null,
+      "GetState_ItemRevisionGUID": null,
+      "GetState_JumpersVisible": true,
+      "GetState_LockStrings": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_ModelHash": "05f47406f1432fc53dc1d488867fdaed",
+      "GetState_Moveable": true,
+      "GetState_NameOn": true,
+      "GetState_ObjectIDString": "Component",
+      "GetState_PackageSpecificHash": "47B4DEAB",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_Pattern": "SMT_R_0402",
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_PrimitiveLock": true,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Rotation": 180,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_SourceCompDesignItemID": "SMT_R_0402",
+      "GetState_SourceComponentLibrary": "Vowstar_Basic_Device.IntLib",
+      "GetState_SourceDescription": "Surface mount resistor 0402",
+      "GetState_SourceDesignator": "R15",
+      "GetState_SourceFootprintLibrary": "Vowstar_Basic_Device.IntLib",
+      "GetState_SourceHierarchicalPath": "NODEMCU_ESP12",
+      "GetState_SourceLibReference": "SMT_R_0402",
+      "GetState_SourceUniqueId": "\\LCWKSBMI",
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": "DQLVISXY",
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_VaultGUID": null,
+      "GetState_XLocation": 26499606,
+      "GetState_YLocation": 25733268,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Comment": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_CommentAutoPos": 0,
+      "Internal_GetState_Component": null,
+      "Internal_GetState_ComponentKind": 0,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_FPGADisplayMode": 0,
+      "Internal_GetState_Layer": 1,
+      "Internal_GetState_Name": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_NameAutoPos": 0,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 9,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 9,
+      "IsConfigurableFootprint": false,
+      "IsFitted": true,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ],
+    "component-body": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_Area": 59520082534400,
+      "GetState_CavityHeight": 0,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "3D STEP ESP_12_E (Mechanical 13)  Standoff=1.516mil  Overall=108.268mil  (2765.039mil, 4000mil)",
+      "GetState_DetailString": "3D STEP ESP_12_E (Mechanical 13)  Standoff=1.516mil  Overall=108.268mil  (2765.039mil, 4000mil)",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": true,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": null,
+      "GetState_Identifier": "ESP_12_E",
+      "GetState_InBoard": true,
+      "GetState_InComponent": true,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_ModelHasChanged": true,
+      "GetState_Moveable": true,
+      "GetState_Name": null,
+      "GetState_ObjectIDString": "ComponentBody",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SnapCount": 1,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Kind": 0,
+      "Internal_GetState_Layer": 69,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 12,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 90,
+      "IsFreePrimitive": false,
+      "IsHidden": false,
+      "IsSimpleRegion": true
+     }
+    ],
+    "differential-pair": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Differential Pair D",
+      "GetState_DetailString": null,
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_GatherControl": false,
+      "GetState_Handle": "CELSIGEA\\RTWDCHCS",
+      "GetState_Identifier": "D",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Name": "D",
+      "GetState_ObjectIDString": "DifferentialPair",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": "RTWDCHCS",
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 1,
+      "Internal_GetState_NegativeNet": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 18,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PositiveNet": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 81,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ],
+    "fill": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Area Fill (-352.181mil,-879.981mil) (-249.819mil,-839.627mil) on Top Overlay",
+      "GetState_DetailString": "Net: X-Size:102.362mil Y-Size:40.354mil",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": true,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": null,
+      "GetState_Identifier": "Fill[2727.779mil,2643.346mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": true,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_Length": 1023622,
+      "GetState_LocationX": 27789605,
+      "GetState_LocationY": 26635229,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_ObjectIDString": "Fill",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Rotation": 360,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_Width": 403542,
+      "GetState_X1Location": 27277794,
+      "GetState_X2Location": 28301416,
+      "GetState_XLocation": 27277794,
+      "GetState_Y1Location": 26433458,
+      "GetState_Y2Location": 26837000,
+      "GetState_YLocation": 26433458,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 33,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 6,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 6,
+      "IsFreePrimitive": false,
+      "IsHidden": false,
+      "IsRedundant": false
+     }
+    ],
+    "net": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_Color": 7709086,
+      "GetState_ConnectivelyInvalid": true,
+      "GetState_ConnectsVisible": true,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Net NetR14_2",
+      "GetState_DetailString": null,
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": "CELSIGEA\\NMANIQJH",
+      "GetState_Identifier": "NetR14_2",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDifferentialPair": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsHighlighted": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_JumpersVisible": true,
+      "GetState_LoopRemoval": true,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Name": "NetR14_2",
+      "GetState_ObjectIDString": "Net",
+      "GetState_OverrideColorForDraw": false,
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PinCount": 3,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_PrimitiveLock": false,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_RoutedLength": 7813919,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": "NMANIQJH",
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_ViaCount": 4,
+      "GetState_XLocation": 0,
+      "GetState_YLocation": 0,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 1,
+      "Internal_GetState_LiveHighlightMode": 0,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 8,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 8,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ],
+    "pad": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_BotXSize": 787402,
+      "GetState_BotYSize": 393701,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Pad U1-7(-314.961mil,-329.98mil) on Top Layer",
+      "GetState_DetailString": "Net:GPIO13 X-Size:86.74mil Y-Size:47.37mil Hole Type:Slot Hole:0mil:0mil",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": true,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": true,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": "CELSIGEA\\TAFTNFWA",
+      "GetState_HoleNegativeTolerance": 2147483647,
+      "GetState_HolePositiveTolerance": 2147483647,
+      "GetState_HoleRotation": 0,
+      "GetState_HoleSize": 0,
+      "GetState_HoleWidth": 0,
+      "GetState_Identifier": "U1-7",
+      "GetState_InBoard": true,
+      "GetState_InComponent": true,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": true,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": true,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_JumperID": 0,
+      "GetState_MidXSize": 787402,
+      "GetState_MidYSize": 393701,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Name": "7",
+      "GetState_ObjectIDString": "Pad",
+      "GetState_OwnerPart_ID": 0,
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PinDescriptorString": "U1-7",
+      "GetState_Plated": true,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Rotation": 0,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 40000,
+      "GetState_SolderMaskExpansionFromHoleEdge": false,
+      "GetState_SwapID_Pad": null,
+      "GetState_SwapID_Part": null,
+      "GetState_SwappedPadName": null,
+      "GetState_TearDrop": false,
+      "GetState_TopXSize": 787402,
+      "GetState_TopYSize": 393701,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": "TAFTNFWA",
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_XLocation": 27650000,
+      "GetState_YLocation": 31933465,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_BotShape": 2,
+      "Internal_GetState_Cache": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_DrillType": 0,
+      "Internal_GetState_HoleType": 2,
+      "Internal_GetState_Layer": 1,
+      "Internal_GetState_MidShape": 2,
+      "Internal_GetState_Mode": 0,
+      "Internal_GetState_Net": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ObjectID": 2,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_TemplateLink": {
+       "native_value_type": "Altium.Pcb.DataModel.Wrappers.PadViaTemplateLink",
+       "display": "Altium.Pcb.DataModel.Wrappers.PadViaTemplateLink"
+      },
+      "Internal_GetState_TopShape": 2,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 2,
+      "IsFreePrimitive": false,
+      "IsHidden": false,
+      "IsPadStack": false,
+      "IsSurfaceMount": true,
+      "IsVirtualPin": false
+     }
+    ],
+    "polygon": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_ArcApproximation": 5000,
+      "GetState_ArcPourMode": false,
+      "GetState_AreaSize": 194397566330287.5,
+      "GetState_AutoGenerateName": false,
+      "GetState_AvoidObsticles": true,
+      "GetState_BorderWidth": 0,
+      "GetState_ClipAcuteCorners": false,
+      "GetState_CopperPourInvalid": false,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Polygon  (Bottom Layer-GND) on Bottom Layer",
+      "GetState_DetailString": "GND",
+      "GetState_DrawAsPreview": false,
+      "GetState_DrawDeadCopper": false,
+      "GetState_DrawRemovedIslands": false,
+      "GetState_DrawRemovedNecks": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_ExpandOutline": false,
+      "GetState_Grid": 200000,
+      "GetState_Handle": null,
+      "GetState_Identifier": "Bottom Layer-GND",
+      "GetState_IgnoreViolations": false,
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_InRepour": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": true,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_IslandAreaThreshold": 250015000225,
+      "GetState_MinTrack": 30000,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_MitreCorners": false,
+      "GetState_Moveable": true,
+      "GetState_Name": "Bottom Layer-GND",
+      "GetState_NeckWidthThreshold": 50000,
+      "GetState_ObjectIDString": "Poly",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PointCount": 6,
+      "GetState_PolygonOutline": false,
+      "GetState_PourIndex": 4,
+      "GetState_Poured": true,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_PrimitiveLock": true,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_RemoveDead": true,
+      "GetState_RemoveIslandsByArea": true,
+      "GetState_RemoveNarrowNecks": true,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_TrackSize": 80000,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_UseOctagons": false,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_XLocation": 0,
+      "GetState_YLocation": 0,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 32,
+      "Internal_GetState_Net": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ObjectID": 10,
+      "Internal_GetState_PolyHatchStyle": 5,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PolygonType": 0,
+      "Internal_GetState_PourOver": 1,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 10,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ],
+    "region": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_Area": 773393641586,
+      "GetState_CavityHeight": 0,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Region (0 hole(s)) Bottom Overlay",
+      "GetState_DetailString": "Region (0 hole(s)) Bottom Overlay",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": null,
+      "GetState_Identifier": "PolyRegion[2733.691mil,3708.327mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Name": null,
+      "GetState_ObjectIDString": "PolyRegion",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Kind": 0,
+      "Internal_GetState_Layer": 34,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 11,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 89,
+      "IsFreePrimitive": true,
+      "IsHidden": false,
+      "IsSimpleRegion": true
+     }
+    ],
+    "rule": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_CollisionExpansion": 0,
+      "GetState_Comment": null,
+      "GetState_DRCEnabled": true,
+      "GetState_DRCError": false,
+      "GetState_DataSummaryString": "Allow modified - No  Allow shelved - No",
+      "GetState_DefinedByLogicalDocument": false,
+      "GetState_DescriptorString": "Modified Polygon (Allow modified: No), (Allow shelved: No)",
+      "GetState_DetailString": null,
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": "CELSIGEA\\LWPPJWCF",
+      "GetState_Identifier": "Rule[0mil,0mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Name": "UnpouredPolygon",
+      "GetState_ObjectIDString": "Rule",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Scope1Expression": "All",
+      "GetState_Scope2Expression": "All",
+      "GetState_ScopeDescriptorString": "(All)",
+      "GetState_Selected": false,
+      "GetState_ShortDescriptorString": "Modified Polygon",
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": "LWPPJWCF",
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 0,
+      "Internal_GetState_LayerKind": 0,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_NetScope": 2,
+      "Internal_GetState_ObjectID": 16,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 2,
+      "Internal_GetState_RuleKind": 62,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 104,
+      "IsFreePrimitive": true,
+      "IsHidden": false,
+      "IsUnary": true
+     }
+    ],
+    "text": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_BarCodeBitPattern": "100101101101011010011010101001101010110100101101101",
+      "GetState_BarCodeFontName": "Arial",
+      "GetState_BarCodeFullHeight": 2100000,
+      "GetState_BarCodeFullWidth": 10500000,
+      "GetState_BarCodeInverted": true,
+      "GetState_BarCodeMinWidth": 0,
+      "GetState_BarCodeShowText": true,
+      "GetState_BarCodeXMargin": 200000,
+      "GetState_BarCodeYMargin": 200000,
+      "GetState_Bold": true,
+      "GetState_CharSet": 1,
+      "GetState_ConvertedString": "5V",
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Text \"5V\" (-481mil,-1218mil) on Top Overlay",
+      "GetState_DetailString": null,
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_FontID": 1,
+      "GetState_FontName": "Consolas",
+      "GetState_Handle": null,
+      "GetState_Identifier": "Text[2598.961mil,2305.327mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_InvRectHeight": 331582,
+      "GetState_InvRectWidth": 523050,
+      "GetState_Inverted": false,
+      "GetState_InvertedTTTextBorder": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_Italic": false,
+      "GetState_Mirror": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_Multiline": false,
+      "GetState_MultilineTextHeight": 0,
+      "GetState_MultilineTextResizeEnabled": false,
+      "GetState_MultilineTextWidth": 0,
+      "GetState_ObjectIDString": "Text",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Rotation": 360,
+      "GetState_Selected": false,
+      "GetState_Size": 600000,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TTFOffsetFromInvertedRect": 0,
+      "GetState_TTFTextHeight": 331582,
+      "GetState_TTFTextWidth": 523050,
+      "GetState_TearDrop": false,
+      "GetState_Text": "5V",
+      "GetState_UnderlyingString": "5V",
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_UseInvertedRectangle": false,
+      "GetState_UseTTFonts": true,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_Width": 100000,
+      "GetState_WordWrap": false,
+      "GetState_X1Location": 25989606,
+      "GetState_X2Location": 26512656,
+      "GetState_XLocation": 25989606,
+      "GetState_Y1Location": 23048196,
+      "GetState_Y2Location": 23379778,
+      "GetState_YLocation": 23053268,
+      "Internal_GetState_BarCodeKind": 0,
+      "Internal_GetState_BarCodeRenderMode": 1,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_BorderSpaceType": 0,
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 33,
+      "Internal_GetState_MultilineTextAutoPosition": 5,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 5,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_TTFInvertedTextJustify": 5,
+      "Internal_GetState_TextKind": 1,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 5,
+      "IsComment": false,
+      "IsDesignator": false,
+      "IsFreePrimitive": true,
+      "IsHidden": false,
+      "IsHidden_1": false,
+      "IsRedundant": false
+     }
+    ],
+    "track": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_DRCError": true,
+      "GetState_DescriptorString": "Track (-318.248mil,-471.253mil)(318.261mil,-471.253mil) on Top Overlay",
+      "GetState_DetailString": "Track: ( Width:10mil Length:636.509mil)",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": true,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": null,
+      "GetState_Identifier": "Track[2761.713mil,3052.073mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": true,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_ObjectIDString": "Track",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_Width": 100000,
+      "GetState_X1": 27617125,
+      "GetState_X2": 33982217,
+      "GetState_Y1": 30520735,
+      "GetState_Y2": 30520735,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 33,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 4,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 4,
+      "IsFreePrimitive": false,
+      "IsHidden": false
+     }
+    ],
+    "via": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Via (-320mil,-1016mil) from Top Layer to Bottom Layer",
+      "GetState_DetailString": "Net:NRST Size: 23.622mil Hole: 11.811mil",
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": true,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": null,
+      "GetState_Height": 140000,
+      "GetState_HoleNegativeTolerance": 2147483647,
+      "GetState_HolePositiveTolerance": 2147483647,
+      "GetState_HoleSize": 118110,
+      "GetState_Identifier": "Via[2759.961mil,2507.327mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": true,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": true,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": true,
+      "GetState_IsTenting_Bottom": true,
+      "GetState_IsTenting_Top": true,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_ObjectIDString": "Via",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_Size": 236220,
+      "GetState_SolderMaskExpansion": 40000,
+      "GetState_SolderMaskExpansionFromHoleEdge": false,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "GetState_XLocation": 27599606,
+      "GetState_YLocation": 25073268,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Cache": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_HighLayer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Layer": 74,
+      "Internal_GetState_LowLayer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Mode": 0,
+      "Internal_GetState_Net": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ObjectID": 3,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_StartLayer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_StopLayer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_TemplateLink": {
+       "native_value_type": "Altium.Pcb.DataModel.Wrappers.PadViaTemplateLink",
+       "display": "Altium.Pcb.DataModel.Wrappers.PadViaTemplateLink"
+      },
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 3,
+      "IsCounterHole": false,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ],
+    "violation": [
+     {
+      "GetState_AllowGlobalEdit": true,
+      "GetState_DRCError": false,
+      "GetState_DescriptorString": "Routing Via Style: Via (395mil,225mil) from Top Layer to Bottom Layer Actual Size : 23.622mil Actual Hole Size : 11.811mil",
+      "GetState_DetailString": null,
+      "GetState_DrawAsPreview": false,
+      "GetState_EnableDraw": true,
+      "GetState_Enabled": true,
+      "GetState_Enabled_Direct": true,
+      "GetState_Enabled_vComponent": false,
+      "GetState_Enabled_vCoordinate": false,
+      "GetState_Enabled_vDimension": false,
+      "GetState_Enabled_vNet": false,
+      "GetState_Enabled_vPolygon": false,
+      "GetState_Handle": null,
+      "GetState_Identifier": "Violation[0mil,0mil]",
+      "GetState_InBoard": true,
+      "GetState_InComponent": false,
+      "GetState_InCoordinate": false,
+      "GetState_InDimension": false,
+      "GetState_InNet": false,
+      "GetState_InPolygon": false,
+      "GetState_Index": 0,
+      "GetState_IsAssyTestPoint_Bottom": false,
+      "GetState_IsAssyTestPoint_Top": false,
+      "GetState_IsElectricalPrim": false,
+      "GetState_IsKeepout": false,
+      "GetState_IsPreRoute": false,
+      "GetState_IsTenting": false,
+      "GetState_IsTenting_Bottom": false,
+      "GetState_IsTenting_Top": false,
+      "GetState_IsTestPoint_Bottom": false,
+      "GetState_IsTestPoint_Top": false,
+      "GetState_MiscFlag1": false,
+      "GetState_MiscFlag2": false,
+      "GetState_MiscFlag3": false,
+      "GetState_Moveable": true,
+      "GetState_ObjectIDString": "Violation",
+      "GetState_PadCacheRobotFlag": false,
+      "GetState_PasteMaskExpansion": 0,
+      "GetState_PolygonOutline": false,
+      "GetState_PowerPlaneClearance": 200000,
+      "GetState_PowerPlaneReliefExpansion": 200000,
+      "GetState_ReliefAirGap": 100000,
+      "GetState_ReliefConductorWidth": 100000,
+      "GetState_ReliefEntries": 4,
+      "GetState_Selected": false,
+      "GetState_SolderMaskExpansion": 0,
+      "GetState_TearDrop": false,
+      "GetState_UnionIndex": 0,
+      "GetState_UniqueId": null,
+      "GetState_Used": false,
+      "GetState_UserRouted": true,
+      "Internal_GetState_Board": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_Component": null,
+      "Internal_GetState_Coordinate": null,
+      "Internal_GetState_Dimension": null,
+      "Internal_GetState_Layer": 74,
+      "Internal_GetState_Net": null,
+      "Internal_GetState_ObjectID": 19,
+      "Internal_GetState_Polygon": null,
+      "Internal_GetState_PowerPlaneConnectStyle": 0,
+      "Internal_GetState_V7Layer": {
+       "native_reference_type": "System.__ComObject"
+      },
+      "Internal_GetState_ViewableObjectID": 82,
+      "IsFreePrimitive": true,
+      "IsHidden": false
+     }
+    ]
+   },
+   "identity": {
+    "distinct_unique_ids": 278,
+    "missing_unique_ids": {
+     "arc": 258,
+     "component-body": 66,
+     "fill": 28,
+     "polygon": 2,
+     "region": 39,
+     "text": 144,
+     "track": 8416,
+     "via": 266,
+     "violation": 372
+    },
+    "duplicate_unique_ids": [],
+    "duplicate_component_designators": [],
+    "anchor_policy": "native UniqueID is observed evidence; stable IR addresses are minted at first observation and compiled endpoint membership is correlation only"
+   },
+   "layer_inventory": [
+    {
+     "ordinal": 1,
+     "name": "Top Layer",
+     "native_id": 1,
+     "native_id_name": "eV6_TopLayer",
+     "native_type": "System.__ComObject",
+     "copper_thickness_internal": 14000,
+     "dielectric": {
+      "material": "FR-4",
+      "height_internal": 126000,
+      "kind": 0
+     },
+     "semantic_role": "dielectric",
+     "mapping_status": "unambiguous native physical role"
+    },
+    {
+     "ordinal": 2,
+     "name": "Bottom Layer",
+     "native_id": 32,
+     "native_id_name": "eV6_BottomLayer",
+     "native_type": "System.__ComObject",
+     "copper_thickness_internal": 14000,
+     "dielectric": {
+      "material": "FR-4",
+      "height_internal": 126000,
+      "kind": 0
+     },
+     "semantic_role": "dielectric",
+     "mapping_status": "unambiguous native physical role"
+    }
+   ],
+   "layer_role_policy": {
+    "physical_stack": "native V7 layer IDs classify top/bottom/inner copper, internal planes, and dielectrics",
+    "mechanical_and_documentation": "native layer names are observed candidates only; an explicit layer_profile is required and ambiguity blocks",
+    "silent_mechanical_remap": false
+   },
+   "primitive_layer_use": {
+    "<none>": 1,
+    "Bottom Layer": 77,
+    "Bottom Overlay": 5087,
+    "Drill Drawing": 1,
+    "Keep-Out Layer": 16,
+    "Mechanical 13": 201,
+    "Mechanical 15": 211,
+    "Multi-Layer": 532,
+    "Top Layer": 764,
+    "Top Overlay": 2944,
+    "Top Paste": 18,
+    "Top Solder": 17
+   },
+   "primitive_net_use": {
+    "<none>": 8908,
+    "ADC": 13,
+    "ADC_EX": 6,
+    "D_N": 20,
+    "D_P": 20,
+    "EN": 25,
+    "GND": 291,
+    "GPIO0": 41,
+    "GPIO12": 16,
+    "GPIO13": 18,
+    "GPIO14": 17,
+    "GPIO15": 18,
+    "GPIO16": 45,
+    "GPIO2": 15,
+    "GPIO4": 9,
+    "GPIO5": 9,
+    "NetC10_1": 4,
+    "NetC6_1": 5,
+    "NetLED1_1": 7,
+    "NetR10_2": 5,
+    "NetR12_2": 5,
+    "NetR13_1": 6,
+    "NetR13_2": 20,
+    "NetR14_1": 5,
+    "NetR14_2": 26,
+    "NetR3_1": 7,
+    "NetR8_1": 5,
+    "NRST": 44,
+    "OTG_ID": 3,
+    "POWEN": 49,
+    "RXD0": 31,
+    "TXD0": 41,
+    "VDD3V3": 90,
+    "VDDUSB": 21,
+    "XI": 14,
+    "XO": 10
+   },
+   "route_topology": [
+    {
+     "net": "<none>",
+     "tracks": 8081,
+     "arcs": 44,
+     "vias": 0,
+     "component_owned": 544,
+     "owner_unreadable": 0,
+     "free": 7581,
+     "ownership": "observed-only; not adopted"
+    },
+    {
+     "net": "ADC",
+     "tracks": 5,
+     "arcs": 4,
+     "vias": 0,
+     "component_owned": 0,
+     "owner_unreadable": 0,
+     "free": 9,
+     "ownership": "observed-only; not adopted"
+    },
+    {
+     "net": "ADC_EX",
+     "tracks": 2,
+     "arcs": 2,
+     "vias": 0,
+     "component_owned": 0,
+     "owner_unreadable": 0,
+     "free": 4,
+     "ownership": "observed-only; not adopted"
+    },
+    {
+     "net": "D_N",
+     "tracks": 13,
+     "arcs": 5,
+     "vias": 0,
+     "component_owned": 0,
+     "owner_unreadable": 0,
+     "free": 18,
+     "ownership": "observed-only; not adopted"
+    },
+    {
+     "net": "D_P",
+     "tracks": 13,
+     "arcs": 5,
+     "vias": 0,
+     "component_owned": 0,
+     "owner_unreadable": 0,
+     "free": 18,
+     "ownership": "observed-only; not adopted"
+    }
+   ],
+   "capability_matrix": [
+    {
+     "family": "arc",
+     "observe": "native-census",
+     "write": "forbidden-route-geometry",
+     "adoption": "forbidden"
+    },
+    {
+     "family": "class",
+     "observe": "native-census",
+     "write": "future-family-ratchet",
+     "adoption": "not-promoted"
+    },
+    {
+     "family": "component",
+     "observe": "native-census",
+     "write": "forbidden-component-xy",
+     "adoption": "not-promoted"
+    },
+    {
+     "family": "component-body",
+     "observe": "native-census",
+     "write": "observe-only-until-lossless-schema",
+     "adoption": "not-promoted"
+    },
+    {
+     "family": "differential-pair",
+     "observe": "native-census",
+     "write": "future-family-ratchet",
+     "adoption": "not-promoted"
+    }
+   ],
+   "excluded_derived_families": [
+    "violation"
+   ],
+   "loss_blockers": [],
+   "loss_report_empty": true,
+   "authority": "single serial IPCB_BoardIterator walk plus typed SDK getters; no UI inference, no writes, no route adoption"
+  },
+  "resultBytes": 212335,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "design.pcb.census is an old name, removed in the next minor release: use design.pcb.inspect",
+    "replacement": "design.pcb.inspect",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=design.pcb.inspect",
+     "cli": "etch call design.pcb.inspect"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 511.486,
+   "lifecycle_initial_census": 1.843,
+   "queue_wait": 23.909,
+   "dispatch_preflight": 17.013,
+   "native_action": 6218.276,
+   "main_thread_total": 6759.087,
+   "messages_after_and_diff": 0.236,
+   "lifecycle_finish_receipt": 2.406,
+   "lifecycle_finish": 522.952,
+   "lifecycle_finish_census_before_close": 8.99,
+   "messages_before": 0.184,
+   "action_total": 6759.087
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
