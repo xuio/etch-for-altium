@@ -217,6 +217,14 @@ which always share one version number.
   refused at once with 409 `COMPARE_SAME_PROJECT_UNSUPPORTED`; copy the project folder and pass the copy as
   `second_project_path` (two-project compares are unchanged).
 
+### Fixed
+
+- Read actions that load a project hidden no longer compile it with a bare `DM_Compile` on unloaded, unleased
+  sheets (vacuous compiled graph, `UNEXPECTED_DOCUMENT_OPENED`): `bom.inspect`, `bom.validate`, `project.review`,
+  `design.cross_probe.inspect`, `design.swap_optimizer.probe`, `project.documents.compare`, the upgrade gate, the
+  xSignal-class read of PCB inspection, multi-board child connectors and the compiled pin-terminal reads now use the
+  shared leased, guarded compile (`load_mode` loaded), as `project.compile.explain` does since COMPILE-EXPLAIN-DIVERGE.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
@@ -308,6 +316,7 @@ which always share one version number.
 
 ### Fixed
 
+- `project.compile.explain` / `project.compile_incremental` no longer fail on a freshly loaded project: a fresh snapshot gave `INCREMENTAL_COMPILE_DIVERGED` (the incremental snapshot came from unloaded sheets) and `verify_full: false` gave `UNEXPECTED_DOCUMENT_OPENED`. Full compiles now use the guarded `project.compile` route (sheets leased and loaded), and the new mode `full-native-sources-not-loaded` reports that case. `INCREMENTAL_COMPILE_DIVERGED` details now include `mode`.
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.

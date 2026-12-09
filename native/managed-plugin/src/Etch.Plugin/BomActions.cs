@@ -21,7 +21,7 @@ internal static class BomActions
         JsonFields.Only(parameters, "bom.inspect params", "project_path", "variant_name", "grouped", "include_parameters", "artifact_path");
         var project = WorkspaceActions.ResolveProject(parameters);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before BOM inspection.", new
             {
                 violation_count = project.DM_ViolationCount()

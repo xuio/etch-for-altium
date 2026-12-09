@@ -23,7 +23,7 @@ internal static partial class PinTerminalActions
             project_path = projectPath
         }, JsonOptions.Default));
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath, new
             {
                 violation_count = project.DM_ViolationCount()
@@ -190,7 +190,7 @@ internal static partial class PinTerminalActions
         if (project.DM_NeedsCompile())
         {
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project))
                 return null;
         }
         var match = CompiledPins(project).FirstOrDefault(value =>
