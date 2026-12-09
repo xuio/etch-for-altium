@@ -408,6 +408,9 @@ internal static partial class AnnotationSwapActions
             var receipt = new JsonObject { { "schema", "org.etch.annotation-swap-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "plan_hash", expected }, { "schematic_update_method", updateMethod }, { "fixture_health", fixtureHealth.DeepClone() }, { "verification_level", saved["verification_level"]!.DeepClone() }, { "native_execute_return", true }, { "native_modification_count", modificationCount }, { "native_pcb_sync_action_count", nativeSyncActionCount }, { "preflight_sync_difference_count", preflightDifferences }, { "preflight_sync_total_native_difference_count", preflightSummary.Total }, { "preflight_sync_source_actionable_difference_count", preflightSummary.SourceActionable }, { "preflight_sync_target_only_difference_count", preflightSummary.TargetOnly }, { "sync_preflight", syncPreflight }, { "preflight_kept_difference_count", keptDifferenceIds.Count }, { "expected_netlist_delta", expectedCanonical.DeepClone() }, { "actual_netlist_delta", actualDelta.DeepClone() }, { "swap_pcb_pad_net_delta", swapDelta.DeepClone() }, { "link_verification", "passed" }, { "post_annotation_sync_direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "post_annotation_sync_difference_count", syncDifferences }, { "post_annotation_sync_total_native_difference_count", syncSummary.Total }, { "post_annotation_sync_source_actionable_difference_count", syncSummary.SourceActionable }, { "post_annotation_sync_target_only_difference_count", syncSummary.TargetOnly }, { "native_drc_preflight", preflightDrc.DeepClone() }, { "native_drc", drcJson }, { "native_drc_gate", drcGate.DeepClone() }, { "physical_annotation_requested", physicalRequested }, { "governed_modal_allowed", physicalRequested }, { "native_authority", Authority }, { "resources_after", new JsonArray(after.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => (JsonNode?)new JsonObject { { "path", pair.Key }, { "sha256", "sha256:" + pair.Value } }).ToArray()) }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
             receipt["compile_effect"] = compileEffect?.DeepClone();
             receipt["sheet_readback"] = sheetReadback.DeepClone();
+            var unrouteSummary = UnrouteSummary(routeEvidence);
+            if (unrouteSummary is not null)
+                receipt["unroute"] = unrouteSummary.DeepClone();
             if (attribution is not null)
                 ApprovalAttributionActions.Attach(receipt, attribution);
             else
@@ -432,6 +435,7 @@ internal static partial class AnnotationSwapActions
                 native_pcb_sync_action_count = nativeSyncActionCount,
                 netlist_delta = actualDelta,
                 swap_pcb_pad_net_delta = swapDelta,
+                unroute = unrouteSummary,
                 link_verification = "passed",
                 post_annotation_sync_direction = pcbOriginRoute ? "update-schematic" : "update-pcb",
                 post_annotation_sync_difference_count = syncDifferences,
@@ -921,7 +925,9 @@ internal static partial class AnnotationSwapActions
                     blockers.Add(Blocker("SWAP_EXECUTION_ROUTE_UNSUPPORTED", executionRoute));
                 if (executionRoute == "native-pin-pairs" && mode != "pin")
                     blockers.Add(Blocker("PIN_PAIRS_MANAGER_MODE_UNSUPPORTED", mode));
-                if (executionRoute == "typed-pad-net" && mode != "pin")
+                // A pair-to-pair swap is two pad exchanges on one component (P<->P, N<->N), the same
+                // typed writer as a pin swap; a part swap spans parts and stays on native-normalize.
+                if (executionRoute == "typed-pad-net" && mode is not ("pin" or "pair"))
                     blockers.Add(Blocker("TYPED_PAD_NET_MODE_UNSUPPORTED", mode));
                 JsonNode commandSurface = commandRegistry.DeepClone();
                 if (executionRoute is "selection-command")
@@ -2861,6 +2867,17 @@ internal static partial class AnnotationSwapActions
         if (left.Length > 0)
             throw new ApiException(422, "PCB_UNROUTE_INCOMPLETE", "Copper is left on a declared unroute net after removal.", new JsonArray(left.Select(pair => (JsonNode?)pair.Value.ToJson(pair.Key)).ToArray()));
         return new JsonObject { { "nets", new JsonArray(nets.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "removed", counts }, { "native_api", "IPCB_Board.RemovePCBObject inside IPCB_ServerInterface.PreProcess/PostProcess" } };
+    }
+
+    /// <summary>Top-level receipt copy of the typed route's unroute evidence (nets, removed counts per
+    /// object kind and their total); null when the plan declared no <c>routed_copper: "unroute"</c>.</summary>
+    internal static JsonObject? UnrouteSummary(JsonObject routeEvidence)
+    {
+        if (routeEvidence["unrouted_copper"] is not JsonObject unrouted || unrouted["nets"] is not JsonArray nets || nets.Count == 0)
+            return null;
+        var removed = unrouted["removed"] as JsonObject ?? new JsonObject();
+        var total = removed.Sum(pair => pair.Value?.GetValue<int>() ?? 0);
+        return new JsonObject { { "nets", nets.DeepClone() }, { "removed", removed.DeepClone() }, { "removed_total", total } };
     }
 
     private static Dictionary<string, int> DrcRuleProfile(JsonObject receipt)

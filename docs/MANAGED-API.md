@@ -3101,6 +3101,8 @@ the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
 (default `refuse`, `PCB_SWAP_PAD_ROUTED`). The plan then reports
 `unroute_copper` per swapped net (tracks, arcs, vias, locked routing, fills,
 regions, polygons, polygon/component-owned copper), bound to the plan hash.
+The apply receipt and reply carry a top-level `unroute` block (`nets`,
+`removed` per object kind, `removed_total`) when the plan declared `unroute`.
 Locked routing blocks the plan (`PCB_SWAP_UNROUTE_LOCKED_ROUTING`), and so do
 fills, regions, polygons and polygon/component-owned copper
 (`TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED`). `unroute` on any other route
@@ -3180,7 +3182,9 @@ route and the installed `DM_CreateECO_SwapPin` stub remains excluded because it
 throws `NotImplementedException`. A swap operation picks one `execution_route`:
 
 - `native-normalize` (default): native pin-swap ECOs from the schematic side.
-- `typed-pad-net`: pin mode only. Exchanges the two pads' nets through
+- `typed-pad-net`: pin mode and pair mode (pair-to-pair: the two declared pin
+  pairs P<->P and N<->N of one part, under the pair contract above); part mode
+  stays on `native-normalize` (`TYPED_PAD_NET_MODE_UNSUPPORTED`). Exchanges each declared pad pair's nets through
   `IPCB_Primitive.SetState_Net` inside one PCB server transaction, then the
   transaction below runs the reverse Design Update. Exact only for unrouted
   pads: a net with tracks, arcs, vias, fills, regions or polygons stops with

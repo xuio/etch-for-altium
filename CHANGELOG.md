@@ -3,6 +3,15 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `design.annotation_swap`: differential pair-to-pair swaps (`mode: "pair"`) run on the `typed-pad-net` route too,
+  with `routed_copper: "unroute"`, the DRC gate, sheet readback and byte-exact rollback of pin swaps. The pair
+  contract is unchanged (two compiled pairs, one Pair Group, polarity kept). Part swaps stay on `native-normalize`.
+- `design.annotation_swap.apply`: the receipt and the reply carry a top-level `unroute` block (`nets`, `removed`
+  per object kind, `removed_total`); before, the counts were only in the journal's execution evidence.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

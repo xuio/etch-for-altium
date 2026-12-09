@@ -220,3 +220,21 @@ def test_sheet_readback_pairs_only_reidentified_templates():
     assert "!paired.Contains(pair.Key)" in diff and '"reidentified"' in diff
     readback = _body(sheet, "private static JsonObject SheetReadback(", "ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE")
     assert '!= "reidentified" && !allowed.Contains(' in readback
+
+
+def test_pair_mode_runs_on_the_typed_writer_with_the_pair_contract():
+    assert 'executionRoute == "typed-pad-net" && mode is not ("pin" or "pair")' in SWAP
+    # the pair contract (two compiled pairs, one Pair Group, polarity kept) still gates the typed route
+    assert 'if (mode == "pair")\n                    ValidateDifferentialPairSwap(' in SWAP
+    # the typed executor exchanges every declared pad pair, independent of mode
+    body = _body(SWAP, "private static JsonObject ExecuteTypedPadNets(", "private static PinSwapCommandScope BeginPinSwapCommandScope(")
+    assert '"mode"' not in body
+
+
+def test_receipt_carries_a_top_level_unroute_block():
+    assert 'var unrouteSummary = UnrouteSummary(routeEvidence);' in SWAP
+    assert 'receipt["unroute"] = unrouteSummary.DeepClone();' in SWAP
+    assert "unroute = unrouteSummary," in SWAP
+    body = _body(SWAP, "internal static JsonObject? UnrouteSummary(", "private static Dictionary<string, int> DrcRuleProfile(")
+    assert 'routeEvidence["unrouted_copper"]' in body and "nets.Count == 0" in body
+    assert '{ "removed_total", total }' in body

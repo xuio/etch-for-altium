@@ -22,7 +22,8 @@ def test_accepted_routes_are_api_or_process_call_only():
 
 
 def test_typed_pad_net_route_is_pin_mode_unrouted_and_skips_pin_pair_registration():
-    assert 'executionRoute == "typed-pad-net" && mode != "pin"' in SOURCE
+    # pin and pair-to-pair run on the typed writer; part swaps (across parts) stay on native-normalize.
+    assert 'executionRoute == "typed-pad-net" && mode is not ("pin" or "pair")' in SOURCE
     assert '"TYPED_PAD_NET_MODE_UNSUPPORTED"' in SOURCE
     body = SOURCE[SOURCE.index("private static JsonObject ExecuteTypedPadNets("):]
     body = body[:body.index("private static PinSwapCommandScope BeginPinSwapCommandScope(")]
