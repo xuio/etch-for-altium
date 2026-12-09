@@ -4512,6 +4512,17 @@ Nothing here writes Altium yet; apply comes later.
   never as delete. A changed base is `PATCH_BASE_STALE`, a missing one
   `PATCH_BASE_NOT_FOUND`, a plan touching an unnamed address
   `PATCH_SCOPE_VIOLATION`, other resource types `SELECT_FAMILY_UNSUPPORTED`.
+  A patch is additive: to delete, list addresses under a top-level
+  `"delete": ["pcb/region/...", ...]`. Each must be a managed resource of the
+  base root (`PATCH_DELETE_NOT_MANAGED` for an observed one,
+  `PATCH_DELETE_UNKNOWN` for an address the base lacks, `PATCH_RESOURCE_INVALID`
+  when it is also under `resources`); the merge leaves it out and the plan
+  shows a `delete` op, applied and read back as usual. Setting
+  `ownership: managed` on an observed text, fill or region without other
+  edits is an adopt: the plan shows one `adopt` op (change `/ownership`,
+  approval as usual) and apply stores ownership only (the etch UnionIndex, no
+  geometry write), so the re-pull reads `managed`. Other families cannot store
+  an adopt and plan a blocker `ADOPT_NOT_STORABLE`.
   A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
   then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
   when it changed) and upload the merged root (objects first, manifest last,

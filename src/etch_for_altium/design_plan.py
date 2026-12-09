@@ -51,8 +51,12 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
                 and not after.get("spec", {}).get("order", [])):
             continue
         changes = _changes(before, after)
-        if not changes:
+        # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
+        adopt = not changes and before is not None and before.get("ownership") != "managed"
+        if not changes and not adopt:
             continue
+        if adopt:
+            changes.append({"path": "/ownership", "before": before.get("ownership"), "after": "managed"})
         before_hash = qualified_hash(before) if before is not None else None
         after_hash = qualified_hash(after)
         risk = _risk(after.get("resource_type", ""))
@@ -61,7 +65,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         resource_type = after.get("resource_type", "")
         operation = {
             "address": address,
-            "action": "create" if before is None else "update",
+            "action": "adopt" if adopt else "create" if before is None else "update",
             "before_hash": before_hash,
             "after_hash": after_hash,
             "risk": risk,
@@ -72,7 +76,9 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         if approved:
             approvals.append(deepcopy(approval))
         promoted = _is_promoted(after, resource_type)
-        unwritable = _unwritable_change(resource_type, changes)
+        unwritable = (f"ADOPT_NOT_STORABLE: ownership of resource_type={resource_type} cannot be stored by the writer; "
+                      "change the resource or leave it observe"
+                      if adopt and resource_type not in ADOPTABLE else _unwritable_change(resource_type, changes))
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
@@ -220,6 +226,10 @@ def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str
         if any(value != before.get(layer, 0) for layer, value in _layer_loss_tangents(change.get("after")).items()):
             return LOSS_TANGENT_UNWRITABLE
     return None
+
+
+# Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.
+ADOPTABLE = frozenset({"text", "fill", "region"})
 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:

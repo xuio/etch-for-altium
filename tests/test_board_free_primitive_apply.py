@@ -186,3 +186,25 @@ def test_net_and_identity_only_differences_plan_nothing(twin: Twin):
         properties["ownership_index"] = 7
         properties["net_name"] = "VCC"
     assert twin.plan(twin.desired(observed, edit), observed)["operations"] == []
+
+
+def test_ownership_only_adopt_plans_one_metadata_adopt_op(twin: Twin):
+    # ADOPT-NOOP ruling: observe -> managed with the same geometry is a real change (an "adopt" op), never 0 ops.
+    observed = twin.pull([_row("region", 0, unique_id="REGN0002")])
+    address = twin.collections(observed)["regions"][0]["address"]
+
+    def edit(collections):
+        collections["regions"][0]["ownership"] = "managed"
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
+        == [(address, "adopt", ["/ownership"])]
+    assert plan["operations"][0]["changes"][0]["before"] == "observe"
+    assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
+
+
+def test_adopt_writes_only_the_union_index_not_the_geometry():
+    source = (Path(__file__).resolve().parents[1]
+              / "native/managed-plugin/src/Etch.Plugin/PcbFreePrimitiveState.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static void Apply("):source.index("private static JsonObject Properties(")]
+    assert "adoptAddresses" in body and "adoptAddresses.Contains(address)" in body, \
+        "an adopt op must set the UnionIndex without calling ConfigureGeometry"

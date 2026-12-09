@@ -12,6 +12,14 @@ which always share one version number.
   (unnamed) no longer fails the apply with INVALID_FIELD_TYPE and a rollback; a null name means no name.
 - A sparse PcbDoc patch may add the first fill, region, keepout or dimension of a board without a hand-written
   `patch.collections` entry; the family's collection is used (was PATCH_RESOURCE_INVALID).
+- Adopting an observed free text, fill or region (only `ownership: managed`, no other edit) plans one `adopt` op and
+  apply stores the ownership (the re-pull reads managed); it planned 0 ops and dropped the claim. An adopt of a family
+  that cannot store ownership plans a blocker ADOPT_NOT_STORABLE.
+
+### Added
+- A sparse PcbDoc patch can delete managed resources it lists under `delete: [address, ...]` (plan shows delete ops).
+  An observed or unknown address is refused (PATCH_DELETE_NOT_MANAGED, PATCH_DELETE_UNKNOWN); leaving a resource
+  out of a patch still never deletes it.
 
 ## 1.8.10 - 2026-12-09
 

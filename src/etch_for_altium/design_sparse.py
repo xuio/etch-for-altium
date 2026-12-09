@@ -242,7 +242,10 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
     """Write the desired root = base root with the patch's resources swapped in by address; returns the manifest.
 
     A changed base (manifest content hash) is ``PATCH_BASE_STALE``. A new address is a create in the collection
-    the binding names, else the base collection holding that resource type. Nothing is ever removed.
+    the binding names, else the base collection holding that resource type. Nothing is removed unless the patch
+    lists it under ``delete``: each address must be a managed base resource of a sparse family
+    (``PATCH_DELETE_UNKNOWN`` / ``PATCH_DELETE_NOT_MANAGED`` otherwise) and is left out of the desired root, so the
+    plan shows it as a delete op. Omitting a resource from ``resources`` never deletes it.
     """
     from .design_merkle import build_bundle, read_root_document
     binding = patch.get(PATCH_KEY) or {}
@@ -268,9 +271,11 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
             raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{item['address']}: resource_type "
                               f"{item.get('resource_type')!r} is not in a sparse PcbDoc family")
         named[item["address"]] = item
+    deletes = _deletes(patch, collections, named)
     merged: dict[str, list[dict]] = {}
     for name, items in sorted(collections.items()):
-        merged[name] = [named.pop(item["address"]) if item.get("address") in named else item for item in items]
+        merged[name] = [named.pop(item["address"]) if item.get("address") in named else item
+                        for item in items if item.get("address") not in deletes]
     for address, item in named.items():
         home = homes.get(address) or by_type.get(item["resource_type"]) or NEW_FAMILY_HOMES.get(item["resource_type"])
         if home is None:
@@ -293,6 +298,31 @@ def ownership_hint(resources: Iterable[dict]) -> str | None:
         return None
     return (f'{observed} of {len(resources)} selected resources are "ownership": "observe"; plan ignores edits to '
             'them. Set "ownership": "managed" on each resource you edit in the patch.')
+
+
+def _deletes(patch: dict, collections: dict[str, list[dict]], named: dict[str, dict]) -> set[str]:
+    """The patch's explicit ``delete`` list, checked: managed base resources of a sparse family, not also edited."""
+    listed = patch.get("delete") or []
+    if not isinstance(listed, list) or not all(isinstance(address, str) for address in listed):
+        raise SparseError("PATCH_RESOURCE_INVALID", "patch delete must be a list of resource addresses")
+    base = {item.get("address"): item for items in collections.values() for item in items}
+    seen: set[str] = set()
+    for address in listed:
+        if address in seen or address in named:
+            raise SparseError("PATCH_RESOURCE_INVALID", f"{address} is listed twice (delete and delete, or delete and "
+                              "resources); a patch either edits or deletes an address")
+        seen.add(address)
+        item = base.get(address)
+        if item is None:
+            raise SparseError("PATCH_DELETE_UNKNOWN", f"{address}: delete names no resource of the base root; "
+                              "pull again with --only and check the address")
+        if item.get("resource_type") not in SPARSE_TYPES:
+            raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{address}: resource_type {item.get('resource_type')!r} "
+                              "is not in a sparse PcbDoc family")
+        if item.get("ownership") != "managed":
+            raise SparseError("PATCH_DELETE_NOT_MANAGED", f"{address} is \"ownership\": \"{item.get('ownership')}\"; "
+                              "only a managed resource can be deleted (etch never removes what it does not own)")
+    return seen
 
 
 def plan_options(desired: str | os.PathLike, options: dict) -> dict:
@@ -352,6 +382,7 @@ def resolve(desired: str | os.PathLike, bridge: Any = None) -> tuple[str, list[s
         shutil.rmtree(output)       # the previous merge of this patch; rebuilt below, byte-identical for the same inputs
     manifest = merge(base, patch, output)
     named = [item["address"] for item in patch.get("resources") or [] if isinstance(item, dict)]
+    named += [address for address in patch.get("delete") or [] if address not in named]
     host_base = patch[PATCH_KEY].get("host_base")
     if not host_base:
         return str(output), named
