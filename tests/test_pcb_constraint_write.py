@@ -1,4 +1,4 @@
-"""Constraint Manager clearance write (PcbConstraintRuleWrite.cs): guards, typed route, rollback, dialog scope."""
+"""Constraint Manager clearance write (PcbConstraintRuleWrite.cs): guards, object write + CM sync, rollback, dialog scope."""
 import json
 from pathlib import Path
 
@@ -29,7 +29,7 @@ def test_classic_project_and_classic_board_are_refused_never_converted():
 def test_apply_guards_run_before_the_backup_and_any_change():
     first_change = APPLY.index("Directory.CreateDirectory(backup);")
     for guard in ('"FIELD_REQUIRED", "expected_sha256"', "ServerConfig.IsCandidateOrDaily(request.Path)", '"CANDIDATE_TARGET_REQUIRED"',
-                  '"NATIVE_STATE_STALE"', '"UNSAVED_DOCUMENT_CHANGES"', 'status = "unchanged"'):
+                  '"NATIVE_STATE_STALE"', '"UNSAVED_DOCUMENT_CHANGES"', '"CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED"', 'status = "unchanged"'):
         assert APPLY.index(guard) < first_change, guard
 
 
@@ -40,13 +40,22 @@ def test_plan_is_read_only_and_reports_unchanged_or_planned():
         assert write not in PLAN, write
 
 
-def test_apply_writes_only_through_the_public_typed_model():
-    assert "typed.GetEditorView()?.Document is not IConstraintDocument document" in APPLY
-    assert "DocumentEditorView?" not in APPLY  # protected getter: not part of the public surface
-    assert "clearance.IsAdvancedMode" in APPLY and '"CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED"' in APPLY
-    assert APPLY.index("clearance.IsAdvancedMode") < APPLY.index("clearance.Minimum =")
-    # LengthValue is a struct: an unset minimum is default(LengthValue), never null.
-    assert "before is null" not in APPLY and "!before.Equals(default(LengthValue))" in APPLY
+def test_apply_writes_the_public_rule_object_then_lets_the_constraint_manager_sync_it():
+    # Live 26.12 (CMWRITE5): SetState_Gap survives save + reopen but leaves the CM data alone; the CM open (sync from the
+    # board) + ConstraintsManager:Save writes it into the constraint data. No private CM model, no raw data write.
+    write = APPLY.index("rule.SetState_Gap(NativeUnits.NanometersToCoord(request.MinimumNm))")
+    assert APPLY.index("pcbServer.PreProcess();") < APPLY.index("rule.BeginModify();") < write < APPLY.index("pcbServer.PostProcess();")
+    assert write < APPLY.index('phase = "save-board"') < APPLY.index('phase = "reopen-board"') < APPLY.index('phase = "sync-cm-open"')
+    assert APPLY.index('phase = "sync-cm-open"') < APPLY.index('phase = "sync-cm-save"') < APPLY.index('phase = "sync-cm-reopen"')
+    for gone in ("probe_route", "objectRoute", "IConstraintDocument", "LengthValue", "ManagedConstraintDocument", "ComWrappers"):
+        assert gone not in SOURCE, gone
+
+
+def test_constraint_manager_sync_is_verified_on_a_second_fresh_open():
+    sync = _between(APPLY, 'phase = "sync-cm-reopen"', 'phase = "save-project-after-reopen"')
+    for check in ("cmViews == 0", "!PcbRuleSystem.UsesConstraintManager(again)", "!Same(againNm, request.MinimumNm)",
+                  "againData.Length == 0 || againData == beforeData", '"CONSTRAINT_MANAGER_SYNC_REVERTED"'):
+        assert check in sync, check
 
 
 def test_apply_reads_back_from_a_fresh_open_and_rolls_back_on_any_failure():
@@ -61,8 +70,9 @@ def test_apply_reads_back_from_a_fresh_open_and_rolls_back_on_any_failure():
 def test_advanced_key_box_is_admitted_only_after_the_constraint_manager_document_closes():
     session = APPLY.index("ActionDialogPolicy.Start(ApplyAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly")
     arm = APPLY.index("PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);")
-    assert session < APPLY.index('phase = "open-constraint-manager"') < APPLY.index('phase = "save-constraint-manager"') < arm
-    assert APPLY.index('phase = "close-constraint-manager-view"') < arm < APPLY.index('phase = "close-board"')
+    assert session < APPLY.index('phase = "edit-object"') < APPLY.index('phase = "close-constraint-manager-view"') < arm < APPLY.index('phase = "close-board"')
+    sync = _between(APPLY, 'phase = "sync-cm-open"', 'phase = "sync-cm-reopen"')
+    assert sync.index('phase = "sync-cm-save"') < sync.index("PcbBoardConstraintMigration.ArmAdvancedKeyError(phase);")
     assert APPLY.index("PcbBoardConstraintMigration.DisarmAdvancedKeyError();") < session
     assert "_policy?.Failure is { } failure" in SOURCE
 
@@ -90,15 +100,3 @@ def test_registered_in_catalogue_dispatch_and_mcp():
     for name in ("pcb.constraints.clearance.plan", "pcb.constraints.clearance.apply"):
         assert f'new("{name}"' in catalog and f'"{name}" => PcbConstraintRuleWrite.' in actions
         assert name in ACTIONS
-
-
-def test_managed_document_resolver_uses_public_runtime_routes_and_reports_why_it_failed():
-    # Live 26.12 (CMWRITE3): the CM server document from the client's module lists is a System.__ComObject and
-    # ComWrappers.TryGetObject misses; the refusal must carry the wrapper type, the unwrap route and has_view.
-    resolver = _between(SOURCE, "internal static (ConstraintsServerDocumentBase? Document, string Route) ManagedConstraintDocument(", "\n    }\n}")
-    assert "server is ConstraintsServerDocumentBase direct" in resolver
-    assert "ComWrappers.TryGetObject(unknown, out var managed)" in resolver
-    assert "Marshal.Release(unknown)" in resolver
-    assert "ManagedConstraintDocument(server)" in APPLY
-    assert "unwrap, has_view" in APPLY
-    assert "SetState_ConstraintManagerData" not in SOURCE
