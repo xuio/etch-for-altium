@@ -922,6 +922,7 @@
         "artifact_path": "output-path",
         "discovery_only": "value",
         "fault_after": "test-only",
+        "iterative": "value",
         "journal_path": "output-path",
         "pcb_path": "design-doc",
         "project_path": "design-doc",
