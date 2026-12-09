@@ -110,3 +110,49 @@ def test_moved_middle_wire_vertex_at_same_count_changes_the_fingerprint(tmp_path
 def test_identical_geometry_keeps_the_fingerprint(tmp_path):
     out = diff(tmp_path, [sch_row(wire_sheet((1500, 1000)))], [sch_row(wire_sheet((1500, 1000)))])
     assert out["changed"] == [] and out["unchanged"] == 1
+
+
+# SCRIPT-GEOM2: the remaining non-text SCH kinds. The kind -> geometry read lives in the Altium-bound plugin
+# (SystemScriptActions.SchGeometry), the key format in ScriptReceiptCore; each group checks both: the plugin reads the
+# kind's geometry, and a same-count geometry change moves the fingerprint while identical geometry keeps it.
+PLUGIN = Path(__file__).resolve().parents[1] / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "SystemScriptActions.cs"
+
+GEOMETRY_GROUPS = {
+    # group: (object ids the plugin must key, sample object id, before geometry, after geometry)
+    "vertices": (["eSignalHarness", "eBlanket"], "eSignalHarness",
+                 {"vertices": [[1000, 1000], [1500, 1000], [2000, 1000]]}, {"vertices": [[1000, 1000], [1500, 1300], [2000, 1000]]}),
+    "bezier": (["eBezier"], "eBezier",
+               {"vertices": [[0, 0], [100, 400], [300, 400], [400, 0]]}, {"vertices": [[0, 0], [100, 500], [300, 400], [400, 0]]}),
+    "image": (["eImage"], "eImage", {"vertices": [[2000, 1500]]}, {"vertices": [[2400, 1500]]}),
+    "round-rectangle": (["eRoundRectangle"], "eRoundRectangle",
+                        {"vertices": [[2000, 1500]], "scalars": [200, 200]}, {"vertices": [[2000, 1500]], "scalars": [300, 200]}),
+    "pie": (["ePie"], "ePie", {"vertices": [], "scalars": [500, 0.0, 90.0]}, {"vertices": [], "scalars": [500, 0.0, 135.0]}),
+}
+
+
+def schgeometry_switch() -> str:
+    source = PLUGIN.read_text(encoding="utf-8")
+    start = source.index("private static string? SchGeometry(")
+    return source[start:source.index("static string Corner(", start)]
+
+
+def geometry_sheet(object_id: str, geometry: dict) -> list[dict]:
+    shape = {"object_id": object_id, "unique_id": "EEEE", "x": 1000, "y": 1000, "identifier": object_id[1:], "raw_text": None, **geometry}
+    return sheet("9:37:23 AM")[:2] + [shape]
+
+
+@pytest.mark.parametrize("group", sorted(GEOMETRY_GROUPS))
+def test_remaining_kind_geometry_change_at_same_count_changes_the_fingerprint(tmp_path, group):
+    kinds, sample, before, after = GEOMETRY_GROUPS[group]
+    switch = schgeometry_switch()
+    assert [k for k in kinds if f'"{k}"' not in switch] == [], f"SchGeometry does not key {group}"
+    change = diff(tmp_path, [sch_row(geometry_sheet(sample, before))], [sch_row(geometry_sheet(sample, after))])["changed"][0]
+    assert change["before"]["primitives"] == change["after"]["primitives"] == 3
+    assert change["fields"] == ["fingerprint"]
+    same = diff(tmp_path, [sch_row(geometry_sheet(sample, before))], [sch_row(geometry_sheet(sample, dict(before)))])
+    assert same["changed"] == [] and same["unchanged"] == 1
+
+
+def test_circle_is_keyed_as_ellipse():
+    # SCH TObjectId has no circle kind (a circle is an eEllipse with equal radii); ellipse radii are keyed since SCRIPT-GEOM.
+    assert '"eEllipse"' in schgeometry_switch() and '"eCircle"' not in schgeometry_switch()

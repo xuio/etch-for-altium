@@ -213,8 +213,10 @@ internal static class SystemScriptActions
 
     /// <summary>
     /// Raw geometry of a non-text SCH object for its receipt key (SCRIPT-FP-GEOM): vertex list of wires, buses,
-    /// polylines, polygons and harness wires; corner of lines, bus entries, rectangles and compile masks; radii and
-    /// angles of arcs and ellipses. Null for other kinds (location + identifier only) or when the read fails.
+    /// polylines, polygons, harness wires, signal harnesses, blankets and beziers (control points); corner of lines, bus
+    /// entries, rectangles, compile masks and images; corner + corner radii of round rectangles; radii and angles of arcs
+    /// and pies (centre = location); radii of ellipses (SCH has no separate circle kind: a circle is an eEllipse).
+    /// Null for other kinds (location + identifier only) or when the read fails (SCRIPT-GEOM2).
     /// </summary>
     private static string? SchGeometry(SCH.ISch_BasicContainer value)
     {
@@ -222,12 +224,16 @@ internal static class SystemScriptActions
         {
             return AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) switch
             {
-                "eWire" or "eBus" or "ePolyline" or "ePolygon" or "eHarnessWire" => ScriptReceiptCore.SchGeometry(
+                "eWire" or "eBus" or "ePolyline" or "ePolygon" or "eHarnessWire" or "eBlanket" or "eBezier" => ScriptReceiptCore.SchGeometry(
                     Enumerable.Range(1, ((SCH.ISch_Polygon)value).GetState_VerticesCount())
                         .Select(i => SCH.ISch_PolygonHelper.GetState_Vertex((SCH.ISch_Polygon)value, i)).Select(p => (p.X, p.Y)).ToArray()),
+                "eSignalHarness" when value is SCHInterfaces.ISchSignalHarness signal => ScriptReceiptCore.SchGeometry(
+                    Enumerable.Range(1, signal.GetState_VerticesCount()).Select(i => signal.GetState_Vertex(i)).Select(p => (p.X, p.Y)).ToArray()),
                 "eLine" or "eBusEntry" => Corner(SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value)),
-                "eRectangle" or "eCompileMask" => Corner(SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value)),
-                "eArc" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
+                "eRectangle" or "eCompileMask" or "eImage" => Corner(SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value)),
+                "eRoundRectangle" => Corner(SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value),
+                    ((SCH.ISch_RoundRectangle)value).GetState_CornerXRadius(), ((SCH.ISch_RoundRectangle)value).GetState_CornerYRadius()),
+                "eArc" or "ePie" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
                 "eEllipticalArc" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_EllipticalArc)value).GetState_SecondaryRadius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
                 "eEllipse" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Ellipse)value).GetState_Radius(), ((SCH.ISch_Ellipse)value).GetState_SecondaryRadius()),
                 _ => null
@@ -235,7 +241,7 @@ internal static class SystemScriptActions
         }
         catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { return null; }
 
-        static string Corner(DXP.Point corner) => ScriptReceiptCore.SchGeometry([(corner.X, corner.Y)]);
+        static string Corner(DXP.Point corner, params double[] radii) => ScriptReceiptCore.SchGeometry([(corner.X, corner.Y)], radii);
     }
 
     /// <summary>
