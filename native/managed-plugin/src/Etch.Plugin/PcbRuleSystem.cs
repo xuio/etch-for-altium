@@ -252,7 +252,8 @@ internal static class PcbRuleSystem
     /// <summary>CSTRSCH2 diagnostic (read-only, only on the open_schematic_manager path): with the CstrSCH view open,
     /// (a) polls IDocument.DM_GetSchConstraintsManager on every logical document for up to 10 s, (b) asks each opened
     /// view (its IServerDocument, its views, and the workspace IDocument for the view's file name) for the manager, and
-    /// (c) reports which public interop interfaces each of those objects answers to (QueryInterface by managed cast).</summary>
+    /// (c) reports which public interop interfaces each of those objects answers to (QueryInterface by managed cast;
+    /// reported as data only, never used to pick a kind: whether ISchConstraintsManager answers is in the lists).</summary>
     internal static object SchematicManagerProbe(IProject project, IReadOnlyList<IServerDocument> views, ActionDialogPolicy.Driver policy)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -289,28 +290,27 @@ internal static class PcbRuleSystem
             {
                 object? subView = null;
                 try { subView = IServerDocumentHelper.GetView(view, index); } catch (Exception) { }
-                subViews.Add(new { index, present = subView is not null, is_manager = subView is RT_SchConstraintsManager.ISchConstraintsManager, interfaces = InterfaceNames(subView) });
+                subViews.Add(new { index, present = subView is not null, interfaces = InterfaceNames(subView) });
             }
-            object? workspaceDocument = null;
+            RT_Workspace.IDocument? workspaceDocument = null;
             string? workspaceDocumentError = null;
             if (workspace is not null && !string.IsNullOrEmpty(fileName))
             {
                 try { workspaceDocument = workspace.DM_GetDocumentFromPath(fileName); }
                 catch (Exception ex) { workspaceDocumentError = ex.GetType().Name; }
             }
-            var fromWorkspace = workspaceDocument is RT_Workspace.IDocument wsDocument ? TryManager(wsDocument.DM_GetSchConstraintsManager) : (null, null);
+            var fromWorkspace = workspaceDocument is not null ? TryManager(workspaceDocument.DM_GetSchConstraintsManager) : (null, null);
             viewReports.Add(new
             {
                 kind = view.GetKind(),
                 file_name = fileName,
-                server_document_is_manager = (object)view is RT_SchConstraintsManager.ISchConstraintsManager,
                 server_document_interfaces = InterfaceNames(view),
                 views = subViews,
                 workspace_document = new
                 {
                     present = workspaceDocument is not null,
                     error = workspaceDocumentError,
-                    kind = workspaceDocument is RT_Workspace.IDocument kindDocument ? SafeString(kindDocument.DM_DocumentKind) : null,
+                    kind = workspaceDocument is not null ? SafeString(workspaceDocument.DM_DocumentKind) : null,
                     has_constraints_manager = fromWorkspace.Manager is not null,
                     manager_error = fromWorkspace.Error,
                     interfaces = InterfaceNames(workspaceDocument)
