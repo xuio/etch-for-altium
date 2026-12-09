@@ -65,7 +65,7 @@ internal static class PcbPrimitiveActions
             var owned = Owned(value);
             if (ownedOnly && !owned)
                 continue;
-            rows.Add(full ? RoomActions.PrimitiveDetail(context.Board, value) : Compact(context.Board, value, kind, name, owned ? ledger.GetValueOrDefault(value.GetState_UnionIndex())?.Key ?? "" : null));
+            rows.Add(full ? WithStableId(RoomActions.PrimitiveDetail(context.Board, value), value) : Compact(context.Board, value, kind, name, owned ? ledger.GetValueOrDefault(value.GetState_UnionIndex())?.Key ?? "" : null));
         }
         // Board dimensions (opt-in kind "dimension"; footprint-owned ones are skipped). Read only: dimensions are written through the
         // design.pcb desired state (resource type "dimension"), whose provider UnionIndex namespace marks them owned here too.
@@ -78,7 +78,7 @@ internal static class PcbPrimitiveActions
                 var owned = ProviderData.PcbMirrorCodec.IsDimensionOwnershipIndex(value.GetState_UnionIndex());
                 if (ownedOnly && !owned)
                     continue;
-                rows.Add(full ? PcbDimensionState.Snapshot(context.Board, value) : PcbDimensionState.Compact(value, name, owned));
+                rows.Add(WithStableId(full ? PcbDimensionState.Snapshot(context.Board, value) : PcbDimensionState.Compact(value, name, owned), value));
             }
         return guard.Seal(new
         {
@@ -91,9 +91,19 @@ internal static class PcbPrimitiveActions
         });
     }
 
+    /// <summary>Every inspect row carries <c>stable_id</c>: the same <see cref="RoomActions.StableId"/> that
+    /// <c>pcb.unions.create</c> (<c>stable_ids</c>) and the topology actions match on. Additive, read-only.</summary>
+    internal static JsonObject WithStableId(object row, PCB.IPCB_Primitive value)
+    {
+        var node = row as JsonObject ?? JsonSerializer.SerializeToNode(row, JsonOptions.Default)!.AsObject();
+        node["stable_id"] = RoomActions.StableId(value);
+        return node;
+    }
+
     static object Compact(PCB.IPCB_Board board, PCB.IPCB_Primitive value, string kind, string? layer, string? ownedKey)
     {
-        var row = new JsonObject { ["id"] = RoomActions.StableId(value), ["kind"] = kind, ["layer"] = layer };
+        var id = RoomActions.StableId(value);
+        var row = new JsonObject { ["id"] = id, ["stable_id"] = id, ["kind"] = kind, ["layer"] = layer };
         if (RoomActions.NetName(value) is string net)
             row["net"] = net;
         if (ownedKey is not null)

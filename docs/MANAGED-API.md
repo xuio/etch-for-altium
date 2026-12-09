@@ -2672,6 +2672,10 @@ via geometry) and `etch_owner` (`null` for native unions). `pcb.unions.create`
 creates one native simple union from etch stable ids through
 `IPCB_BoardUnionManager` (Altium's allocator unless `union_index` is given), with
 save/reopen readback; it exists for fixtures and ownership tests.
+Every `pcb.primitives.inspect` row (compact, `full=true` and dimension rows) carries
+`stable_id`, the same id `pcb.unions.create` accepts in `stable_ids` (compact rows keep
+the older `id` with the same value), so free text, fills and regions can be grouped
+without a topology read.
 
 `pcb.stitching.inspect/plan/apply` manage Altium's own via-stitching groups (one
 per net): `stitching: [{net_name, step_nm, via_diameter_nm, via_hole_nm,

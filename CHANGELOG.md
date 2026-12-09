@@ -5,6 +5,10 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+- `pcb.primitives.inspect` rows (compact, `full=true`, dimensions) carry `stable_id`, the id `pcb.unions.create`
+  accepts in `stable_ids`, so free text, fills and regions can be put in a union without a topology read.
+
 ### Fixed
 - A PcbDoc pull no longer reuses a cached bundle written before layer-set rows dropped `active_layer_id`: the codec
   fingerprint now names the layer-set projection (codec 2.7.1). The stale cache made the apply readback see 5
