@@ -51,6 +51,12 @@ which always share one version number.
   center dimensions measure nothing), the displayed text, unit, unit style, lock and whether etch owns it;
   `full=true` returns the `design.pcb` dimension snapshot. The default kind list is unchanged. Dimensions are still
   written through `design.pcb` plan/apply.
+- `pcb.board_regions.plan/apply` take `layer_stacks`, the full desired set of layer sub-stacks
+  `[{name, flex?, layers?}]`: apply creates sub-stacks, sets their flex flag and enabled layers and
+  removes unlisted ones through the master layer stack (a rename is a remove plus a create), then saves, reopens and re-plans to empty.
+  The main sub-stack and sub-stacks still used by a board region are never removed; a region
+  assignment to a new sub-stack is a second apply. Inspect lists each sub-stack's layers. Checked live
+  on a WiFi example copy: a second (flex) sub-stack, a split line, and the new region assigned to it.
 
 ### Fixed
 
@@ -138,6 +144,18 @@ which always share one version number.
   The old names are hidden legacy aliases until the next minor release (`ACTION_DEPRECATED`, `PARAM_DEPRECATED`);
   a param given under both names is refused. `scripts/generate_api_surface.py` writes the table
   (`generated/action-aliases.json`), and `--check` also fails on a new off-canon name.
+- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
+  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
+  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
+  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
+  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
+  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
+  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
+  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
+  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
+  (split first, assign in a second apply). Region sub-stack assignment is live-proven since
+  `layer_stacks` (see above). A readback mismatch now reports the in-memory and reopened state. Bending
+  lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ## 1.8.7 - 2026-12-09
 

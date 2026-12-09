@@ -639,9 +639,9 @@ ACTIONS: dict[str, dict] = {
         "layers": "value", "limit": "value", "max_contour_points": "value", "nets": "value", "path": "design-doc",
         "region_mm": "value", "simplify_mm": "value",
     }),
-    'pcb.board_regions.apply': _d('write-design', {"expected_sha256": "handle", "path": "design-doc", "regions": "value", "split_lines": "value"}),
+    'pcb.board_regions.apply': _d('write-design', {"expected_sha256": "handle", "layer_stacks": "value", "path": "design-doc", "regions": "value", "split_lines": "value"}),
     'pcb.board_regions.inspect': _d('read', {"path": "design-doc"}),
-    'pcb.board_regions.plan': _d('read', {"path": "design-doc", "regions": "value", "split_lines": "value"}),
+    'pcb.board_regions.plan': _d('read', {"layer_stacks": "value", "path": "design-doc", "regions": "value", "split_lines": "value"}),
     'pcb.counterholes.apply': _d('write-design', {"expected_sha256": "handle", "path": "design-doc", "targets": "value"}),
     'pcb.counterholes.plan': _d('read', {"path": "design-doc", "targets": "value"}),
     'pcb.cutouts.apply': _d('write-design', {

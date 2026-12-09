@@ -122,3 +122,23 @@ def test_board_regions_use_the_object_api_and_the_shared_apply_core():
     assert "SendMessage" not in regions and "RunProcess" not in regions
     csproj = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert 'Link="PcbBoardRegionActions.cs"' in csproj
+
+
+def test_board_region_layer_stacks_are_a_declarative_full_set_through_the_master_stack():
+    regions = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbBoardRegionActions.cs").read_text(encoding="utf-8")
+    assert regions.count('"layer_stacks"') >= 3  # plan + apply params, parsing
+    plan = regions[regions.index("static void PlanStacks("):regions.index("static void WriteStacks(")]
+    for op in ("create-layer-stack", "set-layer-stack-flex", "set-layer-stack-layers", "delete-layer-stack"):
+        assert f'"{op}"' in plan
+    # never removes the main sub-stack or one a region still uses; unknown layer names block
+    assert "if (i == 0)" in plan and "RegionsUsing(board, stack)" in plan and "unknown layers" in plan
+    write = regions[regions.index("static void WriteStacks("):regions.index("static PCB.IPCB_MasterLayerStack Master(")]
+    assert write.index("RemoveSubstack(master, stack)") < write.index("CreateSubstack(master)") < write.index("SetState_Name(spec.Name)")
+    assert "EnableLayer(master, stack, layer)" in write and "DisableLayer(master, stack, layer)" in write
+    assert "LAYER_STACK_LAYERS_NOT_APPLIED" in write and "SetState_IsFlex(flex)" in write
+    compute = regions[regions.index("static Plan ComputeRegions("):regions.index("static void WriteRegions(")]
+    # a new sub-stack and a region assignment to it are two applies
+    assert compute.index("PlanStacks(") < compute.index("is created in this request: apply layer_stacks first")
+    writer = regions[regions.index("static void WriteRegions("):regions.index("static void PlanStacks(")]
+    assert writer.index("WriteStacks(board, stackSpecs, plan)") < writer.index("SetState_LayerStack(stack)")
+    assert 'AltiumEnum.Value<PCB.TLayerClassID>("eLayerClass_Physical")' in regions
