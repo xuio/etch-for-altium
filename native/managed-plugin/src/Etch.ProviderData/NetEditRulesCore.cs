@@ -114,4 +114,27 @@ public static class NetEditRulesCore
     /// the file for a 0-assignment apply).</summary>
     public static bool NoChange(string kind, bool alreadyApplied, int? assignmentCount, int? netCount)
         => alreadyApplied || (kind == "assign-copper-nets" && assignmentCount == 0) || (kind == "remove-empty-nets" && netCount == 0);
+
+    /// <summary>Geometry of a free-copper shape id from the assign-copper-nets plan (<c>family@layer:x1,y1,x2,y2</c>, optional
+    /// <c>#n</c> suffix); null for a unique-id key. Readback uses it when the key is gone after save/reopen (live NETEDIT5: a
+    /// free arc keyed by geometry at plan time did not resolve after reopen).</summary>
+    public sealed record ShapeKey(string Family, int Layer, long X1, long Y1, long X2, long Y2);
+
+    public static ShapeKey? ShapeGeometry(string id)
+    {
+        var at = id.IndexOf('@');
+        var colon = id.IndexOf(':');
+        if (at <= 0 || colon < at)
+            return null;
+        var hash = id.IndexOf('#');
+        var box = (hash > colon ? id[(colon + 1)..hash] : id[(colon + 1)..]).Split(',');
+        if (!int.TryParse(id[(at + 1)..colon], out var layer) || box.Length != 4 || !box.All(v => long.TryParse(v, out _)))
+            return null;
+        return new(id[..at], layer, long.Parse(box[0]), long.Parse(box[1]), long.Parse(box[2]), long.Parse(box[3]));
+    }
+
+    /// <summary>Same family and layer and every rectangle edge within <paramref name="tolerance"/> coords.</summary>
+    public static bool ShapeMatches(ShapeKey key, string family, int layer, long x1, long y1, long x2, long y2, long tolerance = 4)
+        => key.Family == family && key.Layer == layer && Math.Abs(key.X1 - x1) <= tolerance && Math.Abs(key.Y1 - y1) <= tolerance
+            && Math.Abs(key.X2 - x2) <= tolerance && Math.Abs(key.Y2 - y2) <= tolerance;
 }

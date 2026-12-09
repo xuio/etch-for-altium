@@ -285,6 +285,10 @@ internal static class ConnectivityActions
         };
     }
 
+    private static List<PCB.IPCB_Primitive> ShapesAt(PCB.IPCB_Primitive[] objects, ProviderData.NetEditRulesCore.ShapeKey key, long tolerance)
+        => objects.Where(v => (AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) switch { "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill", _ => null }) is { } family
+            && PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r && ProviderData.NetEditRulesCore.ShapeMatches(key, family, v.Internal_GetState_Layer(), r.X1, r.Y1, r.X2, r.Y2, tolerance)).ToList();
+
     private static bool NoChangeEffect(string kind, JsonElement effect) => effect.ValueKind == JsonValueKind.Object
         && ProviderData.NetEditRulesCore.NoChange(kind, effect.TryGetProperty("already_applied", out _),
             effect.TryGetProperty("assignments", out var a) && a.ValueKind == JsonValueKind.Array ? a.GetArrayLength() : null,
@@ -985,9 +989,18 @@ internal static class ConnectivityActions
                 foreach (var row in effects[index].GetProperty("assignments").EnumerateArray())
                 {
                     var id = row.GetProperty("id").GetString()!;
-                    var actual = byId.TryGetValue(id, out var list) ? list.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+                    // A shape keyed by geometry at plan time can carry a unique id after save/reopen: find it by family, layer and
+                    // bounding rectangle (unique match within 4 coords).
+                    var shape = byId.TryGetValue(id, out var list) ? list : ProviderData.NetEditRulesCore.ShapeGeometry(id) is { } key ? ShapesAt(objects, key, 4) : [];
+                    var actual = shape.Count == 1 ? shape.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
                     if (actual.Length != 1 || !string.Equals(actual[0], row.GetProperty("net").GetString(), StringComparison.OrdinalIgnoreCase))
-                        throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { id, expected_net = row.GetProperty("net").GetString(), actual_nets = actual });
+                        throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new
+                        {
+                            id,
+                            expected_net = row.GetProperty("net").GetString(),
+                            actual_nets = actual,
+                            near = ProviderData.NetEditRulesCore.ShapeGeometry(id) is { } near ? ShapesAt(objects, near, 1000).Take(3).Select(v => new { unique_id = v.GetState_UniqueId(), net = NetName(v), rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r ? new[] { r.X1, r.Y1, r.X2, r.Y2 } : null }).ToArray() : null
+                        });
                 }
             }
             else if (kind == "ensure-net")

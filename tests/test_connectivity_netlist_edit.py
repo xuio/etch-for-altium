@@ -247,3 +247,16 @@ def test_apply_with_zero_effective_change_writes_nothing() -> None:
     convert = CONVERT[CONVERT.index("internal static object Apply("):]
     assert convert.index('status = "unchanged"') < convert.index("var backup = ConnectivityActions.Backup(path);") < convert.index('document.DoSafeFileSave("")')
 
+
+def test_geometry_keyed_shape_is_read_back_by_geometry(tmp_path: Path) -> None:
+    def match(id, family="arc", layer=1, box=(46796261, 45994095, 47111221, 46309055)):
+        return rules(tmp_path, {"op": "shape-match", "id": id, "family": family, "layer": layer, "x1": box[0], "y1": box[1], "x2": box[2], "y2": box[3]})
+    key = "arc@1:46796261,45994095,47111221,46309055"
+    assert match(key)["matches"] is True
+    assert match(key + "#2")["matches"] is True
+    assert match(key, box=(46796265, 45994095, 47111221, 46309055))["matches"] is True  # 4 coords
+    assert match(key, box=(46796266, 45994095, 47111221, 46309055))["matches"] is False
+    assert match(key, family="track")["matches"] is False and match(key, layer=32)["matches"] is False
+    assert match("OJMHAVSS") == {"geometry": False}
+    assert "ShapesAt(objects, key, 4)" in SOURCE and "shape.Count == 1" in SOURCE
+
