@@ -304,6 +304,8 @@ which always share one version number.
 
 ### Fixed
 
+- `workspace.inspect` lists only projects that lie below a granted work root. Projects opened elsewhere are counted in `outside_work_root_project_count`; `project_count` is the number listed, and `focused_project` / `focused_document` are null when they lie outside a work root.
+- `system.servers` reports a requested name that has no known module file in `not_probed` (with `not_probed_reason`) instead of `unavailable`; `unavailable` now means a known module whose file is missing.
 - A missing input file named in a `bulk.execute` item or reached by a `design.state.inspect` scope is reported as `FILE_NOT_FOUND` (404), like a direct call, instead of `ALTIUM_OPERATION_FAILED`.
 - Content hashes: a JSON document whose plain objects carry a non-text `value`, `name` or `kind` (for example a drawing profile exception `{"value": 2600}`) now hashes instead of failing with `InvalidOperationException`; only parameter primitives still require a text `value`. Every hash that worked before is unchanged.
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
