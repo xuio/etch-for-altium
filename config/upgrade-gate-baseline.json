@@ -857,6 +857,13 @@
         "mutating": true
       },
       {
+        "action": "multiboard.assembly.export",
+        "description": "Write a STEP, Parasolid or 3D PDF file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid and 3D PDF through MultiBoardAssembly:ExportPart with the file name; the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "multiboard.assembly.initialize",
         "description": "Create a lightweight native MbaDoc (Altium creates it without a template, or from an empty native template) from explicit PcbDocs and optional nested sub-assembly MbaDocs with forced close/reopen readback.",
         "family": "harness-multiboard",
@@ -998,14 +1005,14 @@
       },
       {
         "action": "outjob.outputs.apply",
-        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "outjob.outputs.plan",
-        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D and harness prints to PDF): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
+        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D, 3D PDF and harness prints to PDF; mcad: Parasolid, VRML, IDF, AutoCAD DXF/DWG): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": false
@@ -2642,7 +2649,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:be2b9f91f97ef9d38763a5ea5b43a853d215094e756afd6f240d8b3d13020bfa",
+    "content_hash": "sha256:d91a3a46d26fbe9d3e2b8988becb3a872681a9be301c1519a0e67732e5bc0f8e",
     "host_sha256": "sha256:39bf94b2a7e8a18c24b1bee3c0a8c14eae39b0e3b6604ef654db820746208594",
     "native_modules": [
       {
@@ -2701,12 +2708,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:a3e5fba2a934ac9fbf70a89e0c52527cf7c87951331d389f70c4d89a271f75e4",
+    "provider_data_sha256": "sha256:6926810b94b3a856435766b545023b65d8a19412da9acaad35179236b20076f1",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:fecdf0821d19a9ef3ca4e7a3f25705656dc82eec05c30f7e2c450100e60cbe20"
+    "worker_sha256": "sha256:e28040cea0e6a7f47e93dc4d50e24005f0bbd7a628754bd9f6b5751e6633d846"
   },
-  "provider_fingerprint": "sha256:be2b9f91f97ef9d38763a5ea5b43a853d215094e756afd6f240d8b3d13020bfa",
+  "provider_fingerprint": "sha256:d91a3a46d26fbe9d3e2b8988becb3a872681a9be301c1519a0e67732e5bc0f8e",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
