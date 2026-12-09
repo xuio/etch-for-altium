@@ -1053,7 +1053,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_warning_p.add_argument("code")
     run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (code mode; needs Deno "
                                        "and ETCH_PYODIDE_DIR)")
-    run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`")
+    run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`; "
+                                        "find actions in the script with etch_api.search('words') and etch_api.help(name)")
     run_p.add_argument("--max-calls", type=int, default=32, help="etch calls allowed (default 32, MCP max_calls)")
     run_p.add_argument("--json", action="store_true", help="print the full reply envelope")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")

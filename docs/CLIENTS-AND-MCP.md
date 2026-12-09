@@ -459,6 +459,18 @@ call raises `etch_api.EtchCallError` with the etch code. Set `result` to answer.
 plan/apply calls. Caps: `max_calls` (default 32), 120 s wall clock, 64 KB script and output. The reply is
 `{ok, result, stdout, error, calls, trace, safety?}`.
 
+Finding actions inside the script (no extra tool call): `etch_api.search(query, family=None, limit=5,
+detail="desc")` matches the words against action names, descriptions and parameter names and returns up to `limit`
+rows (max 50): `detail="name"` gives `{name, kind}`, `"desc"` adds `summary`, `"full"` adds `signature` and
+`returns`. `etch_api.help(name)` (a `<family>.<function>` path, the catalogue name or the function itself) returns
+the full doc: signature, kind (`read`, `plan`, `apply`, `write`; code mode calls only `read` and `plan`), return
+format and description. Both are local lookups: no host call, not counted against `max_calls`. Every function
+also carries `__signature__` and `__doc__`. All of it is generated from the action catalogue and the
+handler-derived parameter hints (the same rules as the typed stubs); return formats come from the action result
+schemas where an action has one, otherwise the doc says there is none yet. An unknown function names the three
+closest actions; a bad-argument error (`UNKNOWN_FIELD`, `FIELD_REQUIRED`, `INVALID_PARAMS`, `INVALID_FIELD_TYPE`)
+adds the expected signature and the closest parameter names.
+
 When to use which: use `etch_code` for three or more etch calls, for filtering or aggregating large replies and for
 loops; use a normal tool for a single lookup or a single change (writes always go through the normal plan/apply
 tools). `etch-mcp --profile hybrid` (or `ETCH_MCP_PROFILE=hybrid`) lists the plain hybrid set without `etch_code`.

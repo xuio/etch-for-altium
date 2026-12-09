@@ -168,3 +168,20 @@ def test_etch_code_description_carries_the_usage_guideline():
     tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
     text = tool["description"]
     assert ">=3 etch calls" in text and "single lookup or change" in text and "Preview" not in text
+
+
+def test_etch_code_description_points_to_in_script_discovery_and_maps_the_families():
+    """CODEREF1: search/help pointer, the generated family map, the plain tools for one lookup; guideline kept."""
+    text = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")["description"]
+    assert "etch_api.search(" in text and "etch_api.help(" in text
+    assert all(family in text for family in FAMILIES) and len(text) < 2000
+    assert all(tool in text for tool in ("etch_find", "etch_show", "etch_summary", "etch_exec_read"))
+    assert ">=3 etch calls" in text and "single lookup or change" in text
+
+
+def test_etch_run_help_names_the_discovery_helpers():
+    """H115 twin: `etch run` says the same as the MCP description about search/help."""
+    from etch_for_altium import etch_cli
+    parser = etch_cli.build_parser()
+    run_help = next(a for a in parser._subparsers._group_actions[0].choices["run"]._actions if a.dest == "script").help
+    assert "etch_api.search(" in run_help and "etch_api.help(" in run_help
