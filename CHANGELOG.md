@@ -132,6 +132,11 @@ which always share one version number.
 - Scoped copper pull reply is compact by default: the board-wide
   `dirty_addresses` list becomes `dirty_address_count`; `etch pull --full` /
   `etch_pull` `full=true` returns the list (and members).
+- `schematic.sheets.inspect/apply` `template_mode: "redraw"`: set, replace or remove a sheet's local `.SchDot` template so
+  the drawn title block and sheet size follow (Altium's `Sch:ChangeCurrentTemplate`, silent, this document; removal through
+  the object API). Inspect reports `template_objects`; default `reference` keeps the old file-reference-only behaviour.
+- Process policy: `Sch:RemoveTemplate` and `Sch:UpdateCurrentTemplate` (modal even when Silent) are refused before
+  invocation (`DIALOG_BOUND_PROCESS_EXCLUDED`). `schematic.sheets.apply` takes a test-only `fault_after` (`template`|`save`).
 
 ### Fixed
 

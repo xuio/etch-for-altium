@@ -5420,9 +5420,18 @@ update/remove/noop) and `converged`. Read-only: hashes are checked before/after 
 - `document_number`: pattern for `DocumentNumber`, `{n}` = sheet number (needs `order`).
 - `parameters`: shared document parameters (title-block fields such as `Revision`, `Title`) written to every sheet;
   names match case-insensitively; SheetNumber/SheetTotal/DocumentNumber are refused there when the order rule sets them.
-- `template_path`: an existing local `.SchDot` inside an allowed root (`""` clears it). This sets the sheet's template
-  file reference (`ISch_Document.TemplateFileName`) only: live on 26.12 the existing template graphics and sheet size stay
-  as they were (Altium's own Design > Sheet Templates update is still needed to redraw them). Treat it as a reference write.
+- `template_path`: an existing local `.SchDot` inside an allowed root (`""` removes the template).
+- `template_mode` (default `reference`): `reference` sets only the file reference (`ISch_Document.TemplateFileName`); the
+  drawn template and sheet size stay as they were. `redraw` makes the drawn template follow: set/replace runs Altium's
+  `Sch:ChangeCurrentTemplate` (`FileName=..|TemplateSource=Local|Silent=True`, this document only, no dialog), which
+  redraws the title block and sheet size, keeps existing parameters and adds the template's new ones
+  (`processes[].parameters_added_by_template`); requested `parameters` are written afterwards and win. Removal deletes the
+  drawn `ISch_Template` objects through the object API and clears the field (Altium's `Sch:RemoveTemplate` always asks for
+  a document scope; it and `Sch:UpdateCurrentTemplate` are refused before invocation by the process policy with
+  `DIALOG_BOUND_PROCESS_EXCLUDED`). In redraw mode a sheet converges only when the field and exactly one drawn
+  template object match (`template_objects` in inspect). `INVALID_TEMPLATE_MODE`, `TEMPLATE_PATH_REQUIRED`.
+- `fault_after` (test-only): `template` or `save` raises `INJECTED_FAULT` after the template step or after the first
+  sheet save, to prove the rollback (`SHEETS_ROLLED_BACK`, sheets restored byte-exact from the backups).
 
 Only sheets with a pending change are backed up and saved; then every sheet is closed, reopened and re-planned
 (`SHEETS_READBACK_MISMATCH` + byte-exact rollback inside `SHEETS_ROLLED_BACK` if not converged). A converged spec

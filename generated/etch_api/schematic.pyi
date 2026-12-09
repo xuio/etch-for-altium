@@ -522,6 +522,7 @@ def schematic_sheets_apply(
     parameters: dict[str, Any] = ...,
     project_path: str = ...,
     sheet_order: list[Any] = ...,
+    template_mode: str = ...,
     template_path: str = ...,
 ) -> dict[str, Any]:
     """Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional..."""
@@ -535,6 +536,7 @@ def schematic_sheets_inspect(
     parameters: dict[str, Any] = ...,
     project_path: str = ...,
     sheet_order: list[Any] = ...,
+    template_mode: str = ...,
     template_path: str = ...,
 ) -> dict[str, Any]:
     """Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local..."""
