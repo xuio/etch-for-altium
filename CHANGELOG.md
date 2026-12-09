@@ -5,6 +5,11 @@ which always share one version number.
 
 ## Unreleased
 
+- `design.variant.apply` keeps the project's current variant (it used to make the last managed variant current,
+  so `design.variant.delete` then refused that variant with VARIANT_CURRENT_DELETE_DENIED). The current variant
+  and the WasSelected flags are restored after the writes; the receipt quotes `current_variant_before` /
+  `current_variant_after`; a changed current variant after reopen rolls back with VARIANT_CURRENT_NOT_RESTORED.
+
 ### Added
 
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
@@ -27,6 +32,13 @@ which always share one version number.
   from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
   parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
   hand-built Merkle bundle.
+
+- `variant_edit` `alternates` (designator -> library reference): a library alternate whose alternate link (library,
+  library reference, footprint) is copied from a component in the pull that uses that library reference; unknown or
+  ambiguous references are refused. The repeat plan after `design.variant.apply` checks that the alternate link reads
+  back valid with that library reference (before, it compared the component's own library reference, which stays the
+  base part); the link's display and validity are Altium-derived. Docs name `if_hash` (not the deprecated
+  `expected_plan_hash`) and `project` for `design.variant.apply` / `design.variant.delete`.
 
 - `design.variant.pull` and the post-apply check of `design.variant.apply`: a fitted or not-fitted variation whose varied
   Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
@@ -188,6 +200,26 @@ which always share one version number.
 - Restart rollback: the 31 native saves that sit inside an `if` or expression (save-result checks such as `if (!document.DoSafeFileSave(""))`) now seal their file in the rollback ledger right after a successful save, like the plain save statements, instead of only at action end (JRNROLL3). A host restart between such a save and the end of the action now restores the file to its backup bytes; before, it was only flagged `needs_attention` (`save_unconfirmed`). A failed save is still not sealed. A source-scan test fails on any new `DoSafeFileSave("")` call that is neither sealed on its line nor wrapped in `RestartRollbackCore.Sealed(...)`.
 - A writing job interrupted by an Altium host restart no longer leaves its changed files behind silently (JOURNAL-NO-RESTART-ROLLBACK). Each native save a job records (today: project membership adds, e.g. a Draftsman drawing apply that adds the drawing to the PrjPCB) goes into the job's rollback ledger; at host start an interrupted job restores each file from its backup only while the file still has the hash the job wrote and the backup the hash before. A file changed since, or with a missing or different backup, is left as found and the job gets JOB_RESTART_ROLLBACK_NEEDS_ATTENTION; the result is in the job's `restart_rollback` and in `recovery.completed`.
 - Restart rollback now covers every action that takes a byte backup before a native save (JRNROLL2), not only project membership adds: 67 backup sites in 55 action files track their backup in the job's rollback ledger (pending, with the pre-write hash), and each save seals it with the post-write hash (58 save call sites in 44 files, plus one seal when the action returns). At host start a sealed file is restored as before; a file that still has the backup's bytes is `unchanged`; a pending file that changed without a sealed save is never restored but flagged needs-attention (`save_unconfirmed`). Only the newest record per backup counts, so several saves after one backup restore to that backup.
+- `variant_edit` alternates: the alternate's name is also written as the variation's varied `Comment` parameter.
+  Every alternate in the research corpus (66/66) stores `ParamVariation Comment=<AlternatePart>`; an alternate
+  written with no parameter variations read back with an empty AlternatePart after save and reopen
+  (`COMPONENT_VARIATION_ALTERNATE_INVALID alternate_part=empty link=valid`).
+- `variant_edit` alternates: the alternate is named by the linked part's Comment and linked by full library path
+  (`identifier_kind` 3), both read from a `library.inspect` (`include_primitives`) result given as `--library`; Altium
+  stores an alternate that way and read a by-name link back with an empty name (`COMPONENT_VARIATION_ALTERNATE_INVALID
+  alternate_part=empty link=valid`). Without a matching inspect, or with no literal Comment, the edit is refused. The
+  plan's alternate check compares the readback link with the desired link's symbol reference, not with the name.
+- `design.variant.pull`: the compiled multipart identity check folds a `<uid>@<variant>` row onto `<uid>` when the
+  suffix names a project variant (Altium lists an alternate's compiled copy that way; it is the same component). Two
+  different base uids or sheets still raise COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT; the base row is kept.
+- COMPONENT_VARIATION_ALTERNATE_INVALID detail names the failed condition (`alternate_part=empty|set
+  link=missing|invalid|valid`), since a rolled-back apply keeps only the loss report.
+- `design.variant.apply` writes an alternate variation's part name again after its library link (ALT-PART-NULL-READBACK).
+  Writing the link left Altium's AlternatePart empty, so the reopened variation read back `alternate_part` null and
+  the apply rolled back with COMPONENT_VARIATION_ALTERNATE_INVALID. The codec still fails closed on an empty part.
+- `design.variant.pull`: the COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT blocker detail lists every
+  (source path | source unique id | unique id) identity of the designator, not only the designator. The check itself
+  is unchanged.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
