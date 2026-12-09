@@ -135,3 +135,29 @@ def test_compiled_net_target_exact_and_flat_uids_still_match():
 
 def test_compiled_net_target_on_a_repeated_channel_leaf_stays_unmatched():
     assert targets(["CHA\\X1", "CHB\\X1"], "X1", ["X1"]) == [False, False]
+
+
+def reverse_blocking(rows, preflight):
+    args = ["dotnet", str(CLI), "reverse-sync-blocking"]
+    for row in rows:
+        args += ["--row", row]
+    for row in preflight:
+        args += ["--preflight", row]
+    result = subprocess.run(args, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["blocking"]
+
+
+def test_preexisting_board_only_mounting_holes_do_not_block_update_schematics():
+    # Live PINSWAP21 apply (NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED): rows 0-3 = MH1-MH4 "Extra Pins in Nets" on GND,
+    # PCB-only (object2), no schematic action, already in the preflight; rows 4-7 = the swap's U11 pins (actionable).
+    mh = ["1127bd58", "6ab69dd7", "08d011c4", "999e345c"]
+    rows = [f"{i},1,1" for i in mh] + ["9887f5e1,0,1", "fa2ba22d,0,1", "ecf6b037,0,1", "68e7c94c,0,1"]
+    assert reverse_blocking(rows, [f"{i},0" for i in mh]) == []
+
+
+def test_new_or_preflight_actionable_unsupported_connectivity_rows_still_block():
+    rows = ["1127bd58,1,1", "NEW00001,1,1", "AAAA0001,1,1", "BBBB0001,1,0"]
+    # AAAA0001 had a schematic action in the preflight, so it is not a kept target-only row.
+    assert reverse_blocking(rows, ["1127bd58,0", "AAAA0001,1"]) == [1, 2]
+    assert reverse_blocking(rows, []) == [0, 1, 2]

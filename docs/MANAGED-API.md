@@ -3438,7 +3438,11 @@ direction. `keep-unrelated` (PCB-origin routes only, else
 `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
 that existed before the swap and do not change connectivity. Update
 Schematics skips exactly their stable difference IDs and the post-sync check
-accepts only those IDs. A difference without a reported impact counts as
+accepts only those IDs. A difference without a schematic-side action whose
+stable ID the preflight already held as target-only (a board-only pad such as a
+mounting hole on GND) is not part of the update and does not refuse it; any other
+connectivity difference without a schematic-side action still refuses with
+`NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED`. A difference without a reported impact counts as
 connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
 proven by a live apply.
 

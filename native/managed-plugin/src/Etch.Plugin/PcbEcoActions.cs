@@ -134,7 +134,7 @@ internal static partial class PcbEcoActions
     /// and each Difference.CreateECO implementation remain the sole semantic
     /// authority; Etch only selects every advertised source-side action.
     /// </summary>
-    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath, IReadOnlySet<string>? keptDifferenceIds = null)
+    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath, IReadOnlySet<string>? keptDifferenceIds = null, IReadOnlySet<string>? preexistingTargetOnlyIds = null)
     {
         var target = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).FirstOrDefault(value => value is not null && Path.GetFullPath(value.DM_FullPath()).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(409, "PCBDOC_NOT_IN_PROJECT", pcbPath);
         var source = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "Compile did not expose a flattened schematic document for native synchronization.");
@@ -159,7 +159,9 @@ internal static partial class PcbEcoActions
         var count = differences.GetDifferenceCount();
         var describedJson = described.Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
         var unsupported = Enumerable.Range(0, count).Where(index => differences.GetDifference(index) is not IDifference2 typed || !typed.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"))).ToArray();
-        var blockingUnsupported = unsupported.Where(index => describedJson[index].TryGetProperty("impact", out var impact) && impact.TryGetProperty("domains", out var domains) && domains.EnumerateArray().Any(value => value.GetString()?.Equals("connectivity", StringComparison.OrdinalIgnoreCase) == true)).ToArray();
+        // A connectivity difference without a schematic action refuses unless the caller's preflight already held it
+        // (keep-unrelated: a pre-existing board-only pad, e.g. a mounting hole on GND, is not part of this update).
+        var blockingUnsupported = ReverseSyncKeepCore.Blocking(Enumerable.Range(0, count).Select(index => new ReverseSyncKeepCore.Row(describedJson[index].GetProperty("difference_id").GetString() ?? "", unsupported.Contains(index), describedJson[index].TryGetProperty("impact", out var impact) && impact.TryGetProperty("domains", out var domains) && domains.EnumerateArray().Any(value => value.GetString()?.Equals("connectivity", StringComparison.OrdinalIgnoreCase) == true))).ToArray(), preexistingTargetOnlyIds);
         if (blockingUnsupported.Length > 0)
             throw new ApiException(422, "NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED", "Altium did not advertise a schematic-side action for a connectivity-affecting post-PCB difference.", new
             {

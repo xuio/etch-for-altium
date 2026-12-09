@@ -1887,6 +1887,15 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = "ok", ["target"] = new JsonArray(flags.Select(flag => (JsonNode?)flag).ToArray()) }.ToJsonString());
                 return 0;
             }
+            case "reverse-sync-blocking":
+            {
+                // The plugin's Update Schematics refusal under keep-unrelated: --row id,unsupported,connectivity ... --preflight id,valid_update_source ...
+                static bool Flag(string value) => value.Trim() == "1";
+                var rows = (options.TryGetValue("row", out var rowValues) ? rowValues : []).Select(value => value.Split(',')).Select(parts => new ReverseSyncKeepCore.Row(parts[0], Flag(parts[1]), Flag(parts[2]))).ToArray();
+                var preexisting = ReverseSyncKeepCore.PreexistingTargetOnly((options.TryGetValue("preflight", out var preflightValues) ? preflightValues : []).Select(value => value.Split(',')).Select(parts => (parts[0], Flag(parts[1]))));
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["blocking"] = new JsonArray(ReverseSyncKeepCore.Blocking(rows, preexisting).Select(index => (JsonNode?)index).ToArray()) }.ToJsonString());
+                return 0;
+            }
             case "annotation-link-verify":
             {
                 // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.

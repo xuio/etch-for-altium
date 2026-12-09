@@ -142,6 +142,8 @@ internal static partial class AnnotationSwapActions
         // carry no connectivity impact stay as they are. Update Schematics skips exactly these stable IDs and the
         // post-sync check accepts only them; a connectivity difference still refuses.
         var keptDifferenceIds = syncPreflight == "keep-unrelated" ? UnrelatedSourceDifferenceIds(preflightArtifact, null) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // keep-unrelated: board-only differences the preflight already held (no schematic action) are not the swap's.
+        var preexistingTargetOnlyIds = syncPreflight == "keep-unrelated" ? PreexistingTargetOnlyIds(preflightArtifact) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var preflightDifferences = (pcbOriginRoute ? preflightSummary.SourceActionable : preflightSummary.Total) - keptDifferenceIds.Count;
         if (preflightDifferences != 0)
             throw new ApiException(409, "ANNOTATION_SWAP_PREFLIGHT_SYNC_DIRTY", "Native state must be clean in the declared transaction's update direction before annotation/swap apply.", new
@@ -328,7 +330,7 @@ internal static partial class AnnotationSwapActions
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
-            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
+            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
@@ -2854,6 +2856,12 @@ internal static partial class AnnotationSwapActions
         var rows = ProviderDocuments.Read(artifactPath)["advisory"]?["native_differences"] as JsonArray ?? throw new ApiException(500, "SYNC_ARTIFACT_INVALID", "Native synchronization artifact omitted advisory.native_differences.", new { artifact_path = artifactPath });
         return rows.OfType<JsonObject>().Where(row => row["valid_update_source"]?.GetValue<bool>() == true && !HasConnectivityImpact(row))
             .Select(row => row["difference_id"]?.GetValue<string>() ?? "").Where(value => value.Length > 0 && (within is null || within.Contains(value))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static HashSet<string> PreexistingTargetOnlyIds(string artifactPath)
+    {
+        var rows = ProviderDocuments.Read(artifactPath)["advisory"]?["native_differences"] as JsonArray ?? throw new ApiException(500, "SYNC_ARTIFACT_INVALID", "Native synchronization artifact omitted advisory.native_differences.", new { artifact_path = artifactPath });
+        return ReverseSyncKeepCore.PreexistingTargetOnly(rows.OfType<JsonObject>().Select(row => (row["difference_id"]?.GetValue<string>() ?? "", row["valid_update_source"]?.GetValue<bool>() == true)));
     }
 
     internal static bool HasConnectivityImpact(JsonObject row) => (row["impact"]?["domains"] as JsonArray)?.Any(value => string.Equals(value?.GetValue<string>(), "connectivity", StringComparison.OrdinalIgnoreCase)) != false;

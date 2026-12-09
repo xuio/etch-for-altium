@@ -90,7 +90,9 @@ def test_sync_preflight_policy_is_plan_bound_and_scoped():
     assert '"SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED"' in SWAP
     # Missing impact data counts as connectivity (conservative): such a difference still refuses.
     assert ")?.Any(value => string.Equals(value?.GetValue<string>(), \"connectivity\", StringComparison.OrdinalIgnoreCase)) != false;" in SWAP
-    assert "ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds)" in SWAP
+    assert "ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds)" in SWAP
+    # Board-only differences the preflight already held (no schematic action) do not refuse Update Schematics.
+    assert 'syncPreflight == "keep-unrelated" ? PreexistingTargetOnlyIds(preflightArtifact)' in SWAP
     assert "UnrelatedSourceDifferenceIds(syncArtifact, keptDifferenceIds)" in SWAP
 
 
@@ -98,6 +100,7 @@ def test_update_schematics_skips_kept_differences():
     body = _body(ECO, "internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(", "private static object SyncCheckCore(")
     assert "IReadOnlySet<string>? keptDifferenceIds = null" in body
     assert "foreach (var index in unsupported.Concat(kept))" in body
+    assert "ReverseSyncKeepCore.Blocking(" in body and "preexistingTargetOnlyIds);" in body
     assert "var expectedActionCount = count - unsupported.Length - kept.Length;" in body
 
 
