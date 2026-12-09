@@ -356,6 +356,42 @@ try
         Case("progress api: finished jobs carry no progress", JobProgressApi.View("succeeded", null, null) is null && JobProgressApi.View("failed", null, null) is null);
         Case("progress api: a running job before its first report", (string?)JobProgressApi.View("running", null, null)!["label"] == "running");
 
+        var trailLines = new List<string>();
+        var trailClock = 10.0;
+        var trail = new JobActivityTrail(trailLines.Add, () => trailClock, () => new DateTimeOffset(2026, 12, 9, 14, 0, 0, TimeSpan.Zero));
+        var trailed = new JobProgressTracker(() => trailClock) { Trail = trail };
+        trailed.Sink(JobProgressTracker.KindPhase, "Draftsman: opening the drawing", 0, double.NaN);
+        trailClock = 11;
+        trailed.Sink(JobProgressTracker.KindCount, "op 1/2: add_item", 0, 2);
+        trailed.Sink(JobProgressTracker.KindCount, "op 1/2: add_item", 0.5, 2);   // same step: no line
+        trailed.Sink(JobProgressTracker.KindCount, "op 2/2: add_item", 1, 2);
+        trailClock = 12.5;
+        trailed.Sink(JobProgressTracker.KindPhase, "Draftsman: UpdateBoard", 0, double.NaN);
+        trailed.Sink(JobProgressTracker.KindPhase, "Draftsman: UpdateBoard", 0, double.NaN);   // repeated: no line
+        trail.End("succeeded");
+        trailed.Sink(JobProgressTracker.KindPhase, "after the end", 0, double.NaN);
+        var trailRows = trailLines.Select(line => System.Text.Json.Nodes.JsonNode.Parse(line)!.AsObject()).ToList();
+        Case("activity trail: one line per step change, then the end",
+            string.Join("|", trailRows.Select(row => (string?)row["kind"] + ":" + (string?)row["label"]))
+                == "phase:Draftsman: opening the drawing|count:op 1/2: add_item|count:op 2/2: add_item|phase:Draftsman: UpdateBoard|end:succeeded",
+            string.Join("\n", trailLines));
+        Case("activity trail: time, elapsed and count fields",
+            (string?)trailRows[0]["t"] == "2026-12-09T14:00:00.000Z" && (double?)trailRows[0]["s"] == 0 && trailRows[0]["done"] is null
+            && (double?)trailRows[2]["done"] == 1 && (double?)trailRows[2]["total"] == 2 && (double?)trailRows[3]["s"] == 2.5,
+            string.Join("\n", trailLines));
+        var boundedLines = new List<string>();
+        var bounded = new JobActivityTrail(boundedLines.Add);
+        for (var step = 0; step < JobActivityTrail.MaxLines + 50; step++)
+            bounded.Observe(JobProgressTracker.KindPhase, new string('x', 300) + step, 0, double.NaN);
+        bounded.End("failed");
+        Case("activity trail: bounded lines and labels, end always written",
+            boundedLines.Count == JobActivityTrail.MaxLines + 2 && boundedLines[^2].Contains("\"truncated\"") && boundedLines[^1].Contains("\"end\"")
+            && boundedLines.All(line => line.Length < JobActivityTrail.MaxLabelChars + 120), boundedLines.Count.ToString());
+        var throwingTrail = new JobActivityTrail(_ => throw new IOException("disk"));
+        throwingTrail.Observe(JobProgressTracker.KindPhase, "x", 0, double.NaN);
+        throwingTrail.End("succeeded");
+        Case("activity trail: a failing writer never throws into the job", true);
+
         var batchTracker = new JobProgressTracker(() => clock);
         clock = 100;
         JobProgress.Report(1, 2, "no job attached");   // no sink: a no-op
