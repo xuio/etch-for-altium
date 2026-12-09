@@ -43,6 +43,7 @@ Ask the design:
   show              Select and zoom to one object in Altium
   selection         What is selected in Altium right now
   snapshot          Read a project once; answer later without Altium
+  result            Page through a result too large to print
   pcb               Copper queries: gaps, clearance, pairs, one net, parts
 
 Setup and health:
@@ -77,6 +78,7 @@ Release and evidence:
 Lab and internal:
   ibis-check        Check an IBIS file on this machine: components, models,...
   describe-warning  Full text of a warning printed as a short code
+  host              Run one raw host tool
   cam               CAM checks over the board's copper or its fab package
   update            Updates of the Windows installer install: check, install
   log               Show the plugin's access log

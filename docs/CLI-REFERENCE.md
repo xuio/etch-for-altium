@@ -144,6 +144,7 @@ etch summary path/to/project.PrjPcb|design.json [--erc P|--no-erc] [--json]   # 
 etch ask multi-driver|single-pin-nets|unconnected-pins|rails|cross-sheet|diff-pairs|classes|hierarchy|variants path/to/project.PrjPcb|design.json   # named questions
 etch ask nets|pins|parts|classes|diff_pairs|sheets|variants design.json --where 'FIELD OP VALUE' [--select a,b] [--group-by F] [--sort F] [--variant V] [--limit 50]   # declarative query, no code
 etch erc-config path/to/project.PrjPcb|options.json [--all] [--json]   # ERC levels per violation type and the connection matrix (native read, no compile)
+etch result ~/.cache/etch/results/mcp/<sha>.json [--key components] [--cursor C] [--limit 50]   # one page of a result too large to print (next_cursor pages on)
 etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff between git revisions (default HEAD vs working tree)
 etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs
@@ -181,6 +182,8 @@ etch upgrade qualify --manual --revoke [--yes]         # remove your own manual 
 etch update check | install [--yes] | auto on|off|status | skip X.Y.Z   # Windows installer installs: daily check, asks, installs only a digest- and signature-verified installer (INSTALL.md "Automatic updates"); pip installs: check only; also fetches the signed list of known-good Altium builds (`etch upgrade status` applies it)
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent
+etch call <action> --read-only --compact --fields K   # MCP etch_exec_read shape; --idempotency-key KEY as etch_exec
+etch host wait-idle --args '{"timeout_ms": 500}'     # raw host tool (health, activity, wait-idle, artifacts, ...), MCP params
 etch dev reload | install                              # plugin dev loop: worker hot reload (~25 s) / host install + restart (~50 s)
 ```
 
@@ -252,7 +255,7 @@ Altium's own CAMtastic netlist compare is not used: its import, extract and comp
 and its results have no public typed read-back.
 
 MCP: `etch-mcp` uses the same `~/.config/etch` client and the same code as the CLI. By default it lists
-a hybrid surface of 13 tools: direct daily tools (`etch_status`, `etch_pull`, `etch_apply` (library,
+a hybrid surface of 14 tools: direct daily tools (`etch_status`, `etch_summary`, `etch_pull`, `etch_apply` (library,
 desired, dry_run, require_risk_approval, assets), `etch_check` (project, drc, pcb), `etch_render`
 (library with only/strict, or a SchDoc/PcbDoc/PrjPcb document), `etch_find`, `etch_show`, `etch_plan`,
 `etch_review`) plus `etch_search`, `etch_describe`, `etch_exec_read` and `etch_exec`, which reach every

@@ -1269,7 +1269,7 @@ VERBS: dict[str, dict] = {
         "outputs": "value", "project": "input-path",
     }),
     'check': _d('read', {
-        "drc": "write-flag", "limit": "value", "path": "input-path", "pcb": "value",
+        "drc": "write-flag", "full": "value", "limit": "value", "path": "input-path", "pcb": "value",
     }, reaches=[["pcb.drc", "if:drc"]]),
     'evidence check': _d('read', {
         "contract": "input-path", "design": "value", "drc": "value", "index": "input-path",
@@ -1296,7 +1296,8 @@ VERBS: dict[str, dict] = {
         "project": "input-path", "review": "output-path", "review_size": "value",
     }),
     'export': _d('read', {
-        "no_cache": "value", "out": "output-path", "project": "input-path", "snapshot_handle": "value",
+        "no_cache": "value", "out": "output-path", "project": "input-path", "sections": "value",
+        "snapshot_handle": "value",
     }),
     'view': _d('read', {
         "fitted_only": "value", "kind": "value", "net_glob": "value", "no_cache": "value",
@@ -1379,7 +1380,7 @@ VERBS: dict[str, dict] = {
     'dialog clear': _d('write-host', {}),
     'islands': _d('read', {
         "main": "value", "no_cache": "value", "project": "input-path", "r_bridge": "value",
-        "rules": "input-path", "snapshot_handle": "value",
+        "rules": "input-path", "sections": "value", "snapshot_handle": "value",
     }),
     'ask': _d('read', {
         "group_by": "value", "limit": "value", "no_cache": "value", "project": "input-path",
@@ -1391,6 +1392,8 @@ VERBS: dict[str, dict] = {
         "snapshot_handle": "value",
     }),
     'erc-config': _d('read', {"all": "value", "project": "input-path"}),
+    # path: confined to <state_dir>/results alone (etch_mcp_catalog.OWN_ROOTS), never to the MCP roots.
+    'result': _d('read', {"cursor": "value", "key": "value", "limit": "value", "path": "input-path"}),
     'trace': _d('read', {
         "depth": "value", "max_fanout": "value", "net": "value", "no_cache": "value", "part": "value",
         "project": "input-path", "snapshot_handle": "value", "stop": "value", "stop_kinds": "value",
@@ -1459,7 +1462,7 @@ VERBS: dict[str, dict] = {
     'show': _d('write-host', {
         "designator": "value", "document": "input-path", "drc_result": "input-path", "index": "input-path",
         "keep_open": "value", "kind": "value", "net": "value", "pad": "value", "pin": "value", "record": "input-path",
-        "uid": "handle",
+        "uid": "handle", "violation": "input-path",
     }),
     'open': _d('write-host', {"close": "value", "no_compile": "value", "project": "input-path"}),
     'model inspect': _d('read', {

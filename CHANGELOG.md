@@ -73,6 +73,25 @@ which always share one version number.
   skips exactly those and the post-sync check accepts only those. A connectivity difference still refuses.
   Errors: `SYNC_PREFLIGHT_POLICY_INVALID` (400), `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED` (409). Not yet
   proven by a live apply.
+- CLI parity: `etch host <tool> --args '{...}'` runs each of the 18 raw MCP host tools (health, activity,
+  wait-idle, recovery, replay, artifacts, upload/download-artifact, capture-ui, converge, recover, ...) with the MCP
+  tool's exact parameters through the same handler. `etch call` gains `--read-only` (the etch_exec_read guard),
+  `--idempotency-key`, `--compact` and `--fields` (the MCP reply shape); the default output is unchanged.
+- `tests/test_cli_mcp_parity.py`: every MCP tool (all profiles) and param, every raw host tool and every catalogue
+  action must have a CLI twin, and every CLI command must be a catalogue verb or listed CLI-only. The remaining
+  differences are listed with a reason; the test fails on a new gap and on a listed gap that has been closed.
+- CLI twins for the remaining MCP-only parameters: `etch check --full`, `etch show --violation` (one DRC violation
+  row, inline JSON or a file), `etch export --sections` and `etch islands --json --sections` (same filter as MCP
+  `sections`), and the MCP names as flag aliases: `etch digest --budget-bytes / --policy-path /
+  --capture-directory`, `etch query --previous-report`. CLI and MCP call the same shaping functions.
+- Paging over a result too large to print: `etch result <result_file.local_path> [--key a.b] [--cursor C]
+  [--limit N]` and MCP `etch_exec_read name=result` (same params) return one page of rows of the list `key` (default:
+  the longest list) with `total`, `offset`, `count` and `next_cursor` (null on the last page). `limit` is 1-1000
+  (default 50) and a page also stops at half the inline cap, so every page fits inline. A cursor is bound to the
+  file's sha256: a file rewritten since then is refused with `CURSOR_STALE`. Only files under the etch results
+  folder (`<state dir>/results`) can be paged; MCP confines `path` to that folder alone (it is not added to the MCP
+  roots) and refuses anything else, including links that point out of it, with `PATH_NOT_ALLOWED`. The summary of
+  a spilled reply names the command.
 
 ### Fixed
 
@@ -91,6 +110,11 @@ which always share one version number.
 - `library.model_transform.preview` and `library.model_transform.apply` refuse extruded, cylinder and sphere bodies with
   `MODEL_TRANSFORM_NOT_STEP_BODY` before anything is written; Altium keeps no model rotation on them, so the write read
   back unrotated and rolled back with `MODEL_TRANSFORM_WRITE_MISMATCH`.
+- MCP hybrid surface: `etch_summary` is now a direct tool of the default profile (14 tools, about 1.9k tokens of
+  definitions). `docs/CLIENTS-AND-MCP.md` listed `etch_summary`, `etch_ask` and `etch_erc_config` there although
+  the profile lacked them; `ask` and `erc-config` stay catalog verbs (`etch_exec_read name=ask`), as the docs now
+  say. The full profile is about 14.7k tokens, not 13k (docs, `etch mcp install --all-tools` help). A test keeps
+  the documented tool count and token figures within 10 % of the measured definitions.
 
 ### Changed
 
@@ -100,6 +124,14 @@ which always share one version number.
 - `schematic.plan` / `schematic.apply` documentation: linked images are live-proven (a linked image keeps only its
   path in the sheet and reads back `embedded=false` after reload); the No ERC suppressed error subset is stored and
   read back, but ERC does not suppress selectively (see docs/MANAGED-API.md).
+- Inline reply cap: an MCP reply or `etch call` / `etch host` output over 32 KiB (was 16 MiB for MCP) is
+  not returned inline. It comes back as the small outcome fields (exit_code, warnings, ...), a summary (top-level
+  shape with list counts, the first rows and key names), `result_inline: false` and `result_file` (local path,
+  bytes, sha256 of the full JSON under the etch state folder). `ETCH_REPLY_INLINE_MAX_BYTES` changes the cap;
+  `etch call --inline` / `etch host --inline` print everything. MCP and CLI share one function (`capped_reply`).
+- `etch check --json` (and the JSON on a pipe) is the compact reply of MCP `etch_check`: the first 40 messages and
+  20 DRC rows per board with `*_truncated` counts and `message_count`; `--limit N` changes the row count and the new
+  `--full` prints every row. The table keeps its 40-row default.
 
 ## 1.8.5 - 2026-12-09
 
