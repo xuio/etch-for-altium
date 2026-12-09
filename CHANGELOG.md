@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `etch upgrade check`: self-test route cases `xsignals`, `fanout` and `snippet` (families routing and project)
+  cover `pcb.xsignals.apply`, `pcb.routing.fanout.apply` (its no-copper refusal, board unchanged) and
+  `design.snippet.create.apply` / `design.snippet.place.apply`, so a passing family receipt now covers these writes.
+  `system.script.apply` has no route case: it always needs a sealed approval and the host script allowlist, which
+  the self test never creates.
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
   (length per layer, counts, hash). Editor-only changes (a split track or arc,

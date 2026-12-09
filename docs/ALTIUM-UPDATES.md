@@ -71,6 +71,9 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
    | `board-step` | import-export | the self test makes an OutJob with a STEP output (`outjob.outputs.apply`), then board STEP through it (`pcb.mcad.export_step`), file read back as STEP |
    | `rules-import` | pcb | `pcb.rules.import` (add-replace) of the site `.RUL` file (route input `rules`) or, without one, of the staged board's own rules exported by `pcb.rules.export` (Altium's Rules Editor export); the rule names must read back unchanged |
    | `routing-topology` | routing | managed track created, read back, deleted, absence read back |
+   | `xsignals` | routing | xSignals C1 -> U1 (`pcb.xsignals.apply`, `between_components`) planned, applied, re-plan after save/reopen must be `noop`, then deleted again (`present: false`) with an empty re-plan |
+   | `fanout` | routing | `pcb.routing.fanout.apply` must refuse with `FANOUT_APPLY_NO_COPPER` and leave the board byte-unchanged (the apply is disabled until it makes copper live); the route fails once the apply is enabled |
+   | `snippet` | project | a snippet of C1 made from the staged sheet (`design.snippet.create.apply`, source byte-unchanged, a second create must refuse `SNIPPET_EXISTS`), then placed into the sheet with `designators: reset` (`design.snippet.place.apply`); re-plan after save/reopen must be `noop` |
    | `eco` | pcb | none yet: approval-bound (the self test never mints approvals) |
    | `design-pcb-apply` | pcb-state | none yet: approval-bound |
    | `schematic-apply` | schematic | none yet |

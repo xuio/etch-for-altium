@@ -592,6 +592,86 @@ def _route_eco(run: "Run") -> dict[str, dict]:
     return {"eco_apply": {"status": "passed", "evidence_sha256": evidence}}
 
 
+#: xSignal / snippet names the 1.8.9 route cases create (all inside the run's throwaway work dir).
+ROUTE_XSIGNAL, ROUTE_SNIPPET = "ETCH_SELFTEST_XSIG_{net}", "ETCH_SELFTEST_SNIPPET"
+
+
+def _route_xsignals(run: "Run") -> dict[str, dict]:
+    """pcb.xsignals.apply: xSignals C1 -> U1 (one per single-pin shared net) planned, applied, read back by an empty
+    re-plan after save/reopen, then deleted again (present: false) with an empty re-plan of the delete."""
+    pcb = run.project("route-xsignals")["pcb"]
+    spec = {"between_components": [{"source": "C1", "destinations": ["U1"], "name_template": ROUTE_XSIGNAL}]}
+    plan, _ = run.job("xsignals_plan", "pcb.xsignals.plan", {"path": pcb, **spec})
+    result = plan.get("result") or {}
+    names = [change.get("name") for change in (result.get("plan") or {}).get("xsignals") or [] if change.get("op") == "create"]
+    if result.get("status") != "planned" or not names:
+        raise RuntimeError(f"pcb.xsignals.plan: status {result.get('status')!r}, {len(names)} create(s); the fixture needs "
+                           "a single-pin net shared by C1 and U1")
+    applied, evidence = run.job("xsignals_apply", "pcb.xsignals.apply",
+                                {"path": pcb, "expected_sha256": run.hashes[pcb], **spec}, write=True)
+    result = applied.get("result") or {}
+    if result.get("status") != "applied" or result.get("replan_change_count") != 0:
+        raise RuntimeError(f"pcb.xsignals.apply: status {result.get('status')!r}, re-plan {result.get('replan_change_count')!r} change(s)")
+    after = _changed(run, pcb, run.hashes[pcb])
+    replan, _ = run.job("xsignals_replan", "pcb.xsignals.plan", {"path": pcb, **spec})
+    if (replan.get("result") or {}).get("status") != "noop":
+        raise RuntimeError("pcb.xsignals.apply: the xSignals were not read back after save/reopen (re-plan not noop)")
+    gone = {"xsignals": [{"name": name, "present": False} for name in names]}
+    run.job("xsignals_delete", "pcb.xsignals.apply", {"path": pcb, "expected_sha256": after, **gone}, write=True)
+    left, _ = run.job("xsignals_delete_replan", "pcb.xsignals.plan", {"path": pcb, **gone})
+    if (left.get("result") or {}).get("status") != "noop":
+        raise RuntimeError("pcb.xsignals.apply: the created xSignals were not deleted again")
+    return {"xsignals_apply": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_fanout(run: "Run") -> dict[str, dict]:
+    """pcb.routing.fanout.apply: the shipped apply refuses before any change (FANOUT_APPLY_NO_COPPER: Altium's
+    PCB:Fanout made no copper live); the case proves the refusal and a byte-unchanged board. It fails as soon as
+    the apply is enabled, so that change must come with a real copper case."""
+    pcb = run.project("route-fanout")["pcb"]
+    spec = {"path": pcb, "components": ["C1"]}
+    run.job("fanout_plan", "pcb.routing.fanout.plan", spec)
+    _, evidence = run.job("fanout_apply", "pcb.routing.fanout.apply",
+                          {**spec, "expected_sha256": run.hashes[pcb], "managed_prefix": ROUTE_PREFIX, "id": "fanout-c1"},
+                          expect_error="FANOUT_APPLY_NO_COPPER", write=True)
+    if run.remote_sha256(pcb) != run.hashes[pcb]:
+        raise RuntimeError("pcb.routing.fanout.apply: the refused apply changed the board")
+    return {"fanout_apply_refused": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_snippet(run: "Run") -> dict[str, dict]:
+    """design.snippet.create.apply + design.snippet.place.apply: a snippet of C1 made from the staged sheet (source
+    byte-unchanged; a second create refuses SNIPPET_EXISTS), then placed into the sheet with designators reset; the
+    re-plan after save/reopen must be noop and the snippet file stays unchanged."""
+    sheet = run.project("route-snippet")["sch"]
+    folder = rf"{run.folder('route-snippet')}\snippets"
+    create = {"path": sheet, "designators": ["C1"], "snippet_dir": folder, "name": ROUTE_SNIPPET}
+    run.job("snippet_create_plan", "design.snippet.create.plan", create)
+    made, created = run.job("snippet_create", "design.snippet.create.apply",
+                            {**create, "expected_sha256": run.hashes[sheet]}, write=True)
+    result = made.get("result") or {}
+    snippet = result.get("snippet")
+    if result.get("status") != "created" or not snippet or str(result.get("source_sha256_after")).lower() != run.hashes[sheet]:
+        raise RuntimeError(f"design.snippet.create.apply: status {result.get('status')!r}, snippet {snippet!r}, source changed?")
+    run.job("snippet_create_again", "design.snippet.create.apply", {**create, "expected_sha256": run.hashes[sheet]},
+            expect_error="SNIPPET_EXISTS", write=True)
+    place = {"path": sheet, "snippet": snippet, "at_mm": [20.0, 20.0], "designators": "reset"}
+    plan, _ = run.job("snippet_place_plan", "design.snippet.place.plan", place)
+    if (plan.get("result") or {}).get("status") != "planned":
+        raise RuntimeError(f"design.snippet.place.plan: status {(plan.get('result') or {}).get('status')!r}, expected planned")
+    placed, evidence = run.job("snippet_place", "design.snippet.place.apply",
+                               {**place, "expected_sha256": run.hashes[sheet]}, write=True)
+    result = placed.get("result") or {}
+    if result.get("status") != "applied" or not result.get("snippet_unchanged"):
+        raise RuntimeError(f"design.snippet.place.apply: status {result.get('status')!r}, snippet_unchanged {result.get('snippet_unchanged')!r}")
+    _changed(run, sheet, run.hashes[sheet])
+    replan, _ = run.job("snippet_place_replan", "design.snippet.place.plan", place)
+    if (replan.get("result") or {}).get("status") != "noop":
+        raise RuntimeError("design.snippet.place.apply: the placed snippet was not read back after save/reopen (re-plan not noop)")
+    return {"snippet_create_apply": {"status": "passed", "evidence_sha256": created},
+            "snippet_place_apply": {"status": "passed", "evidence_sha256": evidence}}
+
+
 #: Stable ids / names the schematic, harness and library route cases create and delete again.
 ROUTE_LABEL, ROUTE_HARNESS, ROUTE_FOOTPRINT = "ETCH-SELFTEST-LABEL", "ETCH-SELFTEST-HARNESS", "ETCH_SELFTEST_FP"
 
@@ -713,6 +793,13 @@ ROUTES: tuple[RouteCase, ...] = (
               ("pcb.silkscreen.apply", "pcb.silkscreen.plan"), _route_silkscreen),
     RouteCase("unions", "routing", "native simple union create + readback",
               ("pcb.routing.topology.inspect", "pcb.unions.create"), _route_unions),
+    RouteCase("xsignals", "routing", "xSignals between two parts: apply, save/reopen re-plan, delete",
+              ("pcb.xsignals.plan", "pcb.xsignals.apply"), _route_xsignals),
+    RouteCase("fanout", "routing", "fanout apply refuses before any change (no-copper guard), board unchanged",
+              ("pcb.routing.fanout.plan", "pcb.routing.fanout.apply"), _route_fanout),
+    RouteCase("snippet", "project", "snippet create from a sheet, place it back (designators reset), re-plan noop",
+              ("design.snippet.create.plan", "design.snippet.create.apply", "design.snippet.place.plan",
+               "design.snippet.place.apply"), _route_snippet),
     RouteCase("stitching", "routing", "via stitching apply", ("pcb.stitching.apply", "pcb.stitching.plan"), None,
               "works live since 1.8.2 (the host dialog policy acknowledges the Information box Altium's stitching "
               "fill raises on 26.12); no self-test runner yet"),
