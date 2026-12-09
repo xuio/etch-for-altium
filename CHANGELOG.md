@@ -203,8 +203,6 @@ which always share one version number.
   objects carry `raw_text`; the compile-transient guard compares it, so a clock that ticks between the identifier
   and description reads no longer fails with `COMPILE_TRANSIENT_NATIVE_DRIFT`.
 
-### Fixed
-
 - `project.documents.compare` no longer hangs Altium when both documents belong to one project: Altium's comparator
   raised a modal error on its main thread and the job never returned (could not be cancelled). Such a pair is now
   refused at once with 409 `COMPARE_SAME_PROJECT_UNSUPPORTED`; copy the project folder and pass the copy as
