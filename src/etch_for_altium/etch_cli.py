@@ -2533,7 +2533,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.command == "upgrade" and args.upgrade_action in ("status", "qualify"):
                 from . import etch_compat
-                return etch_compat.run_cli(args, bridge, emit=_print, ask=_ask)
+                return etch_compat.run_cli(args, bridge, emit=_print)
             if args.command == "upgrade":
                 result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir,
                                             lambda line: print(line, file=sys.stderr), families=args.family or None)

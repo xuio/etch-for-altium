@@ -23,8 +23,11 @@ def _nfc(value: str) -> str:
     """NFC like C# Normalize(NormalizationForm.FormC), including its refusal of U+FFFE.
 
     Measured on .NET 10 (ICU): U+FFFE and lone surrogates throw; U+FFFF, U+FDD0 and supplementary noncharacters
-    normalize, so they stay accepted here. Lone surrogates already fail the UTF-8 encode of the Python store.
+    normalize, so they stay accepted here. Lone surrogates (also a split pair, which a Python str can hold) are
+    refused with the same error instead of a bare UnicodeEncodeError from the UTF-8 encode.
     """
+    if any("\ud800" <= char <= "\udfff" for char in value):
+        raise InvalidUnicodeError("INVALID_UNICODE_CODE_POINTS: String contains invalid Unicode code points (lone surrogate).")
     if "\ufffe" in value:
         raise InvalidUnicodeError("INVALID_UNICODE_CODE_POINTS: String contains invalid Unicode code points (U+FFFE).")
     return unicodedata.normalize("NFC", value)

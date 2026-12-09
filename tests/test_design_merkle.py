@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium.design_merkle import ObjectStore, build_bundle, canonical_bytes, manifest_hash, manifest_hash_payload, qualified_hash, verify_bundle
+from etch_for_altium.design_merkle import InvalidUnicodeError, ObjectStore, build_bundle, canonical_bytes, manifest_hash, manifest_hash_payload, qualified_hash, verify_bundle
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -151,3 +151,11 @@ def test_ir_v2_schema_slice_is_closed_and_strict():
     assert "connection" in pcb["properties"]["resource_type"]["enum"]
     route = json.loads((ROOT / "schemas/pcb-route-geometry-2.0.0.schema.json").read_text())
     assert route["properties"]["ownership"]["enum"][0] == "observe"
+
+
+@pytest.mark.parametrize("text", ["a\ud800b", "\udfff", "\ud83d\ude00"])
+def test_lone_surrogates_raise_invalid_unicode(text: str) -> None:
+    for value in ({"k": text}, {text: 1}, [text]):
+        with pytest.raises(InvalidUnicodeError, match="INVALID_UNICODE_CODE_POINTS") as caught:
+            canonical_bytes(value)
+        assert caught.value.code == "INVALID_UNICODE_CODE_POINTS"

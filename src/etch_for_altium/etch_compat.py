@@ -696,7 +696,7 @@ def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str
     return {"recorded": record, "records_file": str(_resolve(path)), **({"plugin": reply} if reply else {})}
 
 
-def run_cli(args: Any, bridge: Any, *, emit: Any, ask: Any) -> int:
+def run_cli(args: Any, bridge: Any, *, emit: Any) -> int:
     """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] (--reason ... | --revoke [--yes])``."""
     if args.upgrade_action == "status":
         emit(status(bridge))

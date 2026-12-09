@@ -49,6 +49,13 @@ which always share one version number.
 
 ### Fixed
 
+- Tests always run the checkout's own code: `tests/conftest.py` puts `src` and `tests` first on `sys.path` and on
+  `PYTHONPATH`, so CLI subprocess tests no longer import an installed etch and pass on stale code
+  (`tests/test_src_first.py`).
+- Content store: lone surrogates in IR text are refused with `INVALID_UNICODE_CODE_POINTS` (InvalidUnicodeError),
+  like U+FFFE, instead of a bare UnicodeEncodeError.
+- `etch_compat.run_cli` drops its unused `ask` parameter.
+
 - Python content store (`design_merkle`) refuses text containing U+FFFE with `INVALID_UNICODE_CODE_POINTS`,
   like the C# store (whose NFC step throws "invalid Unicode code points"; both accept U+FFFF), instead of
   writing objects C# cannot write.
