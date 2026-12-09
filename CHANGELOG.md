@@ -113,6 +113,25 @@ which always share one version number.
   --strict`, `etch apply` / `etch release apply --plan-id`, `etch release
   review-plan --plan-id`; MCP `etch_plan`, `etch_apply`,
   `etch_review_plan` take the same params.
+- Copper desired state (preview): per-net copper resources at
+  `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
+  (length per layer, counts, hash). Editor-only changes (a split track or arc,
+  reordering, reversed endpoints, new object ids) keep the hash. Scoped pull:
+  `design.pcb.pull` `select`, `etch pull --scope pcb.copper --select ...` and
+  `etch_pull` `scope`/`select` return only the chosen nets (summary by
+  default, `members` for the full list); net names match case-insensitively
+  as in Altium (`SELECT_AMBIGUOUS` when two nets differ only by case).
+  `etch plan-copper`, MCP `etch_plan_copper` and `altium-ir plan-copper`
+  build the same three-way plan (last applied / desired / actual); out-of-band edits show as
+  drift with adopt or revert and block the plan until resolved. Plan output
+  only; no copper is written yet.
+- Copper plan normalizes every input on load with the pull normalizer, so a
+  hand-written or LLM-edited desired state (split pieces, reversed ends, any
+  order) plans as noop against the pulled copper; unknown member kinds and
+  summary-only resources fail with `COPPER_RESOURCE_INVALID`.
+- Scoped copper pull reply is compact by default: the board-wide
+  `dirty_addresses` list becomes `dirty_address_count`; `etch pull --full` /
+  `etch_pull` `full=true` returns the list (and members).
 
 ### Fixed
 

@@ -242,7 +242,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'design.pcb.pull': _d('read', {
         "force_refresh": "value", "identity_seed_bundle_path": "output-path", "output_directory": "output-path",
-        "path": "design-doc", "policy_hash": "handle", "snapshot_path": "output-path",
+        "path": "design-doc", "policy_hash": "handle", "select": "value", "snapshot_path": "output-path",
     }),
     'design.pin_swap_option.set': _d('write-design', {
         "artifact_path": "output-path", "checked": "value", "component_designators": "value",
@@ -1330,6 +1330,7 @@ VERBS: dict[str, dict] = {
     'pull': _d('write-design', {
         "background": "value", "bundle": "output-path", "no_recycle": "value", "options": "options",
         "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+        "scope": "value", "select": "value", "members": "value", "grid_nm": "value", "full": "value",
     }),
     'fetch': _d('write-design', {"overwrite_local": "value", "path": "input-path"}),
     'new': _d('write-design', {"overwrite": "replace-flag", "path": "output-path", "template": "design-doc"},
@@ -1524,6 +1525,10 @@ VERBS: dict[str, dict] = {
         "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",
         "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"], ["/capture_directory", "cwd"]]}, "output": "output-path", "policy_file": "input-path", "report": "input-path",
     }),
+    'plan-copper': _d('read', {
+        "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
+        "resolve": "value",
+    }),
     'query': _d('read', {
         "contract": "input-path", "design": "value", "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
         "mirror_join": "value", "name": "value", "previous": "input-path", "report": "input-path",
@@ -1644,6 +1649,7 @@ TOOLS: dict[str, dict] = {
     'etch_pull': _d('write-design', {
         "background": "value", "bundle": "output-path", "bundle_path": "output-path", "library": "input-path",
         "no_recycle": "value", "options": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+        "scope": "value", "select": "value", "members": "value", "grid_nm": "value", "full": "value",
     }),
     'etch_fetch': _d('write-design', {"library": "input-path", "overwrite_local": "value"}),
     'etch_sheets': _d('write-design', {
@@ -1796,6 +1802,10 @@ TOOLS: dict[str, dict] = {
     'etch_query': _d('read', {
         "contract_path": "input-path", "design": "value", "index_path": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
         "name": "value", "previous_report_path": "input-path", "report_path": "input-path",
+    }),
+    'etch_plan_copper': _d('read', {
+        "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
+        "resolve": "value",
     }),
     'etch_design_review_queue': _d('read', {
         "html_path": "output-path", "output_path": "output-path", "render_result_paths": {"role": "embedded-paths", "pointers": [["/captures/*/path", "cwd"]]},

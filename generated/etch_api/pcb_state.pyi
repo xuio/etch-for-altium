@@ -112,6 +112,7 @@ def design_pcb_pull(
     force_refresh: bool = False,
     identity_seed_bundle_path: str = ...,
     policy_hash: str = ...,
+    select: list[str] = ...,
     snapshot_path: str = ...,
 ) -> dict[str, Any]:
     """Pull a saved native PcbDoc into a verified IR-v2 Merkle mirror; one serial iterator, stable correlation, split/merge..."""
