@@ -3,6 +3,16 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- A layer-set spec that sets `active_layer_id` is now blocked at plan time (`design.pcb.plan`, `etch release plan`,
+  MCP `etch_plan`; the .NET and Python planners agree): the blocker row carries `code`
+  `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` and the plan summary lists it in `blocker_codes` (present only when a blocker
+  has a code, so other plans keep their hash). Before, it planned one operation and the host refused it only at apply,
+  with a rollback. `schemas/design-plan-2.0.0.schema.json` allows the two optional fields.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
