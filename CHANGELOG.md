@@ -3,6 +3,18 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `pcb.layout.replicate.plan`: multi-channel layout replication (copy room formats). From a source room it plans each
+  matched channel part's pose, the room shape and optionally the channel copper for the target rooms, applied with
+  `pcb.room.apply`. Copper already on a target's mapped nets blocks the plan (`target-room-has-copper`).
+
+### Fixed
+- The document lease now checks only parameters the catalogue declares as file paths (top-level or nested), so a
+  hierarchy string such as a part's `source_hierarchical_path` is no longer refused as a path. Replication plans carry
+  each target part's own `source_hierarchical_path` again. Out-of-root declared paths are still refused.
+
 ## 1.8.6 - 2026-12-09
 
 ### Added
