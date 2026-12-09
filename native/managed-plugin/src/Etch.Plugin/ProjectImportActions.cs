@@ -122,7 +122,7 @@ internal static class ProjectImportActions
             foreach (var member in members)
                 if (IClientHelper.GetDocumentByPath(client, member) is { } document && document.GetModified())
                 {
-                    if (!document.DoSafeFileSave(""))
+                    if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                         throw new ApiException(422, "IMPORTED_DOCUMENT_SAVE_FAILED", member);
                     saved.Add(member);
                 }

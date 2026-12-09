@@ -277,6 +277,20 @@ def test_instance_install_refuses_when_the_registered_build_cannot_read_pins():
     assert "-not $Previous -and $null -eq $before.PSObject.Properties['host_build']" in dev
 
 
+def test_dev_install_refuses_a_registered_build_that_never_loads_a_pin():
+    # HOSTPIN-LOAD (par2): a registered build from before HOSTPIN-NONDEFAULT that Altium loads outside the default
+    # load context takes itself for the pinned copy: it never loads the pin and reports source instance-pin, no
+    # registered build and no load_context. A per-instance install cannot fix that (only the registered build reads
+    # the pin), so the dev install refuses from health before any process is stopped.
+    dev = (WINDOWS / "etch-dev-install-host.ps1").read_text(encoding="utf-8")
+    guard = dev.index("$before.host_build.PSObject.Properties['load_context']")
+    assert guard < dev.index("tar -xzf") < dev.index("Stop-Process -Id $instanceProcessId")
+    line = dev[dev.rindex("\n", 0, guard):dev.index("\n", guard)]
+    for part in ("-not $Previous", "$before.host_build.source -eq 'instance-pin'", "-not $before.host_build.registered_release_id",
+                 "outside the default load context", "do one shared install", "No process was stopped."):
+        assert part in line, part
+
+
 @pytest.mark.parametrize("settings, instance, expected", [
     (None, "par8", "-BaseUri https://h:8766/instances/par8"),
     ("https://10.0.0.5:8766", "par8", "-BaseUri https://10.0.0.5:8766/instances/par8"),

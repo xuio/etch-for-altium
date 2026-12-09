@@ -216,3 +216,27 @@ def test_job_warnings_are_reported_once(monkeypatch):
     bridge.wait_job("a")
     bridge.wait_job("b")
     assert seen == [text] and bridge.job_warnings == [text]
+
+
+WPF_RAW_CLASS = "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"
+
+
+def test_wpf_dialog_raw_class_reaches_the_plugin_unchanged():
+    # DISMISS-WPF-CLASS: the CLI forwards the raw GetClassName value the plugin latched; it neither drops nor canonicalizes it.
+    target = etch_dialogs._target({"dialogTitle": "Error", "dialogClass": WPF_RAW_CLASS})
+    assert target == {"title": "Error", "class": WPF_RAW_CLASS}
+    with pytest.raises(ValueError, match="DIALOG_RECOVERY_TARGET_INVALID_OR_DENIED"):
+        etch_dialogs._target({"dialogTitle": "Sign in", "dialogClass": WPF_RAW_CLASS})
+
+
+def test_plugin_recovery_class_check_allows_only_the_strict_wpf_shape():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "native/managed-plugin/src/Etch.Plugin/DialogRecovery.cs").read_text()
+    identity = (root / "native/managed-plugin/src/Etch.Plugin/DialogStructuralIdentity.cs").read_text()
+    validate = source[source.index("internal static Target Validate("):source.index("internal static async Task<object> RunAsync(")]
+    shape = validate.index("DialogStructuralIdentity.IsRecoveryWindowClass(windowClass)")
+    denied = validate.index('windowClass is "TDocumentForm" or "TApplication" || Denied.IsMatch(windowClass + "\\n" + title)')
+    assert shape < denied                                                     # shape first, main-window/account deny unchanged
+    assert "ClassPattern" not in source                                       # no second, looser class pattern
+    assert r'^HwndWrapper\[[A-Za-z0-9_.-]{1,64};;[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\]\z' in identity
+    assert r'^[A-Za-z0-9_.:#$@-]{1,128}\z' in identity                        # \z: .NET $ would accept a trailing newline

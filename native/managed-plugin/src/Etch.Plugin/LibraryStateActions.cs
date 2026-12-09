@@ -716,7 +716,7 @@ internal static class LibraryStateActions
                 restart_safe = true
             });
             Close(client, path);
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
             if (!inPlaceSchLib)
                 File.Copy(path, staging, false);
             Mark("close_backup_stage");

@@ -71,7 +71,7 @@ internal static class OutJobStateActions
         var affected = operations.Select(row => row["address"]!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = journalPath + ".native.bak";
-        File.Copy(input.Path, backup, true);
+        { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var journal = new JsonObject
         {
             ["schema"] = "org.etch.outjob-transaction-journal",
@@ -96,7 +96,7 @@ internal static class OutJobStateActions
             Stamp(journalPath, journal);
             ApplyResources(model, desired, observed, operations, () => Fault(ref setters, faultAfter));
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, input.Path);
             _ = IClientHelper.OpenDocument(client, "OUTPUTJOB", input.Path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", input.Path);
             _ = OutJobMirrorActions.Pull(client, JsonSerializer.SerializeToElement(new

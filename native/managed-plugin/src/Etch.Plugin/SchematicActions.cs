@@ -240,7 +240,7 @@ internal static class SchematicActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(request.Path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(request.Path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(request.Path, backup, false);
+        { File.Copy(request.Path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(request.Path, backup); }
         var applied = new List<object>();
         var phase = "open";
         try
@@ -1923,7 +1923,7 @@ internal static class SchDocSave
 {
     internal static void Commit(IServerDocument document, string path)
     {
-        if (!document.DoSafeFileSave("") || document.GetModified())
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")) || document.GetModified())
             throw new ApiException(422, "SCHDOC_SAVE_FAILED", "Altium did not save the sheet (read-only or locked file, or a save error); the in-memory edit is not on disk.", new
             {
                 path,

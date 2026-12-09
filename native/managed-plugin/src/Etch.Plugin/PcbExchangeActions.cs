@@ -165,7 +165,7 @@ internal static class PcbExchangeActions
                 commandProcess = command.Process;
                 commandDefaults = command.DefaultParameters;
             }
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, boardPath);
             if (IClientHelper.OpenDocument(client, "PCB", boardPath) is null)
                 throw new ApiException(422, "PCBDOC_REOPEN_FAILED", boardPath);
@@ -464,7 +464,7 @@ internal static class PcbExchangeActions
         var root = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = System.IO.Path.Combine(root, System.IO.Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

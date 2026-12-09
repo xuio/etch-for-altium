@@ -17,7 +17,7 @@ import functools
 import re
 from typing import Any
 
-from etch_for_altium import etch_netquery, etch_resources
+from etch_for_altium import etch_naming, etch_netquery, etch_resources
 
 SCHEMA = "org.etch.action-schemas"
 VERSION = "1.0.0"
@@ -104,6 +104,12 @@ def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | Non
         return None
     fields = hint["params"]
     properties = {name: _field(spec) for name, spec in fields.items()}
+    # Old param names (etch_naming.param_aliases, the PARAM_RENAMES table) still work but warn PARAM_DEPRECATED.
+    for old, canonical in etch_naming.param_aliases(action).items():
+        if old in properties:
+            note = f"old name of {canonical} (PARAM_DEPRECATED, removed in the {etch_naming.REMOVAL} release)"
+            properties[old] = {**properties[old], "deprecated": True,
+                               "description": "; ".join(filter(None, [properties[old].get("description"), note]))}
     for alias, native in (shared or {}).items():
         if alias not in properties:
             properties[alias] = {**_TYPES.get((fields.get(native) or {}).get("type"), {}),

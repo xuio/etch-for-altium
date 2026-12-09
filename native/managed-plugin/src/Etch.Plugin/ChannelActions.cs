@@ -108,7 +108,7 @@ internal static class ChannelActions
                 }
                 schematic.GraphicallyInvalidate();
                 document.SetModified(true);
-                if (!document.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                     throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             }
             var naming = operations.Where(op => op["kind"]!.GetValue<string>() is "project-channel-option" or "document-class-generation").ToArray();

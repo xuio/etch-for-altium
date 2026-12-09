@@ -1,0 +1,3981 @@
+{
+ "schema": "org.etch.example-board",
+ "version": "1.0.0",
+ "board_mm": [
+  33,
+  50
+ ],
+ "layers": 2,
+ "placement": {
+  "X1": {
+   "at_nm": [
+    2999999,
+    44000001
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C1": {
+   "at_nm": [
+    6000001,
+    45999999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R1": {
+   "at_nm": [
+    9000000,
+    45999999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "LED1": {
+   "at_nm": [
+    9000000,
+    42499999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R2": {
+   "at_nm": [
+    12999999,
+    45999999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R3": {
+   "at_nm": [
+    12999999,
+    42499999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "C2": {
+   "at_nm": [
+    16000001,
+    43499999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "X2A": {
+   "at_nm": [
+    2999999,
+    5000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C3A": {
+   "at_nm": [
+    7000001,
+    6270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R4A": {
+   "at_nm": [
+    10000000,
+    3800000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "U1A": {
+   "at_nm": [
+    14000000,
+    5000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R5A": {
+   "at_nm": [
+    16300000,
+    2000001
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R6A": {
+   "at_nm": [
+    14000000,
+    8199999
+   ],
+   "rotation_udeg": 180000000,
+   "side": "top"
+  },
+  "C5A": {
+   "at_nm": [
+    17600000,
+    6000001
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R7A": {
+   "at_nm": [
+    21999999,
+    6270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C4A": {
+   "at_nm": [
+    25500000,
+    6270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X3A": {
+   "at_nm": [
+    30000001,
+    5000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X2B": {
+   "at_nm": [
+    2999999,
+    14000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C3B": {
+   "at_nm": [
+    7000001,
+    15270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R4B": {
+   "at_nm": [
+    10000000,
+    12800000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "U1B": {
+   "at_nm": [
+    14000000,
+    14000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R5B": {
+   "at_nm": [
+    16300000,
+    11000001
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R6B": {
+   "at_nm": [
+    14000000,
+    17200001
+   ],
+   "rotation_udeg": 180000000,
+   "side": "top"
+  },
+  "C5B": {
+   "at_nm": [
+    17600000,
+    15000000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R7B": {
+   "at_nm": [
+    21999999,
+    15270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C4B": {
+   "at_nm": [
+    25500000,
+    15270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X3B": {
+   "at_nm": [
+    30000001,
+    14000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X2C": {
+   "at_nm": [
+    2999999,
+    23000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C3C": {
+   "at_nm": [
+    7000001,
+    24270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R4C": {
+   "at_nm": [
+    10000000,
+    21800000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "U1C": {
+   "at_nm": [
+    14000000,
+    23000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R5C": {
+   "at_nm": [
+    16300000,
+    20000001
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R6C": {
+   "at_nm": [
+    14000000,
+    26200001
+   ],
+   "rotation_udeg": 180000000,
+   "side": "top"
+  },
+  "C5C": {
+   "at_nm": [
+    17600000,
+    24000000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R7C": {
+   "at_nm": [
+    21999999,
+    24270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C4C": {
+   "at_nm": [
+    25500000,
+    24270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X3C": {
+   "at_nm": [
+    30000001,
+    23000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X2D": {
+   "at_nm": [
+    2999999,
+    32000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C3D": {
+   "at_nm": [
+    7000001,
+    33270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R4D": {
+   "at_nm": [
+    10000000,
+    30799999
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "U1D": {
+   "at_nm": [
+    14000000,
+    32000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "R5D": {
+   "at_nm": [
+    16300000,
+    29000000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R6D": {
+   "at_nm": [
+    14000000,
+    35200001
+   ],
+   "rotation_udeg": 180000000,
+   "side": "top"
+  },
+  "C5D": {
+   "at_nm": [
+    17600000,
+    33000000
+   ],
+   "rotation_udeg": 90000000,
+   "side": "top"
+  },
+  "R7D": {
+   "at_nm": [
+    21999999,
+    33270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "C4D": {
+   "at_nm": [
+    25500000,
+    33270000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  },
+  "X3D": {
+   "at_nm": [
+    30000001,
+    32000000
+   ],
+   "rotation_udeg": 0,
+   "side": "top"
+  }
+ },
+ "rules": [
+  {
+   "name": "Clearance",
+   "kind": "clearance",
+   "scope1": "All",
+   "scope2": "All",
+   "properties": {
+    "gap_nm": 200000
+   }
+  },
+  {
+   "name": "PolygonClearance",
+   "kind": "clearance",
+   "scope1": "InPolygon",
+   "scope2": "All",
+   "properties": {
+    "gap_nm": 300000
+   }
+  },
+  {
+   "name": "Width",
+   "kind": "width",
+   "scope1": "All",
+   "properties": {
+    "min_nm": 200000,
+    "preferred_nm": 250000,
+    "max_nm": 600000
+   }
+  },
+  {
+   "name": "WidthPower",
+   "kind": "width",
+   "scope1": "InNet('+3V3') Or InNet('GND')",
+   "properties": {
+    "min_nm": 250000,
+    "preferred_nm": 500000,
+    "max_nm": 600000
+   }
+  },
+  {
+   "name": "SilkToSolderMaskClearance",
+   "kind": "silk-to-solder-mask-clearance",
+   "scope1": "IsPad",
+   "scope2": "All",
+   "properties": {
+    "gap_nm": 150000,
+    "clearance_to_exposed_copper": true
+   }
+  }
+ ],
+ "batch_check": [
+  "component-clearance"
+ ],
+ "routing": {
+  "managed_prefix": "audio4",
+  "routes": [
+   {
+    "id": "+3V3-0-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      2999999,
+      45270001
+     ],
+     "end_nm": [
+      2999999,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-0-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      2999999,
+      48000001
+     ],
+     "end_nm": [
+      6000001,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-0-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      6000001,
+      48000001
+     ],
+     "end_nm": [
+      9000000,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-0-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      9000000,
+      48000001
+     ],
+     "end_nm": [
+      12999999,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-0-4",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      12999999,
+      48000001
+     ],
+     "end_nm": [
+      18800000,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-1-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      6000001,
+      46800000
+     ],
+     "end_nm": [
+      6000001,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-2-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      9000000,
+      46800000
+     ],
+     "end_nm": [
+      9000000,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-3-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      12999999,
+      46800000
+     ],
+     "end_nm": [
+      12999999,
+      48000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-4-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      6000001,
+      45200001
+     ],
+     "end_nm": [
+      6000001,
+      43900001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "LED_A-5-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "LED_A",
+     "start_nm": [
+      9000000,
+      45200001
+     ],
+     "end_nm": [
+      9000000,
+      43275001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-6-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      9000000,
+      41724999
+     ],
+     "end_nm": [
+      9000000,
+      40600000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-7-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      12999999,
+      45200001
+     ],
+     "end_nm": [
+      12999999,
+      44250000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-7-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      12999999,
+      44250000
+     ],
+     "end_nm": [
+      12999999,
+      43300000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-8-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      12999999,
+      44250000
+     ],
+     "end_nm": [
+      16000001,
+      44250000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-8-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      16000001,
+      44250000
+     ],
+     "end_nm": [
+      19599999,
+      44250000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-9-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      16000001,
+      44300000
+     ],
+     "end_nm": [
+      16000001,
+      44250000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-10-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      12999999,
+      41700000
+     ],
+     "end_nm": [
+      12999999,
+      40600000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-11-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      16000001,
+      42700001
+     ],
+     "end_nm": [
+      16000001,
+      41400001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-12-0",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      18800000,
+      48000001
+     ],
+     "end_nm": [
+      18800000,
+      35100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-12-1",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      18800000,
+      35100001
+     ],
+     "end_nm": [
+      18800000,
+      26100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-12-2",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      18800000,
+      26100001
+     ],
+     "end_nm": [
+      18800000,
+      17099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-12-3",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      18800000,
+      17099999
+     ],
+     "end_nm": [
+      18800000,
+      8099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-13-0",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      19599999,
+      44250000
+     ],
+     "end_nm": [
+      19599999,
+      28199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-13-1",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      19599999,
+      28199999
+     ],
+     "end_nm": [
+      19599999,
+      19200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-13-2",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      19599999,
+      19200000
+     ],
+     "end_nm": [
+      19599999,
+      10200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-13-3",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      19599999,
+      10200000
+     ],
+     "end_nm": [
+      19599999,
+      1200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INA-14-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INA",
+     "start_nm": [
+      2999999,
+      6270000
+     ],
+     "end_nm": [
+      6200000,
+      6270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPA-15-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPA",
+     "start_nm": [
+      7800000,
+      6270000
+     ],
+     "end_nm": [
+      8800000,
+      6270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPA-15-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPA",
+     "start_nm": [
+      8800000,
+      6270000
+     ],
+     "end_nm": [
+      8800000,
+      4600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPA-15-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPA",
+     "start_nm": [
+      8800000,
+      4600001
+     ],
+     "end_nm": [
+      10000000,
+      4600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPA-15-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPA",
+     "start_nm": [
+      10000000,
+      4600001
+     ],
+     "end_nm": [
+      10699999,
+      4600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPA-15-4",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPA",
+     "start_nm": [
+      10699999,
+      4600001
+     ],
+     "end_nm": [
+      11250000,
+      4050000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPA-15-5",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPA",
+     "start_nm": [
+      11250000,
+      4050000
+     ],
+     "end_nm": [
+      12837500,
+      4050000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-16-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      12837500,
+      5000000
+     ],
+     "end_nm": [
+      11300000,
+      5000000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPA-17-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPA",
+     "start_nm": [
+      12837500,
+      5950001
+     ],
+     "end_nm": [
+      12840000,
+      8199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPA-17-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPA",
+     "start_nm": [
+      12840000,
+      8199999
+     ],
+     "end_nm": [
+      13199999,
+      8199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPA-18-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPA",
+     "start_nm": [
+      13199999,
+      8199999
+     ],
+     "end_nm": [
+      13199999,
+      9199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPA-18-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPA",
+     "start_nm": [
+      13199999,
+      9199999
+     ],
+     "end_nm": [
+      20200000,
+      9199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPA-18-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPA",
+     "start_nm": [
+      20200000,
+      9199999
+     ],
+     "end_nm": [
+      21200001,
+      8199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPA-18-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPA",
+     "start_nm": [
+      21200001,
+      8199999
+     ],
+     "end_nm": [
+      21200001,
+      6270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBA-19-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBA",
+     "start_nm": [
+      15162500,
+      4050000
+     ],
+     "end_nm": [
+      16300000,
+      4050000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBA-19-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBA",
+     "start_nm": [
+      16300000,
+      4050000
+     ],
+     "end_nm": [
+      16300000,
+      8199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBA-19-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBA",
+     "start_nm": [
+      16300000,
+      8199999
+     ],
+     "end_nm": [
+      14800001,
+      8199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBA-20-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBA",
+     "start_nm": [
+      16300000,
+      4050000
+     ],
+     "end_nm": [
+      16300000,
+      2799999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-21-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      2999999
+     ],
+     "end_nm": [
+      10000000,
+      1200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-21-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      1200000
+     ],
+     "end_nm": [
+      16300000,
+      1200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-21-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      16300000,
+      1200000
+     ],
+     "end_nm": [
+      19599999,
+      1200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-23-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15162500,
+      5950001
+     ],
+     "end_nm": [
+      15400000,
+      7000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-24-0",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15400000,
+      7000001
+     ],
+     "end_nm": [
+      16500000,
+      8099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-24-1",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      16500000,
+      8099999
+     ],
+     "end_nm": [
+      17600000,
+      8099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-24-2",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      8099999
+     ],
+     "end_nm": [
+      18800000,
+      8099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-25-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      6799999
+     ],
+     "end_nm": [
+      17600000,
+      8099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-26-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      17600000,
+      5200000
+     ],
+     "end_nm": [
+      17600000,
+      4000000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTRA-27-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTRA",
+     "start_nm": [
+      22800000,
+      6270000
+     ],
+     "end_nm": [
+      24699999,
+      6270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTA-28-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTA",
+     "start_nm": [
+      26300001,
+      6270000
+     ],
+     "end_nm": [
+      30000001,
+      6270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INB-29-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INB",
+     "start_nm": [
+      2999999,
+      15270000
+     ],
+     "end_nm": [
+      6200000,
+      15270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPB-30-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPB",
+     "start_nm": [
+      7800000,
+      15270000
+     ],
+     "end_nm": [
+      8800000,
+      15270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPB-30-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPB",
+     "start_nm": [
+      8800000,
+      15270000
+     ],
+     "end_nm": [
+      8800000,
+      13600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPB-30-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPB",
+     "start_nm": [
+      8800000,
+      13600001
+     ],
+     "end_nm": [
+      10000000,
+      13600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPB-30-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPB",
+     "start_nm": [
+      10000000,
+      13600001
+     ],
+     "end_nm": [
+      10699999,
+      13600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPB-30-4",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPB",
+     "start_nm": [
+      10699999,
+      13600001
+     ],
+     "end_nm": [
+      11250000,
+      13049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPB-30-5",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPB",
+     "start_nm": [
+      11250000,
+      13049999
+     ],
+     "end_nm": [
+      12837500,
+      13049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-31-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      12837500,
+      14000000
+     ],
+     "end_nm": [
+      11300000,
+      14000000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPB-32-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPB",
+     "start_nm": [
+      12837500,
+      14950001
+     ],
+     "end_nm": [
+      12840000,
+      17200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPB-32-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPB",
+     "start_nm": [
+      12840000,
+      17200001
+     ],
+     "end_nm": [
+      13199999,
+      17200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPB-33-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPB",
+     "start_nm": [
+      13199999,
+      17200001
+     ],
+     "end_nm": [
+      13199999,
+      18199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPB-33-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPB",
+     "start_nm": [
+      13199999,
+      18199999
+     ],
+     "end_nm": [
+      20200000,
+      18199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPB-33-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPB",
+     "start_nm": [
+      20200000,
+      18199999
+     ],
+     "end_nm": [
+      21200001,
+      17200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPB-33-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPB",
+     "start_nm": [
+      21200001,
+      17200001
+     ],
+     "end_nm": [
+      21200001,
+      15270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBB-34-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBB",
+     "start_nm": [
+      15162500,
+      13049999
+     ],
+     "end_nm": [
+      16300000,
+      13049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBB-34-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBB",
+     "start_nm": [
+      16300000,
+      13049999
+     ],
+     "end_nm": [
+      16300000,
+      17200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBB-34-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBB",
+     "start_nm": [
+      16300000,
+      17200001
+     ],
+     "end_nm": [
+      14800001,
+      17200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBB-35-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBB",
+     "start_nm": [
+      16300000,
+      13049999
+     ],
+     "end_nm": [
+      16300000,
+      11799999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-36-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      11999999
+     ],
+     "end_nm": [
+      10000000,
+      10200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-36-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      10200000
+     ],
+     "end_nm": [
+      16300000,
+      10200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-36-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      16300000,
+      10200000
+     ],
+     "end_nm": [
+      19599999,
+      10200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-38-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15162500,
+      14950001
+     ],
+     "end_nm": [
+      15400000,
+      16000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-39-0",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15400000,
+      16000001
+     ],
+     "end_nm": [
+      16500000,
+      17099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-39-1",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      16500000,
+      17099999
+     ],
+     "end_nm": [
+      17600000,
+      17099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-39-2",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      17099999
+     ],
+     "end_nm": [
+      18800000,
+      17099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-40-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      15799999
+     ],
+     "end_nm": [
+      17600000,
+      17099999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-41-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      17600000,
+      14200000
+     ],
+     "end_nm": [
+      17600000,
+      12999999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTRB-42-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTRB",
+     "start_nm": [
+      22800000,
+      15270000
+     ],
+     "end_nm": [
+      24699999,
+      15270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTB-43-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTB",
+     "start_nm": [
+      26300001,
+      15270000
+     ],
+     "end_nm": [
+      30000001,
+      15270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INC-44-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INC",
+     "start_nm": [
+      2999999,
+      24270000
+     ],
+     "end_nm": [
+      6200000,
+      24270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPC-45-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPC",
+     "start_nm": [
+      7800000,
+      24270000
+     ],
+     "end_nm": [
+      8800000,
+      24270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPC-45-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPC",
+     "start_nm": [
+      8800000,
+      24270000
+     ],
+     "end_nm": [
+      8800000,
+      22600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPC-45-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPC",
+     "start_nm": [
+      8800000,
+      22600001
+     ],
+     "end_nm": [
+      10000000,
+      22600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPC-45-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPC",
+     "start_nm": [
+      10000000,
+      22600001
+     ],
+     "end_nm": [
+      10699999,
+      22600001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPC-45-4",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPC",
+     "start_nm": [
+      10699999,
+      22600001
+     ],
+     "end_nm": [
+      11250000,
+      22049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPC-45-5",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPC",
+     "start_nm": [
+      11250000,
+      22049999
+     ],
+     "end_nm": [
+      12837500,
+      22049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-46-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      12837500,
+      23000000
+     ],
+     "end_nm": [
+      11300000,
+      23000000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPC-47-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPC",
+     "start_nm": [
+      12837500,
+      23950000
+     ],
+     "end_nm": [
+      12840000,
+      26200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPC-47-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPC",
+     "start_nm": [
+      12840000,
+      26200001
+     ],
+     "end_nm": [
+      13199999,
+      26200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPC-48-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPC",
+     "start_nm": [
+      13199999,
+      26200001
+     ],
+     "end_nm": [
+      13199999,
+      27199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPC-48-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPC",
+     "start_nm": [
+      13199999,
+      27199999
+     ],
+     "end_nm": [
+      20200000,
+      27199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPC-48-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPC",
+     "start_nm": [
+      20200000,
+      27199999
+     ],
+     "end_nm": [
+      21200001,
+      26200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPC-48-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPC",
+     "start_nm": [
+      21200001,
+      26200001
+     ],
+     "end_nm": [
+      21200001,
+      24270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBC-49-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBC",
+     "start_nm": [
+      15162500,
+      22049999
+     ],
+     "end_nm": [
+      16300000,
+      22049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBC-49-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBC",
+     "start_nm": [
+      16300000,
+      22049999
+     ],
+     "end_nm": [
+      16300000,
+      26200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBC-49-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBC",
+     "start_nm": [
+      16300000,
+      26200001
+     ],
+     "end_nm": [
+      14800001,
+      26200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBC-50-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBC",
+     "start_nm": [
+      16300000,
+      22049999
+     ],
+     "end_nm": [
+      16300000,
+      20799999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-51-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      21000001
+     ],
+     "end_nm": [
+      10000000,
+      19200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-51-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      19200000
+     ],
+     "end_nm": [
+      16300000,
+      19200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-51-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      16300000,
+      19200000
+     ],
+     "end_nm": [
+      19599999,
+      19200000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-53-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15162500,
+      23950000
+     ],
+     "end_nm": [
+      15400000,
+      25000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-54-0",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15400000,
+      25000001
+     ],
+     "end_nm": [
+      16500000,
+      26100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-54-1",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      16500000,
+      26100001
+     ],
+     "end_nm": [
+      17600000,
+      26100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-54-2",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      26100001
+     ],
+     "end_nm": [
+      18800000,
+      26100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-55-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      24800001
+     ],
+     "end_nm": [
+      17600000,
+      26100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-56-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      17600000,
+      23199999
+     ],
+     "end_nm": [
+      17600000,
+      21999999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTRC-57-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTRC",
+     "start_nm": [
+      22800000,
+      24270000
+     ],
+     "end_nm": [
+      24699999,
+      24270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTC-58-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTC",
+     "start_nm": [
+      26300001,
+      24270000
+     ],
+     "end_nm": [
+      30000001,
+      24270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "IND-59-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "IND",
+     "start_nm": [
+      2999999,
+      33270000
+     ],
+     "end_nm": [
+      6200000,
+      33270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPD-60-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPD",
+     "start_nm": [
+      7800000,
+      33270000
+     ],
+     "end_nm": [
+      8800000,
+      33270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPD-60-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPD",
+     "start_nm": [
+      8800000,
+      33270000
+     ],
+     "end_nm": [
+      8800000,
+      31600000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPD-60-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPD",
+     "start_nm": [
+      8800000,
+      31600000
+     ],
+     "end_nm": [
+      10000000,
+      31600000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPD-60-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPD",
+     "start_nm": [
+      10000000,
+      31600000
+     ],
+     "end_nm": [
+      10699999,
+      31600000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPD-60-4",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPD",
+     "start_nm": [
+      10699999,
+      31600000
+     ],
+     "end_nm": [
+      11250000,
+      31049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "INPD-60-5",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "INPD",
+     "start_nm": [
+      11250000,
+      31049999
+     ],
+     "end_nm": [
+      12837500,
+      31049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-61-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      12837500,
+      32000000
+     ],
+     "end_nm": [
+      11300000,
+      32000000
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPD-62-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPD",
+     "start_nm": [
+      12837500,
+      32950000
+     ],
+     "end_nm": [
+      12840000,
+      35200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPD-62-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPD",
+     "start_nm": [
+      12840000,
+      35200001
+     ],
+     "end_nm": [
+      13199999,
+      35200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPD-63-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPD",
+     "start_nm": [
+      13199999,
+      35200001
+     ],
+     "end_nm": [
+      13199999,
+      36200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPD-63-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPD",
+     "start_nm": [
+      13199999,
+      36200001
+     ],
+     "end_nm": [
+      20200000,
+      36200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPD-63-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPD",
+     "start_nm": [
+      20200000,
+      36200001
+     ],
+     "end_nm": [
+      21200001,
+      35200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "AMPD-63-3",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "AMPD",
+     "start_nm": [
+      21200001,
+      35200001
+     ],
+     "end_nm": [
+      21200001,
+      33270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBD-64-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBD",
+     "start_nm": [
+      15162500,
+      31049999
+     ],
+     "end_nm": [
+      16300000,
+      31049999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBD-64-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBD",
+     "start_nm": [
+      16300000,
+      31049999
+     ],
+     "end_nm": [
+      16300000,
+      35200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBD-64-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBD",
+     "start_nm": [
+      16300000,
+      35200001
+     ],
+     "end_nm": [
+      14800001,
+      35200001
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "FBD-65-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "FBD",
+     "start_nm": [
+      16300000,
+      31049999
+     ],
+     "end_nm": [
+      16300000,
+      29799999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-66-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      30000001
+     ],
+     "end_nm": [
+      10000000,
+      28199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-66-1",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      10000000,
+      28199999
+     ],
+     "end_nm": [
+      16300000,
+      28199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-66-2",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "VREF",
+     "start_nm": [
+      16300000,
+      28199999
+     ],
+     "end_nm": [
+      19599999,
+      28199999
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-68-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15162500,
+      32950000
+     ],
+     "end_nm": [
+      15400000,
+      34000001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-69-0",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      15400000,
+      34000001
+     ],
+     "end_nm": [
+      16500000,
+      35100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-69-1",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      16500000,
+      35100001
+     ],
+     "end_nm": [
+      17600000,
+      35100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-69-2",
+    "family": "track",
+    "properties": {
+     "layer": "Bottom Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      35100001
+     ],
+     "end_nm": [
+      18800000,
+      35100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-70-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "+3V3",
+     "start_nm": [
+      17600000,
+      33800001
+     ],
+     "end_nm": [
+      17600000,
+      35100001
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-71-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "GND",
+     "start_nm": [
+      17600000,
+      32199999
+     ],
+     "end_nm": [
+      17600000,
+      30999999
+     ],
+     "width_nm": 499999,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTRD-72-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTRD",
+     "start_nm": [
+      22800000,
+      33270000
+     ],
+     "end_nm": [
+      24699999,
+      33270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "OUTD-73-0",
+    "family": "track",
+    "properties": {
+     "layer": "Top Layer",
+     "net_name": "OUTD",
+     "start_nm": [
+      26300001,
+      33270000
+     ],
+     "end_nm": [
+      30000001,
+      33270000
+     ],
+     "width_nm": 250000,
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-0",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      18800000,
+      48000001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-1",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      6000001,
+      43900001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-2",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      9000000,
+      40600000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-via-3",
+    "family": "via",
+    "properties": {
+     "net_name": "VREF",
+     "at_nm": [
+      19599999,
+      44250000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-4",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      12999999,
+      40600000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-5",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      16000001,
+      41400001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-6",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      11300000,
+      5000000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-via-7",
+    "family": "via",
+    "properties": {
+     "net_name": "VREF",
+     "at_nm": [
+      19599999,
+      1200000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-8",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      15400000,
+      7000001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-9",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      17600000,
+      8099999
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-10",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      17600000,
+      4000000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-11",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      11300000,
+      14000000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-via-12",
+    "family": "via",
+    "properties": {
+     "net_name": "VREF",
+     "at_nm": [
+      19599999,
+      10200000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-13",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      15400000,
+      16000001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-14",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      17600000,
+      17099999
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-15",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      17600000,
+      12999999
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-16",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      11300000,
+      23000000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-via-17",
+    "family": "via",
+    "properties": {
+     "net_name": "VREF",
+     "at_nm": [
+      19599999,
+      19200000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-18",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      15400000,
+      25000001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-19",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      17600000,
+      26100001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-20",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      17600000,
+      21999999
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-21",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      11300000,
+      32000000
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "VREF-via-22",
+    "family": "via",
+    "properties": {
+     "net_name": "VREF",
+     "at_nm": [
+      19599999,
+      28199999
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-23",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      15400000,
+      34000001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "+3V3-via-24",
+    "family": "via",
+    "properties": {
+     "net_name": "+3V3",
+     "at_nm": [
+      17600000,
+      35100001
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   },
+   {
+    "id": "GND-via-25",
+    "family": "via",
+    "properties": {
+     "net_name": "GND",
+     "at_nm": [
+      17600000,
+      30999999
+     ],
+     "diameter_nm": 599999,
+     "hole_diameter_nm": 299999,
+     "start_layer": "Top Layer",
+     "stop_layer": "Bottom Layer",
+     "locked": false
+    }
+   }
+  ]
+ },
+ "pours": [
+  {
+   "name": "GND_Top",
+   "layer": "Top Layer",
+   "net": "GND",
+   "outline_nm": [
+    [
+     299999,
+     299999
+    ],
+    [
+     32700001,
+     299999
+    ],
+    [
+     32700001,
+     49700000
+    ],
+    [
+     299999,
+     49700000
+    ]
+   ],
+   "solid": true,
+   "pour_over_same_net": true,
+   "remove_dead_copper": true
+  },
+  {
+   "name": "GND_Bottom",
+   "layer": "Bottom Layer",
+   "net": "GND",
+   "outline_nm": [
+    [
+     299999,
+     299999
+    ],
+    [
+     32700001,
+     299999
+    ],
+    [
+     32700001,
+     49700000
+    ],
+    [
+     299999,
+     49700000
+    ]
+   ],
+   "solid": true,
+   "pour_over_same_net": true,
+   "remove_dead_copper": true
+  }
+ ],
+ "stitching": [
+  {
+   "net_name": "GND",
+   "step_nm": 5000000,
+   "via_diameter_nm": 600000,
+   "via_hole_nm": 300000,
+   "via_clearance_nm": 300000,
+   "pullback_nm": 1000000,
+   "stagger": false,
+   "present": true
+  }
+ ],
+ "rooms": {
+  "CH1": [
+   499999,
+   449999,
+   32500001,
+   9449999
+  ],
+  "CH2": [
+   499999,
+   9449999,
+   32500001,
+   18450001
+  ],
+  "CH3": [
+   499999,
+   18450001,
+   32500001,
+   27450001
+  ],
+  "CH4": [
+   499999,
+   27450001,
+   32500001,
+   36450001
+  ]
+ },
+ "designators": [
+  {
+   "designator": "X1",
+   "centre_nm": [
+    2999999,
+    47399999
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C1",
+   "centre_nm": [
+    6000001,
+    49000001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R1",
+   "centre_nm": [
+    7500000,
+    45999999
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "LED1",
+   "centre_nm": [
+    7500000,
+    42499999
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R2",
+   "centre_nm": [
+    11500000,
+    45999999
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R3",
+   "centre_nm": [
+    11500000,
+    42499999
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C2",
+   "centre_nm": [
+    17500001,
+    43499999
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X2A",
+   "centre_nm": [
+    2999999,
+    8500001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C3A",
+   "centre_nm": [
+    7000001,
+    7870000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R4A",
+   "centre_nm": [
+    8600001,
+    3800000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "U1A",
+   "centre_nm": [
+    14000000,
+    2300000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R5A",
+   "centre_nm": [
+    17700000,
+    2000001
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R6A",
+   "centre_nm": [
+    11000001,
+    8199999
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C5A",
+   "centre_nm": [
+    19000000,
+    6000001
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R7A",
+   "centre_nm": [
+    21999999,
+    4670001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C4A",
+   "centre_nm": [
+    25500000,
+    4670001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X3A",
+   "centre_nm": [
+    30000001,
+    8500001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X2B",
+   "centre_nm": [
+    2999999,
+    17500001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C3B",
+   "centre_nm": [
+    7000001,
+    16869999
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R4B",
+   "centre_nm": [
+    8600001,
+    12800000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "U1B",
+   "centre_nm": [
+    14000000,
+    11300000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R5B",
+   "centre_nm": [
+    17700000,
+    11000001
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R6B",
+   "centre_nm": [
+    11000001,
+    17200001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C5B",
+   "centre_nm": [
+    19000000,
+    15000000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R7B",
+   "centre_nm": [
+    21999999,
+    13670001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C4B",
+   "centre_nm": [
+    25500000,
+    13670001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X3B",
+   "centre_nm": [
+    30000001,
+    17500001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X2C",
+   "centre_nm": [
+    2999999,
+    26500000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C3C",
+   "centre_nm": [
+    7000001,
+    25869999
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R4C",
+   "centre_nm": [
+    8600001,
+    21800000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "U1C",
+   "centre_nm": [
+    14000000,
+    20300000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R5C",
+   "centre_nm": [
+    17700000,
+    20000001
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R6C",
+   "centre_nm": [
+    11000001,
+    26200001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C5C",
+   "centre_nm": [
+    19000000,
+    24000000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R7C",
+   "centre_nm": [
+    21999999,
+    22670000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C4C",
+   "centre_nm": [
+    25500000,
+    22670000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X3C",
+   "centre_nm": [
+    30000001,
+    26500000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X2D",
+   "centre_nm": [
+    2999999,
+    35500000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C3D",
+   "centre_nm": [
+    7000001,
+    34869999
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R4D",
+   "centre_nm": [
+    8600001,
+    30799999
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "U1D",
+   "centre_nm": [
+    14000000,
+    29300000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R5D",
+   "centre_nm": [
+    17700000,
+    29000000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R6D",
+   "centre_nm": [
+    11000001,
+    35200001
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C5D",
+   "centre_nm": [
+    19000000,
+    33000000
+   ],
+   "rotation_udeg": 90000000,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "R7D",
+   "centre_nm": [
+    21999999,
+    31670000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "C4D",
+   "centre_nm": [
+    25500000,
+    31670000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  },
+  {
+   "designator": "X3D",
+   "centre_nm": [
+    30000001,
+    35500000
+   ],
+   "rotation_udeg": 0,
+   "text_height_nm": 800001,
+   "stroke_width_nm": 150000
+  }
+ ]
+}

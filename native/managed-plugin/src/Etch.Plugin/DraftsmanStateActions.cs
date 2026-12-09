@@ -132,7 +132,7 @@ internal static class DraftsmanStateActions
         var nativeOperations = Translate(fresh, desired, input.Path);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = journalPath + ".native.bak";
-        File.Copy(input.Path, backup, true);
+        { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var source = Source(desired);
         var sourceHash = source is not null && File.Exists(source) ? QualifiedHash(source!) : null;
         var journal = new JsonObject { { "schema", "org.etch.draftsman-transaction-journal" }, { "version", DesignMerkle.Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };

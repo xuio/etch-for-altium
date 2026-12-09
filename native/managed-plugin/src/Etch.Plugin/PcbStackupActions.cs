@@ -50,7 +50,7 @@ internal static class PcbStackupActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
             var readback = Describe(Layers(Board(path)));
@@ -251,7 +251,7 @@ internal static class PcbStackupActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

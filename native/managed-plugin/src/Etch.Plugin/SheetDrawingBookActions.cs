@@ -718,7 +718,7 @@ internal static class SheetDrawingBookActions
         }, JsonOptions.Default));
         var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
         serverDocument.SetModified(true);
-        if (!serverDocument.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(serverDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         return new JsonObject { ["before_sha256"] = before, ["after_sha256"] = HashFile(projectPath) };
     }
@@ -983,7 +983,7 @@ internal static class SheetDrawingBookActions
         if (accepted.Count == 0)
             throw new ApiException(400, "NOTHING_TO_ACCEPT", "Name pages and/or set project=true.");
         var backup = statePath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(statePath, backup, false);
+        { File.Copy(statePath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(statePath, backup); }
         ProviderDocuments.Write(statePath, state);
         return new
         {
@@ -1074,7 +1074,7 @@ internal static class SheetDrawingBookActions
             added.Add(new JsonObject { ["page_key"] = key, ["path"] = path, ["native_sha256"] = HashFile(path) });
         }
         serverDocument.SetModified(true);
-        if (!serverDocument.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(serverDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
         {
@@ -1204,7 +1204,7 @@ internal static class SheetDrawingBookActions
                 var projectDocument = IProjectHelper.DM_ServerDocument(project)
                     ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
                 projectDocument.SetModified(true);
-                projectDocument.DoSafeFileSave("");
+                { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             results.Add(new JsonObject
             {

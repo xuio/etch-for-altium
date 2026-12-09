@@ -528,3 +528,19 @@ def test_rollback_closes_the_project_it_loaded_before_the_side_file_sweep():
     settle = sweep.index("SettleMs")
     assert settle < sweep.index("var left = FolderListing(folders)")
     assert "rollback_project_close = projectClose" in ACTIONS
+
+
+def test_project_backup_and_rollback_save_stay_in_restart_rollback():
+    # DR3-MERGE: main's restart rollback (Track/SealSaved, JRNROLL3) and draftsman-9's project backup/restore
+    # (DRAFT-ROLLBACK-PRJ) must both survive in the create path.
+    prepare = ACTIONS[ACTIONS.index("var backup = creating ? null"):ACTIONS.index("Stamp(journalPath, journal);")]
+    assert "{ File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }" in prepare
+    assert ("{ File.Copy(input.ProjectPath!, projectBackup, true); "
+            "Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath!, projectBackup); }") in prepare
+    remove = ACTIONS[ACTIONS.index("private static string RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    removal = remove.index("project.DM_RemoveSourceDocument(input.Path);")
+    unavailable = remove.index('throw new IOException("Project server document unavailable for the rollback.")')
+    save = remove.index('{ server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }')
+    restore = remove.index("File.Copy(projectBackup!, input.ProjectPath, true);")
+    assert removal < unavailable < save < restore
+    assert "workspace.DM_RemoveSourceDocument" not in remove

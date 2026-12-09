@@ -89,13 +89,13 @@ internal static class DraftsmanDrawingActions
         var projectLoadedBefore = input.ProjectPath is null || ProjectLoaded(input.ProjectPath);
         var backup = creating ? null : journalPath + ".native.bak";
         if (backup is not null)
-            File.Copy(input.Path, backup, true);
+            { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         // A new drawing is registered in its project (project.documents.add): back the project file up so the rollback
         // can prove it byte-exact (DRAFT-ROLLBACK-PRJ).
         var projectBefore = creating && input.ProjectPath is not null ? FileSha256.Hex(input.ProjectPath) : null;
         var projectBackup = projectBefore is null ? null : journalPath + ".project.bak";
         if (projectBackup is not null)
-            File.Copy(input.ProjectPath!, projectBackup, true);
+            { File.Copy(input.ProjectPath!, projectBackup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath!, projectBackup); }
         var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "project_sha256_before", projectBefore }, { "project_backup_path", projectBackup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
@@ -893,7 +893,7 @@ internal static class DraftsmanDrawingActions
         model.Document.IsModified = true;
         model.ServerDocument.SetModified(true);
         Step("save", "saving the drawing");
-        if (!model.ServerDocument.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(model.ServerDocument.DoSafeFileSave("")))
             throw new ApiException(422, "DRAFTSMAN_SAVE_REJECTED", input.Path);
         Step("close", "closing the drawing");
         Close(client, input.Path);
@@ -1352,7 +1352,7 @@ internal static class DraftsmanDrawingActions
                 project.DM_RemoveSourceDocument(input.Path);
                 var server = IProjectHelper.DM_ServerDocument(project) ?? throw new IOException("Project server document unavailable for the rollback.");
                 server.SetModified(true);
-                server.DoSafeFileSave("");
+                { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             if (projectBefore is not null && FileSha256.Hex(input.ProjectPath) != projectBefore)
             {

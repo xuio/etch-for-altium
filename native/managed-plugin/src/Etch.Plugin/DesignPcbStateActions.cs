@@ -218,7 +218,7 @@ internal static class DesignPcbStateActions
 
         var backup = journalPath + ".native.bak";
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
-        File.Copy(input.Path, backup, true);
+        { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var journal = new JsonObject
         {
             ["schema"] = "org.etch.design-transaction-journal",
@@ -306,7 +306,7 @@ internal static class DesignPcbStateActions
                     reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, input.Path);
             _ = IClientHelper.OpenDocument(client, "PCB", input.Path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", input.Path);
             profSave.Dispose();

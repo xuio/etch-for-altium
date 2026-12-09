@@ -1351,7 +1351,7 @@ internal static class LogicalConnectivityActions
     private static void RefreshBackup(Dictionary<string, (string Backup, string Hash)> live, string path)
     {
         var backup = live[path].Backup + ".live";
-        File.Copy(path, backup, true);
+        { File.Copy(path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         live[path] = (backup, HashFile(path));
     }
 
@@ -1458,7 +1458,7 @@ internal static class LogicalConnectivityActions
             if (!File.Exists(path))
                 throw new ApiException(404, "SHEET_NOT_FOUND", path);
             var backup = Path.Combine(backupRoot, Path.GetFileName(path) + ".logical-" + stamp + ".bak");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
             backups[path] = (backup, HashFile(path));
         }
         return backups;

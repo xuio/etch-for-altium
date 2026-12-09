@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 
 # cam.verify.capture  effect=read
-def cam_verify_capture(*, artifact_path: str = ..., expected_sha256: str = ..., path: str = ...) -> dict[str, Any]:
+def cam_verify_capture(*, path: str, artifact_path: str = ..., expected_sha256: str = ...) -> dict[str, Any]:
     """Gate a generated CAM source through typed native inspection and attach build-bound CAMtastic bitmap evidence when..."""
 
 
@@ -16,7 +16,7 @@ def cam_verify_dialog_probe(*, path: str, expected_sha256: str = ..., timeout_ms
 
 
 # cam.verify.inspect  effect=read
-def cam_verify_inspect(*, artifact_path: str = ..., expected_sha256: str = ..., path: str = ...) -> dict[str, Any]:
+def cam_verify_inspect(*, path: str, artifact_path: str = ..., expected_sha256: str = ...) -> dict[str, Any]:
     """Inspect the current generated CAM source through build-bound CAM structure reader (private overlay) for layer..."""
 
 
@@ -158,6 +158,8 @@ def release_run(
     artifact_path: str,
     expected_products: list[Any],
     output_directory: str,
+    output_kind: str,
+    output_medium: str,
     path: str,
     plan_hash: str,
     project_path: str,
@@ -165,8 +167,6 @@ def release_run(
     document_paths: list[str] = ...,
     expected_paths: list[str] = ...,
     library_paths: list[str] = ...,
-    output_kind: str = ...,
-    output_medium: str = ...,
     variant_name: str = ...,
 ) -> dict[str, Any]:
     """Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate..."""

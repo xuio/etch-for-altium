@@ -213,7 +213,7 @@ internal static class PcbReannotateActions
     {
         var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "DOCUMENT_NOT_OPEN", path);
         document.SetModified(true);
-        if (!document.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "DOCUMENT_SAVE_REJECTED", path);
     }
 

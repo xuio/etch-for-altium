@@ -63,7 +63,7 @@ internal static class ActiveBomActions
             return new { status = "unchanged", plan_hash = planned.PlanHash, bom_path = planned.BomPath, bom_sha256 = planned.BomSha256, changes = 0 };
         var bomPath = planned.BomPath;
         var backup = bomPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".activebom.bak";
-        File.Copy(bomPath, backup, false);
+        { File.Copy(bomPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(bomPath, backup); }
         var phase = "begin";
         try
         {
@@ -104,7 +104,7 @@ internal static class ActiveBomActions
             }
             phase = "save";
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "BOMDOC_SAVE_REJECTED", bomPath);
             phase = "reopen";
             CloseDocument(client, bomPath);

@@ -67,8 +67,8 @@ def pcb_collision_check(
 def pcb_component_links_apply(
     *,
     expected_plan_hash: str,
+    expected_sha256: str,
     path: str,
-    expected_sha256: str = ...,
     operations: list[Any] = ...,
 ) -> dict[str, Any]:
     """Apply PCB component source-link edits with rollback and readback."""
@@ -93,8 +93,8 @@ def pcb_component_links_plan(*, expected_sha256: str, operations: list[Any], pat
 def pcb_connectivity_apply(
     *,
     expected_plan_hash: str,
+    expected_sha256: str,
     path: str,
-    expected_sha256: str = ...,
     operations: list[Any] = ...,
 ) -> dict[str, Any]:
     """Apply native PCB net and class edits (incl"""
@@ -119,10 +119,10 @@ def pcb_connectivity_plan(*, expected_sha256: str, operations: list[Any], path: 
 def pcb_constraints_clearance_apply(
     *,
     expected_sha256: str,
+    path: str,
+    project_path: str,
+    rule_name: str,
     minimum_mm: Any = ...,
-    path: str = ...,
-    project_path: str = ...,
-    rule_name: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:
     """Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule..."""
@@ -131,10 +131,10 @@ def pcb_constraints_clearance_apply(
 # pcb.constraints.clearance.plan  effect=read
 def pcb_constraints_clearance_plan(
     *,
+    path: str,
+    project_path: str,
+    rule_name: str,
     minimum_mm: Any = ...,
-    path: str = ...,
-    project_path: str = ...,
-    rule_name: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:
     """Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current..."""
@@ -155,12 +155,12 @@ def pcb_constraints_inspect(
 def pcb_constraints_rule_apply(
     *,
     expected_sha256: str,
+    path: str,
+    project_path: str,
+    rule_name: str,
     values: dict[str, Any],
     kind: str = ...,
     op: str = ...,
-    path: str = ...,
-    project_path: str = ...,
-    rule_name: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:
     """Set millimetre values of one named rule of a Constraint Manager board (clearance, width, routing via style..."""
@@ -169,12 +169,12 @@ def pcb_constraints_rule_apply(
 # pcb.constraints.rule.plan  effect=read
 def pcb_constraints_rule_plan(
     *,
+    path: str,
+    project_path: str,
+    rule_name: str,
     values: dict[str, Any],
     kind: str = ...,
     op: str = ...,
-    path: str = ...,
-    project_path: str = ...,
-    rule_name: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:
     """Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing..."""
@@ -216,10 +216,10 @@ def pcb_convert_plan(*, expected_sha256: str, operations: list[Any], path: str) 
 def pcb_cutouts_apply(
     *,
     expected_sha256: str,
+    path: str,
     plan: dict[str, Any],
     allow_locked_components: bool = False,
     allow_replace_owned: bool = False,
-    path: str = ...,
 ) -> dict[str, Any]:
     """Create or replace ownership-tagged native board-cutout regions with exact typed readback."""
 
