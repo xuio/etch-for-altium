@@ -5,11 +5,6 @@ which always share one version number.
 
 ## Unreleased
 
-- `design.variant.apply` keeps the project's current variant (it used to make the last managed variant current,
-  so `design.variant.delete` then refused that variant with VARIANT_CURRENT_DELETE_DENIED). The current variant
-  and the WasSelected flags are restored after the writes; the receipt quotes `current_variant_before` /
-  `current_variant_after`; a changed current variant after reopen rolls back with VARIANT_CURRENT_NOT_RESTORED.
-
 ### Added
 
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
