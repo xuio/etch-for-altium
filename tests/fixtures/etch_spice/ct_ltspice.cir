@@ -1,4 +1,4 @@
-* etch spice netlist (org.etch.spice v1), etch 1.8.6
+* etch spice netlist (org.etch.spice v1), etch 1.8.7
 * design: Synthetic.PrjPcb  export sha256:
 *     abababababababababababababababababababababababababababababababab
 * selection: parts J1,R1,R2,R3,R4,C1,U1,R6,L1,D1  (10 parts)

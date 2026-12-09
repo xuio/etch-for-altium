@@ -58,9 +58,13 @@ def test_full_listing_counts_and_set_with_a_legacy_member():
     assert default["hidden"]["legacy"] == 2
     assert default["count"] + 1 == legacy["count"]
     assert legacy["hidden"]["not_promoted"] == default["hidden"]["not_promoted"]
-    library = next(row for row in legacy["results"] if row["name"] == "library")
+    # The full listing is cut by the reply cap (which rows fit depends on the loaded overlay), so look the
+    # library rows up with a narrowed query.
+    narrowed = catalog.search(PROFILES["all"], "library", limit=100000, include_legacy=True)
+    library = next(row for row in narrowed["results"] if row["name"] == "library")
     assert library["hidden_members"] == {"plan": "legacy alias: use library.state.plan"}
-    plain = next(row for row in default["results"] if row["name"] == "library.apply")
+    narrowed = catalog.search(PROFILES["all"], "library", limit=100000)
+    plain = next(row for row in narrowed["results"] if row["name"] == "library.apply")
     assert "members" not in plain
 
 
