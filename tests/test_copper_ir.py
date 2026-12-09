@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from etch_for_altium import copper_ir
+from etch_for_altium import copper_ir, etch_daily
 from etch_for_altium.copper_ir import CopperInputError, address, net_resource, normalize, parse_select, plan
 
 NM = 25_400  # 1 mil
@@ -245,8 +245,11 @@ def test_scoped_pull_mcp_and_cli_twins_send_select_and_return_compact_copper(cap
     plain = _Bridge({"status": "pulled"})
     assert mcp_server._etch_pull(plain, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b"}) == {"status": "pulled"}
     assert "select" not in plain.calls[0][1]
-    with pytest.raises(CopperInputError):
-        mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "select": ["GND"]})
+    # A bare name without scope is a sparse resource selector (SPARSE3); an unreadable bundle folder stops it before the host.
+    bare = _Bridge(_RAW)
+    with pytest.raises(etch_daily.InputError) as caught:
+        mcp_server._etch_pull(bare, {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "select": ["GND"]})
+    assert caught.value.code == "PATCH_BASE_UNREADABLE" and "pcb.copper.net" in str(caught.value) and not bare.calls
     with pytest.raises(Exception):
         mcp_server._etch_pull(_Bridge(_RAW), {"path": "C:/w/M.MbaDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper"})
     with pytest.raises(CopperInputError) as error:

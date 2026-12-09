@@ -75,7 +75,9 @@ DAILY_TOOLS = [
         "native state with a fail-closed loss report; background submits and returns the job id, recycle is scheduled "
         "after idle unless no_recycle. PcbDoc scope=pcb.copper + select=['pcb.copper.net[\"GND\"]']: only those "
         "nets' normalized copper resources (summary; members=true adds members; board-wide dirty_addresses as a "
-        "count unless full=true; preview)." + _LOCAL_PATHS),
+        "count unless full=true; preview). PcbDoc select=[address|name|glob] of dimensions, keepouts/text/fill/region, "
+        "board-setup layers or rules/classes/xsignals: lists just those (bundle_path must be readable here); "
+        "only=<file> writes them as a patch; etch_plan/etch_apply desired_bundle_path=<patch> changes only them." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"description": "Daily: local .PcbLib/.SchLib working copy"},
          "bundle": {"description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
@@ -756,7 +758,16 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
         )
         if action is None:
             raise etch_daily.InputError("PATH_TYPE_UNSUPPORTED", f"unsupported etch_pull path: {arguments['path']}")
-        from . import copper_ir
+        from . import copper_ir, design_sparse
+        selectors = _strings(arguments.get("select"))
+        if (selectors or arguments.get("only")) and action != "design.pcb.pull":
+            raise etch_daily.InputError("SELECT_UNSUPPORTED", "etch_pull select/only is for a PcbDoc or a local library only")
+        if action == "design.pcb.pull" and selectors and not design_sparse.is_copper_select(arguments.get("scope"), selectors):
+            design_sparse.require_readable(arguments["bundle_path"])
+            value = bridge.call(action, {"path": arguments["path"], "output_directory": arguments["bundle_path"], **options})
+            return {**value, **design_sparse.pull_extras(Path(arguments["bundle_path"]), selectors, _local(arguments.get("only")))}
+        if arguments.get("only"):
+            raise etch_daily.InputError("ARGUMENT_INVALID", "only writes a patch of non-copper resources; a scoped copper pull has none")
         select = copper_ir.pull_select(arguments.get("scope"), arguments.get("select"))
         if select and action != "design.pcb.pull":
             raise etch_daily.InputError("ARGUMENT_INVALID", "etch_pull scope/select is for a PcbDoc only")
@@ -801,7 +812,11 @@ def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
     if arguments.get("strict"):
         options["strict"] = True
     if arguments["path"].lower().endswith(".pcbdoc"):
-        return bridge.plan_design_pcb(arguments["path"], arguments["desired_bundle_path"], **options)
+        from . import design_sparse
+        desired, named = design_sparse.resolve(arguments["desired_bundle_path"])
+        value = bridge.plan_design_pcb(arguments["path"], desired, **options)
+        design_sparse.refuse_violations(value, named)
+        return value
     if arguments["path"].lower().endswith(".outjob"):
         return bridge.plan_design_outjob(arguments["path"], arguments["desired_bundle_path"], **options)
     if arguments["path"].lower().endswith(".pcbdwf"):
@@ -824,7 +839,9 @@ def _etch_apply(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, A
     options["approval_path"] = arguments["approval_path"]
     options["attribution_ledger_path"] = arguments["attribution_ledger_path"]
     if arguments["path"].lower().endswith(".pcbdoc"):
-        return bridge.apply_design_pcb(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
+        from . import design_sparse
+        desired = design_sparse.resolve(arguments["desired_bundle_path"])[0]
+        return bridge.apply_design_pcb(arguments["path"], desired, arguments["plan_path"], **options)
     if arguments["path"].lower().endswith(".outjob"):
         return bridge.apply_design_outjob(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"], **options)
     if arguments["path"].lower().endswith(".pcbdwf"):
@@ -907,6 +924,9 @@ def _daily_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, A
         raise etch_daily.InputError("ARGUMENT_INVALID", f"not a local library file: {library}. For a library on the host call etch_exec "
                                   "name=pull params={path: <host library>, bundle: <host .json path>}")
     local = Path(library).expanduser()
+    if (arguments.get("select") or arguments.get("only")) and local.suffix.lower() not in {".pcblib", ".schlib"}:
+        raise etch_daily.InputError("SELECT_UNSUPPORTED", f"select/only is not supported for a local {local.suffix} pull; "
+                                    "sparse pulls cover .PcbLib/.SchLib and host .PcbDoc")
     bundle = _local(arguments.get("bundle")) or local.with_name(local.stem + ".observed.json")
     stager = _stager(bridge, log, overwrite_host=bool(arguments.get("overwrite_host")))
     from . import library_sparse

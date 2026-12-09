@@ -14,6 +14,13 @@ which always share one version number.
   unnamed resources plan as no-op, never delete; it always plans before it applies and refuses a stale
   base (`PATCH_BASE_STALE`, `PATCH_BASE_NOT_FOUND`) or a plan that touches an unnamed resource
   (`PATCH_SCOPE_VIOLATION`). The plain pull and its bundle bytes are unchanged.
+- Sparse PcbDoc edits: `etch pull <host PcbDoc> --bundle DIR --select ADDR|NAME|GLOB [--only FILE]` (MCP `etch_pull`
+  `select`/`only`) lists dimensions, keepouts/text/fill/region, board-setup layers and rules/classes/xsignals by
+  resource address and writes a patch bound to the pulled root (manifest hash + native sha256); `DIR` must be readable
+  on the client (`PATCH_BASE_UNREADABLE`). `etch release plan` / `etch_plan` (and apply) with the patch merge it onto
+  that root into `<patch stem>.desired/` (unnamed resources plan as no-op, never delete) and refuse a stale base or a
+  plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
+  other resource types is `SELECT_FAMILY_UNSUPPORTED`.
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
   (length per layer, counts, hash). Editor-only changes (a split track or arc,
@@ -56,6 +63,8 @@ which always share one version number.
 
 ### Fixed
 
+- `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
+  likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
