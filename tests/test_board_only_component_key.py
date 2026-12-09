@@ -4,7 +4,7 @@ A component placed straight from a footprint library (a logo, fiducial, mounting
 source UniqueID, hierarchy or source designator. It used to raise COMPONENT_IDENTITY_UNAVAILABLE, which made the whole
 board's loss report incomplete (observe-only, no plan). Both twins (pcb_mirror.py / PcbMirrorCodec.cs) now key such a
 component from its native board UniqueID (else its designator), report it as board-only, and keep the board complete.
-Only a component with no schematic link, no board UniqueID and no designator stays a loss.
+A component with no schematic link, no board UniqueID and no designator is observe-only on its own (SL1KEY2).
 """
 
 from __future__ import annotations
@@ -110,8 +110,9 @@ def test_board_only_without_uid_uses_designator(engine: str, tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("engine", ["python", "csharp"])
-def test_component_with_nothing_to_key_stays_a_loss(engine: str, tmp_path: Path) -> None:
+def test_component_with_nothing_to_key_is_observe_only(engine: str, tmp_path: Path) -> None:
+    # SL1KEY2: only that component is observe-only (named in the loss report); the board stays complete.
     root = _pull(engine, tmp_path, "n", [_component("", "", False)])
     loss = _loss(root)
-    assert loss["complete"] is False
-    assert [row["code"] for row in loss["blockers"]] == ["COMPONENT_IDENTITY_UNAVAILABLE"]
+    assert loss["complete"] is True and loss["blockers"] == []
+    assert [row["code"] for row in loss["reviewed_observe_only"]] == ["COMPONENT_IDENTITY_UNAVAILABLE"]

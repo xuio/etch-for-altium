@@ -588,7 +588,12 @@ internal static class PcbMirrorActions
             return "source-uid:" + uid;
         if (hierarchy.Length > 0 && source.Length > 0)
             return "hierarchy:" + hierarchy + "|designator:" + source;
-        return source.Length > 0 ? "designator:" + source : "";
+        if (source.Length > 0)
+            return "designator:" + source;
+        // No schematic link at all (logo, fiducial, mounting hole): the codec's board-only key, so every row this
+        // component owns (keepouts, dimensions, pads, footprint copper) and placement apply use the same key (SL1KEY2).
+        return hierarchy.Length > 0 ? "" : PcbMirrorCodec.BoardOnlyKey(
+            value.GetState_UniqueId(), PCB.IPCB_ComponentHelper.GetState_Name(value)?.GetState_Text());
     }
 
     internal static JsonObject RouteSegment(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string netName)
