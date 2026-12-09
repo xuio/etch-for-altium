@@ -3,6 +3,7 @@ user state, parallel independent reads (etch_api.gather). Fake CPython runner un
 import os
 import shutil
 import time
+from pathlib import Path
 
 import pytest
 
@@ -90,3 +91,60 @@ def test_mcp_server_keeps_one_warm_runner_after_the_first_code_call(monkeypatch)
         runners.append((out["runner"], out["result"]))
     server._code_pool.close()
     assert [kind for kind, _pid in runners] == ["cold", "warm", "warm"] and len({pid for _k, pid in runners}) == 3
+
+
+def _dist(tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for name in ("pyodide.mjs", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip"):
+        (dist / name).write_bytes(name.encode())
+    return dist
+
+
+def test_runtime_command_starts_from_a_snapshot_made_once(tmp_path, monkeypatch):
+    made = []
+
+    def fake_make(deno, dist, target):
+        made.append(target)
+        target.write_bytes(b"snap")
+        return None
+    monkeypatch.setattr(etch_code, "_make_snapshot", fake_make)
+    monkeypatch.setattr(etch_code, "snapshot_dir", lambda: tmp_path / "snaps")
+    env = {"ETCH_DENO": "/bin/echo", "ETCH_PYODIDE_DIR": str(_dist(tmp_path))}
+    cmd = etch_code.runtime_command(env)
+    cmd2 = etch_code.runtime_command(env)
+    assert cmd == cmd2 and len(made) == 1
+    snap = cmd[cmd.index("--snapshot") + 1]
+    assert snap.endswith(".snap") and made[0].name.startswith(Path(snap).name) and Path(snap).read_bytes() == b"snap"
+    assert any(arg.startswith("--allow-read=") and arg.endswith("," + snap) for arg in cmd)
+    assert not any(arg.startswith("--allow-write") for arg in cmd)
+    assert etch_code.snapshot_status(env)["state"] == "ready"
+    assert "--snapshot" not in etch_code.runtime_command({**env, "ETCH_CODE_SNAPSHOT": "0"})
+
+
+def test_snapshot_failure_falls_back_to_a_plain_start_with_a_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(etch_code, "_make_snapshot", lambda deno, dist, target: "runtime has no makeMemorySnapshot")
+    monkeypatch.setattr(etch_code, "snapshot_dir", lambda: tmp_path / "snaps")
+    env = {"ETCH_DENO": "/bin/echo", "ETCH_PYODIDE_DIR": str(_dist(tmp_path))}
+    assert "--snapshot" not in etch_code.runtime_command(env)
+    status = etch_code.snapshot_status(env)
+    assert status["state"] == "failed" and "makeMemorySnapshot" in status["reason"]
+
+
+@pytest.mark.skipif(not REAL, reason="needs Deno + ETCH_PYODIDE_DIR (optional runtime)")
+def test_real_snapshot_runs_leak_nothing_between_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr(etch_code, "snapshot_dir", lambda: tmp_path / "snaps")
+    cmd = etch_code.runtime_command()
+    snap = cmd[cmd.index("--snapshot") + 1]
+    before = open(snap, "rb").read()
+    pool = etch_code.RunnerPool()
+    try:
+        first, _ = run("import builtins, sys\nbuiltins.LEAK = 1\nsys.modules['leakmod'] = sys\nLEAK2 = 2\n"
+                       "result = etch_api.board.read_thing(a=1)['echo']", pool, command=cmd)
+        second, _ = run("import builtins, sys\nresult = [hasattr(builtins, 'LEAK'), 'leakmod' in sys.modules, "
+                        "'LEAK2' in globals()]", pool, command=cmd)
+    finally:
+        pool.close()
+    assert first["ok"] and first["result"] == {"a": 1} and "snapshot" in first["runtime"], first
+    assert second["ok"] and second["result"] == [False, False, False] and second["runner"] == "warm", second
+    assert open(snap, "rb").read() == before

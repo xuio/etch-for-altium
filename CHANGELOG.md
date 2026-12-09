@@ -15,6 +15,11 @@ which always share one version number.
 - Code mode start-up: the MCP server keeps one pre-started, never-used sandbox runner after its first `etch_code`
   call; a run takes it and the next one starts at once. Runners stay one-use (killed after their run, never put
   back). The envelope reports `runner: warm|cold`. `etch run` (one shot) starts its own runner as before.
+- Code mode runners start from a Pyodide memory snapshot (taken once per Deno + Pyodide + runner build, right after
+  load and before any user code, by a runner that only reads the dist and writes that one file; cached under
+  `~/.cache/etch/code-sandbox/`). Each run still gets a new runner from the unchanged snapshot, so nothing a script
+  sets survives into the next run. If the snapshot cannot be made the runner starts plainly;
+  `ETCH_CODE_SNAPSHOT=0` turns it off.
 
 ## 1.8.9 - 2026-12-09
 

@@ -73,9 +73,82 @@ def runtime_command(env: dict[str, str] | None = None) -> list[str]:
                                   "folder (pyodide.mjs, pyodide.asm.js, pyodide.asm.wasm, python_stdlib.zip, "
                                   "pyodide-lock.json, package.json)")
     dist = str(Path(dist).resolve())
+    snap = None if env.get("ETCH_CODE_SNAPSHOT", "1").strip() == "0" else _snapshot_for(deno, dist)
     # No --allow-net/run/write/env: Deno refuses those even if a script reaches the JS side through `js`.
-    return [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", f"--allow-read={dist}",
-            str(SANDBOX_DIR / "runner.mjs"), dist]
+    read = f"--allow-read={dist}" + (f",{snap}" if snap else "")
+    return [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", read,
+            str(SANDBOX_DIR / "runner.mjs"), dist, *(["--snapshot", str(snap)] if snap else [])]
+
+
+SNAPSHOT_FILES = ("pyodide.mjs", "pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip")
+_SNAPSHOTS: dict[tuple, dict[str, Any]] = {}
+_SNAPSHOT_LOCK = threading.Lock()
+
+
+def snapshot_dir() -> Path:
+    from .etch_platform import cache_dir
+    return cache_dir() / "code-sandbox"
+
+
+def _snapshot_key(deno: str, dist: str) -> tuple:
+    files = [Path(dist, name) for name in SNAPSHOT_FILES] + [SANDBOX_DIR / "runner.mjs", Path(deno)]
+    return tuple((str(f), *(lambda st: (st.st_size, st.st_mtime_ns))(f.stat())) if f.exists() else (str(f),)
+                 for f in files)
+
+
+def _snapshot_for(deno: str, dist: str) -> Path | None:
+    """The memory snapshot for this Deno + Pyodide + runner (made once, ~2 s, by a runner that never sees user code);
+    None (plain start) when it cannot be made. Each run's runner loads it read-only, so a run never changes it."""
+    import hashlib
+    key = _snapshot_key(deno, dist)
+    with _SNAPSHOT_LOCK:
+        known = _SNAPSHOTS.get(key)
+        if known is not None:
+            return known.get("path")
+        digest = hashlib.sha256()
+        for entry in key:
+            path = Path(entry[0])
+            digest.update(path.name.encode() + b"\0" + (path.read_bytes() if path.name != Path(deno).name
+                                                        else repr(entry).encode()) + b"\0")
+        target = snapshot_dir() / f"pyodide-{digest.hexdigest()[:20]}.snap"
+        reason = None
+        if not target.is_file() or target.stat().st_size == 0:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+            reason = _make_snapshot(deno, dist, tmp)
+            if reason is None and tmp.is_file() and tmp.stat().st_size > 0:
+                os.replace(tmp, target)
+            else:
+                reason = reason or "the snapshot runner wrote no file"
+                tmp.unlink(missing_ok=True)
+        _SNAPSHOTS[key] = {"state": "failed", "reason": reason} if reason else {"state": "ready", "path": target}
+        return None if reason else target
+
+
+def _make_snapshot(deno: str, dist: str, target: Path) -> str | None:
+    """Run the runner in --make-snapshot mode (read the dist, write only ``target``); None on success, else why not."""
+    cmd = [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", f"--allow-read={dist}",
+           f"--allow-write={target}", str(SANDBOX_DIR / "runner.mjs"), dist, "--make-snapshot", str(target)]
+    try:
+        done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"snapshot runner failed: {type(exc).__name__}"
+    if done.returncode != 0 or b'"op":"snapshot"' not in done.stdout:
+        return f"snapshot runner exit {done.returncode}: {done.stderr.decode(errors='replace')[-300:]}"
+    return None
+
+
+def snapshot_status(env: dict[str, str] | None = None) -> dict[str, Any]:
+    """{state: ready|failed|off|missing, path?, reason?} for the runtime this environment selects."""
+    env = dict(os.environ if env is None else env)
+    if env.get("ETCH_CODE_SNAPSHOT", "1").strip() == "0":
+        return {"state": "off"}
+    try:
+        cmd = runtime_command(env)
+    except CodeModeUnavailable as exc:
+        return {"state": "missing", "reason": str(exc)}
+    known = _SNAPSHOTS.get(_snapshot_key(cmd[0], cmd[cmd.index(str(SANDBOX_DIR / "runner.mjs")) + 1])) or {}
+    return {key: str(value) for key, value in known.items()}
 
 
 def _reader(stream: Any, lines: queue.Queue) -> None:

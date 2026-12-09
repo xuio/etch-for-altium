@@ -467,6 +467,11 @@ The runtime is optional and not part of the package: install Deno (PATH or `ETCH
 at a Pyodide 0.28 dist folder (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.wasm`, `python_stdlib.zip`,
 `pyodide-lock.json`, `package.json`; about 12 MB). Without it `etch_code` answers `CODE_RUNTIME_MISSING`.
 
+Start-up: the first run makes a Pyodide memory snapshot (about 2 s once, 21 MB in `~/.cache/etch/code-sandbox/`,
+taken before any user code); every runner then starts from it. The MCP server also keeps one pre-started,
+never-used runner after its first `etch_code` call. Runners stay one-use, so no state carries from one run to the
+next. `ETCH_CODE_SNAPSHOT=0` turns the snapshot off. The envelope's `runner` says `warm` or `cold`.
+
 ## Agent skills
 
 The package ships four skills (`src/etch_for_altium/skills/<name>/SKILL.md`): **etch-core** (daily use,
