@@ -2169,6 +2169,31 @@ widen what a request may do.
   Messages state, then report stable-ID changes to buses, entries, connectors,
   connector entries and signal harnesses independently from compiled net/pin
   impact. Ordering and timestamps cannot create false changes.
+- `design.snippet.list` / `design.snippet.create.plan|apply` /
+  `design.snippet.place.plan|apply`: local snippets. A local snippet is a
+  SchDoc or PcbDoc file in a snippet folder you name (`folder`, inside the
+  allowed roots); Workspace snippets are never used, and Altium's snippet
+  folder preferences are not read or changed. `list {folder}` returns name,
+  kind, bytes and SHA-256 per file without opening a document.
+  `create.plan {path, designators, folder, name, include_copper?}` resolves the
+  named components (blockers: missing designators, existing target file);
+  `create.apply` adds `expected_sha256` of the source, selects exactly those
+  components natively, calls `IServerDocumentHelper.CreateSnippetFile`
+  (selection mode, not context-sensitive), restores the selection, checks the
+  source hash is unchanged and reads the new snippet back natively.
+  Schematic only in practice: for a PcbDoc source Altium's writer refuses
+  (`CanCreateSnippet` false); the plan warns and the apply fails closed
+  (`SNIPPET_CREATE_UNSUPPORTED`, no file left). `place.plan {path, snippet,
+  at_mm: [x, y], designators: keep|reset}` reports components and their target
+  positions (the anchor is the lower-left of the snippet's component
+  locations), PCB net matches and designator clashes (blockers), and `noop`
+  when the snippet is already there; `place.apply` adds `expected_sha256` of
+  the target, copies the objects natively (SCH Replicate + register + move;
+  PCB Replicate + add + move, nets rebound by name), saves, reopens and
+  verifies, and restores the backup byte-exact on any failure
+  (`SNIPPET_PLACE_ROLLED_BACK`). Place is `available-experimental` until it is
+  proven on a live host. Native Place Snippet is cursor-interactive and is not
+  used. CLI twin: `etch call design.snippet.<verb> --params '{...}'`.
 - `project.documents.compare`: Altium's own document comparator between two
   documents of one kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc), each in its own
   project (`first_project_path`, optional `second_project_path`, default the

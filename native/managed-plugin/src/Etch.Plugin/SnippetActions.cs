@@ -20,6 +20,8 @@ internal static class SnippetActions
     const string CreateAuthority = "AD26 SDK IServerDocumentHelper.CanCreateSnippet/CreateSnippetFile (eSnippetCreationBySelection, not context-sensitive) on an explicit native selection; selection restored, source hash verified unchanged; snippet opened natively for readback";
     const string PlaceAuthority = "AD26 native object copy from the snippet document: SCH ISch_BasicContainerHelper.Replicate + RegisterSchObjectInContainer + MoveByXY, PCB IPCB_Primitive.Replicate + IPCB_Board.AddPCBObject + MoveByXY with pad/primitive nets rebound by name; safe-save, close/reopen readback, byte-exact rollback";
 
+    const string PcbCreateWarning = "Altium's snippet writer refused PcbDoc sources in the AD26 live test (CanCreateSnippet false, apply fails closed with SNIPPET_CREATE_UNSUPPORTED); schematic snippets are the proven create path.";
+
     // ---------------------------------------------------------------- list
 
     internal static object List(IClient client, JsonElement parameters)
@@ -47,6 +49,7 @@ internal static class SnippetActions
         blockers.AddRange(selection.Missing.Select(value => "designator not found: " + value));
         if (File.Exists(request.Target))
             blockers.Add("snippet file exists: " + request.Target);
+        var warnings = request.Kind == "pcb" ? new[] { PcbCreateWarning } : [];
         return guard.Seal(new
         {
             schema = "org.etch.snippet-create-plan",
@@ -58,7 +61,8 @@ internal static class SnippetActions
             status = blockers.Count > 0 ? "blocked" : "planned",
             designators = selection.Designators,
             object_count = selection.Count,
-            blockers
+            blockers,
+            warnings
         });
     }
 
@@ -165,6 +169,7 @@ internal static class SnippetActions
         var expected = Required(parameters, "expected_sha256");
         RequireHash(request.Path, expected);
         var snippetSha = Hash(request.Snippet);
+        var snippetWasOpen = IClientHelper.GetDocumentByPath(client, request.Snippet) is not null;
         var target = Open(client, request.Kind, request.Path);
         if (target.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.Path);
@@ -206,7 +211,12 @@ internal static class SnippetActions
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
             throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
         }
-        finally { Close(client, request.Snippet); }
+        finally
+        {
+            // The copy reopens the snippet; close it again unless the caller had it open before.
+            if (!snippetWasOpen)
+                CloseUnmodified(client, request.Snippet);
+        }
         return new
         {
             status = "applied",
@@ -361,11 +371,23 @@ internal static class SnippetActions
 
     static int Coord(double mm) => NativeUnits.NanometersToCoord(checked((long)Math.Round(mm * 1_000_000.0)));
 
+    // Plans and readbacks must not leave the snippet open (the lifecycle guard fails UNEXPECTED_DOCUMENT_OPENED), also
+    // when the computation throws: the snippet is closed in finally unless the caller had it open before.
     static PlacePlanData ComputePlace(IClient client, PlaceReq request)
     {
-        var plan = new PlacePlanData();
         var snippetWasOpen = IClientHelper.GetDocumentByPath(client, request.Snippet) is not null;
         _ = Open(client, request.Kind, request.Snippet);
+        try { return ComputePlaceOpen(client, request); }
+        finally
+        {
+            if (!snippetWasOpen)
+                CloseUnmodified(client, request.Snippet);
+        }
+    }
+
+    static PlacePlanData ComputePlaceOpen(IClient client, PlaceReq request)
+    {
+        var plan = new PlacePlanData();
         var dx = 0; var dy = 0;
         if (request.Kind == "sch")
         {
@@ -422,10 +444,6 @@ internal static class SnippetActions
             plan.AlreadyPlaced = found == parts.Length;
         }
         lastDelta = (dx, dy);
-        // Plans and readbacks must not leave the snippet open (the lifecycle guard fails UNEXPECTED_DOCUMENT_OPENED);
-        // apply reopens it for the copy and closes it in its finally block.
-        if (!snippetWasOpen)
-            Close(client, request.Snippet);
         return plan;
     }
 
@@ -541,6 +559,12 @@ internal static class SnippetActions
 
     static IServerDocument Open(IClient client, string kind, string path) =>
         IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, kind == "sch" ? "SCH" : "PCB", path) ?? throw new ApiException(422, "DOCUMENT_OPEN_FAILED", path);
+
+    static void CloseUnmodified(IClient client, string path)
+    {
+        IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
+        Close(client, path);
+    }
 
     static void Close(IClient client, string path)
     {

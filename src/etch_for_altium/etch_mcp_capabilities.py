@@ -246,6 +246,18 @@ ACTIONS: dict[str, dict] = {
     'design.show': _d('write-host', {
         "document_path": "design-doc", "retain_document_path": "design-doc", "selection": "value", "target": "value",
     }),
+    'design.snippet.list': _d('read', {"folder": "host-path"}),
+    'design.snippet.create.plan': _d('read', {
+        "designators": "value", "folder": "host-path", "include_copper": "value", "name": "value", "path": "design-doc",
+    }),
+    'design.snippet.create.apply': _d('write-design', {
+        "designators": "value", "expected_sha256": "handle", "folder": "host-path", "include_copper": "value", "name": "value",
+        "path": "design-doc",
+    }),
+    'design.snippet.place.plan': _d('read', {"at_mm": "value", "designators": "value", "path": "design-doc", "snippet": "design-doc"}),
+    'design.snippet.place.apply': _d('write-design', {
+        "at_mm": "value", "designators": "value", "expected_sha256": "handle", "path": "design-doc", "snippet": "design-doc",
+    }),
     'design.state.apply': _d('write-design', {
         "change_set": "nested-actions", "desired_state_path": "output-path", "expected_plan_hash": "handle",
         "project_path": "design-doc",

@@ -1,0 +1,98 @@
+"""Source assertions for the local snippet actions (design.snippet.*, SnippetActions.cs)."""
+from pathlib import Path
+import json
+import re
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+SOURCE = (PLUGIN / "SnippetActions.cs").read_text()
+
+ACTIONS = {
+    # action: (handler, effect, mutation, maturity, params)
+    "design.snippet.list": ("List", "read", "false", "available", ["folder"]),
+    "design.snippet.create.plan": ("CreatePlan", "read", "false", "available",
+                                   ["path", "designators", "folder", "name", "include_copper"]),
+    "design.snippet.create.apply": ("CreateApply", "write-design", "true", "available",
+                                    ["path", "designators", "folder", "name", "include_copper", "expected_sha256"]),
+    # Place is not live-proven yet: experimental until a live proof on a host.
+    "design.snippet.place.plan": ("PlacePlan", "read", "false", "available-experimental",
+                                  ["path", "snippet", "at_mm", "designators"]),
+    "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available-experimental",
+                                   ["path", "snippet", "at_mm", "designators", "expected_sha256"]),
+}
+
+
+def _body(name: str) -> str:
+    """Text of one static method (from its signature to the next top-level member)."""
+    start = re.search(rf"static \w+(?:<[^>]+>)? {name}\(", SOURCE).start()
+    end = SOURCE.find("\n    }\n", start)
+    return SOURCE[start:end]
+
+
+def test_plan_table_registered_everywhere():
+    managed = (PLUGIN / "ManagedActions.cs").read_text()
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    actions = json.dumps(json.loads((ROOT / "generated/actions.json").read_text()))
+    from etch_for_altium.etch_mcp_capabilities import ACTIONS as CAPS  # noqa: PLC0415
+    for action, (handler, effect, mutation, maturity, params) in ACTIONS.items():
+        assert f'"{action}" => SnippetActions.{handler}(client, parameters)' in managed, action
+        assert f'new("{action}", "project", "{maturity}", {mutation},' in catalog, action
+        assert action in actions, action
+        assert CAPS[action]["effect"] == effect, action
+        assert sorted(CAPS[action]["params"]) == sorted(params), action
+        only = 'JsonFields.Only(parameters, "' + action + ' params", ' + ", ".join(f'"{p}"' for p in params) + ")"
+        assert only in SOURCE, action
+    assert 'Include="..\\Etch.Plugin\\SnippetActions.cs"' in (PLUGIN.parent / "Etch.Worker/Etch.Worker.csproj").read_text()
+
+
+def test_refusal_codes():
+    for code in ["SNIPPET_EXISTS", "UNSAVED_DOCUMENT_CHANGES", "SNIPPET_CREATE_PLAN_BLOCKED", "SNIPPET_VIEW_UNAVAILABLE",
+                 "SNIPPET_CREATE_UNSUPPORTED", "SNIPPET_CREATE_FAILED", "SNIPPET_SOURCE_MUTATED", "SNIPPET_PLACE_PLAN_BLOCKED",
+                 "SNIPPET_PLACE_READBACK_MISMATCH", "SNIPPET_PLACE_ROLLED_BACK", "ROLLBACK_FAILED", "SNIPPET_SOURCE_KIND",
+                 "SNIPPET_NAME_INVALID", "SNIPPET_DESIGNATORS_REQUIRED", "SNIPPET_INCLUDE_COPPER_PCB_ONLY", "SNIPPET_TARGET_KIND",
+                 "SNIPPET_KIND_MISMATCH", "SNIPPET_AT_REQUIRED", "SNIPPET_DESIGNATOR_MODE", "SNIPPET_FOLDER_NOT_FOUND",
+                 "DOCUMENT_CLOSE_FAILED", "READ_ONLY_INSPECTION_MUTATED_FILE"]:
+        assert f'"{code}"' in SOURCE, code
+    # PCB create is refused by Altium's writer: the plan warns, the apply fails closed (no file left).
+    assert 'var warnings = request.Kind == "pcb" ? new[] { PcbCreateWarning } : [];' in _body("CreatePlan")
+    assert '"SNIPPET_CREATE_FAILED" : "SNIPPET_CREATE_UNSUPPORTED"' in _body("CreateApply")
+    # designators=reset is schematic-only; a place onto the other document kind is refused.
+    request = _body("PlaceRequest")
+    assert 'designators == "reset" && kind == "pcb"' in request and "Kind(snippet) != kind" in request
+
+
+def test_no_workspace_or_interactive_routes():
+    for banned in ["SaveSnippetToServer", "CreateServerSnippet", "ReleaseSnippet", "WorkspaceManager", "VaultGUID",
+                   "InteractivePlaceReuseBlockSnippet", "IServerDocumentHelper.PlaceSnippet", "RunProcess"]:
+        assert banned not in SOURCE, banned
+    assert "IServerDocumentHelper.CreateSnippetFile(" in SOURCE
+
+
+def test_lifecycle_snippet_closed_in_finally_unless_open_before():
+    # Plans and readbacks closed the snippet only on a normal return; a throw left it open
+    # (lifecycle guard UNEXPECTED_DOCUMENT_OPENED). Now: open, try the computation, close in finally.
+    compute = _body("ComputePlace")
+    was_open = compute.index("var snippetWasOpen = IClientHelper.GetDocumentByPath(client, request.Snippet) is not null;")
+    opened = compute.index("_ = Open(client, request.Kind, request.Snippet);")
+    body = compute.index("try { return ComputePlaceOpen(client, request); }")
+    close = compute.index("finally")
+    assert was_open < opened < body < close
+    assert "if (!snippetWasOpen)\n                CloseUnmodified(client, request.Snippet);" in compute[close:]
+    # The inner computation never opens or closes the snippet itself.
+    inner = _body("ComputePlaceOpen")
+    assert "Open(client, request.Kind, request.Snippet)" not in inner and "Close(" not in inner
+    # Apply: a snippet the caller had open stays open; one etch opened is closed unmodified.
+    apply = _body("PlaceApply")
+    assert apply.index("var snippetWasOpen = ") < apply.index("var plan = ComputePlace(client, request);")
+    assert "if (!snippetWasOpen)\n                CloseUnmodified(client, request.Snippet);" in apply
+    assert "finally { Close(client, request.Snippet); }" not in SOURCE
+    unmodified = _body("CloseUnmodified")
+    assert unmodified.index("SetModified(false)") < unmodified.index("Close(client, path)")
+
+
+def test_place_apply_hash_bound_with_byte_exact_rollback():
+    apply = _body("PlaceApply")
+    assert apply.index("RequireHash(request.Path, expected);") < apply.index("var backup = Backup(request.Path);")
+    assert "File.Copy(backup, request.Path, true);" in apply
+    assert 'if (!Hash(request.Path).Equals(expected, StringComparison.OrdinalIgnoreCase))' in apply
+    assert 'return new { status = "noop", path = request.Path, output_sha256 = expected, change_count = 0 };' in apply
