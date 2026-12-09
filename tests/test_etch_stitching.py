@@ -291,7 +291,7 @@ def test_a_fence_refused_after_the_grid_undoes_the_grid_by_unique_id(monkeypatch
     calls = []
     monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
     bridge = _guarded_bridge(calls, fence_error="VIA_FENCE_DRC_REGRESSION")
-    with pytest.raises(st.StitchError, match="refused .*VIA_FENCE_DRC_REGRESSION.*grid write was undone.*DRC count 5") as caught:
+    with pytest.raises(st.StitchError, match="refused .*VIA_FENCE_DRC_REGRESSION.*grid write was undone.*DRC count 5 is not higher") as caught:
         st.host_apply(bridge, value)
     # the removal is bound to the grid state the fence rollback left (bb), carries the same guard, and names exactly the created ids
     assert calls[-1] == ("pcb.routing.topology.apply", "bb", "touched", True)
@@ -310,11 +310,13 @@ def test_a_failed_undo_reports_partial_apply_with_the_remove_hint(monkeypatch):
     hint = "etch pcb stitch remove C:/w/b.PcbDoc --net GND --prefix stitch-gnd"
     left = geometry()
     left["vias"] = [{"unique_id": "X", "net": "GND", "x_mm": 1.0, "y_mm": 1.0, "layers": ["Top Layer", "Bottom Layer"]}]
-    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*touched-scope IR hash differ") as caught:
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*touched-scope IR hash differs") as caught:
         st.host_apply(_guarded_bridge([], fence_error="refused", post=left), value)
     assert hint in str(caught.value) and caught.value.detail["status"] == "partial_apply"
-    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*DRC count differ"):
+    with pytest.raises(st.StitchError, match=r"PARTIAL_APPLY.*DRC count is higher .*\(5 -> 6\)"):
         st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=6), value)
+    with pytest.raises(st.StitchError, match="grid write was undone.*DRC count 4 is not higher"):  # fewer violations: still undone
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=4), value)
     with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*removal write was refused: ROUTING_DRC_REGRESSION"):
         st.host_apply(_guarded_bridge([], fence_error="refused", undo_error="ROUTING_DRC_REGRESSION"), value)
 
@@ -333,3 +335,21 @@ def test_cli_repour_flags_map_to_modes():
     assert st._cli_repour(argparse.Namespace()) == "touched"
     assert st._cli_repour(argparse.Namespace(no_repour=True, repour_all=False)) == "none"
     assert st._cli_repour(argparse.Namespace(no_repour=False, repour_all=True)) == "all"
+
+
+def test_scope_hash_keys_pours_by_outline_net_layer_and_settings_not_by_their_fill():
+    a, b = geometry(), geometry()
+    poly = b["polygons"][0]                             # a repour regenerates the fill: other pieces, areas, state, ids
+    poly["pieces"] = [{"unique_id": "P9", "area_mm2": 1.0, "contours": [ring(0.3, 0.3, 9.0, 9.0)]}]
+    poly.update(piece_count=1, poured_area_mm2=1.0, bbox_mm=[0.3, 0.3, 9.0, 9.0], pour_state="needs_repour", poured=False,
+                child_counts={"regions": 1, "tracks": 0, "arcs": 0, "other": 0}, unique_id="Q9")
+    b["tracks"].append({"kind": "track", "skipped": "polygon_owned", "net": "GND", "layer": "Top Layer", "start_mm": [1, 1], "end_mm": [2, 1]})
+    b["fills"].append({"kind": "fill", "owner": "polygon", "net": "GND", "layer": "Top Layer", "corners_mm": [[1, 1], [2, 2]]})
+    assert st.scope_hash(a, {"Top Layer"}) == st.scope_hash(b, {"Top Layer"})
+    for key, value in (("net", "VCC"), ("hatch_style", "hatched"), ("outline", {"segments": []}), ("shelved", True)):
+        c = geometry()
+        c["polygons"][0][key] = value                   # what the user defines still counts
+        assert st.scope_hash(c, {"Top Layer"}) != st.scope_hash(a, {"Top Layer"}), key
+    d = geometry()
+    d["fills"].append({"kind": "fill", "owner": "free", "net": "GND", "layer": "Top Layer", "corners_mm": [[1, 1], [2, 2]]})
+    assert st.scope_hash(d, {"Top Layer"}) != st.scope_hash(a, {"Top Layer"})   # free copper is not fill
