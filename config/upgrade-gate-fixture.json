@@ -208,6 +208,7 @@
     "pcb.reannotate.plan",
     "pcb.room.apply",
     "pcb.room.inspect",
+    "pcb.room.plan",
     "pcb.room.verify",
     "pcb.rooms.inspect",
     "pcb.routing.constraints.apply",

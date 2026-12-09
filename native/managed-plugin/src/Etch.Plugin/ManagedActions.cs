@@ -409,6 +409,7 @@ internal static class ManagedActions
         "pcb.copper.inspect" => PcbCopperActions.Inspect(client, parameters),
         "pcb.component_primitives.inspect" => PcbComponentStateActions.InspectPrimitives(client, parameters),
         "pcb.components.validate_placement" => PcbComponentStateActions.ValidatePlacement(client, parameters),
+        "pcb.room.plan" => RoomPlanActions.Plan(client, parameters),
         "pcb.room.apply" => RoomActions.Apply(client, parameters),
         "pcb.room.verify" => RoomActions.Verify(client, parameters),
         "pcb.cutouts.apply" => RoomActions.ApplyCutouts(client, parameters),

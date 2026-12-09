@@ -762,6 +762,11 @@ ACTIONS: dict[str, dict] = {
         "managed_addresses": "value", "managed_prefix": "value", "path": "design-doc",
     }),
     'pcb.room.verify': _d('read', {"artifact_path": "output-path", "path": "design-doc", "plan": "value"}),
+    'pcb.room.plan': _d('read', {
+        "artifact_path": "output-path", "component_class": "value", "designators": "value", "layer": "value", "line_nm": "value",
+        "margin_mm": "value", "name": "value", "new_component_class": "value", "new_room": "value", "op": "value",
+        "path": "design-doc", "room": "value", "shape": "value",
+    }),
     'pcb.rooms.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.routing.constraints.apply': _d('write-design', {
         "batch_check": "value",
