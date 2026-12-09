@@ -649,13 +649,15 @@ static int Run(string[] args)
             }
             case "script-receipt-diff":
             {
-                // system.script.apply Pull rows + Diff (ScriptReceiptCore) for {before|after: [{path, sha256, modified, primitives?: [key] | sch_objects?: [{object_id, unique_id, x, y, identifier, raw_text}]}]}.
+                // system.script.apply Pull rows + Diff (ScriptReceiptCore) for {before|after: [{path, sha256, modified, primitives?: [key] | sch_objects?: [{object_id, unique_id, x, y, identifier, raw_text, vertices?: [[x, y]], scalars?: [n]}]}]}.
                 var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
                 JsonArray Rows(string side) => new(spec[side]!.AsArray().Select(r => (JsonNode?)Etch.ProviderData.ScriptReceiptCore.Row(
                     r!["path"]!.GetValue<string>(), r["sha256"]?.GetValue<string>(), r["modified"]?.GetValue<bool>() == true,
                     r["primitives"] is JsonArray keys ? keys.Select(k => k!.GetValue<string>()).ToArray()
                     : r["sch_objects"] is JsonArray objects ? objects.Select(o => Etch.ProviderData.ScriptReceiptCore.SchKey(o!["object_id"]!.GetValue<string>(),
-                        o["unique_id"]!.GetValue<string>(), o["x"]!.GetValue<int>(), o["y"]!.GetValue<int>(), o["identifier"]?.GetValue<string>(), o["raw_text"]?.GetValue<string>())).ToArray()
+                        o["unique_id"]!.GetValue<string>(), o["x"]!.GetValue<int>(), o["y"]!.GetValue<int>(), o["identifier"]?.GetValue<string>(), o["raw_text"]?.GetValue<string>(),
+                        o["vertices"] is JsonArray vs ? Etch.ProviderData.ScriptReceiptCore.SchGeometry(vs.Select(v => (v![0]!.GetValue<int>(), v[1]!.GetValue<int>())),
+                            o["scalars"] is JsonArray ss ? ss.Select(s => s!.GetValue<double>()).ToArray() : []) : null)).ToArray()
                     : null)).ToArray());
                 Console.WriteLine(Etch.ProviderData.ScriptReceiptCore.Diff(Rows("before"), Rows("after")).ToJsonString()); return 0;
             }

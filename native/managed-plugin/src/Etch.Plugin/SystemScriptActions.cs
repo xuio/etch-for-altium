@@ -212,6 +212,33 @@ internal static class SystemScriptActions
         ["eLabel", "eNetLabel", "ePowerObject", "eParameter", "eDesignator", "eCrossSheetConnector", "eTextFrame", "eNote"];
 
     /// <summary>
+    /// Raw geometry of a non-text SCH object for its receipt key (SCRIPT-FP-GEOM): vertex list of wires, buses,
+    /// polylines, polygons and harness wires; corner of lines, bus entries, rectangles and compile masks; radii and
+    /// angles of arcs and ellipses. Null for other kinds (location + identifier only) or when the read fails.
+    /// </summary>
+    private static string? SchGeometry(SCH.ISch_BasicContainer value)
+    {
+        try
+        {
+            return AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) switch
+            {
+                "eWire" or "eBus" or "ePolyline" or "ePolygon" or "eHarnessWire" => ScriptReceiptCore.SchGeometry(
+                    Enumerable.Range(1, ((SCH.ISch_Polygon)value).GetState_VerticesCount())
+                        .Select(i => SCH.ISch_PolygonHelper.GetState_Vertex((SCH.ISch_Polygon)value, i)).Select(p => (p.X, p.Y)).ToArray()),
+                "eLine" or "eBusEntry" => Corner(SCH.ISch_LineHelper.GetState_Corner((SCH.ISch_Line)value)),
+                "eRectangle" or "eCompileMask" => Corner(SCH.ISch_RectangleHelper.GetState_Corner((SCH.ISch_Rectangle)value)),
+                "eArc" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
+                "eEllipticalArc" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Arc)value).GetState_Radius(), ((SCH.ISch_EllipticalArc)value).GetState_SecondaryRadius(), ((SCH.ISch_Arc)value).GetState_StartAngle(), ((SCH.ISch_Arc)value).GetState_EndAngle()),
+                "eEllipse" => ScriptReceiptCore.SchGeometry([], ((SCH.ISch_Ellipse)value).GetState_Radius(), ((SCH.ISch_Ellipse)value).GetState_SecondaryRadius()),
+                _ => null
+            };
+        }
+        catch (Exception e) when (e is InvalidCastException or System.Runtime.InteropServices.COMException) { return null; }
+
+        static string Corner(DXP.Point corner) => ScriptReceiptCore.SchGeometry([(corner.X, corner.Y)]);
+    }
+
+    /// <summary>
     /// Per-primitive keys of a SchDoc/PcbDoc that is already open in memory (fresh iterator walk, no walk cache; nothing
     /// is opened, saved or flagged). They feed the row's primitive count + fingerprint, so an edit made without
     /// PreProcess/PostProcess (bytes and modified flag unchanged) still shows as changed. Null for other kinds.
@@ -231,7 +258,7 @@ internal static class SystemScriptActions
                     var at = value is SCHInterfaces.IGraphicalObject graphical ? graphical.GetState_Location() : default;
                     // Raw stored text ("=CurrentTime"), never the evaluated identifier/description (volatile on an unchanged sheet).
                     var raw = AltiumCast.IsSch(value, RawTextKinds) ? ((SCH.ISch_GraphicalObject)value).GetState_Text() : null;
-                    keys.Add(ScriptReceiptCore.SchKey(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}"), value.GetState_UniqueId(), at.X, at.Y, raw is null ? value.GetState_IdentifierString() : null, raw));
+                    keys.Add(ScriptReceiptCore.SchKey(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}"), value.GetState_UniqueId(), at.X, at.Y, raw is null ? value.GetState_IdentifierString() : null, raw, raw is null ? SchGeometry(value) : null));
                 }
             }
             finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic!, ref owned); }

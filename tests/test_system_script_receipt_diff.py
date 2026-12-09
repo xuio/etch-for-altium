@@ -89,3 +89,24 @@ def test_raw_text_edit_at_same_count_changes_only_the_fingerprint(tmp_path):
     change = diff(tmp_path, [sch_row(sheet("9:37:23 AM"))], [sch_row(sheet("9:37:23 AM", "Probe2"))])["changed"][0]
     assert change["before"]["primitives"] == change["after"]["primitives"] == 3
     assert change["fields"] == ["fingerprint"]
+
+
+def wire_sheet(middle: tuple[int, int]) -> list[dict]:
+    # SCRIPT-FP-GEOM: a 3-vertex wire keys on its location (first vertex) + identifier, so moving the MIDDLE vertex
+    # (same count, same location) was invisible (live SCRIPT-LIVE3 f18a35f0: changed 0). Non-text kinds add raw geometry.
+    wire = {"object_id": "eWire", "unique_id": "CCCC", "x": 1000, "y": 1000, "identifier": "Wire", "raw_text": None,
+            "vertices": [[1000, 1000], list(middle), [2000, 1000]]}
+    arc = {"object_id": "eArc", "unique_id": "DDDD", "x": 0, "y": 0, "identifier": "Arc", "raw_text": None,
+           "vertices": [], "scalars": [100, 0.0, 90.0]}
+    return sheet("9:37:23 AM")[:2] + [wire, arc]
+
+
+def test_moved_middle_wire_vertex_at_same_count_changes_the_fingerprint(tmp_path):
+    change = diff(tmp_path, [sch_row(wire_sheet((1500, 1000)))], [sch_row(wire_sheet((1500, 1200)))])["changed"][0]
+    assert change["before"]["primitives"] == change["after"]["primitives"] == 4
+    assert change["fields"] == ["fingerprint"]
+
+
+def test_identical_geometry_keeps_the_fingerprint(tmp_path):
+    out = diff(tmp_path, [sch_row(wire_sheet((1500, 1000)))], [sch_row(wire_sheet((1500, 1000)))])
+    assert out["changed"] == [] and out["unchanged"] == 1

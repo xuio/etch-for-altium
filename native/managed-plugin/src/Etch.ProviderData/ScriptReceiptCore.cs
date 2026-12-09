@@ -26,9 +26,18 @@ public static class ScriptReceiptCore
     /// text of a text-bearing object (label, parameter, net label, power port, text frame), e.g. "=CurrentTime"; Altium's
     /// identifier/description strings carry the EVALUATED text (the current time, date, path), which would make two reads
     /// of an unchanged sheet differ. Objects without stored text use the identifier. Shared by script receipts and SCH IR.
+    /// geometry (SchGeometry) is the raw shape of a non-text object (wire/bus/polyline vertices, line/rectangle corner,
+    /// arc radii and angles): the location alone misses a count-preserving vertex move. Null keeps the key unchanged.
     /// </summary>
-    public static string SchKey(string objectId, string uniqueId, int x, int y, string? identifier, string? rawText) =>
-        FormattableString.Invariant($"{objectId}|{uniqueId}|{x},{y}|{rawText ?? identifier}");
+    public static string SchKey(string objectId, string uniqueId, int x, int y, string? identifier, string? rawText, string? geometry = null) =>
+        FormattableString.Invariant($"{objectId}|{uniqueId}|{x},{y}|{rawText ?? identifier}") + (geometry is null ? "" : "|" + geometry);
+
+    /// <summary>Raw geometry field of a non-text SCH key: "v=x,y;x,y" (vertices or corner) and "s=a,b" (radii, angles).</summary>
+    public static string SchGeometry(IEnumerable<(int X, int Y)> points, params double[] scalars)
+    {
+        var text = "v=" + string.Join(";", points.Select(p => FormattableString.Invariant($"{p.X},{p.Y}")));
+        return scalars.Length == 0 ? text : text + "|s=" + string.Join(",", scalars.Select(s => s.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+    }
 
     /// <summary>Order-free hash of the per-primitive keys (iteration order alone is not a change): "sha256:" + 16 hex.</summary>
     public static string Fingerprint(IEnumerable<string> primitiveKeys)
