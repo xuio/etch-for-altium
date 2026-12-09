@@ -2565,13 +2565,13 @@ internal static partial class AnnotationSwapActions
         foreach (var path in resources.Where(path => !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)))
         {
             var doc = IClientHelper.GetDocumentByPath(client, path);
-            if (doc?.GetModified() == true && !doc.DoSafeFileSave(""))
+            if (doc?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(doc.DoSafeFileSave("")))
                 throw new ApiException(422, "DOCUMENT_SAVE_REJECTED", path);
         }
         var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         if (forceProjectSave)
             projectDocument.SetModified(true);
-        if (projectDocument.GetModified() && !projectDocument.DoSafeFileSave(""))
+        if (projectDocument.GetModified() && !Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", project.DM_ProjectFullPath());
     }
     /// <summary>Closes every design document and reopens only the PcbDocs. Sheets stay closed: opening a sheet in the

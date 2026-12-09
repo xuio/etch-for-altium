@@ -775,7 +775,7 @@ internal static class DraftsmanDrawingActions
         model.Document.IsModified = true;
         model.ServerDocument.SetModified(true);
         Step("save", "saving the drawing");
-        if (!model.ServerDocument.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(model.ServerDocument.DoSafeFileSave("")))
             throw new ApiException(422, "DRAFTSMAN_SAVE_REJECTED", input.Path);
         Step("close", "closing the drawing");
         Close(client, input.Path);

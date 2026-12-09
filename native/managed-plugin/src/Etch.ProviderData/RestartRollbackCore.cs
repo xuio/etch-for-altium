@@ -86,6 +86,16 @@ public static class RestartRollbackCore
         catch (Exception) { }
     }
 
+    /// <summary>Wraps a native save that sits inside an expression (<c>if (!RestartRollbackCore.Sealed(doc.DoSafeFileSave(""))) ...</c>):
+    /// seals right after a successful save, exactly like the statement form <c>doc.DoSafeFileSave(""); SealSaved();</c>, and returns
+    /// <paramref name="saved"/> unchanged. A failed save is not sealed (a restart then flags it, never restores it). Never throws.</summary>
+    public static bool Sealed(bool saved)
+    {
+        if (saved)
+            SealSaved();
+        return saved;
+    }
+
     public static void Append(string ledgerPath, Entry entry)
     {
         var ledger = File.Exists(ledgerPath) ? JsonNode.Parse(File.ReadAllText(ledgerPath))!.AsObject() : new JsonObject { { "schema", "org.etch.job-restart-rollback-ledger" }, { "version", "1.0.0" }, { "entries", new JsonArray() } };

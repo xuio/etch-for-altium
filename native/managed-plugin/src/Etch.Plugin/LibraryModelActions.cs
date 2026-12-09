@@ -722,7 +722,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                if (!document.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                     throw new ApiException(422, "MA2_SCRATCH_BOARD_SAVE_REJECTED", boardPath);
             }
             EtchSelfWriteGuard.Note(boardPath);
@@ -739,7 +739,7 @@ internal static partial class LibraryModelActions
             {
                 phase = "outjob-native-initialize";
                 outjobDocument.SetModified(true);
-                if (!outjobDocument.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(outjobDocument.DoSafeFileSave("")))
                     throw new ApiException(422, "OUTJOB_SCRATCH_INITIALIZE_FAILED", outjobPath);
                 CloseDocument(client, outjobPath, "OUTJOB_CLOSE_FAILED");
                 outjobDocument = IClientHelper.OpenDocument(client, "OUTPUTJOB", outjobPath) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", outjobPath);

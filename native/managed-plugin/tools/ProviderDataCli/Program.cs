@@ -1127,7 +1127,7 @@ static int Run(string[] args)
             }
             case "restart-rollback-track":
             {
-                // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}]}: replay an action's
+                // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}|{op:"sealed",saved}]}: replay an action's
                 // backup-then-save sequence through Track/SealSaved with a ledger recorder attached, then run the restart restore.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var ledger=raw["ledger"]!.GetValue<string>();
@@ -1141,6 +1141,7 @@ static int Run(string[] args)
                             case "track": File.Copy(step["path"]!.GetValue<string>(),step["backup"]!.GetValue<string>(),false);RestartRollbackCore.Track(step["path"]!.GetValue<string>(),step["backup"]!.GetValue<string>());break;
                             case "write": File.WriteAllText(step["path"]!.GetValue<string>(),step["text"]!.GetValue<string>());break;
                             case "seal": RestartRollbackCore.SealSaved();break;
+                            case "sealed": RestartRollbackCore.Sealed(step["saved"]!.GetValue<bool>());break;
                             default: throw new ArgumentException("unknown op");
                         }
                     }

@@ -83,7 +83,7 @@ internal static class SchematicPinSwapGroupActions
                 Set(targets[(change["stable_id"]!.GetValue<string>(), change["pin"]!.GetValue<string>())], change["field"]!.GetValue<string>(), change["to"]!.GetValue<string>());
             phase = "save";
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             phase = "close";
             Close(client, path);

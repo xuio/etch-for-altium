@@ -104,7 +104,7 @@ internal static class ActiveBomActions
             }
             phase = "save";
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "BOMDOC_SAVE_REJECTED", bomPath);
             phase = "reopen";
             CloseDocument(client, bomPath);

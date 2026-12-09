@@ -26,7 +26,7 @@ def test_schdoc_save_sites_never_ignore_the_save_result():
 
 def test_schdoc_save_helper_checks_result_and_modified_flag():
     helper = _body((SRC / "SchematicActions.cs").read_text(), "internal static class SchDocSave")
-    assert "!document.DoSafeFileSave(\"\")" in helper and "document.GetModified()" in helper
+    assert "!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave(\"\"))" in helper and "document.GetModified()" in helper
     assert "SCHDOC_SAVE_FAILED" in helper
 
 

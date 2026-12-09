@@ -115,7 +115,7 @@ internal static partial class PcbEcoActions
         Application.DoEvents();
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
         document.SetModified(true);
-        if (!document.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "PCBDOC_SAVE_REJECTED", pcbPath);
         Close(client, pcbPath);
         _ = IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", pcbPath);
@@ -193,11 +193,11 @@ internal static partial class PcbEcoActions
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
             var document = IClientHelper.GetDocumentByPath(client, sourceDocument.Path);
-            if (document?.GetModified() == true && !document.DoSafeFileSave(""))
+            if (document?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", sourceDocument.Path);
         }
         var projectDocument = IProjectHelper.DM_ServerDocument(project);
-        if (projectDocument?.GetModified() == true && !projectDocument.DoSafeFileSave(""))
+        if (projectDocument?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {

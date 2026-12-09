@@ -176,7 +176,7 @@ internal static class PcbEcoStateActions
                     var sheet = IClientHelper.GetDocumentByPath(client, path);
                     if (sheet is null || !sheet.GetModified())
                         continue;
-                    if (!sheet.DoSafeFileSave(""))
+                    if (!Etch.ProviderData.RestartRollbackCore.Sealed(sheet.DoSafeFileSave("")))
                         throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
                     savedSheets++;
                 }
@@ -189,7 +189,7 @@ internal static class PcbEcoStateActions
             {
                 var target = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
                 target.SetModified(true);
-                if (!target.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(target.DoSafeFileSave("")))
                     throw new ApiException(422, "PCBDOC_SAVE_REJECTED", pcbPath);
                 Fault(fault, "saved");
                 profSave.Dispose();

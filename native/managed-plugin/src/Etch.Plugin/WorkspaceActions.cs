@@ -49,7 +49,7 @@ internal static class WorkspaceActions
         { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         using (EtchSelfWriteGuard.BeginSelfSave())
         {
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "NATIVE_SHEET_SAVE_REJECTED", "Altium refused to save the live modified document; it remains open.", new
                 {
                     path,

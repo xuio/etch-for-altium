@@ -383,7 +383,7 @@ internal static class OutJobActions
                 project.DM_AddSourceDocument(target);
             var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             projectDocument.SetModified(true);
-            if (!projectDocument.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
                 throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
             phase = "readback";
             var member = project.DM_IndexOfSourceDocument(target) >= 0;

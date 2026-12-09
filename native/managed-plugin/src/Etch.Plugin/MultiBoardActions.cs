@@ -104,7 +104,7 @@ internal static partial class MultiBoardActions
         var model = UnwrapAdapter(CallRequired(context.ServerDocument, "GetCurrentDocument"));
         SetProperty(model, "IsModified", true);
         context.ClientDocument.SetModified(true);
-        if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
             throw new ApiException(422, "MULTIBOARD_NATIVE_SAVE_REJECTED", "SystemDesigner document-owned FileSave rejected the MbsDoc.");
         Close(client, path);
     }

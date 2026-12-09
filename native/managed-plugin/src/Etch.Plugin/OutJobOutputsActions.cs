@@ -187,7 +187,7 @@ internal static class OutJobOutputsActions
                 project.DM_AddSourceDocument(path);
                 var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
                 server.SetModified(true);
-                if (!server.DoSafeFileSave("")) throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(server.DoSafeFileSave(""))) throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
                 if (project.DM_IndexOfSourceDocument(path) < 0) throw new ApiException(422, "OUTJOB_PROJECT_ATTACH_READBACK_MISMATCH", path);
             }
             var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_OPEN_FAILED", path);
@@ -242,7 +242,7 @@ internal static class OutJobOutputsActions
                 }
             }
             document.SetModified(true);
-            if (!document.DoSafeFileSave("")) throw new ApiException(422, "NATIVE_SAVE_FAILED", path);
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave(""))) throw new ApiException(422, "NATIVE_SAVE_FAILED", path);
             IClientHelper.CloseDocument(client, document);
             if (IClientHelper.OpenDocument(client, "OUTPUTJOB", path) is null) throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
             var outputs = Readback(client, project, path, wanted);

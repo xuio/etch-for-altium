@@ -236,3 +236,37 @@ def test_sealed_file_already_back_at_the_backup_bytes_is_unchanged(tmp_path):
                               {"op": "write", "path": str(target), "text": "v0"}])
     assert result["status"] == "none", result
     assert result["files"][0]["status"] == "unchanged"
+
+
+# JRNROLL3: saves inside an if/expression seal at the call site through RestartRollbackCore.Sealed(<save>), not only at action end.
+
+@pytest.mark.parametrize("saved,status", [(True, "restored"), (False, "needs_attention")])
+def test_sealed_wrapper_seals_only_a_successful_save(tmp_path, saved, status):
+    target = tmp_path / "b.PcbDoc"
+    target.write_bytes(b"before")
+    backup = tmp_path / "b.PcbDoc.1.bak"
+    result = track(tmp_path, [{"op": "track", "path": str(target), "backup": str(backup)},
+                              {"op": "write", "path": str(target), "text": "after"}, {"op": "sealed", "saved": saved}])
+    assert result["status"] == status, result
+    assert target.read_bytes() == (b"before" if saved else b"after")   # an unconfirmed save is flagged, never restored
+
+
+# A code call DoSafeFileSave("") that is neither sealed on its own line nor wrapped in Sealed(...): file name -> reason.
+UNSEALED_SAVE_ALLOWED: dict[str, str] = {}
+
+
+def test_every_native_save_seals_at_its_call_site():
+    import re
+    call = re.compile(r'\.DoSafeFileSave\(""\)')
+    wrapped = re.compile(r'RestartRollbackCore\.Sealed\([A-Za-z_][\w\.\(\)!?]*\.DoSafeFileSave\(""\)\)')
+    unsealed = []
+    for path in sorted(PLUGIN.rglob("*.cs")):
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.lstrip().startswith("//") or not call.search(line):
+                continue
+            statement = re.match(r'^\s*(?:\{ )?[A-Za-z_][\w\.\(\)!?]*\.DoSafeFileSave\(""\);', line) and "RestartRollbackCore.SealSaved();" in line
+            if statement or len(wrapped.findall(line)) == len(call.findall(line)):
+                continue
+            if path.name not in UNSEALED_SAVE_ALLOWED:
+                unsealed.append(f"{path.name}:{number}: {line.strip()[:120]}")
+    assert not unsealed, f"{len(unsealed)} unsealed: {unsealed[:6]}"
