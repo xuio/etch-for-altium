@@ -499,7 +499,7 @@ internal static partial class PcbRoutingPathActions
         return id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
     }
 
-    static long MaxClearanceNm(PCB.IPCB_Board board)
+    internal static long MaxClearanceNm(PCB.IPCB_Board board)
     {
         long best = 0;
         foreach (var rule in PcbRuleActions.Rules(board))
@@ -519,7 +519,7 @@ internal static partial class PcbRoutingPathActions
         return table;
     }
 
-    static long[] Box(PCB.IPCB_Primitive p)
+    internal static long[] Box(PCB.IPCB_Primitive p)
     {
         var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(p);
         return [Nm(rect.Left), Nm(rect.Bottom), Nm(rect.Right), Nm(rect.Top)];

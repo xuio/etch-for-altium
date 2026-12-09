@@ -11,6 +11,7 @@
   <ItemGroup>
     <!-- The exact Altium-free resolver/affine source the Worker compiles (same pattern as DialogIdentityTests). -->
     <Compile Include="..\..\src\Etch.Plugin\RenderLayerResolver.cs" Link="RenderLayerResolver.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\RouteApplyGuard.cs" Link="RouteApplyGuard.cs" />
     <Compile Include="..\..\src\Etch.ProviderData\PcbLayerNames.cs" Link="PcbLayerNames.cs" />
     <Compile Include="..\..\src\Etch.Plugin\RenderSchRegionMath.cs" Link="RenderSchRegionMath.cs" />
     <Compile Include="..\..\src\Etch.Plugin\SchSvgText.cs" Link="SchSvgText.cs" />

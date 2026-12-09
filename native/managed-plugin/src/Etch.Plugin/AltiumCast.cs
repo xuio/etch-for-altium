@@ -33,6 +33,11 @@ internal static class AltiumCast
     internal static T? Pcb<T>(PCB.IPCB_Primitive? value, params string[] kinds) where T : class =>
         IsPcb(value, kinds) ? (T)(object)value! : null;
 
+    /// <summary>The design rule as <typeparamref name="T"/> when its rule kind is <paramref name="kind"/>,
+    /// else null. Every rule has the object id eRuleObject, so the rule kind is what tells the rule interfaces apart.</summary>
+    internal static T? Rule<T>(PCB.IPCB_Rule? value, PCB.TRuleKind kind) where T : class =>
+        value is not null && PCB.IPCB_RuleHelper.GetState_RuleKind(value) == kind ? (T)(object)value : null;
+
     /// <summary>A pad/via library template as a via template, or null for a pad template.</summary>
     internal static PCB.IPCB_ViaTemplate? ViaTemplate(PCB.IPCB_PadViaTemplate? value) =>
         AltiumKindMatch.Matches(TemplateKind(value), ["eViaObject"]) ? (PCB.IPCB_ViaTemplate)(object)value! : null;

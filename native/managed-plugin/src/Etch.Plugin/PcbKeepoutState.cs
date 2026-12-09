@@ -90,8 +90,10 @@ internal static class PcbKeepoutState
         // rewritten and a planned delete is removed; every other keepout (observed only) stays exactly as it is.
         // A footprint's own keepouts belong to their component (observed, never managed here): leave them in place.
         var prior = PcbMirrorCodec.KeepoutPrior(observed);
-        var existing = PcbRuleActions.Objects(board).Where(value => IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null)
-            .Where(value => PcbMirrorCodec.KeepoutAddress(Snapshot(board, value), prior).Address is var address
+        // Addresses are assigned jointly (PcbMirrorCodec.KeepoutAddresses), so identical keepouts keep their distinct pulled addresses.
+        var boardKeepouts = PcbRuleActions.Objects(board).Where(value => IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).ToArray();
+        var boardAddresses = PcbMirrorCodec.KeepoutAddresses(boardKeepouts.Select(value => Snapshot(board, value)).ToArray(), prior);
+        var existing = boardKeepouts.Where((value, index) => boardAddresses[index].Address is var address
                 && (managed.Contains(address) || deleteAddresses.Contains(address))).ToArray();
         foreach (var stale in existing)
         {

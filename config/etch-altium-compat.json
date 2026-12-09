@@ -19,6 +19,161 @@
       },
       "altium_version": "26.12.2.9",
       "basis": "routes",
+      "etch_surface_sha256": "51c2e64fb36628c010dbaff79629357da0a553cfd27eeeee8da2bd2dc55c9d4d",
+      "etch_version": "1.8.9",
+      "families": [
+        "connectivity",
+        "design-state",
+        "harness-multiboard",
+        "import-export",
+        "library",
+        "library-state",
+        "output",
+        "pcb",
+        "pcb-construction",
+        "pcb-state",
+        "project",
+        "render",
+        "schematic",
+        "sync",
+        "system",
+        "validation",
+        "vcs",
+        "workspace"
+      ],
+      "hand_proven": {
+        "connectivity": {
+          "limits": [
+            "the family has no write action, so the self test has nothing to run; the hand proof is a live pcb.eco.describe on a board copy of the release build"
+          ],
+          "routes": [
+            "pcb.eco.describe"
+          ]
+        },
+        "harness-multiboard": {
+          "limits": [
+            "the self test covers the family only when multi-board writes are on; otherwise the hand proof on scratch copies is the evidence"
+          ],
+          "routes": [
+            "harness.apply",
+            "multiboard.apply",
+            "multiboard.assembly.apply"
+          ]
+        },
+        "pcb-state": {
+          "limits": [
+            "the self test has no runner for design.pcb.apply (it needs a desired-bundle edit); the hand proof is a live pull, plan and apply on a scratch board copy"
+          ],
+          "routes": [
+            "design.pcb.apply"
+          ]
+        }
+      },
+      "selftest_receipt_sha256": "19acdf2193edc21cc6b69a14ccce35bda2f050151d6325ab373f82e92688dfc4"
+    },
+    {
+      "altium_modules_sha256": {
+        "Altium.Dxf.dll": "12a89c335dd0f4d34de0936efa3f82849bbd290d686d2e267db82739ab6f2d95",
+        "Altium.Dxp.Classes.dll": "bf9f4e39fd0ed1f6ffca189a28558526cf141a46dc41a15abed40656e674ea92",
+        "Altium.Dxp.Interfaces.dll": "937e6d4fe79ae9e1fe8627cd7f63c69a50e67b8352e757bebf0f8ba21b46486a",
+        "Altium.Edp.Interfaces.dll": "bb43729f4ad6acec53a033d1a0e255288db095a4a3cafd9a8f5189af6708f69f",
+        "Altium.SDK.Interfaces.dll": "9e0c4cffd052c1bd483ef7e80cc4483e5317d1d4926339bf40a38f40fd66a4e0",
+        "Altium.SDK.dll": "cf916563b3340de43340cb128125ad4448033b4c2b3dc190809c59f1edf72bf3",
+        "Altium.Sch.Core.dll": "9378d1eb6bcc147a44c99f9daa9f5e47c5722868e4651880003ee7318bf19e40",
+        "Altium.Sch.Data.Project.dll": "3bcd9bd510ee7307494adc238946f8b609116fafea1ef3ad9bae8da3ce6d1cc5",
+        "Altium.Sch.DataModel.dll": "940cc91ea27f13191141eac4b15baddea83c8663326ce8e09d09693555a4e0e5",
+        "Altium.Sch.Interfaces.dll": "771a8c197c3c55e733870ae66f9fe1a8886a0b4cafe97c5e47e597fa44a8bb63",
+        "Altium.WorkspaceManager.Changes.dll": "6c901d00477b4a44378c97d9121d194cb5a201914cf8950645804cb4f99bfc8f",
+        "Altium.WorkspaceManager.Core.dll": "5c7d47dd9e75a7f4e5269371108834670ac052ff83a719779c9d77e410d7459d",
+        "Altium.WorkspaceManager.DataModel.dll": "bd7de65a0d7df4a46f93984e23207032895a84777abca2212545d14aee52aff3",
+        "Altium.WorkspaceManager.Differences.dll": "539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
+      },
+      "altium_version": "26.12.2.9",
+      "basis": "routes",
+      "etch_surface_sha256": "f7ac3ed0af3289d6fb03b86a26f98ac23ffd5d2c22267a4f3eb0f6fcc2ad0686",
+      "etch_version": "1.8.8",
+      "families": [
+        "connectivity",
+        "design-state",
+        "draftsman",
+        "harness-multiboard",
+        "import-export",
+        "library",
+        "library-state",
+        "output",
+        "pcb",
+        "pcb-construction",
+        "pcb-state",
+        "project",
+        "render",
+        "schematic",
+        "sync",
+        "system",
+        "validation",
+        "vcs",
+        "workspace"
+      ],
+      "hand_proven": {
+        "connectivity": {
+          "limits": [
+            "the family has no write action, so the self test has nothing to run; the hand proof is a live pcb.eco.describe on a board copy of the release build"
+          ],
+          "routes": [
+            "pcb.eco.describe"
+          ]
+        },
+        "draftsman": {
+          "limits": [
+            "a new fabrication view draws only the board outline",
+            "Altium prints the drill table's Plated column with fixed Russian yes/no words",
+            "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"
+          ],
+          "routes": [
+            "design.draftsman.drawing.plan",
+            "design.draftsman.drawing.apply",
+            "design.draftsman.drawing.export"
+          ]
+        },
+        "harness-multiboard": {
+          "limits": [
+            "the self test covers the family only when multi-board writes are on; otherwise the hand proof on scratch copies is the evidence"
+          ],
+          "routes": [
+            "harness.apply",
+            "multiboard.apply",
+            "multiboard.assembly.apply"
+          ]
+        },
+        "pcb-state": {
+          "limits": [
+            "the self test has no runner for design.pcb.apply (it needs a desired-bundle edit); the hand proof is a live pull, plan and apply on a scratch board copy"
+          ],
+          "routes": [
+            "design.pcb.apply"
+          ]
+        }
+      },
+      "selftest_receipt_sha256": "bb56205f23bcbf9987de6d959d71532b2a0d2c3f1fbd48f07bab44c23893f87d"
+    },
+    {
+      "altium_modules_sha256": {
+        "Altium.Dxf.dll": "12a89c335dd0f4d34de0936efa3f82849bbd290d686d2e267db82739ab6f2d95",
+        "Altium.Dxp.Classes.dll": "bf9f4e39fd0ed1f6ffca189a28558526cf141a46dc41a15abed40656e674ea92",
+        "Altium.Dxp.Interfaces.dll": "937e6d4fe79ae9e1fe8627cd7f63c69a50e67b8352e757bebf0f8ba21b46486a",
+        "Altium.Edp.Interfaces.dll": "bb43729f4ad6acec53a033d1a0e255288db095a4a3cafd9a8f5189af6708f69f",
+        "Altium.SDK.Interfaces.dll": "9e0c4cffd052c1bd483ef7e80cc4483e5317d1d4926339bf40a38f40fd66a4e0",
+        "Altium.SDK.dll": "cf916563b3340de43340cb128125ad4448033b4c2b3dc190809c59f1edf72bf3",
+        "Altium.Sch.Core.dll": "9378d1eb6bcc147a44c99f9daa9f5e47c5722868e4651880003ee7318bf19e40",
+        "Altium.Sch.Data.Project.dll": "3bcd9bd510ee7307494adc238946f8b609116fafea1ef3ad9bae8da3ce6d1cc5",
+        "Altium.Sch.DataModel.dll": "940cc91ea27f13191141eac4b15baddea83c8663326ce8e09d09693555a4e0e5",
+        "Altium.Sch.Interfaces.dll": "771a8c197c3c55e733870ae66f9fe1a8886a0b4cafe97c5e47e597fa44a8bb63",
+        "Altium.WorkspaceManager.Changes.dll": "6c901d00477b4a44378c97d9121d194cb5a201914cf8950645804cb4f99bfc8f",
+        "Altium.WorkspaceManager.Core.dll": "5c7d47dd9e75a7f4e5269371108834670ac052ff83a719779c9d77e410d7459d",
+        "Altium.WorkspaceManager.DataModel.dll": "bd7de65a0d7df4a46f93984e23207032895a84777abca2212545d14aee52aff3",
+        "Altium.WorkspaceManager.Differences.dll": "539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
+      },
+      "altium_version": "26.12.2.9",
+      "basis": "routes",
       "etch_surface_sha256": "3e940e282c561a14730288ce9512b9c885dcad42031d644e9c3de985a19fd857",
       "etch_version": "1.8.7",
       "families": [
@@ -457,6 +612,6 @@
   ],
   "issued_utc": "2026-12-09T00:00:00Z",
   "schema": "org.etch.altium-compat",
-  "serial": 10,
+  "serial": 12,
   "version": 1
 }

@@ -31,6 +31,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
+| `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
@@ -38,6 +40,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |

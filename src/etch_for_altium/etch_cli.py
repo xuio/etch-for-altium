@@ -1247,9 +1247,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     route_p.add_argument("--plan", help="apply: the plan file `etch pcb route plan --out` wrote")
     route_p.add_argument("--allow-violations", action="store_true", help="apply: write a plan that still lists violations")
     route_p.add_argument("--replace", action="store_true", help="apply: replace the routes the batch already owns on the board")
-    route_p.add_argument("--no-repour", action="store_true", help="apply: do not repour the polygons after the write (default: repour "
-                         "before the DRC delta; refused together with --no-drc for a plan checked without poured copper)")
-    route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC before/after (no DRC delta in the result)")
+    route_p.add_argument("--no-repour", action="store_true", help="apply: do not repour (default: repour only the pours the written copper "
+                         "overlaps, before the DRC gate; refused together with --no-drc for a plan checked without poured copper)")
+    route_p.add_argument("--repour-all", action="store_true", help="apply: repour every polygon on the board instead of only the touched ones")
+    route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC gate (default: new DRC rows the plan did not declare roll the write back)")
     route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
     route_p.add_argument("--out", help="Write the context/plan/result JSON here")
     route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
@@ -1667,6 +1668,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
+    pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
+    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs")
+    pull.add_argument("--members", action="store_true", help="Scoped copper pull: include normalized members, not only summaries")
+    pull.add_argument("--grid-nm", type=int, default=10, help="Scoped copper pull: coordinate rounding grid in nm")
+    pull.add_argument("--full", action="store_true",
+                      help="Scoped copper pull: full reply (board-wide dirty_addresses list + members), not the compact one")
     pull.add_argument(
         "--background",
         action="store_true",
@@ -1882,6 +1889,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     query_p.add_argument("--mirror-join", choices=("auto", "owner", "unique-name"))
     query_p.add_argument("--design", action="store_true", help="Query an org.etch.design-check-report")
 
+    copper_p = sub.add_parser("plan-copper", help="Three-way copper plan (preview, output only): desired/actual/last applied")
+    copper_p.add_argument("--desired", required=True)
+    copper_p.add_argument("--actual", required=True)
+    copper_p.add_argument("--prior-state", help="Last applied copper resources")
+    copper_p.add_argument("--output", help="Write the full plan here")
+    copper_p.add_argument("--resolve", action="append", default=[], metavar="ADDRESS=adopt|revert",
+                          help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
+    copper_p.add_argument("--full", action="store_true", help="Print member lists, not only counts")
+
     review_q = sub.add_parser("review-queue", help="Build a hash-bound agent review queue from native design diagnostics and captures")
     review_q.add_argument("--report", required=True)
     review_q.add_argument("--render-result", action="append", default=[])
@@ -2075,6 +2091,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
             ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
             return 2
+
+    if args.command == "plan-copper":
+        try:
+            from .copper_ir import plan_files
+            value = plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output)
+        except (ValueError, OSError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+        _print(value)
+        return 0 if value["applicable"] else 1
 
     if args.command == "release verify":
         try:
@@ -2739,9 +2765,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 dump(args.bundle, index)
                 value = {**value, "index_hash": index["content_hash"], "capture_directory": index.get("capture_directory")}
             elif kind == "pcb":
+                from . import copper_ir
+                select = copper_ir.pull_select(args.scope, args.select)
                 value = bridge.call("design.pcb.pull", {
-                    "path": args.path, "output_directory": args.bundle, **options,
+                    "path": args.path, "output_directory": args.bundle, **options, **({"select": select} if select else {}),
                 })
+                if select:
+                    value = copper_ir.pull_reply(value, select, members=args.members, grid_nm=args.grid_nm,
+                                                  full=args.full)
             elif kind == "mba":
                 value = bridge.call("design.mba.pull", {
                     "path": args.path, "output_directory": args.bundle, **options,

@@ -1365,6 +1365,12 @@ static int Run(string[] args)
                 try{Console.WriteLine((args[0]=="groups-derive"?GroupsCore.Derive(raw):GroupsCore.Plan(raw)).ToJsonString());return 0;}
                 catch(GroupsCore.GroupsException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
+            case "room-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(RoomPlanCore.Build(raw).ToJsonString());return 0;}
+                catch(RoomPlanCore.PlanException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "placement-plan":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));
@@ -1770,6 +1776,13 @@ static int Run(string[] args)
                 return 0;
             }
 #endif
+            case "annotation-swap-pad-owner-selftest":
+            {
+                // AnnotationSwapPadOwnerCore: single-walk pad ownership rows vs the former per-component scan on a synthetic board.
+                var result = AnnotationSwapPadOwnerCore.SelfTest(int.Parse(Required(options, "components")), int.Parse(Required(options, "pads-per-component")), int.Parse(Required(options, "seed")));
+                Console.WriteLine(result.ToJsonString());
+                return result["identical"]!.GetValue<bool>() && result["eligible"]!.GetValue<bool>() ? 0 : 3;
+            }
             case "annotation-link-verify":
             {
                 // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.

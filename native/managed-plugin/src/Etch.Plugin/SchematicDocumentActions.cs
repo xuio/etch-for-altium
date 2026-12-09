@@ -464,12 +464,12 @@ internal static class SchematicDocumentActions
 
     // Sheet numbering, title-block parameters and local sheet template for every schematic sheet of a project.
     // inspect = read + (with a spec) the re-plan; apply = hash-bound write through ISch_Document/ISch_Parameter.
-    private sealed record SheetSpec(string? Order, string[]? SheetOrder, string? DocumentNumber, Dictionary<string, string> Parameters, string? TemplatePath)
+    private sealed record SheetSpec(string? Order, string[]? SheetOrder, string? DocumentNumber, Dictionary<string, string> Parameters, string? TemplatePath, string TemplateMode = "reference")
     {
         internal bool Empty => Order is null && Parameters.Count == 0 && TemplatePath is null;
     }
 
-    private sealed record SheetState(Dictionary<string, string> Parameters, string TemplateFileName, bool ShowTemplateGraphics);
+    private sealed record SheetState(Dictionary<string, string> Parameters, string TemplateFileName, bool ShowTemplateGraphics, List<string> TemplateObjects);
 
     private static SheetSpec ReadSheetSpec(JsonElement parameters)
     {
@@ -493,10 +493,13 @@ internal static class SchematicDocumentActions
             if (!template.EndsWith(".SchDot", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
                 throw new ApiException(422, "SHEET_TEMPLATE_NOT_FOUND", "template_path must be an existing local .SchDot file.", new { template_path = template });
         }
+        var templateMode = SchematicDirectivePlan.RequireTemplateMode(JsonFields.String(parameters, "template_mode"));
+        if (templateMode == "redraw" && template is null)
+            throw new ApiException(400, "TEMPLATE_PATH_REQUIRED", "template_mode=redraw needs template_path (a local .SchDot, or \"\" to remove the template).");
         var order = JsonFields.String(parameters, "order");
         if (order is null && sheetOrder is not null)
             throw new ApiException(400, "SHEET_ORDER_CONFLICT", "sheet_order needs order=explicit.");
-        return new SheetSpec(order, sheetOrder, JsonFields.String(parameters, "document_number"), shared, template);
+        return new SheetSpec(order, sheetOrder, JsonFields.String(parameters, "document_number"), shared, template, templateMode);
     }
 
     private static SheetState ReadSheetState(string sheet)
@@ -504,6 +507,7 @@ internal static class SchematicDocumentActions
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", sheet);
         var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var templates = new List<string>();
         var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", sheet);
         try
         {
@@ -514,10 +518,12 @@ internal static class SchematicDocumentActions
                 // Object id only: a COM-backed "is ISch_Template" test matches every primitive.
                 if (AltiumCast.Sch<SCH.ISch_Parameter>(child, "eParameter") is { } parameter && !string.IsNullOrEmpty(parameter.GetState_Name()))
                     values.TryAdd(parameter.GetState_Name(), parameter.GetState_Text() ?? "");
+                else if (AltiumCast.Sch<SCH.ISch_Template>(child, "eTemplate") is { } drawn)
+                    templates.Add(drawn.GetState_FileName() ?? "");
             }
         }
         finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
-        return new SheetState(values, schematic.GetState_TemplateFileName() ?? "", schematic.GetState_ShowTemplateGraphics());
+        return new SheetState(values, schematic.GetState_TemplateFileName() ?? "", schematic.GetState_ShowTemplateGraphics(), templates);
     }
 
     private static List<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> PlanSheets(string[] sheets, SheetSpec spec, IReadOnlyDictionary<string, SheetState> states)
@@ -529,7 +535,9 @@ internal static class SchematicDocumentActions
             var sheet = ordered[index];
             var desired = SchematicDirectivePlan.DesiredSheetParameters(spec.Parameters, spec.Order is null ? null : index + 1, ordered.Count, spec.DocumentNumber);
             var parameterStates = desired.ToDictionary(pair => pair.Key, pair => SchematicDirectivePlan.SheetParameterState(states[sheet].Parameters, pair.Key, pair.Value), StringComparer.OrdinalIgnoreCase);
-            rows.Add((sheet, desired, parameterStates, SchematicDirectivePlan.TemplateState(states[sheet].TemplateFileName, spec.TemplatePath)));
+            rows.Add((sheet, desired, parameterStates, spec.TemplateMode == "redraw"
+                ? SchematicDirectivePlan.TemplateRedrawState(states[sheet].TemplateFileName, states[sheet].TemplateObjects, spec.TemplatePath)
+                : SchematicDirectivePlan.TemplateState(states[sheet].TemplateFileName, spec.TemplatePath)));
         }
         return rows;
     }
@@ -540,7 +548,8 @@ internal static class SchematicDocumentActions
         sha256,
         parameters = new SortedDictionary<string, string>(state.Parameters, StringComparer.OrdinalIgnoreCase),
         template_file_name = state.TemplateFileName,
-        show_template_graphics = state.ShowTemplateGraphics
+        show_template_graphics = state.ShowTemplateGraphics,
+        template_objects = state.TemplateObjects
     };
 
     private static object PlanRows(IEnumerable<(string Sheet, SortedDictionary<string, string> Desired, Dictionary<string, string> Parameters, string Template)> plan) =>
@@ -556,7 +565,7 @@ internal static class SchematicDocumentActions
 
     internal static object SheetsInspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheets.inspect params", "project_path", "order", "sheet_order", "document_number", "parameters", "template_path");
+        JsonFields.Only(parameters, "schematic.sheets.inspect params", "project_path", "order", "sheet_order", "document_number", "parameters", "template_path", "template_mode");
         var spec = ReadSheetSpec(parameters);
         var sheets = ProjectSheets(parameters);
         var hashes = sheets.Select(sheet => (Path: sheet, Sha256: HashFile(sheet))).ToArray();
@@ -588,8 +597,9 @@ internal static class SchematicDocumentActions
 
     internal static object SheetsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheets.apply params", "project_path", "expected_sheets_sha256", "order", "sheet_order", "document_number", "parameters", "template_path");
+        JsonFields.Only(parameters, "schematic.sheets.apply params", "project_path", "expected_sheets_sha256", "order", "sheet_order", "document_number", "parameters", "template_path", "template_mode", "fault_after");
         var spec = ReadSheetSpec(parameters);
+        var fault = AnnotateTransaction.FaultAfter(parameters, "template", "save");
         if (spec.Empty)
             throw new ApiException(400, "EMPTY_SHEET_SPEC", "Pass order, parameters and/or template_path.");
         var expected = Required(parameters, "expected_sheets_sha256");
@@ -609,6 +619,7 @@ internal static class SchematicDocumentActions
             return new { status = "noop", input_sheets_sha256 = actual, plan = PlanRows(plan), converged = true };
         var stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff");
         var backups = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var processes = new List<object>();
         foreach (var row in pending)
         {
             var backupRoot = Path.Combine(Path.GetDirectoryName(row.Sheet)!, EtchSidecars.Backups);
@@ -622,6 +633,52 @@ internal static class SchematicDocumentActions
             foreach (var row in pending)
             {
                 var document = IClientHelper.GetDocumentByPath(client, row.Sheet) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", row.Sheet);
+                if (spec.TemplateMode == "redraw" && row.Template == "remove")
+                {
+                    // Object API: Sch:RemoveTemplate raises its document-scope dialog even with Silent=True (live 1.8.7), so the
+                    // drawn template objects (ISch_Template with their graphics) are removed directly and the field cleared.
+                    var native = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, row.Sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", row.Sheet);
+                    var drawnTemplates = new List<SCH.ISch_Template>();
+                    var templateIterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(native) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", row.Sheet);
+                    try
+                    {
+                        templateIterator.SetState_FilterAll();
+                        templateIterator.SetState_IterationDepth((int)AltiumEnum.Value<SCH.TIterationDepth>("eIterateFirstLevel"));
+                        for (var child = SCH.ISch_IteratorHelper.FirstSchObject(templateIterator); child is not null; child = SCH.ISch_IteratorHelper.NextSchObject(templateIterator))
+                            if (AltiumCast.Sch<SCH.ISch_Template>(child, "eTemplate") is { } drawnTemplate)
+                                drawnTemplates.Add(drawnTemplate);
+                    }
+                    finally { var owned = templateIterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(native, ref owned); }
+                    var removedFiles = drawnTemplates.Select(drawnTemplate => drawnTemplate.GetState_FileName() ?? "").ToArray();
+                    foreach (var drawnTemplate in drawnTemplates)
+                        native.RemoveSchObject(drawnTemplate);
+                    native.SetState_TemplateFileName("");
+                    native.SetState_ShowTemplateGraphics(false);
+                    native.GraphicallyInvalidate();
+                    processes.Add(new { sheet = Path.GetFileName(row.Sheet), process = "ISch_Document.RemoveSchObject(ISch_Template)", removed_template_objects = removedFiles });
+                }
+                else if (spec.TemplateMode == "redraw" && row.Template != "noop")
+                {
+                    // Altium's own template command redraws the sheet from the .SchDot (Silent = no scope/parameter dialog,
+                    // this document only; it keeps existing parameters and adds the template's new ones). Parameters are
+                    // written after it, so requested values win over template defaults.
+                    var namesBefore = ReadSheetState(row.Sheet).Parameters.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    _ = WorkspaceActions.OpenShownDocument(client, "SCH", row.Sheet);
+                    const string process = "Sch:ChangeCurrentTemplate";
+                    var processParameters = "FileName=" + spec.TemplatePath + "|TemplateSource=Local|Silent=True";
+                    NativeProcessPolicy.Dispatch(client, process, ref processParameters, IClientHelper.GetCurrentView(client));
+                    System.Windows.Forms.Application.DoEvents();
+                    var drawn = ReadSheetState(row.Sheet);
+                    processes.Add(new
+                    {
+                        sheet = Path.GetFileName(row.Sheet),
+                        process,
+                        process_parameters = processParameters,
+                        template_objects = drawn.TemplateObjects,
+                        parameters_added_by_template = drawn.Parameters.Keys.Where(name => !namesBefore.Contains(name)).Order(StringComparer.OrdinalIgnoreCase).ToArray()
+                    });
+                }
+                AnnotateTransaction.Fault(fault, "template");
                 var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, row.Sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", row.Sheet);
                 var existing = new Dictionary<string, SCH.ISch_Parameter>(StringComparer.OrdinalIgnoreCase);
                 var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", row.Sheet);
@@ -636,9 +693,13 @@ internal static class SchematicDocumentActions
                 finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
                 foreach (var (name, value) in row.Desired)
                 {
-                    if (row.Parameters[name] == "update")
-                        existing[name].SetState_Text(value);
-                    else if (row.Parameters[name] == "create")
+                    // Current state, not the plan row: a template redraw above may have added or changed parameters.
+                    if (existing.TryGetValue(name, out var current))
+                    {
+                        if (!string.Equals(current.GetState_Text() ?? "", value, StringComparison.Ordinal))
+                            current.SetState_Text(value);
+                    }
+                    else
                     {
                         var parameter = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eParameter"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_Parameter
                             ?? throw new ApiException(422, "PARAMETER_CREATE_FAILED", name);
@@ -647,13 +708,14 @@ internal static class SchematicDocumentActions
                         schematic.AddSchObject(parameter);
                     }
                 }
-                if (row.Template != "noop")
+                if (spec.TemplateMode == "reference" && row.Template != "noop")
                 {
                     schematic.SetState_TemplateFileName(spec.TemplatePath ?? "");
                     schematic.SetState_ShowTemplateGraphics(row.Template == "update");
                 }
                 document.SetModified(true);
                 document.DoSafeFileSave("");
+                AnnotateTransaction.Fault(fault, "save");
             }
             foreach (var row in pending)
                 Close(client, row.Sheet);
@@ -673,7 +735,11 @@ internal static class SchematicDocumentActions
                 backups = backups.Values,
                 plan = PlanRows(plan),
                 sheets = sheets.Select(sheet => SheetRow(sheet, after.Single(hash => hash.Path == sheet).Sha256, states[sheet])),
-                authority = "ISch_Parameter / ISch_Document.SetState_TemplateFileName writes plus safe-save/close/reopen and native re-plan"
+                template_mode = spec.TemplateMode,
+                processes,
+                authority = spec.TemplateMode == "redraw"
+                    ? "Sch:ChangeCurrentTemplate (Silent, this document) / ISch_Template removal + ISch_Parameter writes, safe-save/close/reopen and native re-plan (field + drawn ISch_Template)"
+                    : "ISch_Parameter / ISch_Document.SetState_TemplateFileName writes plus safe-save/close/reopen and native re-plan"
             };
         }
         catch (Exception applyError)

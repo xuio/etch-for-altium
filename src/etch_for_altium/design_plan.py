@@ -13,7 +13,7 @@ from .design_merkle import VERSION, qualified_hash, read_collections, verify_bun
 PLAN_SCHEMA = "org.etch.design-plan"
 APPROVAL_REQUEST_SCHEMA = "org.etch.design-approval-request"
 APPROVAL_LEDGER_SCHEMA = "org.etch.design-approval-ledger"
-PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set"}
+PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set"}
 PROMOTED_RULE_KINDS = {
     "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
     "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
@@ -301,7 +301,7 @@ def _approval_key(value: dict[str, Any]) -> str:
 def _risk(resource_type: str) -> str:
     if resource_type in {"layer-stack", "via-profile", "impedance-profile"}:
         return "top"
-    if resource_type in {"rule", "class", "differential-pair", "xsignal", "polygon", "polygon-manager", "keepout"}:
+    if resource_type in {"rule", "class", "differential-pair", "from-to", "xsignal", "polygon", "polygon-manager", "keepout"}:
         return "electrical-risk"
     if resource_type == "room":
         return "layout-risk"
@@ -318,7 +318,7 @@ def _is_promoted(resource: dict[str, Any], resource_type: str) -> bool:
         return spec.get("rule_kind") in PROMOTED_RULE_KINDS
     if resource_type == "class":
         return not spec.get("generated", False) and spec.get("class_kind") in {
-            "net", "component", "differential-pair", "xsignal",
+            "net", "component", "differential-pair", "from-to", "xsignal",
         }
     return True
 

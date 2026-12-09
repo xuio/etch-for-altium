@@ -92,7 +92,7 @@ VISIBLE_COMMANDS: tuple[str, ...] = tuple(name for _title, rows in GROUPS for na
 SHORT_HELP: dict[str, str] = {name: text for _title, rows in GROUPS for name, text in rows}
 
 #: Hidden commands that `etch --help-all` lists under "Release and evidence"; every other hidden one is lab/internal.
-RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue")
+RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue", "plan-copper")
 #: Internal lab verbs (top-level package etch_lab of the private ops repository): never listed, not even by `--help-all`.
 PRIVATE_COMMANDS = ("ops", "occ-probe-verify", "model-transform-roundtrip-verify", "placement-group",
                     "swap-optimize-probe", "pin-swap-option-set", "upgrade-gate-fingerprint", "upgrade-gate-status",
@@ -158,7 +158,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "pcb distance": ("etch pcb distance boards/main/Main.PcbDoc --from U5.1 --to C3.2",),
     "pcb pair": ("etch pcb pair boards/main/Main.PcbDoc --nets USB_DP,USB_DN",),
     "pcb reference": ("etch pcb reference boards/main/Main.PcbDoc --net CLK --reference-nets @ground",),
-    "setup": ("etch setup --plugin-zip etch-plugin-1.8.8.zip", "etch setup --allow-remote 192.168.1.20"),
+    "setup": ("etch setup --plugin-zip etch-plugin-1.8.9.zip", "etch setup --allow-remote 192.168.1.20"),
     "doctor": ("etch doctor",),
     "upgrade": ("etch upgrade check",),
     "mcp": ("etch mcp install --client claude-code", "etch mcp access read-only"),

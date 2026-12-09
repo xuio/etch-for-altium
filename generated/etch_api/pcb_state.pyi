@@ -112,6 +112,7 @@ def design_pcb_pull(
     force_refresh: bool = False,
     identity_seed_bundle_path: str = ...,
     policy_hash: str = ...,
+    select: list[str] = ...,
     snapshot_path: str = ...,
 ) -> dict[str, Any]:
     """Pull a saved native PcbDoc into a verified IR-v2 Merkle mirror; one serial iterator, stable correlation, split/merge..."""
@@ -135,7 +136,7 @@ def design_pin_swap_option_set(
 
 # design.swap_optimizer.probe  effect=read
 def design_swap_optimizer_probe(*, pcb_path: str, project_path: str, artifact_path: str = ...) -> dict[str, Any]:
-    """Fingerprint the installed native automatic net/pin optimizer surface and fail closed when only the..."""
+    """Native pin/net optimizer probe: Fingerprint the installed native automatic net/pin optimizer surface and fail closed..."""
 
 
 # design.swap_optimizer.run  effect=write-design
@@ -175,7 +176,7 @@ def pcb_component_primitives_inspect(
     designators: list[Any] = ...,
     model_output_directory: str = ...,
 ) -> dict[str, Any]:
-    """Inspect the full native pad, mask, paste, body and other primitive state of selected placed PCB footprints without..."""
+    """Footprint primitive state: Inspect the full native pad, mask, paste, body and other primitive state of selected..."""
 
 
 # pcb.components.inspect  effect=read

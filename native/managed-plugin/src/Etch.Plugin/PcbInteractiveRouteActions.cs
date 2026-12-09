@@ -133,21 +133,6 @@ internal static class PcbInteractiveRouteActions
             ModeEntry() is { } entry && int.TryParse(entry.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 && index < ConflictModes.Length ? ConflictModes[index] : null;
     }
 
-    private static Dictionary<string, PCB.IPCB_Pad> PadIndex(PCB.IPCB_Board board)
-    {
-        var pads = new Dictionary<string, PCB.IPCB_Pad>(StringComparer.OrdinalIgnoreCase);
-        foreach (var value in PcbTopologyActions.Objects(board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "ePadObject"))
-        {
-            var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(value);
-            if (owner is null)
-                continue;
-            var designator = PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text() ?? owner.GetState_SourceDesignator();
-            var pad = (PCB.IPCB_Pad)value;
-            pads.TryAdd($"{designator}-{pad.GetState_Name()}", pad);
-        }
-        return pads;
-    }
-
     // ---------------------------------------------------------------- native router process calls
 
     /// <summary>Altium router commands run as process calls on a native selection: no keyboard or mouse input.</summary>
@@ -168,6 +153,16 @@ internal static class PcbInteractiveRouteActions
     internal static object ProcessApply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.routing.process.apply params", ProcessFields);
+        PcbFanoutActions.Spec? fanout = null;
+        if (JsonFields.String(parameters, "operation") == "fanout")
+            fanout = new([PcbTopologyActions.Required(parameters, "component")], [], new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+        return Run(client, parameters, fanout, "pcb.routing.process.apply");
+    }
+
+    /// <summary>The shared run of <c>pcb.routing.process.apply</c> and <c>pcb.routing.fanout.apply</c>. A fanout always
+    /// runs under the declared Fanout Options dialog policy (the command opens that modal every time).</summary>
+    internal static object Run(IClient client, JsonElement parameters, PcbFanoutActions.Spec? fanout, string action)
+    {
         var context = PcbTopologyActions.Open(client, parameters, true);
         var normalized = Path.GetFullPath(context.Path).Replace('/', '\\');
         if (!ServerConfig.Load().IsGovernedCandidatePath(normalized))
@@ -177,7 +172,7 @@ internal static class PcbInteractiveRouteActions
         if (prefix.Length < 3)
             throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
         var id = PcbTopologyActions.Required(parameters, "id");
-        var operation = PcbTopologyActions.Required(parameters, "operation");
+        var operation = fanout is null ? PcbTopologyActions.Required(parameters, "operation") : "fanout";
         if (!Operations.TryGetValue(operation, out var command))
             throw new ApiException(400, "ROUTER_OPERATION_UNSUPPORTED", operation, new { supported = Operations.Keys });
         var board = context.Board;
@@ -191,15 +186,17 @@ internal static class PcbInteractiveRouteActions
         {
             case "fanout":
             {
-                var designator = PcbTopologyActions.Required(parameters, "component");
-                var matches = objects.Where(v => AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) == "eComponentObject")
-                    .Cast<PCB.IPCB_Component>().Where(c => string.Equals(PCB.IPCB_ComponentHelper.GetState_Name(c)?.GetState_Text(), designator, StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (matches.Length != 1)
-                    throw new ApiException(404, "ROUTER_COMPONENT_NOT_FOUND", designator, new { matches = matches.Length });
-                targets.Add(matches[0]);
-                foreach (var pad in PadIndex(board).Where(p => p.Key.StartsWith(designator + "-", StringComparison.OrdinalIgnoreCase)))
-                    if (RoomActions.NetName(pad.Value) is { } net)
-                        routedNets.Add(net);
+                foreach (var designator in fanout!.Components)
+                {
+                    var component = PcbFanoutActions.Component(objects, designator);
+                    targets.Add(component);
+                    foreach (var pad in PcbFanoutActions.Pads(component, designator))
+                        if (RoomActions.NetName(pad) is { } net)
+                            routedNets.Add(net);
+                }
+                foreach (var net in fanout.Nets)
+                    if (!routedNets.Contains(net))
+                        throw new ApiException(404, "FANOUT_NET_NOT_ON_COMPONENTS", net, new { components = fanout.Components });
                 break;
             }
             case "activeroute":
@@ -264,6 +261,9 @@ internal static class PcbInteractiveRouteActions
         var originallySelected = new HashSet<string>(StringComparer.Ordinal);
         var selectedCount = 0;
         object? dispatch = null;
+        (string? Name, Dictionary<string, int[]> Originals) temporaryRule = (null, new(StringComparer.Ordinal));
+        object? fanoutDialog = null, fanoutRule = null, fanoutFilter = null;
+        var fanoutAction = action;
         try
         {
             var before = RouteSnapshot(board);
@@ -278,8 +278,30 @@ internal static class PcbInteractiveRouteActions
             try
             {
                 var processParameters = command.Parameters;
-                NativeProcessPolicy.DispatchGovernedCandidate(client, command.Process, ref processParameters, IClientHelper.GetCurrentView(client), context.Path, Directive);
-                System.Windows.Forms.Application.DoEvents();
+                if (fanout is null)
+                {
+                    NativeProcessPolicy.DispatchGovernedCandidate(client, command.Process, ref processParameters, IClientHelper.GetCurrentView(client), context.Path, Directive);
+                    System.Windows.Forms.Application.DoEvents();
+                }
+                else
+                {
+                    // Options: a temporary scoped Fanout Control rule (removed again below) and the Fanout Options
+                    // check boxes, set inside the one declared dialog of this run.
+                    context.Server.PreProcess();
+                    try { temporaryRule = PcbFanoutActions.AddRule(board, context.Server, fanout, id); }
+                    finally { context.Server.PostProcess(); }
+                    string? boxes = null;
+                    ActionDialogPolicy.Event[] events;
+                    using (var dialogs = ActionDialogPolicy.Start(fanoutAction, [PcbFanoutActions.Dialog(fanout, value => boxes = value)], TimeSpan.FromSeconds(180)))
+                    {
+                        NativeProcessPolicy.DispatchGovernedCandidate(client, command.Process, ref processParameters, IClientHelper.GetCurrentView(client), context.Path, Directive);
+                        System.Windows.Forms.Application.DoEvents();
+                        events = dialogs.Complete(TimeSpan.FromMilliseconds(500));
+                        if (dialogs.Failure is { } failure)
+                            throw new ApiException(422, "FANOUT_DIALOG_FAILED", failure.Message, new { events = events.Select(e => new { e.Status, e.FingerprintSha256, e.DialogTitle, e.ControlText, e.Action }) });
+                    }
+                    fanoutDialog = new { boxes, events = events.Select(e => new { e.Status, fingerprint = e.FingerprintSha256, title = e.DialogTitle, control = e.ControlText, e.Action }).ToArray() };
+                }
             }
             finally
             {
@@ -293,6 +315,17 @@ internal static class PcbInteractiveRouteActions
             dispatch = new { process = command.Process, parameters = command.Parameters, selected = selectedCount, elapsed_ms = (long)(DateTimeOffset.UtcNow - started).TotalMilliseconds };
             var current = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = RouteSnapshot(current);
+            if (fanout is { Nets.Length: > 0 })
+            {
+                // Altium fans out every pad of the selected components: keep the requested nets' new copper only.
+                var keep = fanout.Nets.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var drop = after.Where(pair => !before.ContainsKey(pair.Key) && !keep.Contains(pair.Value.Net ?? "")).ToList();
+                context.Server.PreProcess();
+                try { foreach (var pair in drop) current.RemovePCBObject(pair.Value.Primitive); }
+                finally { context.Server.PostProcess(); }
+                foreach (var pair in drop) after.Remove(pair.Key);
+                fanoutFilter = new { removed_other_net_items = drop.Count, other_nets = drop.Select(pair => pair.Value.Net).Distinct().Order().Take(40).ToArray() };
+            }
             var created = after.Where(pair => !before.ContainsKey(pair.Key)).Select(pair => pair.Value).ToList();
             var removed = before.Where(pair => !after.ContainsKey(pair.Key)).Select(pair => pair.Value).ToList();
             var foreignCreated = created.Where(c => !routedNets.Contains(c.Net ?? "")).ToList();
@@ -309,9 +342,9 @@ internal static class PcbInteractiveRouteActions
                 created_already_owned = created.Count(c => c.Union != 0 && (c.Union & unchecked((int)0x7FFF0000)) == PcbTopologyActions.OwnershipNamespace(prefix))
             };
             if (created.Count == 0)
-                throw new ApiException(422, "ROUTER_CREATED_NO_COPPER", "The router command finished without new copper.", new { dispatch, change });
+                throw new ApiException(422, "ROUTER_CREATED_NO_COPPER", "The router command finished without new copper.", new { dispatch, change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
             if ((foreignCreated.Count > 0 || foreignRemoved.Count > 0) && !JsonFields.Bool(parameters, "allow_other_copper_changes", false))
-                throw new ApiException(409, "ROUTER_CHANGED_OTHER_COPPER", "The router changed copper outside the selection's nets or owned copper of another prefix.", new { change });
+                throw new ApiException(409, "ROUTER_CHANGED_OTHER_COPPER", "The router changed copper outside the selection's nets or owned copper of another prefix.", new { change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
             var ordered = created.Where(c => c.Union == 0 || (c.Union & unchecked((int)0x7FFF0000)) != PcbTopologyActions.OwnershipNamespace(prefix))
                 .OrderBy(c => c.Family, StringComparer.Ordinal).ThenBy(c => c.Net, StringComparer.Ordinal).ThenBy(c => c.Key, StringComparer.Ordinal).ToList();
             var taken = PcbTopologyActions.Objects(current).Select(v => v.GetState_UnionIndex()).Where(v => v != 0).ToHashSet();
@@ -333,9 +366,19 @@ internal static class PcbInteractiveRouteActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            if (temporaryRule.Name is not null || temporaryRule.Originals.Count > 0)
+            {
+                context.Server.PreProcess();
+                try { fanoutRule = PcbFanoutActions.RemoveRule(current, temporaryRule.Name, temporaryRule.Originals); }
+                finally { context.Server.PostProcess(); }
+            }
             PcbTopologyActions.SaveReopen(client, context);
             var persisted = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var readback = RouteSnapshot(persisted);
+            if (temporaryRule.Name is { } ruleName && PcbRuleActions.Rules(persisted).Any(r => string.Equals(r.GetState_Name(), ruleName, StringComparison.Ordinal)))
+                throw new ApiException(422, "FANOUT_RULE_PERSISTED", ruleName);
+            if (PcbFanoutActions.Changed(persisted, temporaryRule.Originals) is { Length: > 0 } changedRules)
+                throw new ApiException(422, "FANOUT_RULE_PERSISTED", "Fanout Control rule options were not restored before save.", new { rules = changedRules });
             var differences = ownership.Where(pair => readback.Values.Count(r => r.Union == pair.Key && r.Key == pair.Value) != 1)
                 .Select(pair => (object)new { ownership_index = pair.Key, expected_stable_id = pair.Value }).ToList();
             if (differences.Count > 0)
@@ -358,6 +401,10 @@ internal static class PcbInteractiveRouteActions
                 change,
                 adopted,
                 drc_delta = new { before = Count(drcBefore), after = Count(drcAfter), added = delta.Added, removed = delta.Removed },
+                fanout = fanout?.Receipt,
+                fanout_dialog = fanoutDialog,
+                fanout_rule = fanoutRule,
+                fanout_filter = fanoutFilter,
                 authority = "Altium router command as a governed process call on a native API selection (no input events); copper adopted into the topology UnionIndex band; safe-save close/reopen readback; typed batch DRC delta"
             };
         }

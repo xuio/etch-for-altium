@@ -73,13 +73,16 @@ DAILY_TOOLS = [
         "observed bundle (default <stem>.observed.json beside it) plus model assets into <bundle stem>.assets/, ready to "
         "edit and pass to etch_apply as desired. HOST PATH (path + bundle_path): export exact whole-library or design "
         "native state with a fail-closed loss report; background submits and returns the job id, recycle is scheduled "
-        "after idle unless no_recycle." + _LOCAL_PATHS),
+        "after idle unless no_recycle. PcbDoc scope=pcb.copper + select=['pcb.copper.net[\"GND\"]']: only those "
+        "nets' normalized copper resources (summary; members=true adds members; board-wide dirty_addresses as a "
+        "count unless full=true; preview)." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"description": "Daily: local .PcbLib/.SchLib working copy"},
          "bundle": {"description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
          "overwrite_host": {},
          "path": {}, "bundle_path": {}, "options": {"type": "object"},
-         "background": {}, "no_recycle": {}})},
+         "background": {}, "no_recycle": {},
+         "scope": {}, "select": {}, "members": {}, "grid_nm": {}, "full": {}})},
     {"name": "etch_fetch", "description": (
         "Like `etch fetch`: download the host slot's working copy of a local library over the local file (after an "
         "interrupted apply). Refuses a local file changed since the last sync unless overwrite_local." + _LOCAL_PATHS),
@@ -466,6 +469,11 @@ TOOLS = [
     {"name": "etch_digest", "description": "Bounded host digest of a schematic or design check report. No Altium. A schematic report needs index_path (the pulled sheet index; it cannot be derived from the report); a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "output_path": {"type": "string"}, "budget_bytes": {"type": "integer"}, "policy_path": {"type": "string"}, "capture_directory": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path"])},
     {"name": "etch_query", "description": "Host query over a schematic mirror or design check report. No Altium. A schematic mirror needs index_path; a design check report needs design: true and no index.", "inputSchema": _schema({"index_path": {"type": "string", "description": "Pulled sheet index; required unless design is true"}, "report_path": {"type": "string"}, "contract_path": {"type": "string"}, "kind": {"enum": ["net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"]}, "name": {"type": "string"}, "previous_report_path": {"type": "string"}, "design": {"type": "boolean"}}, ["report_path", "kind"])},
     {"name": "etch_design_review_queue", "description": "Build an interactive hash-bound agent review queue from native diagnostics and capture results.", "inputSchema": _schema({"report_path": {"type": "string"}, "render_result_paths": {"type": "array", "items": {"type": "string"}}, "output_path": {"type": "string"}, "html_path": {"type": "string"}}, ["report_path", "output_path", "html_path"])},
+    {"name": "etch_plan_copper", "description": "Three-way copper plan (preview, output only; no Altium): desired vs actual "
+     "copper bundles vs last applied. Drift ops need resolve ADDRESS=adopt|revert; compact counts unless full.",
+     "inputSchema": _schema({"desired": {"type": "string"}, "actual": {"type": "string"}, "prior_state": {"type": "string"},
+                             "resolve": {"type": "array", "items": {"type": "string"}}, "full": {"type": "boolean"},
+                             "output": {"type": "string"}}, ["desired", "actual"])},
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
@@ -666,6 +674,13 @@ def _offline_report(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
         raise etch_daily.InputError("INVALID_REPORT", f"an input report is not valid: {exc}") from None
 
 
+def _etch_plan_copper(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch plan-copper` / `altium-ir plan-copper` (same function, same reply)."""
+    from .copper_ir import plan_files
+    return plan_files(arguments["desired"], arguments["actual"], arguments.get("prior_state"),
+                      arguments.get("resolve") or (), bool(arguments.get("full")), arguments.get("output"))
+
+
 def _require_index(tool: str, arguments: dict[str, Any]) -> None:
     """A schematic report is read against its pulled sheet index, which the report does not name (only its hash)."""
     if not arguments.get("index_path"):
@@ -739,9 +754,17 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
         )
         if action is None:
             raise etch_daily.InputError("PATH_TYPE_UNSUPPORTED", f"unsupported etch_pull path: {arguments['path']}")
-        return bridge.call(action, {
+        from . import copper_ir
+        select = copper_ir.pull_select(arguments.get("scope"), arguments.get("select"))
+        if select and action != "design.pcb.pull":
+            raise etch_daily.InputError("ARGUMENT_INVALID", "etch_pull scope/select is for a PcbDoc only")
+        value = bridge.call(action, {
             "path": arguments["path"], "output_directory": arguments["bundle_path"], **options,
+            **({"select": select} if select else {}),
         })
+        return copper_ir.pull_reply(value, select, members=bool(arguments.get("members")),
+                                    grid_nm=arguments.get("grid_nm") or copper_ir.DEFAULT_GRID_NM,
+                                    full=bool(arguments.get("full"))) if select else value
     if arguments.get("background"):
         if not arguments.get("no_recycle"):
             options["recycle_after"] = True
@@ -2206,6 +2229,7 @@ class McpServer:
             "etch_query": lambda: _offline_report(lambda: _etch_query(arguments)),
             "etch_actions": lambda: etch_actions.listing(arguments.get("filter"), family=arguments.get("family"), read_only=bool(arguments.get("read_only"))),
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
+            "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
             "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(
                 {key: value for key, value in arguments.items() if value is not None}, "project_path", "pcb_path")),
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),
