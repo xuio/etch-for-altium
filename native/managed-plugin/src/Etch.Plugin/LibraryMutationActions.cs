@@ -2204,7 +2204,7 @@ internal static class LibraryMutationActions
                         return false;
                 break;
             case "region":
-                if (!string.Equals(PresentString(expected, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || JsonFields.Int(expected, "region_kind") != specific.GetProperty("region_kind").GetInt32())
+                if (!string.Equals(PresentString(expected, "name"), specific.GetProperty("name").GetString() ?? "", StringComparison.Ordinal) || JsonFields.Int(expected, "region_kind") != specific.GetProperty("region_kind").GetInt32())
                     return false;
                 if (!ContourMatches(expected.GetProperty("main_contour_internal"), specific.GetProperty("main_contour").GetProperty("points")))
                     return false;
