@@ -205,6 +205,12 @@ internal static class SystemScriptActions
 
     internal static JsonObject Diff(JsonArray before, JsonArray after) => ScriptReceiptCore.Diff(before, after);
 
+    // Kinds keyed by raw stored text: the ISch_Label family (labels, net labels, power ports, parameters,
+    // designators, off-sheet connectors) and the ISch_TextFrame family (text frames, notes). Object id check,
+    // not a type test: Altium COM objects answer every type test with yes.
+    private static readonly string[] RawTextKinds =
+        ["eLabel", "eNetLabel", "ePowerObject", "eParameter", "eDesignator", "eCrossSheetConnector", "eTextFrame", "eNote"];
+
     /// <summary>
     /// Per-primitive keys of a SchDoc/PcbDoc that is already open in memory (fresh iterator walk, no walk cache; nothing
     /// is opened, saved or flagged). They feed the row's primitive count + fingerprint, so an edit made without
@@ -224,7 +230,7 @@ internal static class SystemScriptActions
                 {
                     var at = value is SCHInterfaces.IGraphicalObject graphical ? graphical.GetState_Location() : default;
                     // Raw stored text ("=CurrentTime"), never the evaluated identifier/description (volatile on an unchanged sheet).
-                    var raw = value is SCH.ISch_Label or SCH.ISch_TextFrame ? ((SCH.ISch_GraphicalObject)value).GetState_Text() : null;
+                    var raw = AltiumCast.IsSch(value, RawTextKinds) ? ((SCH.ISch_GraphicalObject)value).GetState_Text() : null;
                     keys.Add(ScriptReceiptCore.SchKey(FormattableString.Invariant($"{value.Internal_GetState_ObjectId()}"), value.GetState_UniqueId(), at.X, at.Y, raw is null ? value.GetState_IdentifierString() : null, raw));
                 }
             }
