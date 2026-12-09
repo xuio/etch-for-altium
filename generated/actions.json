@@ -3099,6 +3099,19 @@
       }
     },
     {
+      "action": "pcb.movie3d.probe",
+      "description": "Diagnostic: run PCB:AddNewKeyFrame (MovieIndex) on a PcbDoc's current view by process call, no input events; report modified flags and file hashes, save only on request.",
+      "effect": "write-design",
+      "family": "output",
+      "maturity": "available-diagnostic",
+      "mutating": true,
+      "params": {
+        "movie_index": "value",
+        "path": "design-doc",
+        "save": "value"
+      }
+    },
+    {
       "action": "pcb.pads.unused.apply",
       "description": "Hash-bound remove/restore of unused pad shapes through the via/pad stack (IsPadRemoved per layer), save, reopen and re-plan to empty; optional DRC delta; restores the file otherwise.",
       "effect": "write-design",

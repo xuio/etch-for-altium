@@ -216,6 +216,7 @@ internal static class ManagedActions
         "outjob.inspect" => OutJobActions.Inspect(client, parameters),
         "outjob.validate" => OutJobActions.Validate(client, parameters),
         "outjob.compatibility_probe" => OutJobActions.CompatibilityProbe(client, parameters),
+        "pcb.movie3d.probe" => Movie3dProbeActions.Probe(client, parameters),
         "outjob.activebom.create" => OutJobActions.CreateActiveBom(client, parameters),
         "outjob.attach" => OutJobActions.Attach(client, parameters),
         "outjob.outputs.plan" => OutJobOutputsActions.Plan(client, parameters),

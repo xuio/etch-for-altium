@@ -160,6 +160,7 @@ internal static class CapabilityCatalog
         new("outjob.discover", "output", "available", false, "Enumerate typed project outputers and installed generator identities."),
         new("outjob.inspect", "output", "available", false, "Inspect every authored OutJob medium, enabled generator, variant, print order and persisted output setting through typed native models."),
         new("outjob.validate", "output", "available", false, "Fail closed on unresolved OutJob data sources, invalid BOM configuration, unsupported native page formats, incompatible output containers and stale output paths using native project and output models."),
+        new("pcb.movie3d.probe", "output", "available-diagnostic", true, "Diagnostic: run PCB:AddNewKeyFrame (MovieIndex) on a PcbDoc's current view by process call, no input events; report modified flags and file hashes, save only on request."),
         new("outjob.compatibility_probe", "output", "available-diagnostic", false, "Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels."),
         new("outjob.activebom.create", "output", "available", true, "Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback."),
         new("outjob.attach", "output", "available", true, "Attach an allowlisted OutJob to its candidate project through the typed project model with hash guard, safe-save, readback and rollback."),

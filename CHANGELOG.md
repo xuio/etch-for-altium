@@ -31,6 +31,13 @@ which always share one version number.
   are checked before and after; the child projects Run ERC opens are declared up front and closed again.
 - `multiboard.system.plan` warns when a planned connection uses an entry that another connection already uses
   (Altium accepts it; the plan stays valid).
+- OutJob outputs: new validation member `bom-checks` (Altium's BOM Checks, `BOM_Violations`), which writes
+  `BOM Checks-<project>.html`. A run of it returns the BOM violations as `validation_findings`. BOM Checks logs each
+  violation with the severity set in the project's BOM check options, so its `[Fatal Error]` rows count as findings
+  when they are BOM violation rows (source `BOM`, callback `ActiveBOM:CrossProbeWithDesignators`, document = the
+  run project's own `.BomDoc`); every other `[Fatal Error]` row still fails the run.
+- New diagnostic action `pcb.movie3d.probe`: runs `PCB:AddNewKeyFrame` on a PcbDoc by process call (no input
+  events), reports the modified flags and file hashes and saves only on request.
 
 ## 1.8.7 - 2026-12-09
 

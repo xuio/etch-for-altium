@@ -194,6 +194,7 @@
     "pcb.mcad.export_step",
     "pcb.mcad.inspect",
     "pcb.mechanical.validate",
+    "pcb.movie3d.probe",
     "pcb.pads.unused.apply",
     "pcb.pads.unused.plan",
     "pcb.panel.apply",

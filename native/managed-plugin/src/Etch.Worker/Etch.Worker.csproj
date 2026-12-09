@@ -209,6 +209,7 @@
     <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbInteractiveRouteActions.cs" Link="PcbInteractiveRouteActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
+    <Compile Include="..\Etch.Plugin\Movie3dProbeActions.cs" Link="Movie3dProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderSpeedCore.cs" Link="RenderSpeedCore.cs" />
     <Compile Include="..\Etch.Plugin\RenderHighlight.cs" Link="RenderHighlight.cs" />
     <Compile Include="..\Etch.Plugin\RenderSchRegion.cs" Link="RenderSchRegion.cs" />

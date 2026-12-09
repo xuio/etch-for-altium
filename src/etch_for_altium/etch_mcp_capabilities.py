@@ -736,6 +736,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "path": "design-doc", "report_path": "output-path",
         "require_clearance_rules": "value", "require_height_rules": "value", "require_models": "value",
     }),
+    'pcb.movie3d.probe': _d('write-design', {"path": "design-doc", "movie_index": "value", "save": "value"}),
     'pcb.panel.apply': _d('write-design', {
         "expected_project_sha256": "handle", "expected_sha256": "handle", "panel": "value", "path": "output-path",
         "project_path": "design-doc",

@@ -1537,9 +1537,12 @@ widen what a request may do.
   (its Messages source is the output's generator or view name, never the OutJob's display name; for an ERC output
   also a `Compiler` row whose document's full path, from the message's `FullDocumentPath`, is one of the run
   project's documents, compared as full normalized paths, never by file name); and the output wrote a fresh,
-  non-empty report file in this run (`Status Report.Txt` does not count). A `[Fatal Error]` row never counts as a
-  finding, whatever its source: it fails the run (so a footprint comparison that logs "Footprint Comparison
-  Validation failed" as `[Fatal Error]` fails). An empty, unknown or `[Violation]` class, a truncated Messages delta
+  non-empty report file in this run (`Status Report.Txt` does not count). A `[Fatal Error]` row fails the run (so a
+  footprint comparison that logs "Footprint Comparison Validation failed" as `[Fatal Error]` fails), with one
+  exception: BOM Checks logs each BOM violation with the severity set in the project's BOM check options, so for
+  `bom-checks` a `[Fatal Error]` row counts as a finding when its source is `BOM`, its callback process is exactly
+  `ActiveBOM:CrossProbeWithDesignators` and its document's full path is one of the run project's own `.BomDoc`
+  documents. An empty, unknown or `[Violation]` class, a truncated Messages delta
   (counts or rows cut off) or a new error row that was not captured fails the run, as does any other new error (for
   example compiler errors raised while a PDF container compiles the project); the failure's
   `details.validation_findings_refused` names the reason (`messages_incomplete`, `not_single_validation_output`,
@@ -4508,8 +4511,8 @@ supported ones.
   (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
   as `set-settings` with field, expected and current).
-- `validation` (6, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
-  `configuration-compliance`, `component-states`. A run of exactly one of them returns its findings as
+- `validation` (7, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
+  `configuration-compliance`, `component-states`, `bom-checks` (writes `BOM Checks-<project>.html`). A run of exactly one of them returns its findings as
   `validation_findings` of `outjob.run` (rules in the `outjob.run` section above; footprint-comparison logs
   differences as `[Fatal Error]`, so such a run fails with `fatal_error_row` and keeps the report). One validation output per
   container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
