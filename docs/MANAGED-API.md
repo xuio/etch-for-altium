@@ -2998,10 +2998,62 @@ plan accepts a pair only when both pins share a non-empty pin swap group
 (`PIN_SWAP_INELIGIBLE`). A differential-pair P/N swap is a pin swap of the
 pair's two pins in one group. The `typed-pad-net` route copies the groups to
 the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
-(default `refuse`, `PCB_SWAP_PAD_ROUTED`); the two nets then lose their tracks,
-arcs and vias and the DRC gate accepts only more un-routed-net violations.
-Swap groups (`schematic.pin_swap_groups.apply`) are live-proven; a swap apply with
-`unroute` is not yet live-proven (its plan side is).
+(default `refuse`, `PCB_SWAP_PAD_ROUTED`). The plan then reports
+`unroute_copper` per swapped net (tracks, arcs, vias, locked routing, fills,
+regions, polygons, polygon/component-owned copper), bound to the plan hash.
+Locked routing blocks the plan (`PCB_SWAP_UNROUTE_LOCKED_ROUTING`), and so do
+fills, regions, polygons and polygon/component-owned copper
+(`TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED`). `unroute` on any other route
+is `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`; an unknown value is
+`ROUTED_COPPER_POLICY_INVALID`. Apply checks every target before it removes
+anything, removes only the free, unlocked tracks, arcs and vias of the two nets,
+and fails with `PCB_UNROUTE_INCOMPLETE` if copper remains. The DRC gate accepts
+an extra un-routed-net violation only when the native rule kind is Un-Routed Net
+(`eRule_BrokenNets`), the net named in the native violation text
+(`description`, else `short_descriptor`; Altium 26 leaves `description` empty
+on these rows) is a planned
+unroute net, and both primitives are authorized pads of those nets (never by
+net alone); `native_drc_gate.unroute_exemption` lists the exempted rows. A swap
+target whose schematic pins cannot be found refuses
+`PCB_SWAP_TARGET_PINS_MISSING`. After a failure the cold re-plan first closes
+the sheets the job reopened, only when their disk bytes equal the recorded
+backup (else `ROLLBACK_HASH_MISMATCH`); during apply only PcbDocs are reopened,
+sheets stay closed for the guarded compile. Status: swap groups (`schematic.pin_swap_groups.apply`) are live-proven; the plan census and the
+rollback of a failed `unroute` apply (byte-exact, re-plan hash and netlist
+equal, approval unconsumed) are checked live, and so are successful `unroute`
+applies on a routed board (two pin pairs; tracks and vias removed, pad nets and
+net labels exchanged, sync 0, DRC gate clean or baseline-nonregressed with the
+exempted rows listed, links verified) and the zero-operation re-plan of the
+result (`no-op`).
+
+Clean state and compile: the user's unsaved state is snapshotted before etch
+resolves or compiles; plan and apply refuse `UNSAVED_DOCUMENT_CHANGES` for
+documents that were modified before. The compile is `project.compile`'s guarded
+route (only volatile generated parameters may change, disk bytes checked,
+transient flag cleared). Plan returns `compile_effect` (per sheet:
+`compared_by`, `changes`, `real_object_change_count`, `transient_cleanup`);
+it is not part of the plan hash. Apply refuses
+`ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` when the compile changed real sheet
+objects, and after the DRC it closes, reopens and reads the sheets back against
+the pre-apply readback: only net labels, wires and junctions may differ for a
+swap (annotation also designators, parameters, components); a sheet template
+that Altium re-instantiates on reopen under a new unique id with the same
+fingerprint and path is one `reidentified` row and allowed; else
+`ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`. Pads without a schematic pin get no
+swap metadata. Known limits: no object-level compare of the board after apply;
+the record of sheets etch's own compile left modified is in-memory (lost on a
+worker reload). Live (canary): plan on a fresh project shows only two volatile
+time parameters changed by the compile (no real objects).
+
+`sync_preflight` (plan parameter, bound to the plan hash): `refuse` (default)
+refuses apply while the native comparator reports any difference in the update
+direction. `keep-unrelated` (PCB-origin routes only, else
+`SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
+that existed before the swap and do not change connectivity. Update
+Schematics skips exactly their stable difference IDs and the post-sync check
+accepts only those IDs. A difference without a reported impact counts as
+connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
+proven by a live apply.
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source

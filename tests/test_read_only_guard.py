@@ -113,7 +113,13 @@ def test_guard_never_resets_the_modified_flag():
         # PcbActions (pcb.drc) and PcbComponentStateActions (validate_placement) keep a flag reset on their DRC-marker paths.
         if name not in ("PcbActions.cs", "PcbComponentStateActions.cs"):
             assert not re.search(r"if \(!(initiallyModified|modified|modifiedBefore|wasModified)\)\s*\w+\.SetModified\(false\);", source), name
-            assert "SetModified(false)" not in source, name
+            # Read-only paths never clear the flag. The only reset allowed in a guarded file is a WRITE action's rollback:
+            # discard the failed in-memory edit, close, then restore the backup bytes (closing a modified document would
+            # raise Altium's save prompt). It must sit outside every guarded method and have exactly that shape.
+            for _prefix, body in guarded_methods(source):
+                assert "SetModified(" not in body, name
+            rollback = re.compile(r"\?\.SetModified\(false\);\s*Close\(client, path\);\s*File\.Copy\(backup, path, true\);")
+            assert source.count("SetModified(false)") == len(rollback.findall(source)), name
         assert len(re.findall(r"ReadOnlyDocumentGuard\.Begin\(\w+, path, ", source)) == count, name
         for literal in (code if isinstance(code, tuple) else (code,)):
             assert source.count(f'new ApiException(500, "{literal}", message, details)') == count, (name, literal)

@@ -134,7 +134,7 @@ internal static partial class PcbEcoActions
     /// and each Difference.CreateECO implementation remain the sole semantic
     /// authority; Etch only selects every advertised source-side action.
     /// </summary>
-    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath)
+    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath, IReadOnlySet<string>? keptDifferenceIds = null)
     {
         var target = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).FirstOrDefault(value => value is not null && Path.GetFullPath(value.DM_FullPath()).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(409, "PCBDOC_NOT_IN_PROJECT", pcbPath);
         var source = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "Compile did not expose a flattened schematic document for native synchronization.");
@@ -167,10 +167,12 @@ internal static partial class PcbEcoActions
                 ignored_non_schematic = unsupported.Except(blockingUnsupported).ToArray(),
                 differences = described
             });
+        // Pre-existing differences the caller keeps (stable IDs from its preflight) are not part of this update.
+        var kept = keptDifferenceIds is null || keptDifferenceIds.Count == 0 ? System.Array.Empty<int>() : Enumerable.Range(0, count).Where(index => !unsupported.Contains(index) && keptDifferenceIds.Contains(describedJson[index].GetProperty("difference_id").GetString() ?? "")).ToArray();
         differences.SetActionTo(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
-        foreach (var index in unsupported)
+        foreach (var index in unsupported.Concat(kept))
             differences.GetDifference(index).SetSynchronizeDecision(AltiumEnum.Value<TSynchronizeDecision>("eUpdateNone"));
-        var expectedActionCount = count - unsupported.Length;
+        var expectedActionCount = count - unsupported.Length - kept.Length;
         var actionCount = differences.GetActionCount();
         if (actionCount != expectedActionCount)
             throw new ApiException(422, "NATIVE_REVERSE_SYNC_ACTION_SET_INCOMPLETE", "Altium's complete schematic-side action set differs from its advertised source-side mappings.", new

@@ -336,7 +336,8 @@
         "pcb_path": "design-doc",
         "plan_path": "output-path",
         "project_path": "design-doc",
-        "schematic_update_method": "value"
+        "schematic_update_method": "value",
+        "sync_preflight": "value"
       }
     },
     {

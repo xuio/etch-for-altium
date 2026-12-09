@@ -35,6 +35,44 @@ which always share one version number.
   are left as they were.
 - `library.report` (canary-only): runs Altium's own library report on a saved candidate SchLib or PcbLib through the exact recorded Library Report Settings dialog (never opens the result, never adds it to a project, etch-chosen output, existing output refused without `overwrite`); `mode: "probe"` fingerprints and cancels every dialog. `style`: `document` (default, one `.doc` page plus the `.wmf` images it references) or `browser` (an HTML set: one page per component plus `.jpg` images). The result lists every file written; `OUTPUT_EXISTS` covers the report and every companion file unless `overwrite` (which deletes the whole previous set first). Altium's closing Information message is answered only after etch has verified that the report exists and the library bytes are unchanged. Live-proven on SchLib and PcbLib copies (both styles, repeat refused, overwrite). The file set is exactly `<stem>.<html|htm|doc>`, `<stem>_<n>.<ext>` and the images those pages reference, never a design file or any other file that only shares the stem (an `output_path` next to its source library can no longer put the library into the set that overwrite deletes); `output_path` naming a design file is refused (`OUTPUT_IS_DESIGN_FILE`).
 - `library.make_from_board` (canary-only, free boards only): Altium's Make PCB Library; the new `<board>.PcbLib` is saved, closed, reopened from disk and compared with the board's footprint names; existing or open output refused (`OUTPUT_EXISTS` / `OUTPUT_OPEN`), boards named in a project in their folder refused (`BOARD_IN_PROJECT`). Live-proven on a board copy (run, repeat refused, in-project board refused).
+- `design.annotation_swap.plan|apply`: a swap operation may declare `routed_copper: "unroute"` on the
+  `typed-pad-net` route (default `refuse`). The plan lists the copper of the two swapped nets per net
+  (`unroute_copper`: tracks, arcs, vias, locked routing, fills, regions, polygons) and binds it to the plan hash.
+  Apply removes only free, unlocked tracks, arcs and vias of those nets, checks that none are left
+  (`PCB_UNROUTE_INCOMPLETE`), then exchanges the pad nets; the swapped connections stay as ratsnest. The DRC
+  gate accepts an extra un-routed-net violation only when the native rule kind is Un-Routed Net
+  (`eRule_BrokenNets`), the net named in the native violation text (`description`, else `short_descriptor`;
+  Altium 26 leaves `description` empty on these rows) is a planned unroute net, and both of its
+  primitives are authorized pads of those nets (never by net alone); the gate result lists the exempted rows
+  (`unroute_exemption`). A swap target whose schematic pins cannot be found refuses
+  `PCB_SWAP_TARGET_PINS_MISSING`. A failed apply re-plans cold only after closing the sheets it reopened, and
+  only when their disk bytes equal the recorded backup (else `ROLLBACK_HASH_MISMATCH`). New plan
+  blockers: `TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED` (fill, region, polygon or polygon/component-owned
+  copper on a swapped net), `PCB_SWAP_UNROUTE_LOCKED_ROUTING`, `ROUTED_COPPER_POLICY_INVALID`,
+  `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; the rollback of a
+  failed `unroute` apply is checked on a live board (byte-exact restore, re-plan hash and netlist equal, approval
+  left unconsumed); successful `unroute` applies are checked on a live routed board (two pin pairs, tracks and vias
+  removed, pad nets and schematic net labels exchanged, sync 0, DRC gate clean or baseline-nonregressed with the
+  exempted rows listed, links verified), and a zero-operation re-plan of the result applies as `no-op`.
+- `design.annotation_swap.plan|apply`: the clean-document check snapshots the user's unsaved state before etch
+  resolves or compiles, and the swap compiles through `project.compile`'s guarded route: only volatile generated
+  parameters may change (else `COMPILE_TRANSIENT_NATIVE_DRIFT`), disk bytes are checked and the transient modified
+  flag is cleared, so the job leaves no sheet dirty. Plan reports `compile_effect` (per sheet, object-level, plus the
+  guarded `transient_cleanup`; not in the plan hash) and now refuses `UNSAVED_DOCUMENT_CHANGES` like apply. Apply
+  refuses `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` if etch's compile changed real sheet objects, and after the DRC
+  closes, reopens and reads the sheets back: only net labels, wires and junctions may differ for swaps (a sheet
+  template Altium re-instantiates on reopen under a new unique id with the same fingerprint and path is one
+  `reidentified` row and allowed), else
+  `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE` (rollback path). A run that fails after its compile records the sheet
+  as etch's own (never a user edit). Swap metadata skips footprint pads without a schematic pin (was
+  `PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS`). Known limits: the board itself is not compared object by object after apply;
+  the record of etch-dirtied sheets is in-memory and lost on a worker reload.
+- `design.annotation_swap.plan|apply`: new plan parameter `sync_preflight` (`refuse` default, or
+  `keep-unrelated`, PCB-origin routes only). With `keep-unrelated`, differences that existed before the swap,
+  can be fixed from the source side and do not change connectivity keep their stable IDs; Update Schematics
+  skips exactly those and the post-sync check accepts only those. A connectivity difference still refuses.
+  Errors: `SYNC_PREFLIGHT_POLICY_INVALID` (400), `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED` (409). Not yet
+  proven by a live apply.
 
 ### Fixed
 
