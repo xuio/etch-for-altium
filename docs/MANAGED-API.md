@@ -2584,10 +2584,13 @@ in `post_write_errors` next to `backup` and `output_sha256`.
 (array, no `routes`/`reconnect`) is the compensation mode: it removes exactly those tracks/arcs/vias of the managed
 group under the same backup, repour, DRC gate and save/reopen readback (a listed id that survives the reopen is a
 `route-remove-survived` difference); an id not owned under `managed_prefix` refuses with `ROUTE_REMOVE_ID_NOT_OWNED`
-before any change. `etch pcb stitch apply` uses it when the fence write is refused after the grid write went in: it
-removes the grid's created vias and compares the DRC count and an IR hash of the touched scope (every via plus the copper
+before any change. Tracks/arcs/vias get fresh unique ids on every reopen (D3), so only ids read in the
+same session work. `etch pcb stitch apply` therefore does not use it when the fence write is refused after the grid
+write went in: it re-reads the prefix's owned vias (`pcb.routing.topology.inspect`), requires every created ownership
+index exactly once and nothing else owned, removes exactly those with a desired-state write (`routes` = the plan's kept
+routes, so the created ownership indexes are the deletes), and compares the DRC count and an IR hash of the touched scope (every via plus the copper
 on the repoured pours' layers, unique ids left out) with the pre-apply board, and fails as undone or as `PARTIAL_APPLY`
-with the remove command.
+with the remove command and the native error codes (`fence_refusal`, `removal_error`: `code`, `native_code`, `message`).
 In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
 are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
 counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
