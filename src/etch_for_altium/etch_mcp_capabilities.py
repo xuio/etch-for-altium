@@ -1547,7 +1547,7 @@ TOOLS: dict[str, dict] = {
         "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_bundle_path": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
         "dry_run": "value", "library": "input-path",
         "options": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path", "plan_path": "input-path",
-        "require_risk_approval": "value",
+        "release": "value", "no_restamp": "value", "full": "value", "require_risk_approval": "value",
     }, risk_rows=True),
     'etch_pull': _d('write-design', {
         "background": "value", "bundle": "output-path", "bundle_path": "output-path", "library": "input-path",

@@ -162,3 +162,62 @@ def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(mo
     assert etch_cli.main(["status", "--input", str(source), "--cached-only"]) == 0
     assert seen["cached"] is True and json.loads(capsys.readouterr().out) == {"status": "clean"}
     assert etch_cli.main(["status", "--cached-only"]) == 2          # offline flags need --input
+
+
+#: CLI flags with no MCP param, recorded 2026-12-09 (PARITY): mostly singular/repeated spellings, positional metavars
+#: and CLI conveniences (--no-cache, --out-dir, window sizes). Not classified one by one yet: a new CLI flag must reach
+#: the MCP schema or be added here with a reason; delete entries as they close.
+REVERSE_BASELINE: dict[str, set[str]] = {
+    'etch_apply': {'desired_positional'},
+    'etch_ask': {'field op value'},
+    'etch_board': {'overwrite_host'},
+    'etch_clean': {'older_than', 'days'},
+    'etch_convergence_apply': {'fault_before_member'},
+    'etch_design_review_queue': {'render_result'},
+    'etch_dialog': {'dialog_action'},
+    'etch_diff': {'review', 'limit', 'wxh', 'against', 'dir', 'review_size', 'before', 'after'},
+    'etch_digest': {'capture_dir', 'budget', 'policy_file'},
+    'etch_eco': {'deny_kind', 'overwrite_host'},
+    'etch_export': {'no_cache', 'key[,key]'},
+    'etch_fetch': {'path'},
+    'etch_find': {'query', 'snapshot'},
+    'etch_import': {'desired'},
+    'etch_ipc': {'pad_shape', 'csv'},
+    'etch_islands': {'key[,key]'},
+    'etch_job': {'cancel', 'wait', 'id'},
+    'etch_mcad': {'exchange_json', 'vias', 'no_step', 'overwrite_host'},
+    'etch_open': {'no_compile'},
+    'etch_outputs': {'strict_outputs', 'dir'},
+    'etch_plan': {'desired_positional', 'overwrite_host', 'assets', 'desired', 'no_restamp', 'release'},
+    'etch_project_complete': {'project', 'project_mode', 'overwrite_local', 'overwrite_host'},
+    'etch_project_pull': {'pcb_template', 'project_mode', 'outjob_template', 'overwrite_host'},
+    'etch_query': {'previous', 'mirror_join'},
+    'etch_render': {'n', 'deg', 'factor', 'release', 'wxh', 'name', 'expr', 'names', 'designators', 'camera_distance', 'x1,y1,x2,y2', 'out_dir', 'camera_fov'},
+    'etch_review': {'desired', 'output'},
+    'etch_search': {'writes'},
+    'etch_selection': {'selection_id', 'snapshot_or_file', 'snapshot'},
+    'etch_sheets': {'sheets_mode', 'items', 'allow_warning', 'item', 'overwrite_host', 'kind'},
+    'etch_show': {'index', 'drc_result'},
+    'etch_spatial': {'include_pours', 'no_quality', 'width', 'layer', 'pad', 'pairs', 'input', 'no_repour', 'pcb', 'count', 'max_escape', 'spec', 'net_class', 'replace', 'component', 'route_mode', 'prefix', 'project', 'max_bands', 'area', 'to', 'stitch_mode', 'plan', 'pads', 'paths', 'via', 'start', 'search', 'copper_json', 'out', 'step', 'end', 'allow_violations', 'angles', 'from', 'max_rows', 'dry_run', 'no_drc', 'include', 'tented'},
+    'etch_spice': {'out', 'port', 'sheet'},
+    'etch_summary': {'no_erc', 'project_or_json'},
+    'etch_trace': {'net', 'part'},
+    'etch_view': {'part_glob', 'net_glob', 'no_cache', 'view_format', 'project|target', 'operands'},
+}
+
+
+def test_every_cli_flag_of_a_twin_is_an_mcp_param_or_listed():
+    found = {tool: set(names) for tool, names in surface.reverse_gaps().items()}
+    new = {tool: sorted(names - REVERSE_BASELINE.get(tool, set())) for tool, names in found.items()}
+    stale = {tool: sorted(names - found.get(tool, set())) for tool, names in REVERSE_BASELINE.items()}
+    assert not {k: v for k, v in new.items() if v}, "CLI flags without an MCP param (add it or list it)"
+    assert not {k: v for k, v in stale.items() if v}, "closed reverse gaps still listed (delete them)"
+
+
+def test_mcp_apply_takes_the_cli_release_no_restamp_and_full_flags(monkeypatch):
+    from etch_for_altium import etch_ops
+    seen = {}
+    monkeypatch.setattr(etch_ops, "apply_library", lambda *a, **k: seen.update(k) or ({"status": "clean"}, [], 0))
+    mcp_server._daily_apply(Mock(), {"library": "a.PcbLib", "desired": "d.json", "release": True, "no_restamp": True,
+                                     "full": True, "options": {"x": 1}}, lambda line: None)
+    assert (seen["release"], seen["no_restamp"], seen["full"], seen["options"]) == (True, True, True, {"x": 1})

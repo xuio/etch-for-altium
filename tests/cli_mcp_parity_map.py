@@ -93,3 +93,24 @@ def gaps() -> dict[tuple[str, str], str]:
             if not {cli, cli + "_path", cli.removesuffix("_path")} & spelled:
                 found[(tool, param)] = path
     return found
+
+
+#: CLI flags every client verb may carry that are client transport, not tool params (MCP has its own transport).
+CLI_TRANSPORT = {"help", "json", "color", "detach", "instance", "json_errors", "profile", "profile_trace", "wait_timeout",
+                 "command", "options_file", "snapshot_handle"}
+
+
+def reverse_gaps() -> dict[str, list[str]]:
+    """Twinned tool -> CLI spellings with no MCP param (the other direction of gaps())."""
+    out: dict[str, list[str]] = {}
+    for tool, params in sorted(tools().items()):
+        path = twin(tool)
+        if not path or path.startswith("host ") or path == "call":
+            continue
+        back = {cli: mcp for mcp, cli in NAME_MAP.get(tool, {}).items()}
+        missing = [name for name in sorted(names(node(path)) - CLI_TRANSPORT)
+                   if not {back.get(name, name), back.get(name, name) + "_path",
+                           back.get(name, name).removesuffix("_path")} & params]
+        if missing:
+            out[tool] = missing
+    return out

@@ -494,7 +494,10 @@ HYBRID_TOOLS = [
     {"name": "etch_apply", "description": "Converge a local PcbLib/SchLib to a desired bundle and write it back (`etch apply`). "
                                           "dry_run plans only; exit_code 3 = blocked. Release paths are refused.",
      "inputSchema": _schema({"library": _PATH, "desired": _PATH, "dry_run": _BOOL, "require_risk_approval": _BOOL,
-                             "assets": _PATH, "overwrite_host": _BOOL}, ["library", "desired"])},
+                             "assets": _PATH, "overwrite_host": _BOOL, "options": {"type": "object"},
+                             "release": {"type": "boolean", "description": "release strictness: no restamp, risks block"},
+                             "no_restamp": _BOOL, "full": {"type": "boolean", "description": "full plan + converge result"}},
+                            ["library", "desired"])},
     {"name": "etch_check", "description": "Compile/ERC a .PrjPcb (drc: + native DRC); counts, DRC by rule and the first "
                                           "rows (limit; full = all), exit_code 3 = failed (`etch check`).",
      "inputSchema": _schema({"project": _PATH, "drc": _BOOL, "pcb": _STRINGS, "limit": {"type": "integer"},
@@ -797,7 +800,8 @@ def _daily_apply(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
         bridge, arguments["library"], arguments["desired"], options=arguments.get("options"),
         dry_run=bool(arguments.get("dry_run")), require_risk_approval=not arguments.get("dry_run"),   # dry run never converges
         overwrite_host=bool(arguments.get("overwrite_host")), assets=_local(arguments.get("assets")), log=log,
-        on_plan=lambda summary, strict: seen.update(summary=summary, strict=strict))
+        release=bool(arguments.get("release")), no_restamp=bool(arguments.get("no_restamp")),
+        full=bool(arguments.get("full")), on_plan=lambda summary, strict: seen.update(summary=summary, strict=strict))
     summary = seen.get("summary")
     if summary is not None:
         value["changes"] = [{key: operation[key] for key in ("action", "address", "from_address") if operation.get(key)}
