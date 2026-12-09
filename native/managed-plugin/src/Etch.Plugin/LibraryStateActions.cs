@@ -2151,6 +2151,12 @@ internal static class LibraryStateActions
                     actual = StepSemanticIdentity.HashFileCached(resolved, Path.Combine(assetDirectory, ".provider-cache"))
                 });
             body["model_path"] = resolved;
+            // The semantic identity is the authority (identity v2). The execution directory may hold a
+            // re-export of the same model (this apply's own observation writes it) whose raw bytes differ
+            // in the writer's product counter; bind the raw hash to the file actually imported so the
+            // native step's MODEL_HASH_MISMATCH check guards against a swap after this point only.
+            if (body.ContainsKey("model_asset_sha256"))
+                body["model_asset_sha256"] = HashFile(resolved);
         }
     }
     private static JsonObject Receipt(string path, JsonObject desired, JsonObject before, JsonObject after, string nativeBefore, JsonObject plan, JsonObject state, object nativeResult, string status, string? journal)

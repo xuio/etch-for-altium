@@ -45,3 +45,12 @@ def test_move_and_delete_addresses_count_as_touched():
     changes = [{"action": "move", "address": "pcblib.footprint.nt2", "from_address": "pcblib.footprint.nt"},
                {"action": "delete", "address": "pcblib.footprint.pcb_switch"}]
     assert guard(after, changes) == []
+
+
+def test_hydrated_body_raw_hash_follows_the_imported_file():
+    # Live LIBEDGE7 (job bb2d06b8): the apply's own observation re-exported the asset under the same semantic
+    # name with a different writer counter, and the pulled raw hash then failed MODEL_HASH_MISMATCH.
+    from pathlib import Path
+    text = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/LibraryStateActions.cs").read_text(encoding="utf-8")
+    hydrate = text[text.index("private static void HydrateExecutionAssets("):text.index("private static JsonObject Receipt(")]
+    assert hydrate.index("StepSemanticIdentity.Matches(resolved") < hydrate.index('body["model_asset_sha256"] = HashFile(resolved);')
