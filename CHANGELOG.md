@@ -18,6 +18,12 @@ which always share one version number.
   Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
   blocker (before, a variant with a Comment parameter variation rolled back after apply). Other alternate-part text on a
   non-alternate variation still blocks.
+- `design.variant.plan` and the post-apply check of `design.variant.apply`: the owning component's identity that the
+  pull fills on a variation row (`/altium/properties/component/*`: footprint, library reference, designators, source
+  library and document) is read-only. It no longer blocks a plan as "unpromoted variant fields" and no longer fails
+  convergence (before, applying a new variation from `variant_edit` rolled back with VARIANT_CONVERGENCE_FAILED). A
+  converged variation that requests an alternate part is blocked when its component's library reference differs
+  from that alternate.
 
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`

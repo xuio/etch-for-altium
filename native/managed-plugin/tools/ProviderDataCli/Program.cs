@@ -1705,6 +1705,8 @@ static int Run(string[] args)
                 // Altium-free projection of a design.variant.pull native snapshot; prints the loss blockers.
                 var projection = VariantMirrorCodec.Project(ProviderDocuments.Read(Required(options, "snapshot")));
                 var loss = projection.BundleInput["loss_report"]!.AsObject();
+                if (options.ContainsKey("output"))
+                    _ = DesignMerkle.BuildBundle(projection.BundleInput, Required(options, "output"));
                 Console.WriteLine(new JsonObject { ["status"] = "projected", ["complete"] = loss["complete"]?.DeepClone(),
                     ["blockers"] = loss["blockers"]?.DeepClone(), ["resources"] = projection.BundleInput["collections"]?["resources"]?.DeepClone() }.ToJsonString());
                 return 0;
@@ -1738,6 +1740,15 @@ static int Run(string[] args)
                 var result = DesignMerkle.DiffBundles(Required(options, "before-manifest"), Required(options, "before-objects"), Required(options, "after-manifest"), Required(options, "after-objects"));
                 if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
                 Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "plan-variants":
+            {
+                // Altium-free project-variants plan (the same core design.variant.plan and the post-apply convergence check use).
+                var plan = VariantPlanCore.Build(Required(options, "desired-manifest"), Required(options, "desired-objects"),
+                    Required(options, "observed-manifest"), Required(options, "observed-objects"));
+                Console.WriteLine(new JsonObject { ["status"] = "planned", ["operations"] = plan["operations"]?.DeepClone(),
+                    ["blockers"] = plan["blockers"]?.DeepClone() }.ToJsonString());
                 return 0;
             }
             case "approve-variant-plan":
