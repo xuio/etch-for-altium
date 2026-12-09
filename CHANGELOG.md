@@ -3,6 +3,26 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- `project.scaffold.plan`/`apply`: a relative `template` name (such as `blank.SchDoc`) now resolves under etch's
+  template root `C:\Etch\templates` instead of the Altium process working folder (`C:\WINDOWS\system32`), where
+  apply rolled back with `SCAFFOLD_APPLY_ROLLED_BACK`. A full path is kept as given. Plan now refuses a template
+  outside the allowed roots (or a relative name that leaves the template root) with
+  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and a missing one with `SCAFFOLD_TEMPLATE_NOT_FOUND`, and reports the
+  resolved `template_path` per operation; apply checks every template before it creates the destination.
+- `schematic.sheet_book.plan`/`apply`: the blank SchDoc `template_path` (and the per-page copy at apply) now uses the
+  same template resolver as `project.scaffold`: a relative name resolves under `C:\Etch\templates`, may not leave it,
+  a drive- or root-relative path is refused, and a template outside the allowed roots is refused at plan with
+  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`. The plan stores the resolved path; `TEMPLATE_NOT_FOUND` names it.
+- `schematic.sheet_book.plan`/`apply`: a relative `template_path` (e.g. `blank.SchDoc`) no longer fails with
+  `PATH_NOT_ALLOWED` naming `C:\WINDOWS\system32\...`: the host's generic path check now leaves the template to the
+  action's resolver, so `..` escapes and paths outside the allowed roots get `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and
+  an absent template gets `TEMPLATE_NOT_FOUND`. `C:\Etch\templates` is etch's built-in read-only template root for
+  `project.scaffold` and the sheet book: templates there are read without the folder being an allowed root.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
@@ -303,17 +323,6 @@ which always share one version number.
   step in restricted access.
 
 ### Fixed
-
-- `project.scaffold.plan`/`apply`: a relative `template` name (such as `blank.SchDoc`) now resolves under etch's
-  template root `C:\Etch\templates` instead of the Altium process working folder (`C:\WINDOWS\system32`), where
-  apply rolled back with `SCAFFOLD_APPLY_ROLLED_BACK`. A full path is kept as given. Plan now refuses a template
-  outside the allowed roots (or a relative name that leaves the template root) with
-  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and a missing one with `SCAFFOLD_TEMPLATE_NOT_FOUND`, and reports the
-  resolved `template_path` per operation; apply checks every template before it creates the destination.
-- `schematic.sheet_book.plan`/`apply`: the blank SchDoc `template_path` (and the per-page copy at apply) now uses the
-  same template resolver as `project.scaffold`: a relative name resolves under `C:\Etch\templates`, may not leave it,
-  a drive- or root-relative path is refused, and a template outside the allowed roots is refused at plan with
-  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`. The plan stores the resolved path; `TEMPLATE_NOT_FOUND` names it.
 
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 - design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.

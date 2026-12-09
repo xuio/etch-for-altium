@@ -21,13 +21,11 @@ def _method(source: str, signature: str) -> str:
 
 def test_scaffold_has_one_string_resolver_and_the_document_form_delegates_to_it():
     resolver = _method(SCAFFOLD, "internal static string? ResolveTemplate(string? value)")
-    assert "Path.Combine(root, value" in resolver and "StartsWith(root + Path.DirectorySeparatorChar" in resolver
-    assert "Path.IsPathRooted(value)" in resolver and "ServerConfig.Load().RequireAllowedPath(candidate)" in resolver
+    assert "TemplatePathCore.Resolve(value, TemplateRoot" in resolver and "ServerConfig.Load().RequireAllowedPath(candidate)" in resolver
     document_form = _method(SCAFFOLD, "internal static string? ResolveTemplate(JsonElement document)")
     assert 'ResolveTemplate(JsonFields.String(document, "template"))' in document_form
     # One resolver, no copy: the path rules exist once across both action files.
-    assert SCAFFOLD.count("Path.IsPathFullyQualified(") == 1
-    assert "Path.IsPathFullyQualified(" not in BOOK and "TemplateRoot" not in BOOK
+    assert "Path.IsPathFullyQualified(" not in SCAFFOLD + BOOK and "TemplateRoot" not in BOOK
 
 
 def test_create_blank_schdoc_resolves_its_template_instead_of_taking_it_raw():

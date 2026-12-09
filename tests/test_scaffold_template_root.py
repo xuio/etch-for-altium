@@ -21,10 +21,11 @@ def _method(name: str) -> str:
 def test_relative_template_name_resolves_under_the_template_root_not_the_process_folder():
     assert 'internal static string TemplateRoot => EtchPaths.Sub("templates");' in SCAFFOLD
     resolve = _method("ResolveTemplate")
-    assert "Path.Combine(root, value" in resolve
-    # A relative name may not climb out of the template root, and a drive- or root-relative path is refused.
-    assert "StartsWith(root + Path.DirectorySeparatorChar" in resolve
-    assert "Path.IsPathRooted(value)" in resolve and "Path.IsPathFullyQualified(value)" in resolve
+    # The path rules live in Etch.ProviderData.TemplatePathCore (runtime tests: test_template_root_guard.py): a relative
+    # name joins the template root, may not climb out of it, and a drive- or root-relative path is refused.
+    assert "TemplatePathCore.Resolve(value, TemplateRoot" in resolve
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/TemplatePathCore.cs").read_text()
+    assert "OutputFolderCore.FullPath(root, path)" in core and "may not leave the template root" in core
     # The raw value never reaches Path.GetFullPath/RequireAllowedPath on its own (that resolved against system32).
     assert "OptionalTemplate" not in SCAFFOLD
     assert "RequireAllowedPath(value)" not in SCAFFOLD
@@ -32,7 +33,7 @@ def test_relative_template_name_resolves_under_the_template_root_not_the_process
 
 def test_absolute_template_inside_an_allowed_root_is_kept_as_given():
     resolve = _method("ResolveTemplate")
-    assert "candidate = value;" in resolve
+    # Outside the built-in read-only template root the allowed roots still decide.
     assert "ServerConfig.Load().RequireAllowedPath(candidate)" in resolve
 
 

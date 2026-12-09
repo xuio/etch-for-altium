@@ -35,31 +35,23 @@ internal static class ProjectScaffoldActions
     internal static string TemplateRoot => EtchPaths.Sub("templates");
 
     /// <summary>Resolves a template path (scaffold documents and the sheet book's blank SchDoc): a full path stays as
-    /// given, a relative name resolves under <see cref="TemplateRoot"/> and may not leave it; the result must lie under
-    /// an allowed root. Null without a template.</summary>
+    /// given, a relative name resolves under <see cref="TemplateRoot"/> and may not leave it (rules in
+    /// <see cref="Etch.ProviderData.TemplatePathCore"/>). The template root is etch's built-in READ-ONLY template location: a result inside
+    /// it is read without being an allowed root; any other result must lie under an allowed root. Callers only read the
+    /// result (exists, hash, open to inspect, copy FROM). Null without a template.</summary>
     internal static string? ResolveTemplate(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-        string candidate;
-        if (Path.IsPathFullyQualified(value))
-            candidate = value;
-        else if (Path.IsPathRooted(value))
-            throw TemplateOutside(value, null, "a drive- or root-relative path depends on the process working folder; give a full path or a name under the template root");
-        else
-        {
-            var root = Path.GetFullPath(TemplateRoot).TrimEnd(Path.DirectorySeparatorChar);
-            candidate = Path.GetFullPath(Path.Combine(root, value.Replace('/', Path.DirectorySeparatorChar)));
-            if (!candidate.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw TemplateOutside(value, candidate, "a relative template name may not leave the template root");
-        }
         try
         {
-            return ServerConfig.Load().RequireAllowedPath(candidate);
+            return Etch.ProviderData.TemplatePathCore.Resolve(value, TemplateRoot, candidate =>
+            {
+                try { _ = ServerConfig.Load().RequireAllowedPath(candidate); return true; }
+                catch (ApiException error) when (error.Code == "PATH_NOT_ALLOWED") { return false; }
+            })?.Path;
         }
-        catch (ApiException error) when (error.Code == "PATH_NOT_ALLOWED")
+        catch (Etch.ProviderData.TemplatePathCore.Refused refused)
         {
-            throw TemplateOutside(value, Path.GetFullPath(candidate), "the template lies outside the configured allowed roots");
+            throw TemplateOutside(value!, refused.Resolved, refused.Message);
         }
     }
 
