@@ -280,3 +280,26 @@ def test_python_plan_observe_agrees_with_csharp_on_unchanged_managed_objects():
     assert same["operations"][0]["reason"] == "desired matches observed"
     changed = plan_observe(bundle("VCC"), bundle("VBUS"))
     assert [row["action"] for row in changed["operations"]] == ["update"] and changed["summary"]["change_count"] == 1
+
+
+def test_routed_apply_record_survives_a_live_receipt_with_timing_floats():
+    """SCHIR-LIVE bug 1: the live design.state.apply result carries native_result.operations[].elapsed_ms (a
+    non-integral float); sealing it into the last-applied record raised 'canonical ... non-integral JSON numbers'
+    after the sheet had already been written. The record keeps only the stable receipt fields."""
+    live = {"status": "applied", "plan_hash": "sha256:" + "e" * 64, "converged": True, "authority": "native",
+            "native_result": {"status": "applied", "change_set_id": "schir-1", "plan_hash": "c" * 64,
+                              "backup_root": r"C:\w\.etch-change-sets\1", "authority": "managed",
+                              "operations": [{"operation": "op-1", "action": "schematic.apply", "status": "applied",
+                                              "elapsed_ms": 2508.081, "result": {"seconds": 0.5}}]}}
+
+    def call(action, params):
+        return {"plan_hash": "sha256:" + "f" * 64} if action == "design.state.plan" else {"result": live}
+
+    sheets = [observed(), observed(("net-label", "LBL1", {"text": "VBUS"}), sha="bb" * 32)]
+    reply = ir.apply_via_plan(call, {"path": SHEET, "operations": [LABEL]}, observe=lambda path: sheets.pop(0))
+    receipt = reply["applied"]["receipt"]
+    assert receipt == {"status": "applied", "plan_hash": "sha256:" + "e" * 64, "converged": True,
+                       "change_set_id": "schir-1", "native_plan_hash": "c" * 64,
+                       "backup_root": r"C:\w\.etch-change-sets\1",
+                       "operations": [{"operation": "op-1", "action": "schematic.apply", "status": "applied"}]}
+    assert reply["result"] is live                      # the caller still sees the full engine reply

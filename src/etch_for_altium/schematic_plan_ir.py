@@ -248,7 +248,25 @@ def applied_record(desired: dict, observed_after: dict, ir_plan: dict, receipt: 
                      "desired_hash": _hash(row.get("spec")), "observed_hash": _hash((o or {}).get("spec"))})
     return _seal({"schema": APPLIED_SCHEMA, "version": VERSION, "path": desired.get("path"),
                   "plan_hash": ir_plan["content_hash"], "native_sha256": observed_after.get("native_sha256"),
-                  "receipt": receipt, "resources": rows})
+                  "receipt": stable_receipt(receipt), "resources": rows})
+
+
+def stable_receipt(result: dict | None) -> dict | None:
+    """The part of a ``design.state.apply`` reply the sealed last-applied record keeps: identities, hashes,
+    statuses and the backup root. Timings (``elapsed_ms``) and per-operation native payloads are volatile and may
+    be non-integral floats, which the canonical hash forbids; the full reply stays in the wrapper's ``result``."""
+    if not isinstance(result, dict):
+        return None
+    native = result.get("native_result") if isinstance(result.get("native_result"), dict) else {}
+    receipt = {key: result[key] for key in ("status", "plan_hash", "converged") if key in result}
+    receipt.update({key: native[key] for key in ("change_set_id", "backup_root") if key in native})
+    if "plan_hash" in native:
+        receipt["native_plan_hash"] = native["plan_hash"]
+    operations = [{key: op[key] for key in ("operation", "action", "status") if key in op}
+                  for op in native.get("operations") or [] if isinstance(op, dict)]
+    if operations:
+        receipt["operations"] = operations
+    return receipt
 
 
 def design_state_apply(call: Callable[[str, dict], dict], cs: dict, project_path: str) -> tuple[str, dict]:
