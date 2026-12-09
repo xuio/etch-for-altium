@@ -14,6 +14,7 @@ One source per side, no hand-kept second copy:
 from __future__ import annotations
 
 import functools
+import re
 from typing import Any
 
 from etch_for_altium import etch_netquery, etch_resources
@@ -41,6 +42,39 @@ def _field(spec: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _ci(word: str) -> str:
+    """A case-insensitive regex for ``word`` without inline flags (JSON Schema patterns are ECMA-262)."""
+    return "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else re.escape(c) for c in word)
+
+
+#: required_unless guard texts (scripts/action_params.py reads them from the handler source) -> the JSON Schema
+#: branch that makes the field optional. Each branch is at least as permissive as the handler: a schema must never
+#: refuse a call the plugin accepts.
+_UNLESS_FORMS: tuple[tuple[re.Pattern[str], Any], ...] = (
+    (re.compile(r"^(\w+)$"), lambda m: {"required": [m[1]]}),
+    (re.compile(r'^parameters\.TryGetProperty\("(\w+)", out var \w+\) && \w+\.ValueKind == JsonValueKind\.(Object|Array)$'),
+     lambda m: {"required": [m[1]], "properties": {m[1]: {"type": m[2].lower()}}}),
+    (re.compile(r'^JsonFields\.String\(parameters, "(\w+)"\) is not null$'),
+     lambda m: {"required": [m[1]], "properties": {m[1]: {"type": "string"}}}),
+    (re.compile(r"^IsSchLib\(parameters\)$"),         # LibraryMutationActions.IsSchLib: path ends .SchLib, any case
+     lambda m: {"required": ["path"], "properties": {"path": {"type": "string", "pattern": _ci(".SchLib") + "$"}}}),
+    (re.compile(r'^(\w+) is ("[^"]+"(?: or "[^"]+")*)$'),   # the handler lowercases the value first (BomActions)
+     lambda m: {"required": [m[1]], "properties": {m[1]: {
+         "type": "string", "pattern": "^(" + "|".join(_ci(v) for v in re.findall(r'"([^"]+)"', m[2])) + ")$"}}}),
+)
+
+
+def unless_branches(text: str) -> list[dict[str, Any]] | None:
+    """The JSON Schema branches of one required_unless text (guards joined by ``||``); None = a guard no form reads."""
+    branches = []
+    for guard in text.split(" || "):
+        found = next(((build, hit) for pattern, build in _UNLESS_FORMS if (hit := pattern.match(guard.strip()))), None)
+        if found is None:
+            return None
+        branches.append(found[0](found[1]))
+    return branches
+
+
 def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | None = None) -> dict[str, Any] | None:
     """JSON Schema of one native action's params from its action-params row; None when the row has no params
     (not derivable from the source). ``shared`` = the paging aliases (etch_paging.shared_keys) the MCP/CLI accept."""
@@ -56,6 +90,18 @@ def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | Non
     required = [name for name, spec in fields.items() if spec.get("required") is True]
     if required:
         schema["required"] = required
+    conditional, unread = [], {}
+    for name, spec in fields.items():                  # required_unless -> allOf[anyOf[required name | guard]]
+        if spec.get("required_unless") and spec.get("required") is not True:
+            branches = unless_branches(spec["required_unless"])
+            if branches is None:
+                unread[name] = spec["required_unless"]
+            else:
+                conditional.append({"anyOf": [{"required": [name]}, *branches]})
+    if conditional:
+        schema["allOf"] = conditional
+    if unread:
+        schema["x-required-unless"] = unread
     if hint.get("closed", True):                       # UNKNOWN_FIELD check found in the handler
         schema["additionalProperties"] = False
     return schema
