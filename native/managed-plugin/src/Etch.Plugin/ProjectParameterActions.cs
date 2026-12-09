@@ -21,10 +21,11 @@ internal static class ProjectParameterActions
         var native = (WS_Interfaces.IWSM_Project)(object)project;
         var path = project.DM_ProjectFullPath();
         AutomationModule.LeaseDocumentPaths([path]);
-        var expected = Required(parameters, "expected_sha256");
-        // Accept both the bare hex digest and the "sha256:<hex>" form other etch receipts print.
-        if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
-            expected = expected["sha256:".Length..];
+        // Accept both the bare hex digest and the "sha256:<hex>" form other etch receipts print; refuse anything else
+        // with the expected form instead of a misleading NATIVE_STATE_STALE.
+        var expected = Etch.ProviderData.FileSha256.Bare(Required(parameters, "expected_sha256"));
+        if (expected.Length != 64 || !expected.All(char.IsAsciiHexDigit))
+            throw new ApiException(400, "HASH_INVALID", "expected_sha256 must be the project file's SHA-256 as 64 hex characters, bare or as sha256:<hex>.");
         var before = Hash(path);
         if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after planning.", new

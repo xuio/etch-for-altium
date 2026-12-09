@@ -567,7 +567,10 @@ internal static class ManagedActions
             {
                 failures++;
                 timer.Stop();
-                var error = ex is ApiException api ? new ApiError(api.Code, api.Message, api.Details) : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
+                // A declared missing input file is the caller's bad path here too (the outermost Execute maps it the same way).
+                var error = ex is ApiException api ? new ApiError(api.Code, api.Message, api.Details)
+                    : MissingFile(ex, action, itemParams) is { } missingFile ? new ApiError(missingFile.Code, missingFile.Message, missingFile.Details)
+                    : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
                 results.Add(new
                 {
                     index,

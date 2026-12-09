@@ -235,6 +235,16 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "work-root-contains":
+            {
+                // EtchPaths.IsInWorkRoot: which --path entries lie below one of the --root entries (workspace.inspect filter).
+                var roots = options.TryGetValue("root", out var containRoots) ? containRoots : [];
+                var inside = new JsonObject();
+                foreach (var path in options.TryGetValue("path", out var paths) ? paths : [])
+                    inside[path] = Etch.EtchPaths.IsInWorkRoot(path, roots);
+                Console.WriteLine(new JsonObject { ["inside"] = inside }.ToJsonString());
+                return 0;
+            }
             case "work-roots-partition":
             {
                 // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.
@@ -2406,6 +2416,7 @@ static void RestoreOptional(string path,byte[]? before){if(before is null){if(Fi
 static int Usage(int code)
 {
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
+    Console.Error.WriteLine("etch work-root-contains [--path PATH ...] [--root DIR ...]");
     Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
     Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
     Console.Error.WriteLine("etch output-family-check --spec JSON");

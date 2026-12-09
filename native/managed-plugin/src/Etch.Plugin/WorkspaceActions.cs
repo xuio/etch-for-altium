@@ -564,11 +564,13 @@ internal static class WorkspaceActions
         var modules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Client", Environment.ProcessPath! }, { "PCB", Path.Combine(system, "ADVPCB.DLL") }, { "SCH", Path.Combine(system, "AdvSch.dll") }, { "WorkspaceManager", Path.Combine(system, "WorkspaceManager.DLL") }, { "MultiBoardAssembly", Path.Combine(system, "MultiBoardAssembly.dll") }, { "CAMtastic", Path.Combine(system, "CAMTASTIC.DLL") } };
         var servers = new List<object>();
         var unavailable = new List<string>();
+        // A name with no known module file was not checked at all; it is "not probed", not "unavailable" (SI-SIM).
+        var notProbed = new List<string>();
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!modules.TryGetValue(name, out var path))
             {
-                unavailable.Add(name);
+                notProbed.Add(name);
                 continue;
             }
             if (!File.Exists(path))
@@ -589,6 +591,8 @@ internal static class WorkspaceActions
             count = servers.Count,
             servers,
             unavailable,
+            not_probed = notProbed,
+            not_probed_reason = notProbed.Count == 0 ? null : "no installed module file is known for these names, so they were not checked; system.server_commands probes any server natively",
             authority = "cold-start-safe installed Altium server-module verification; native server-registry enumeration and lookup are excluded after reproducible host access violations; system.server_commands remains the explicit post-initialization native detail path"
         };
     }
@@ -647,12 +651,21 @@ internal static class WorkspaceActions
         if (dxpWorkspace is null)
             throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
         var workspace = (IWorkspace)(object)dxpWorkspace;
+        // Only projects below a granted work root are listed: a project the operator opened elsewhere is private to them
+        // and only counted (outside_work_root_project_count). ServerConfig.Load refreshes the additional work roots.
+        ServerConfig.Load();
         var projects = new List<object>();
+        var outsideWorkRoot = 0;
         for (var index = 0; index < workspace.DM_ProjectCount(); index++)
         {
             var project = IWorkspaceHelper.DM_Projects(workspace, index);
             if (project is null)
                 continue;
+            if (!EtchPaths.IsInWorkRoot(project.DM_ProjectFullPath()))
+            {
+                outsideWorkRoot++;
+                continue;
+            }
             var documents = new List<object>();
             var variants = new List<object>();
             for (var variantIndex = 0; variantIndex < project.DM_ProjectVariantCount(); variantIndex++)
@@ -701,11 +714,14 @@ internal static class WorkspaceActions
         }
         var focusedProject = IWorkspaceHelper.DM_FocusedProject(workspace);
         var focusedDocument = IWorkspaceHelper.DM_FocusedDocument(workspace);
+        var focusedProjectPath = focusedProject?.DM_ProjectFullPath();
+        var focusedDocumentPath = focusedDocument?.DM_FullPath();
         return new
         {
-            project_count = workspace.DM_ProjectCount(),
-            focused_project = focusedProject?.DM_ProjectFullPath(),
-            focused_document = focusedDocument?.DM_FullPath(),
+            project_count = projects.Count,
+            outside_work_root_project_count = outsideWorkRoot,
+            focused_project = EtchPaths.IsInWorkRoot(focusedProjectPath) ? focusedProjectPath : null,
+            focused_document = EtchPaths.IsInWorkRoot(focusedDocumentPath) ? focusedDocumentPath : null,
             projects
         };
     }

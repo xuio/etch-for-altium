@@ -36,15 +36,17 @@ public static class ProviderDocuments
     {
         if (node is JsonObject obj)
         {
-            var track = obj["kind"]?.GetValue<string>() == "track" && obj["x1_internal"] is JsonNode && obj["y1_internal"] is JsonNode && obj["x2_internal"] is JsonNode && obj["y2_internal"] is JsonNode;
+            var track = TextOrNull(obj["kind"]) == "track" && obj["x1_internal"] is JsonNode && obj["y1_internal"] is JsonNode && obj["x2_internal"] is JsonNode && obj["y2_internal"] is JsonNode;
             var first = track ? (X: obj["x1_internal"]!.GetValue<int>(), Y: obj["y1_internal"]!.GetValue<int>()) : default;
             var second = track ? (X: obj["x2_internal"]!.GetValue<int>(), Y: obj["y2_internal"]!.GetValue<int>()) : default;
             var reverseTrack = track && (first.X > second.X || first.X == second.X && first.Y > second.Y);
             var result = new JsonObject();
-            var kind = obj["kind"]?.GetValue<string>();
+            var kind = TextOrNull(obj["kind"]);
             var fullCircleArc = kind == "arc" && EquivalentDirection(obj["start_deg"], obj["end_deg"]);
-            var name = obj["name"]?.GetValue<string>();
-            var textValue = obj["value"]?.GetValue<string>();
+            var name = TextOrNull(obj["name"]);
+            // Only a parameter primitive gives "value" a meaning (and must hold text); in any other JSON
+            // object (e.g. a profile exception {"value": 2600}) it is plain data.
+            var textValue = kind == "parameter" ? obj["value"]?.GetValue<string>() : null;
             var urlParameter = kind == "parameter" && (textValue?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true || textValue?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true);
             var autoPositionedText = (kind is "parameter" or "designator") && obj["autoposition"]?.GetValue<bool>() == true;
             var hasSemanticFont = obj["font_spec"] is JsonObject;
@@ -414,7 +416,8 @@ public static class ProviderDocuments
         var fullCircleArc = isArc && EquivalentDirection(obj["start_deg"], obj["end_deg"]);
         var commentName = StringEquals(obj["name"], "Comment");
         var valueNode = obj["value"];
-        RequireStringOrNull(valueNode);
+        if (isParameter)
+            RequireStringOrNull(valueNode);
         var urlParameter = false;
         if (isParameter && valueNode is not null)
         {
@@ -512,10 +515,13 @@ public static class ProviderDocuments
     {
         if (node is null)
             return false;
-        if (node is JsonValue value && value.TryGetValue<JsonElement>(out var element) && element.ValueKind == JsonValueKind.String)
-            return element.ValueEquals(expected);
-        return node.GetValue<string>() == expected;
+        if (node is JsonValue value && value.TryGetValue<JsonElement>(out var element))
+            return element.ValueKind == JsonValueKind.String && element.ValueEquals(expected);
+        // A non-text "kind"/"name" is plain data, not a primitive marker (it used to throw).
+        return TextOrNull(node) == expected;
     }
+
+    private static string? TextOrNull(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     private static void RequireStringOrNull(JsonNode? node)
     {

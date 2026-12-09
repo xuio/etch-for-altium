@@ -397,7 +397,10 @@ widen what a request may do.
   lookup reproducibly terminated the host with an access violation during cold
   boot, before managed exception handling could run. Detailed commands remain
   available through the explicit native `system.server_commands` action after
-  the selected server is initialized.
+  the selected server is initialized. A requested name with no known module
+  file is not checked: it is listed in `not_probed` with a
+  `not_probed_reason`, not in `unavailable`; `unavailable` means a known
+  module file is missing.
 
 - `cam.verify.inspect` is the promoted, fail-closed CAM verification gate. It
   opens an allowlisted generated CAM source and returns a source/hash-bound

@@ -45,7 +45,9 @@ internal static class DesignStateActions
             {
                 foreach (var key in values.Keys.Where(key => !before.Contains(key)).ToArray())
                     values.Remove(key);
-                var (code, message) = ex is ApiException api ? (api.Code, api.Message) : ("ALTIUM_OPERATION_FAILED", ex.Message);
+                var (code, message) = ex is ApiException api ? (api.Code, api.Message)
+                    : ManagedActions.MissingFile(ex, "design.state.inspect", parameters) is { } missingFile ? (missingFile.Code, missingFile.Message)
+                    : ("ALTIUM_OPERATION_FAILED", ex.Message);
                 foreach (var name in names)
                     failedScopes.Add((name, path, code, message));
             }
