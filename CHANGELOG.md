@@ -150,6 +150,11 @@ which always share one version number.
 
 ### Changed
 
+- The direct MCP tools' param types (type, items, enum) come from the matching `etch` verb's argparse: one source,
+  a test fails when a hand-written type returns. Params whose MCP shape differs on purpose (inline object, JSON
+  array, switch) are listed with a reason. `etch_mcad` `only` now lists the accepted sections, as the CLI does.
+- The CLI/MCP parity test matches one CLI param by its name, long flag or positional placeholder, never by an
+  option's value placeholder (`--older-than DAYS` is not a param `days`); the 30 unclassified entries closed.
 - `etch_search` rows and `etch_describe` take `read_only` from the declared capability effect (one source); describe
   shows that `effect` and drops the native `mutating` flag that contradicted it for 18 actions (for example `pcb.drc`,
   which writes host state). `etch actions` uses the same effect for its r/w flag and `--read-only` filter.
