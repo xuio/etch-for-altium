@@ -13,6 +13,7 @@ New to etch? Read the [README](../README.md) first, then [INSTALL.md](INSTALL.md
 ## Daily use
 
 - [CLI-REFERENCE.md](CLI-REFERENCE.md): every command and flag, staging rules and examples.
+- [ERROR-CODES.md](ERROR-CODES.md): which error codes are retryable and the call that usually follows each.
 - [ETCH-PANEL.md](ETCH-PANEL.md): the etch panel in Altium: status, access log and the pause switch.
 - [IN-ALTIUM-SYNC.md](IN-ALTIUM-SYNC.md): export on save and Sync to etch.
 - [MCAD-EXCHANGE.md](MCAD-EXCHANGE.md): the enclosure round trip (board STEP out, outline and holes in).

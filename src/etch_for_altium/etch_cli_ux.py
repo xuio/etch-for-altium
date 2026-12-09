@@ -445,7 +445,7 @@ class ErrorFormat:
         return not _is_console(stream or sys.stderr)    # ETCH_ERRORS=human: a terminal prints lines anyway
 
 
-_SKIP_FIELDS = {"code", "message", "details", "hint"}
+_SKIP_FIELDS = {"code", "message", "details", "hint", "retryable", "next"}
 
 
 def error_lines(payload: Any, hint: str | None = None, *, stream: TextIO | None = None) -> list[str]:
@@ -469,12 +469,16 @@ def error_lines(payload: Any, hint: str | None = None, *, stream: TextIO | None 
         hint = details["hint"]            # a host error that carries its own hint (e.g. an unknown bundle schema)
     if hint:
         lines.append(paint("hint:", "yellow", stream) + " " + hint)
+    if isinstance(error.get("next"), dict) and error["next"].get("cli"):
+        lines.append(paint("next:", "yellow", stream) + " " + str(error["next"]["cli"]))
     return lines
 
 
 def emit_error(payload: Any, *, hint: str | None = None, indent: int | None = 2, stream: TextIO | None = None) -> None:
     """Print one failure: the JSON envelope (+ ``etch: <hint>``) for machines, or the human lines on a terminal."""
     stream = stream or sys.stderr
+    from . import etch_errors
+    payload = etch_errors.annotate(payload)     # retryable + next from the error registry
     if ErrorFormat.json_mode(stream):
         print(json.dumps(payload, indent=indent, default=str), file=stream)
         if hint:

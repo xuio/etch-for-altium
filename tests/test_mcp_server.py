@@ -608,7 +608,8 @@ def test_exec_reports_cli_errors_and_usage_errors(monkeypatch):
     assert result["isError"] and result["value"]["error"]["code"] == "NOT_FOUND" and result["value"]["log"] == ["staging"]
     monkeypatch.setattr(mcp_server, "run_cli", lambda argv: (2, "", "usage: etch check [-h]\netch check: error: bad flag\n"))
     result = call(McpServer(Mock()), "etch_exec_read", {"name": "check", "params": {"path": "x.PrjPcb"}})
-    assert result["value"]["error"] == {"code": "USAGE", "message": "bad flag"}
+    assert result["value"]["error"] == {"code": "USAGE", "message": "bad flag", "retryable": False,
+                                        "next": {"mcp": "etch_describe name=check", "cli": "etch describe check"}}
 
 
 def test_exec_runs_native_actions_on_the_daily_client_with_idempotency_keys():

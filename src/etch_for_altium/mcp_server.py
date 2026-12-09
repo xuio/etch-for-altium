@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_mcp_catalog, etch_mcp_cli_schema, etch_platform
+from . import etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -1334,7 +1334,8 @@ def _daily_status(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str,
 #: through to the pre-daily handlers unchanged.
 DAILY_ROUTES: dict[str, tuple[Callable[[dict[str, Any]], bool], Callable[[Any, dict[str, Any], Log], dict[str, Any]]]] = {
     "etch_apply": (lambda arguments: "library" in arguments, _daily_apply),
-    "etch_pull": (lambda arguments: "library" in arguments, _daily_pull),
+    "etch_pull": (lambda arguments: "library" in arguments,
+                  lambda bridge, arguments, log: etch_errors.with_next(_daily_pull(bridge, arguments, log), "pull")),
     "etch_fetch": (lambda arguments: True, _daily_fetch),
     "etch_sheets": (lambda arguments: True, _daily_sheets),
     "etch_project_pull": (lambda arguments: True, _daily_project_pull),
@@ -1489,6 +1490,7 @@ def capped_reply(value: Any) -> tuple[str, bool]:
     becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
     reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
     failed = False
+    value = etch_errors.annotate(value)          # retryable + next from the error registry (no-op on success)
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
@@ -1766,6 +1768,7 @@ def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
                 if key not in _JOB_NOISE and not (item is None or (key in ("warnings", "progress") and not item))}
         dropped = sorted(key for key in value if key not in kept and value[key] not in (None, [], {}, ""))
         value = {**kept, **({"omitted": dropped, "more": "verbose=true"} if dropped else {})}
+    value = etch_errors.annotate(value, name=str(shape.get("name") or ""))
     error = value.get("error")
     if isinstance(error, dict) and "hint" not in value:
         hint = _error_hint(str(shape.get("name") or ""), error)
@@ -1863,7 +1866,9 @@ class McpServer:
                 return _refused(exc)
             except (KeyError, TypeError, ValueError) as exc:
                 message = str(exc.args[0]) if exc.args else str(exc)
-                return _text_result({"error": {"code": "INVALID_PARAMS", "message": message}, "exit_code": 2}, failed=True)
+                return _text_result(etch_errors.annotate({"error": {"code": "INVALID_PARAMS", "message": message}, "exit_code": 2},
+                                                         name=str(arguments.get("name") or arguments.get("action") or "")),
+                                    failed=True)
         if not isinstance(arguments, dict):
             raise etch_daily.InputError("ARGUMENT_INVALID", "arguments must be an object")
         tool = next((tool for tool in PROFILES["all" if internal else self.profile] if tool["name"] == name), None)
@@ -1926,7 +1931,7 @@ class McpServer:
             "etch_stage_library_bundle": lambda: self.bridge.stage_library_bundle(Path(arguments["bundle"]),arguments["native_bundle_path"],arguments["native_asset_directory"],asset_directory=Path(arguments["asset_directory"]) if arguments.get("asset_directory") else None,overwrite=arguments.get("overwrite",False)),
             "etch_capture_ui": lambda: self.bridge.capture_ui(Path(arguments["destination"]),target=arguments.get("target","window"),width=arguments.get("width",1920),height=arguments.get("height",1200)),
             "etch_render": lambda: self.bridge.render_library(arguments["path"],arguments["output_directory"],**arguments.get("options",{})),
-            "etch_pull": lambda: _etch_pull(self.bridge, arguments),
+            "etch_pull": lambda: etch_errors.with_next(_etch_pull(self.bridge, arguments), "pull"),
             "etch_check": lambda: _etch_check(self.bridge, arguments),
             "etch_digest": lambda: _offline_report(lambda: _etch_digest(arguments)),
             "etch_query": lambda: _offline_report(lambda: _etch_query(arguments)),
@@ -1937,8 +1942,8 @@ class McpServer:
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),
             "etch_import": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
             "etch_adopt": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
-            "etch_plan": lambda: _etch_plan(self.bridge, arguments),
-            "etch_review": lambda: self.bridge.review_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["plan_path"],arguments["review_path"],arguments["output_directory"],**arguments.get("options",{})),
+            "etch_plan": lambda: etch_errors.with_next(_etch_plan(self.bridge, arguments), "plan"),
+            "etch_review": lambda: etch_errors.with_next(self.bridge.review_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["plan_path"],arguments["review_path"],arguments["output_directory"],**arguments.get("options",{})), "review"),
             "etch_review_plan": lambda: self.bridge.call("plan.review", {"plan_path": arguments["plan_path"], "review_path": arguments["review_path"]}),
             "etch_approve": lambda: self.bridge.call("plan.approve", {key: value for key, value in arguments.items() if value is not None}),
             "etch_attribution": lambda: self.bridge.call("plan.attribution.query", {"receipt_path": arguments["receipt_path"]}),
@@ -2014,7 +2019,7 @@ class McpServer:
             code, out, err = run_cli(argv)
         finally:
             _READ_ONLY_RUN.reset(token)
-        value = _cli_result(code, out, err)
+        value = etch_errors.annotate(_cli_result(code, out, err), name=name)
         if name == "apply" and isinstance(value, dict):      # first: the approval prompt is never shaped away
             value = etch_mcp_catalog.risk_stop(value, params.get("path"),
                                                params.get("desired_positional") or params.get("desired"))

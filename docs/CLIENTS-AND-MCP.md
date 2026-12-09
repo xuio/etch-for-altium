@@ -312,7 +312,8 @@ refused in every mode (`UNDECLARED`).**
 
 Every refusal has the same shape on every route:
 `{"error": {"code": "<CODE>", "message": "..."}, "exit_code": 2}` (a
-`USER_STEP` exits 3 and adds `command`). The code is only in `code`. Codes:
+`USER_STEP` exits 3 and adds `command`). The code is only in `code`; `retryable` and `next` (the follow-up
+call as MCP and CLI, see [ERROR-CODES.md](ERROR-CODES.md)) are added to every error object. Codes:
 `UNDECLARED`, `INVALID`, `TEST_ONLY`, `NOT_PROMOTED`, `READ_ONLY`,
 `NOT_READ_ONLY`, `USER_STEP`, `DESIGN_FILE`, `PATH_OUTSIDE_ROOTS`. The `command` of a
 `USER_STEP` is quoted for the shell of the machine that runs etch-mcp (double quotes on Windows, which

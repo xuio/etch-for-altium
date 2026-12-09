@@ -39,6 +39,10 @@ which always share one version number.
 - The CLI/MCP parity test checks both directions and compares `search`/`describe --json` with the MCP reply byte for byte.
 - `reuse apply` can be run through `etch_exec` (a design write: read-only mode refuses it, restricted mode makes it
   the user's step with the command to run). `evidence replay` stays CLI-only.
+- Error replies (MCP, `etch call`, verb `--json`, the CLI error envelope) carry `retryable` and `next` (the
+  follow-up call as MCP and CLI) from one registry covering every emitted code; a `*_STALE` refusal also returns
+  `fresh_hash`. Exit codes are unchanged. Reference: docs/ERROR-CODES.md.
+- Successful `pull`, `release plan` and `release review` replies name the usual next call (`next`).
 
 ### Fixed
 
