@@ -597,8 +597,9 @@ internal static class SchematicDocumentActions
 
     internal static object SheetsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheets.apply params", "project_path", "expected_sheets_sha256", "order", "sheet_order", "document_number", "parameters", "template_path", "template_mode");
+        JsonFields.Only(parameters, "schematic.sheets.apply params", "project_path", "expected_sheets_sha256", "order", "sheet_order", "document_number", "parameters", "template_path", "template_mode", "fault_after");
         var spec = ReadSheetSpec(parameters);
+        var fault = AnnotateTransaction.FaultAfter(parameters, "template", "save");
         if (spec.Empty)
             throw new ApiException(400, "EMPTY_SHEET_SPEC", "Pass order, parameters and/or template_path.");
         var expected = Required(parameters, "expected_sheets_sha256");
@@ -677,6 +678,7 @@ internal static class SchematicDocumentActions
                         parameters_added_by_template = drawn.Parameters.Keys.Where(name => !namesBefore.Contains(name)).Order(StringComparer.OrdinalIgnoreCase).ToArray()
                     });
                 }
+                AnnotateTransaction.Fault(fault, "template");
                 var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, row.Sheet) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", row.Sheet);
                 var existing = new Dictionary<string, SCH.ISch_Parameter>(StringComparer.OrdinalIgnoreCase);
                 var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", row.Sheet);
@@ -713,6 +715,7 @@ internal static class SchematicDocumentActions
                 }
                 document.SetModified(true);
                 document.DoSafeFileSave("");
+                AnnotateTransaction.Fault(fault, "save");
             }
             foreach (var row in pending)
                 Close(client, row.Sheet);

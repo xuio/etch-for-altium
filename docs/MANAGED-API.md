@@ -5132,8 +5132,11 @@ update/remove/noop) and `converged`. Read-only: hashes are checked before/after 
   redraws the title block and sheet size, keeps existing parameters and adds the template's new ones
   (`processes[].parameters_added_by_template`); requested `parameters` are written afterwards and win. Removal deletes the
   drawn `ISch_Template` objects through the object API and clears the field (Altium's `Sch:RemoveTemplate` always asks for
-  a document scope, so etch does not call it). In redraw mode a sheet converges only when the field and exactly one drawn
+  a document scope; it and `Sch:UpdateCurrentTemplate` are refused before invocation by the process policy with
+  `DIALOG_BOUND_PROCESS_EXCLUDED`). In redraw mode a sheet converges only when the field and exactly one drawn
   template object match (`template_objects` in inspect). `INVALID_TEMPLATE_MODE`, `TEMPLATE_PATH_REQUIRED`.
+- `fault_after` (test-only): `template` or `save` raises `INJECTED_FAULT` after the template step or after the first
+  sheet save, to prove the rollback (`SHEETS_ROLLED_BACK`, sheets restored byte-exact from the backups).
 
 Only sheets with a pending change are backed up and saved; then every sheet is closed, reopened and re-planned
 (`SHEETS_READBACK_MISMATCH` + byte-exact rollback inside `SHEETS_ROLLED_BACK` if not converged). A converged spec
