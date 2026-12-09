@@ -1636,7 +1636,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
     pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
-    pull.add_argument("--select", action="append", help='PcbDoc copper address, e.g. pcb.copper.net["GND"] (repeatable)')
+    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs")
     pull.add_argument("--members", action="store_true", help="Scoped copper pull: include normalized members, not only summaries")
     pull.add_argument("--grid-nm", type=int, default=10, help="Scoped copper pull: coordinate rounding grid in nm")
     pull.add_argument(
