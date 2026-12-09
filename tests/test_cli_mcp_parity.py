@@ -194,54 +194,69 @@ def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(mo
     assert etch_cli.main(["status", "--cached-only"]) == 2          # offline flags need --input
 
 
-#: CLI flags with no MCP param, recorded 2026-12-09 (PARITY): mostly singular/repeated spellings, positional metavars
-#: and CLI conveniences (--no-cache, --out-dir, window sizes). Not classified one by one yet: a new CLI flag must reach
-#: the MCP schema or be added here with a reason; delete entries as they close.
-REVERSE_BASELINE: dict[str, set[str]] = {
-    'etch_apply': {'desired_positional'},
-    'etch_ask': {'field op value'},
-    'etch_board': {'overwrite_host'},
-    'etch_clean': {'older_than', 'days'},
-    'etch_convergence_apply': {'fault_before_member'},
-    'etch_design_review_queue': {'render_result'},
-    'etch_dialog': {'dialog_action'},
-    'etch_diff': {'review', 'limit', 'wxh', 'against', 'dir', 'review_size', 'before', 'after'},
-    'etch_digest': {'capture_dir', 'budget', 'policy_file'},
-    'etch_eco': {'deny_kind', 'overwrite_host'},
-    'etch_export': {'no_cache', 'key[,key]'},
-    'etch_fetch': {'path'},
-    'etch_find': {'query', 'snapshot'},
-    'etch_import': {'desired'},
-    'etch_ipc': {'pad_shape', 'csv'},
-    'etch_islands': {'key[,key]'},
-    'etch_job': {'cancel', 'wait', 'id'},
-    'etch_mcad': {'exchange_json', 'vias', 'no_step', 'overwrite_host'},
-    'etch_open': {'no_compile'},
-    'etch_outputs': {'strict_outputs', 'dir'},
-    'etch_plan': {'desired_positional', 'overwrite_host', 'assets', 'desired', 'no_restamp', 'release'},
-    'etch_project_complete': {'project', 'project_mode', 'overwrite_local', 'overwrite_host'},
-    'etch_project_pull': {'pcb_template', 'project_mode', 'outjob_template', 'overwrite_host'},
-    'etch_query': {'previous', 'mirror_join'},
-    'etch_render': {'n', 'deg', 'factor', 'release', 'wxh', 'name', 'expr', 'names', 'designators', 'camera_distance', 'x1,y1,x2,y2', 'out_dir', 'camera_fov'},
-    'etch_review': {'desired', 'output'},
-    'etch_search': {'writes'},
-    'etch_selection': {'selection_id', 'snapshot_or_file', 'snapshot'},
-    'etch_sheets': {'sheets_mode', 'items', 'allow_warning', 'item', 'overwrite_host', 'kind'},
-    'etch_show': {'index', 'drc_result'},
-    'etch_spatial': {'include_pours', 'no_quality', 'width', 'layer', 'pad', 'pairs', 'input', 'no_repour', 'pcb', 'count', 'max_escape', 'spec', 'net_class', 'replace', 'component', 'route_mode', 'prefix', 'project', 'max_bands', 'area', 'to', 'stitch_mode', 'plan', 'pads', 'paths', 'via', 'start', 'search', 'copper_json', 'out', 'step', 'end', 'allow_violations', 'angles', 'from', 'max_rows', 'dry_run', 'no_drc', 'include', 'tented'},
-    'etch_spice': {'out', 'port', 'sheet'},
-    'etch_summary': {'no_erc', 'project_or_json'},
-    'etch_trace': {'net', 'part'},
-    'etch_view': {'part_glob', 'net_glob', 'no_cache', 'view_format', 'project|target', 'operands'},
+#: CLI flags with no MCP param on the direct tool, one reason each (PARITY2, 2026-12-09). A new CLI flag must reach the
+#: MCP schema or be added here with a reason; delete entries as they close. _OPEN entries are exposure candidates.
+_VERB_ROUTE = "declared on the twin verb or its sub-verb: reachable with this name through etch_exec; the direct tool keeps the common subset"
+_METAVAR = "the metavar of a CLI flag whose value is an MCP param (or a twin verb param) under another name"
+_SPELLING_R = "same value under another spelling (positional selector of the tool's action/mode param, or --writes = read_only false)"
+_SUBVERB = "the CLI sub-verb selector; the MCP tool is that sub-verb itself"
+_TEST_ONLY = "fault injection for tests (hidden flag); refused on every MCP route"
+_OPEN = ("not classified yet: a metavar/positional spelling or a real gap; check one by one and expose the real gaps "
+         "(PARITY2 Flag)")
+REVERSE_BASELINE: dict[str, dict[str, str]] = {
+    'etch_apply': {'desired_positional': _VERB_ROUTE},
+    'etch_ask': {'field op value': _OPEN},
+    'etch_board': {'overwrite_host': _VERB_ROUTE},
+    'etch_clean': {'days': _OPEN, 'older_than': _VERB_ROUTE},
+    'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},
+    'etch_design_review_queue': {'render_result': _VERB_ROUTE},
+    'etch_dialog': {'dialog_action': _SPELLING_R},
+    'etch_diff': {'after': _VERB_ROUTE, 'against': _VERB_ROUTE, 'before': _VERB_ROUTE, 'dir': _OPEN, 'limit': _VERB_ROUTE, 'review': _VERB_ROUTE, 'review_size': _VERB_ROUTE, 'wxh': _OPEN},
+    'etch_digest': {'budget': _VERB_ROUTE, 'capture_dir': _VERB_ROUTE, 'policy_file': _VERB_ROUTE},
+    'etch_eco': {'deny_kind': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE},
+    'etch_export': {'key[,key]': _OPEN, 'no_cache': _VERB_ROUTE},
+    'etch_fetch': {'path': _VERB_ROUTE},
+    'etch_find': {'query': _OPEN, 'snapshot': _OPEN},
+    'etch_import': {'desired': _VERB_ROUTE},
+    'etch_ipc': {'csv': _OPEN, 'pad_shape': _VERB_ROUTE},
+    'etch_islands': {'key[,key]': _OPEN},
+    'etch_job': {'cancel': _VERB_ROUTE, 'id': _VERB_ROUTE, 'wait': _VERB_ROUTE},
+    'etch_mcad': {'exchange_json': _OPEN, 'no_step': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'vias': _VERB_ROUTE},
+    'etch_open': {'no_compile': _VERB_ROUTE},
+    'etch_outputs': {'dir': _OPEN, 'strict_outputs': _VERB_ROUTE},
+    'etch_plan': {'assets': _VERB_ROUTE, 'desired': _VERB_ROUTE, 'desired_positional': _VERB_ROUTE, 'no_restamp': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'release': _VERB_ROUTE},
+    'etch_project_complete': {'overwrite_host': _VERB_ROUTE, 'overwrite_local': _VERB_ROUTE, 'project': _VERB_ROUTE, 'project_mode': _SUBVERB},
+    'etch_project_pull': {'outjob_template': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'pcb_template': _VERB_ROUTE, 'project_mode': _SUBVERB},
+    'etch_query': {'mirror_join': _VERB_ROUTE, 'previous': _VERB_ROUTE},
+    'etch_render': {'camera_distance': _VERB_ROUTE, 'camera_fov': _VERB_ROUTE, 'deg': _OPEN, 'designators': _OPEN, 'expr': _OPEN, 'factor': _OPEN, 'n': _OPEN, 'name': _OPEN, 'names': _OPEN, 'out_dir': _OPEN, 'release': _VERB_ROUTE, 'wxh': _OPEN, 'x1,y1,x2,y2': _OPEN},
+    'etch_review': {'desired': _VERB_ROUTE, 'output': _VERB_ROUTE},
+    'etch_search': {'writes': _SPELLING_R},
+    'etch_selection': {'selection_id': _VERB_ROUTE, 'snapshot': _OPEN, 'snapshot_or_file': _OPEN},
+    'etch_sheets': {'allow_warning': _VERB_ROUTE, 'item': _OPEN, 'items': _VERB_ROUTE, 'kind': _OPEN, 'overwrite_host': _VERB_ROUTE, 'sheets_mode': _SPELLING_R},
+    'etch_show': {'drc_result': _VERB_ROUTE, 'index': _VERB_ROUTE},
+    'etch_spatial': {'allow_violations': _VERB_ROUTE, 'angles': _VERB_ROUTE, 'area': _VERB_ROUTE, 'component': _VERB_ROUTE, 'copper_json': _OPEN, 'count': _VERB_ROUTE, 'dry_run': _VERB_ROUTE, 'end': _VERB_ROUTE, 'from': _OPEN, 'include': _VERB_ROUTE, 'include_pours': _VERB_ROUTE, 'input': _VERB_ROUTE, 'layer': _VERB_ROUTE, 'max_bands': _VERB_ROUTE, 'max_escape': _VERB_ROUTE, 'max_rows': _VERB_ROUTE, 'net_class': _VERB_ROUTE, 'no_drc': _VERB_ROUTE, 'no_quality': _VERB_ROUTE, 'no_repour': _VERB_ROUTE, 'out': _VERB_ROUTE, 'pad': _VERB_ROUTE, 'pads': _VERB_ROUTE, 'pairs': _VERB_ROUTE, 'paths': _VERB_ROUTE, 'pcb': _VERB_ROUTE, 'plan': _VERB_ROUTE, 'prefix': _VERB_ROUTE, 'project': _VERB_ROUTE, 'replace': _VERB_ROUTE, 'route_mode': _VERB_ROUTE, 'search': _VERB_ROUTE, 'spec': _VERB_ROUTE, 'start': _VERB_ROUTE, 'step': _VERB_ROUTE, 'stitch_mode': _VERB_ROUTE, 'tented': _VERB_ROUTE, 'to': _OPEN, 'via': _VERB_ROUTE, 'width': _VERB_ROUTE},
+    'etch_spice': {'out': _VERB_ROUTE, 'port': _VERB_ROUTE, 'sheet': _VERB_ROUTE},
+    'etch_summary': {'no_erc': _VERB_ROUTE, 'project_or_json': _OPEN},
+    'etch_trace': {'net': _VERB_ROUTE, 'part': _VERB_ROUTE},
+    'etch_view': {'net_glob': _VERB_ROUTE, 'no_cache': _VERB_ROUTE, 'operands': _VERB_ROUTE, 'part_glob': _VERB_ROUTE, 'project|target': _OPEN, 'view_format': _VERB_ROUTE},
 }
 
 
 def test_every_cli_flag_of_a_twin_is_an_mcp_param_or_listed():
     found = {tool: set(names) for tool, names in surface.reverse_gaps().items()}
-    new = {tool: sorted(names - REVERSE_BASELINE.get(tool, set())) for tool, names in found.items()}
-    stale = {tool: sorted(names - found.get(tool, set())) for tool, names in REVERSE_BASELINE.items()}
+    new = {tool: sorted(names - set(REVERSE_BASELINE.get(tool, {}))) for tool, names in found.items()}
+    stale = {tool: sorted(set(names) - found.get(tool, set())) for tool, names in REVERSE_BASELINE.items()}
     assert not {k: v for k, v in new.items() if v}, "CLI flags without an MCP param (add it or list it)"
     assert not {k: v for k, v in stale.items() if v}, "closed reverse gaps still listed (delete them)"
+
+
+def test_every_verb_route_reason_is_true():
+    """A _VERB_ROUTE entry names a flag the twin verb (or one of its sub-verbs) really declares."""
+    for tool, flags in REVERSE_BASELINE.items():
+        verb = surface.twin(tool)
+        for flag in (flag for flag, reason in flags.items() if reason == _VERB_ROUTE):
+            assert any((name == verb or name.startswith(verb + " ")) and flag in decl.get("params", {})
+                       for name, decl in catalog.caps.VERBS.items()), (tool, flag)
 
 
 def test_mcp_apply_takes_the_cli_release_no_restamp_and_full_flags(monkeypatch):
