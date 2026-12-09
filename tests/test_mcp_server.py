@@ -550,13 +550,18 @@ def test_every_catalog_entry_is_describable_and_verb_examples_parse():
 def test_search_finds_verbs_actions_and_tools_compactly():
     server = McpServer(Mock())
     value = call(server, "etch_search", {"query": "islands"})["value"]
-    assert value["results"][0] == {"name": "islands", "kind": "verb", "read_only": True,
+    assert value["results"][0] == {"name": "islands", "kind": "verb", "read_only": True, "sig": "islands()",
                                    "summary": value["results"][0]["summary"]}
     actions = call(server, "etch_search", {"query": "pcb.query", "kind": "action"})["value"]["results"]
     assert actions and all(row["kind"] == "action" for row in actions)
     mutating = call(server, "etch_search", {"read_only": False, "limit": 500})["value"]["results"]
     assert {"apply", "model apply", "etch_converge"} <= {row["name"] for row in mutating}
-    assert all(set(row) == {"name", "kind", "read_only", "summary"} for row in mutating)
+    assert all(set(row) in ({"name", "kind", "read_only", "summary", "sig"}, {"name", "kind", "read_only", "summary",
+                                                                             "members"}) for row in mutating)
+    pcb = next(row for row in call(server, "etch_search", {"query": "design.pcb"})["value"]["results"]
+               if row["name"] == "design.pcb")     # one row per pull/plan/apply set, the prefix named once
+    assert [member.split("(")[0] for member in pcb["members"]] == ["pull", "plan", "apply"]
+    assert call(server, "etch_search", {"query": "pcb.query"})["value"]["results"][0]["sig"] == "pcb.query(expression, path)"
     described = call(server, "etch_describe", {"name": "board pull"})["value"]
     assert described["params"][0]["name"] == "project" and described["example"]["tool"] == "etch_exec"   # writes a file
     assert call(server, "etch_describe", {"action": "pcb.query"})["value"]["kind"] == "action"   # legacy argument
@@ -903,3 +908,20 @@ def test_url_equals_form_is_explicit_and_forwarded(monkeypatch):
     monkeypatch.setenv("ETCH_MCP_CONFINE", "0")
     assert mcp_server.main(["--url=https://h:9", "--all-tools"]) == 0
     assert seen == {"url": "https://h:9", "explicit": True, "profile": "all", "cli_args": ["--url", "https://h:9"]}
+
+
+def test_search_hides_rows_that_are_not_callable_here_and_counts_them(monkeypatch):
+    """Not-promoted actions (MCP refuses them) and, in a build without the private overlay, overlay-only actions
+    stay out of search unless include_hidden; the reply counts them. The CLI flag gives the same JSON."""
+    monkeypatch.setattr(etch_mcp_catalog, "_overlay_build", lambda: False)
+    unpromoted = next(row["action"] for row in etch_actions.catalogue()
+                      if not row["maturity"].startswith("available") and not row["action"].endswith(("plan", "apply", "pull")))
+    shown = mcp_server.search_reply({"query": unpromoted})
+    assert unpromoted not in {row["name"] for row in shown["results"]} and shown["hidden"] >= 1
+    every = mcp_server.search_reply({"query": unpromoted, "include_hidden": True})
+    row = next(row for row in every["results"] if row["name"] == unpromoted)
+    assert row["hidden"] == "not promoted" and "hidden" not in every
+    overlay = next(iter(etch_actions.overlay_requirements()["unavailable"]))
+    assert overlay not in {row["name"] for row in mcp_server.search_reply({"query": overlay, "limit": 500})["results"]}
+    full = mcp_server.search_reply({"limit": 100000})
+    assert len(json.dumps(full, separators=(",", ":")).encode()) < 32 * 1024 and full["truncated_by"]

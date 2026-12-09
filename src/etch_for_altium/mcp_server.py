@@ -536,7 +536,8 @@ META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
      "inputSchema": _schema({"query": _PATH, "read_only": _BOOL, "kind": {"enum": ["verb", "action", "tool"]},
-                             "limit": {"type": "integer", "description": "rows (default 12)"}})},
+                             "limit": {"type": "integer", "description": "rows (default 12)"},
+                             "include_hidden": _BOOL})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
                                              "etch_search name or direct tool; verbose adds errors and source notes.",
      "inputSchema": _schema({"name": _PATH, "verbose": _BOOL}, ["name"])},
@@ -1516,7 +1517,8 @@ def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
     """etch_search and `etch search` (one implementation, the same rows)."""
     return etch_mcp_catalog.search(PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
                                    kind=arguments.get("kind"),
-                                   limit=int(12 if arguments.get("limit") is None else arguments["limit"]))
+                                   limit=int(12 if arguments.get("limit") is None else arguments["limit"]),
+                                   include_hidden=bool(arguments.get("include_hidden")))
 
 
 def describe_reply(arguments: dict[str, Any], listed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -1532,6 +1534,11 @@ def describe_reply(arguments: dict[str, Any], listed: list[dict[str, Any]] | Non
         return {"name": target, "kind": "direct-tool", "description": direct.get("description"),
                 "params": schema.get("properties") or {}, "required": schema.get("required", []),
                 "call": f"call {target} directly (not through etch_exec)"}
+    members = [] if etch_mcp_catalog.kind_of(str(target)) else etch_mcp_catalog.triad_members(str(target), PROFILES["all"])
+    if members:            # a search row standing for a pull/plan/apply set: describe every member
+        return {"name": target, "members": members,
+                "results": [etch_mcp_catalog.describe(name, PROFILES["all"], verbose=bool(arguments.get("verbose")))
+                            for name in members]}
     return etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=bool(arguments.get("verbose")))
 
 

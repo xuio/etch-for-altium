@@ -136,8 +136,8 @@ def test_search_json_is_the_etch_search_reply_byte_for_byte(query, kind, read_on
 def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeypatch, tmp_path):
     """(d)+(e): one implementation behind both surfaces, every verb, action, raw tool and direct tool."""
     monkeypatch.setenv("HOME", str(tmp_path))          # MCP spills of big verbose replies land here
-    rows = mcp_server.search_reply({"limit": 100000})["results"]
-    names = [row["name"] for row in rows] + ["etch_open", "etch_check"]
+    rows = catalog.entries(mcp_server.PROFILES["all"])
+    names = [row["name"] for row in rows] + ["etch_open", "etch_check", "design.pcb"]
     assert len(rows) > 200
     for name in names:
         for verbose in (False, True):
@@ -153,12 +153,17 @@ def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeyp
 def test_search_and_describe_take_effect_and_read_only_from_the_catalogue_declaration():
     """One source: a search row's read_only and its describe entry's effect + read_only all come from the declared
     effect (pcb.drc is write-host; its native mutating=false flag no longer contradicts it)."""
-    for row in mcp_server.search_reply({"limit": 100000})["results"]:
+    for row in catalog.entries(mcp_server.PROFILES["all"]):
         effect = (catalog.declaration(row["kind"], row["name"]) or {}).get("effect")
         described = catalog.describe(row["name"], mcp_server.PROFILES["all"])
         assert effect and row["read_only"] == (effect == "read"), row["name"]
         assert (described["effect"], described["read_only"]) == (effect, row["read_only"]), row["name"]
         assert "mutating" not in described, row["name"]
+    for row in mcp_server.search_reply({"limit": 100000, "include_hidden": True})["results"]:
+        if row.get("members"):             # a pull/plan/apply set: read_only only when every member reads
+            members = catalog.triad_members(row["name"], mcp_server.PROFILES["all"])
+            assert row["read_only"] == all(catalog.describe(name, mcp_server.PROFILES["all"])["read_only"]
+                                           for name in members), row["name"]
     drc = catalog.describe("pcb.drc", mcp_server.PROFILES["all"])
     assert (drc["effect"], drc["read_only"]) == ("write-host", False)
 

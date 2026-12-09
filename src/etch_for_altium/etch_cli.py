@@ -916,6 +916,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     search_p.add_argument("query", nargs="*", help="words that must all match (synonyms count)")
     search_p.add_argument("--kind", choices=["verb", "action", "tool"], help="only this kind of row")
     search_p.add_argument("--limit", type=int, default=12, help="rows (default 12)")
+    search_p.add_argument("--include-hidden", action="store_true",
+                          help="also rows not callable here (not promoted, or needing the private overlay)")
     search_ro = search_p.add_mutually_exclusive_group()
     search_ro.add_argument("--read-only", dest="read_only", action="store_const", const=True, default=None,
                            help="only read-only rows")
@@ -2113,10 +2115,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 if args.command == "search":
                     value = mcp_server.search_reply({"query": " ".join(args.query) or None, "kind": args.kind,
-                                                     "limit": args.limit, "read_only": args.read_only})
-                    lines = [f"{row['name']}  {row['kind']}  {'read' if row['read_only'] else 'write'}  {row['summary']}"
+                                                     "limit": args.limit, "read_only": args.read_only,
+                                                     "include_hidden": args.include_hidden})
+                    lines = [f"{row.get('sig') or row['name'] + ' ' + '|'.join(row['members'])}  {row['kind']}  "
+                             f"{'read' if row['read_only'] else 'write'}  {row['summary']}"
+                             + (f"  [hidden: {row['hidden']}]" if row.get("hidden") else "")
                              for row in value.get("results", [])]
                     lines += [f"... {value['truncated']} more (--limit)"] if value.get("truncated") else []
+                    lines += [f"({value['hidden']} hidden: --include-hidden)"] if value.get("hidden") else []
                 else:
                     value = mcp_server.describe_reply({"name": args.name, "verbose": args.verbose})
                     lines = (etch_actions.describe_lines(etch_actions.describe(args.name)) if value.get("kind") == "action"
