@@ -1594,7 +1594,7 @@ internal static class LibraryMutationActions
     private static bool HasPadStackDetail(JsonElement item) => item.TryGetProperty("stack_layers", out _) ||
         LibraryStateActions.PadOffsetFields.Any(name => item.TryGetProperty(name, out _)) || (item.TryGetProperty("pad_mode", out _) && JsonFields.Int(item, "pad_mode") == 2);
 
-    /// <summary>Full-stack (pad_mode 2) inner-layer geometry and per-layer offsets from the hole, written in the
+    /// <summary>Full-stack (pad_mode 2) inner-layer geometry and the pad's one offset from the hole, written in the
     /// pre-registration phase after the rounded-corner stack write. Inner layers not listed in stack_layers take
     /// the mid summary; the converge's reopen and second plan prove the result.</summary>
     private static int MidSummary(JsonElement item, string axis) => Int(item, $"mid_{axis}_size_internal", Int(item, $"{axis}_size_internal"));
@@ -1632,14 +1632,13 @@ internal static class LibraryMutationActions
         var my = Int(item, "mid_offset_y_internal", ty);
         var bx = Int(item, "bottom_offset_x_internal", tx);
         var by = Int(item, "bottom_offset_y_internal", ty);
-        // Altium keeps pad offsets per bucket, not per layer (seen live): a simple pad (mode 0) has ONE offset for
-        // all layers, and every inner layer of a full stack shares the mid offset. Refuse what cannot persist.
-        var mode = item.TryGetProperty("pad_mode", out _) ? JsonFields.Int(item, "pad_mode") : 0;
-        if (mode == 0 && (mx != tx || my != ty || bx != tx || by != ty))
-            throw new ApiException(400, "PAD_OFFSET_SHARED_IN_SIMPLE_MODE", "A simple pad (pad_mode 0) has one offset for all layers: use pad_mode 1 or 2 for different mid/bottom offsets.", new { tx, ty, mx, my, bx, by });
+        // Altium saves ONE offset from the hole per pad in every pad mode (seen live: simple, top-mid-bottom and
+        // full stack all reopen with the last offset written on every layer). Refuse what cannot persist.
+        if (mx != tx || my != ty || bx != tx || by != ty)
+            throw new ApiException(400, "PAD_OFFSET_ONE_PER_PAD", "A pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* or make them equal to offset_x_internal/offset_y_internal.", new { tx, ty, mx, my, bx, by });
         foreach (var entry in entries.Values)
-            if (Int(entry, "offset_x_internal", mx) != mx || Int(entry, "offset_y_internal", my) != my)
-                throw new ApiException(400, "PAD_STACK_LAYER_OFFSET_UNSUPPORTED", "Inner layers of a full stack share the mid offset (mid_offset_x_internal/mid_offset_y_internal); a per-layer offset does not persist.", new { layer = RequiredString(entry, "layer") });
+            if (Int(entry, "offset_x_internal", tx) != tx || Int(entry, "offset_y_internal", ty) != ty)
+                throw new ApiException(400, "PAD_OFFSET_ONE_PER_PAD", "A pad has one offset from the hole for all layers in every pad mode: a stack_layers row cannot carry its own offset.", new { layer = RequiredString(entry, "layer") });
         var raw = (RT_PCB.IPCB_Pad2)pad;
         pad.BeginModify();
         try
