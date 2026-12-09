@@ -186,6 +186,7 @@
     <Compile Include="..\Etch.Plugin\PcbRoutingPathActions.cs" Link="PcbRoutingPathActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingQualityActions.cs" Link="PcbRoutingQualityActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoutingHelperActions.cs" Link="PcbRoutingHelperActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbRouteAuxActions.cs" Link="PcbRouteAuxActions.cs" />
     <Compile Include="..\Etch.Plugin\RoutingGeometry.cs" Link="RoutingGeometry.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />

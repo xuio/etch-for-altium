@@ -813,6 +813,21 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.stitching.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.stitching.plan': _d('read', {"path": "design-doc", "stitching": "value"}),
+    'pcb.unroute.plan': _d('read', {"full": "value", "path": "design-doc", "scope": "value"}),
+    'pcb.unroute.apply': _d('write-design', {
+        "drc": "value", "expected_selection_sha256": "value", "expected_sha256": "handle", "full": "value", "path": "design-doc", "scope": "value",
+    }),
+    'pcb.via_fence.plan': _d('read', {"generators": "value", "managed_prefix": "value", "path": "design-doc"}),
+    'pcb.via_fence.apply': _d('write-design', {
+        "drc": "value", "expected_sha256": "handle", "generators": "value", "managed_prefix": "value", "path": "design-doc", "strict": "value",
+    }),
+    'pcb.pads.unused.plan': _d('read', {
+        "full": "value", "include_outer": "value", "mode": "value", "nets": "value", "objects": "value", "path": "design-doc",
+    }),
+    'pcb.pads.unused.apply': _d('write-design', {
+        "drc": "value", "expected_selection_sha256": "value", "expected_sha256": "handle", "full": "value", "include_outer": "value",
+        "mode": "value", "nets": "value", "objects": "value", "path": "design-doc",
+    }),
     'pcb.teardrops.apply': _d('write-design', {
         "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "teardrops": "value",
     }),
