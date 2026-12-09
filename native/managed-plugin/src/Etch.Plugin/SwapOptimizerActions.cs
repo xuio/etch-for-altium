@@ -364,9 +364,14 @@ internal static partial class SwapOptimizerActions
         // SWAPOPT-MODAL: read swap information natively first; no native PinSwapper command runs before this.
         var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
         var iterative = JsonFields.Bool(parameters, "iterative", false);
-        var iterativeAnswer = iterative ? "&Yes" : "&No";
+        // TXPBitBtn ignores BM_CLICK here (PADSWAP-SET3 job 1bb164f0): press by UI Automation Invoke, which
+        // compares the accessibility name ("No"/"Yes", as the live-proven Confirm Delete Variant declaration
+        // on the same TMessageForm/TXPBitBtn "&No"/"&Yes" structure), not the Win32 caption.
+        var iterativeAnswer = iterative ? "Yes" : "No";
         JsonObject IterativeConfirm(bool asked) => new() { { "requested", iterative }, { "asked", asked }, { "answer", asked ? iterativeAnswer : null } };
         var iterativeAsked = false;
+        // Set when the confirm was matched and is about to be answered, so a failed attempt still records it.
+        var iterativeMatched = 0;
         var hashesBefore = sources.Select(source => "sha256:" + Hash(source)).ToArray();
         var eligibility = SwapEligibility(client, pcbPath, out var eligibleCount);
         if (discoveryOnly)
@@ -402,8 +407,9 @@ internal static partial class SwapOptimizerActions
             // acknowledgement (OK) and, as a safety net, the configuration modal (Cancel, then fail). Any other
             // dialog is closed and fails the run.
             using (var dialogs = ActionDialogPolicy.Start("design.swap_optimizer.run",
-                [new ActionDialogPolicy.Allow(IterativeConfirmAlias, "TMessageForm", "Confirm Iterative Optimizer?", "TXPBitBtn", iterativeAnswer),
-                 new ActionDialogPolicy.Allow(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK"),
+                [new ActionDialogPolicy.Allow(IterativeConfirmAlias, "TMessageForm", "Confirm Iterative Optimizer?", "TXPBitBtn", iterativeAnswer, ActionDialogPolicy.ControlActivation.UiaInvoke,
+                     Prepare: new("iterative-confirm-matched", _ => { Interlocked.Exchange(ref iterativeMatched, 1); return "MATCHED"; })),
+                 new ActionDialogPolicy.Allow(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK", ActionDialogPolicy.ControlActivation.UiaInvoke),
                  new ActionDialogPolicy.Allow(ConfigureSwapAlias, "TConfigureAllPinSwap", "Configure Swapping Information In Components", "TXPBitBtn", "Cancel")], TimeSpan.FromMinutes(10)))
             {
                 NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
@@ -424,6 +430,7 @@ internal static partial class SwapOptimizerActions
                 File.Delete(ActiveMarker);
             Restore(client, project, projectPath, pcbPath, snapshots);
         }
+        iterativeAsked |= Volatile.Read(ref iterativeMatched) == 1;
         var restored = snapshots.OfType<JsonObject>().Select(value => new JsonObject { { "path", value["path"]!.DeepClone() }, { "expected_sha256", value["sha256"]!.DeepClone() }, { "actual_sha256", "sha256:" + Hash(value["path"]!.GetValue<string>()) }, { "exact", value["sha256"]!.GetValue<string>() == "sha256:" + Hash(value["path"]!.GetValue<string>()) } }).ToArray();
         if (restored.Any(value => value["exact"]!.GetValue<bool>() == false))
             throw new ApiException(500, "SWAP_OPTIMIZER_ROLLBACK_FAILED", "Candidate bytes did not restore exactly.", restored);

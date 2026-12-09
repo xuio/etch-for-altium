@@ -2208,8 +2208,10 @@ widen what a request may do.
   Optimizer?"; the action answers it from `iterative` (bool, default `false`:
   No, a single optimizer pass with bounded runtime; `true`: Yes, iterative
   passes). Journal, receipt and result record `iterative_confirm`
-  (`requested`, `asked`, `answer`; `answer` is the raw button caption clicked,
-  `&No` or `&Yes`). Any other modal, or this one with a changed
+  (`requested`, `asked`, `answer`; the buttons, and the Results OK, are
+  pressed by UI Automation Invoke, so `answer` is the button's accessibility
+  name, `No` or `Yes`; `asked` is true whenever the modal was matched, also on
+  a failed attempt). Any other modal, or this one with a changed
   fingerprint, still hard-stops.
 - `design.pin_swap_option.set`: sets the PCB component's native
   `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`

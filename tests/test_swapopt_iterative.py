@@ -1,6 +1,7 @@
 """SWAPOPT-ITERATIVE: design.swap_optimizer.run answers Altium's "Confirm Iterative Optimizer?" modal.
 
-Declared exactly as captured on par7 (incident fingerprint sha256:02dce137...bac45, TMessageForm, &No/&Yes).
+Declared exactly as captured on par7 (incident fingerprint sha256:02dce137...bac45, TMessageForm, &No/&Yes);
+pressed by UI Automation Invoke with the accessibility names No/Yes (PADSWAP-SET4).
 The answer is chosen by `iterative` (bool, default false): false -> No (single pass), true -> Yes.
 The receipt and the journal record which answer was given. Any other modal stays refused."""
 from __future__ import annotations
@@ -50,24 +51,36 @@ def test_iterative_parameter_chooses_the_declared_answer():
     assert re.search(r'JsonFields\.Only\(parameters, "design\.swap_optimizer\.run params",[^;]*"iterative"', body)
     assert 'JsonFields.Bool(parameters, "iterative", false)' in body
     assert re.search(r'Allow\(IterativeConfirmAlias, "TMessageForm", "Confirm Iterative Optimizer\?", "TXPBitBtn", '
-                     r'iterativeAnswer\)', body)
-    assert 'var iterativeAnswer = iterative ? "&Yes" : "&No";' in body
+                     r'iterativeAnswer, ActionDialogPolicy\.ControlActivation\.UiaInvoke,', body)
+    assert 'var iterativeAnswer = iterative ? "Yes" : "No";' in body
 
 
-def test_iterative_answers_are_the_raw_captured_captions():
-    # PADSWAP-SET2 live red (job aef59e75, ACTION_DIALOG_CONTROL_UNAVAILABLE): the modal's buttons are
-    # "&No"/"&Yes" (skeleton \u0026No) and the policy compares the raw caption. Declare it raw; never strip "&".
+def test_iterative_and_results_are_pressed_by_uia_invoke_with_accessibility_names():
+    # PADSWAP-SET3 live red (job 1bb164f0, ACTION_DIALOG_REMAINED_OPEN "&No"): the Win32 caption matched but
+    # TXPBitBtn ignored BM_CLICK. UiaInvoke (as Confirm Delete Variant, same TMessageForm "&No"/"&Yes"
+    # structure, live-proven with "Yes") compares the accessibility name, so the declared text has no "&".
     body = run_body()
     answer = re.search(r'var iterativeAnswer = iterative \? "([^"]*)" : "([^"]*)";', body)
-    assert answer and answer.groups() == ("&Yes", "&No")
+    assert answer and answer.groups() == ("Yes", "No")
+    assert re.search(r'Allow\(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK", '
+                     r'ActionDialogPolicy\.ControlActivation\.UiaInvoke\)', body)
+    variant = (ROOT / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "VariantDeleteActions.cs").read_text(encoding="utf-8")
+    assert '"Confirm Delete Variant", "TXPBitBtn", "Yes", ActionDialogPolicy.ControlActivation.UiaInvoke' in variant
     policy = (ROOT / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "ActionDialogPolicy.cs").read_text(encoding="utf-8")
-    assert "control.Text == value.ControlText" in policy  # Match(): several declarations on one structure
-    assert "value.Text == controlText" in policy  # named-control route
+    assert "name == controlText" in policy  # UiaInvoke route: exact accessibility name, no loosened match
     start = body.index('ActionDialogPolicy.Start("design.swap_optimizer.run"')
     assert start < body.index("DispatchGovernedCandidate")
     # Only the three declared dialogs; any other modal fails closed.
     policy = body[start:body.index("TimeSpan.FromMinutes(10)", start)]
     assert policy.count("new ActionDialogPolicy.Allow(") == 3
+
+
+def test_failed_attempt_still_records_that_the_confirm_was_asked():
+    # PADSWAP-SET3 Flag 3: Complete() throws on failure, so events alone left asked=false.
+    body = run_body()
+    assert 'Prepare: new("iterative-confirm-matched", _ => { Interlocked.Exchange(ref iterativeMatched, 1);' in body
+    mark = body.index("iterativeAsked |= Volatile.Read(ref iterativeMatched) == 1;")
+    assert body.index("Restore(client, project, projectPath, pcbPath, snapshots);") < mark < body.index('journal["iterative_confirm"]')
 
 
 def test_receipt_and_journal_record_the_answer_given():
