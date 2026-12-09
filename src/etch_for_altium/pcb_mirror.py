@@ -6,7 +6,7 @@ from collections import defaultdict
 from copy import deepcopy
 import hashlib
 import json
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 from urllib.parse import quote
 
 from .design_merkle import VERSION, qualified_hash
@@ -76,6 +76,30 @@ def _endpoint_key(values: Iterable[str]) -> str:
 def _canonical_seed(value: Any) -> str:
     """Match System.Text.Json's compact insertion-ordered snapshot encoding."""
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
+                        mint_prefix: str) -> list[tuple[str, bool, int]]:
+    """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
+
+    Index-aligned with rows. Rows are visited in canonical order; the first keeps its address, every later row that
+    repeats a taken address gets mint_prefix + hash(row + "\\n#" + occurrence) and is never provider-owned. Identical rows
+    are interchangeable, so a re-pull in any input order gives the same addresses.
+    """
+    result: list[tuple[str, bool, int]] = [("", False, 0)] * len(rows)
+    used: set[str] = set()
+    for index in sorted(range(len(rows)), key=lambda i: _canonical_seed(rows[i])):
+        address, owned = address_of(rows[index])
+        occurrence = 1
+        if address in used:
+            seed = _canonical_seed(rows[index])
+            while address in used:
+                occurrence += 1
+                address = _mint(mint_prefix, f"{seed}\n#{occurrence}")
+            owned = False
+        used.add(address)
+        result[index] = (address, owned, occurrence)
+    return result
 
 
 def _references_room(scope: str | None, name: str) -> bool:
@@ -178,9 +202,15 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             continue
         resources.append(_resource("pcb/grid/" + _escape(name), "grid", deepcopy(grid), "IPCB_PlacementGrid",
                                    {"identity": "case-insensitive native grid name", "native_scope": "all-layers"}))
-    for guide in sorted(snapshot.get("guides", []), key=lambda row: qualified_hash(row)):
-        spec = deepcopy(guide)
-        resources.append(_resource(_mint("pcb/guide/g-", qualified_hash(spec)), "guide", spec, "IPCB_RealPlacementGuide",
+    guide_rows = list(snapshot.get("guides", []))
+    guide_addresses = _distinct_addresses(guide_rows, lambda row: (_mint("pcb/guide/g-", qualified_hash(row)), False), "pcb/guide/g-")
+    for guide_index in sorted(range(len(guide_rows)), key=lambda i: qualified_hash(guide_rows[i])):
+        spec = deepcopy(guide_rows[guide_index])
+        guide_address, _, occurrence = guide_addresses[guide_index]
+        if occurrence > 1:
+            review(guide_address, "GUIDE_DUPLICATE_DISAMBIGUATED",
+                   f"Native guide repeats an earlier guide exactly; occurrence {occurrence} got its own stable address.")
+        resources.append(_resource(guide_address, "guide", spec, "IPCB_RealPlacementGuide",
                                    {"identity": "exact native guide semantics; coordinate edits are delete/create", "native_name": "unavailable"}))
     for layer_set in sorted(snapshot.get("layer_sets", []), key=lambda row: row.get("position", 2**31 - 1)):
         name = layer_set.get("name", "")
@@ -433,11 +463,22 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
     for polygon in snapshot.get("polygons", []):
         polygon_name_counts[polygon.get("name", "").lower()] += 1
     polygon_manager_rows: list[tuple[str, int, bool]] = []
-    for polygon in sorted(snapshot.get("polygons", []), key=lambda r: r.get("semantic_key", "")):
-        key = polygon.get("semantic_key") or str(polygon); net_name = polygon.get("net_name", "")
-        name, unique_id = polygon.get("name", ""), polygon.get("unique_id", "")
-        managed_address = unique_id.removeprefix("etch:") if unique_id.startswith("etch:pcb/polygon/") else None
-        address = managed_address or (prior_polygon.get(name) if polygon_name_counts[name.lower()] == 1 else None) or _mint("pcb/polygon/", key)
+    def polygon_address(row: dict) -> tuple[str, bool]:
+        row_name, row_unique_id = row.get("name", ""), row.get("unique_id", "")
+        row_managed = row_unique_id.removeprefix("etch:") if row_unique_id.startswith("etch:pcb/polygon/") else None
+        return (row_managed or (prior_polygon.get(row_name) if polygon_name_counts[row_name.lower()] == 1 else None)
+                or _mint("pcb/polygon/", row.get("semantic_key") or _canonical_seed(row))), False
+
+    # Two polygons with the same name, layer, net and outline (or a copied etch polygon) share a semantic address.
+    polygon_rows = list(snapshot.get("polygons", []))
+    polygon_addresses = _distinct_addresses(polygon_rows, polygon_address, "pcb/polygon/")
+    for polygon_index in sorted(range(len(polygon_rows)), key=lambda i: polygon_rows[i].get("semantic_key", "")):
+        polygon = polygon_rows[polygon_index]; net_name = polygon.get("net_name", "")
+        name = polygon.get("name", "")
+        address, _, occurrence = polygon_addresses[polygon_index]
+        if occurrence > 1:
+            review(address, "POLYGON_DUPLICATE_DISAMBIGUATED",
+                   f"Native polygon repeats an earlier polygon's identity; occurrence {occurrence} got its own stable address.")
         pour_settings = deepcopy(polygon.get("pour_settings") or {})
         pour_index = pour_settings.pop("pour_index", 0)
         shelved = polygon.get("shelved", False)
@@ -459,27 +500,26 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             "shelving_authority": "PCBInterfaces.IPCB_Polygon2 Shelve/UnShelve and GetState_Shelved; poured copper remains derived",
         }))
 
-    used_keepout_addresses: set[str] = set()
-    for keepout in sorted(snapshot.get("keepouts", []), key=lambda row: qualified_hash(row)):
-        unique_id = keepout.get("unique_id", "")
-        ownership_index = keepout.get("ownership_index", 0)
+    def keepout_address(row: dict) -> tuple[str, bool]:
         # A provider UnionIndex keeps the prior address that owns it (a keepout written for a pulled k- address reads back
         # under that address), else names its u- address (the C# twin PcbMirrorCodec.KeepoutAddress agrees).
-        managed_address = prior_keepout_ownership.get(ownership_index) or (
-            f"pcb/keepout/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x6B4F0000 else None)
-        address = managed_address or prior_keepout.get(unique_id) or _mint("pcb/keepout/k-", _canonical_seed(keepout))
-        # Two native keepouts can project to the same address (identical rows without a UniqueID, or a shared prior
-        # identity). Every later one gets a deterministic occurrence disambiguator: rows are visited in canonical
-        # order and identical rows are interchangeable, so a re-pull gives the same addresses (C# twin agrees).
-        if address in used_keepout_addresses:
-            ordinal, seed = 1, _canonical_seed(keepout)
-            while address in used_keepout_addresses:
-                ordinal += 1
-                address = _mint("pcb/keepout/k-", f"{seed}\n#{ordinal}")
-            managed_address = None
+        index = row.get("ownership_index", 0)
+        owned = prior_keepout_ownership.get(index) or (f"pcb/keepout/u-{index:08x}" if index & 0x7fff0000 == 0x6B4F0000 else None)
+        return (owned, True) if owned else (prior_keepout.get(row.get("unique_id", "")) or _mint("pcb/keepout/k-", _canonical_seed(row)), False)
+
+    # Two native keepouts can project to the same address (identical rows without a UniqueID, or a shared prior
+    # identity); later ones get a deterministic occurrence disambiguator (shared rule, C# twin agrees).
+    keepout_rows = list(snapshot.get("keepouts", []))
+    keepout_addresses = _distinct_addresses(keepout_rows, keepout_address, "pcb/keepout/k-")
+    for keepout_index in sorted(range(len(keepout_rows)), key=lambda i: qualified_hash(keepout_rows[i])):
+        keepout = keepout_rows[keepout_index]
+        unique_id = keepout.get("unique_id", "")
+        ownership_index = keepout.get("ownership_index", 0)
+        address, owned, ordinal = keepout_addresses[keepout_index]
+        managed_address = address if owned else None
+        if ordinal > 1:
             review(address, "KEEPOUT_DUPLICATE_DISAMBIGUATED",
                    f"Native keepout repeats an earlier keepout's identity; occurrence {ordinal} got its own stable address.")
-        used_keepout_addresses.add(address)
         # A provider-written board keepout is managed (removing it from the desired state deletes it); a footprint's own
         # keepout always belongs to its component.
         ownership = "managed" if managed_address and not keepout.get("component_key") else "observe"
@@ -499,13 +539,23 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         resource["ownership"] = ownership
         resources.append(resource)
 
-    for dimension in sorted(snapshot.get("dimensions", []), key=lambda row: qualified_hash(row)):
+    def dimension_address(row: dict) -> tuple[str, bool]:
+        # Same identity rules as keepouts (the C# twin PcbMirrorCodec.DimensionAddress agrees).
+        index = row.get("ownership_index", 0)
+        owned = prior_dimension_ownership.get(index) or (f"pcb/dimension/u-{index:08x}" if index & 0x7fff0000 == 0x644D0000 else None)
+        return (owned, True) if owned else (prior_dimension.get(row.get("unique_id", "")) or _mint("pcb/dimension/d-", _canonical_seed(row)), False)
+
+    dimension_rows = list(snapshot.get("dimensions", []))
+    dimension_addresses = _distinct_addresses(dimension_rows, dimension_address, "pcb/dimension/d-")
+    for dimension_index in sorted(range(len(dimension_rows)), key=lambda i: qualified_hash(dimension_rows[i])):
+        dimension = dimension_rows[dimension_index]
         unique_id = dimension.get("unique_id", "")
         ownership_index = dimension.get("ownership_index", 0)
-        # Same identity rules as keepouts (the C# twin PcbMirrorCodec.DimensionAddress agrees).
-        managed_address = prior_dimension_ownership.get(ownership_index) or (
-            f"pcb/dimension/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x644D0000 else None)
-        address = managed_address or prior_dimension.get(unique_id) or _mint("pcb/dimension/d-", _canonical_seed(dimension))
+        address, owned, occurrence = dimension_addresses[dimension_index]
+        managed_address = address if owned else None
+        if occurrence > 1:
+            review(address, "DIMENSION_DUPLICATE_DISAMBIGUATED",
+                   f"Native dimension repeats an earlier dimension's identity; occurrence {occurrence} got its own stable address.")
         resource = _resource(address, "dimension", {
             "kind": dimension.get("kind"), "layer_name": dimension.get("layer_name"), "locked": dimension.get("locked"),
             "geometry": deepcopy(dimension.get("geometry")),

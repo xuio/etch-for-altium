@@ -1159,7 +1159,8 @@ widen what a request may do.
   occurrences carry a deterministic occurrence suffix in canonical row order,
   are observed (never a second managed owner) and are listed in
   `reviewed_observe_only` as `KEEPOUT_DUPLICATE_DISAMBIGUATED`; a re-pull of an
-  unchanged board gives the same addresses. A keepout's `altium.properties`
+  unchanged board gives the same addresses. Dimensions (`d-`), guides (`g-`) and polygons use the same rule and report
+  `DIMENSION_DUPLICATE_DISAMBIGUATED`, `GUIDE_DUPLICATE_DISAMBIGUATED` or `POLYGON_DUPLICATE_DISAMBIGUATED`. A keepout's `altium.properties`
   (identity provenance) are provider-owned and never a plan change. Keepout rule effects and violation
   evaluation remain Altium-owned derived state. The `dimensions` collection
   (resource type `dimension`) covers native dimension objects of every kind

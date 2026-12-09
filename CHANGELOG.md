@@ -12,6 +12,10 @@ which always share one version number.
   deterministic, stable address (same in any input order and on every re-pull of an unchanged board), is reported as
   `KEEPOUT_DUPLICATE_DISAMBIGUATED` in `reviewed_observe_only`, and is never dropped. A copied etch-written keepout
   keeps one managed address; the copy is observed. The keepout writer uses the same joint address rule as the pull.
+- `design.pcb.pull`: identical dimensions, guides and polygons (same row hash, no native UniqueID to tell them
+  apart) get the same shared address rule as keepouts (one helper, C# `PcbMirrorCodec.DistinctAddresses` + Python twin,
+  same canonical order in both): later occurrences are reported as `DIMENSION_`/`GUIDE_`/`POLYGON_DUPLICATE_DISAMBIGUATED`.
+  The dimension writer uses the joint rule too.
 
 ## 1.8.7 - 2026-12-09
 

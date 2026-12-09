@@ -110,8 +110,10 @@ internal static class PcbDimensionState
         // Each native board dimension gets the address the plan saw (the observed pull's identity rules). A managed one is
         // rewritten and a planned delete is removed; every other dimension (observed only) stays exactly as it is.
         var prior = PcbMirrorCodec.DimensionPrior(observed);
-        var existing = PcbRuleActions.Objects(board).Where(value => IsDimension(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null)
-            .Where(value => PcbMirrorCodec.DimensionAddress(Snapshot(board, value), prior).Address is var address
+        // Addresses are assigned jointly (PcbMirrorCodec.DimensionAddresses), so identical dimensions keep their distinct pulled addresses.
+        var boardDimensions = PcbRuleActions.Objects(board).Where(value => IsDimension(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).ToArray();
+        var boardAddresses = PcbMirrorCodec.DimensionAddresses(boardDimensions.Select(value => Snapshot(board, value)).ToArray(), prior);
+        var existing = boardDimensions.Where((value, index) => boardAddresses[index].Address is var address
                 && (managed.Contains(address) || deleteAddresses.Contains(address))).ToArray();
         foreach (var stale in existing)
         {

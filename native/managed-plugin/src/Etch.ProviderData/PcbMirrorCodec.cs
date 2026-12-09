@@ -90,10 +90,15 @@ public static class PcbMirrorCodec
             resources.Add(Resource("pcb/grid/" + Escape(name), "grid", "observe", grid.DeepClone().AsObject(), "IPCB_PlacementGrid",
                 new JsonObject { ["identity"] = "case-insensitive native grid name", ["native_scope"] = "all-layers" }));
         }
-        foreach (var guide in Items(snapshot, "guides").OrderBy(item => item.ToJsonString(), StringComparer.Ordinal))
+        var guideRows = Items(snapshot, "guides").ToArray();
+        var guideAddresses = DistinctAddresses(guideRows, row => (Mint("pcb/guide/g-", DesignMerkle.QualifiedHash(row.DeepClone().AsObject())), false), "pcb/guide/g-");
+        foreach (var guideIndex in Enumerable.Range(0, guideRows.Length).OrderBy(index => guideRows[index].ToJsonString(), StringComparer.Ordinal))
         {
-            var spec = guide.DeepClone().AsObject();
-            var address = Mint("pcb/guide/g-", DesignMerkle.QualifiedHash(spec));
+            var spec = guideRows[guideIndex].DeepClone().AsObject();
+            var (address, _, occurrence) = guideAddresses[guideIndex];
+            if (occurrence > 1)
+                AddReviewed(reviewed, address, "GUIDE_DUPLICATE_DISAMBIGUATED",
+                    $"Native guide repeats an earlier guide exactly; occurrence {occurrence} got its own stable address.");
             resources.Add(Resource(address, "guide", "observe", spec, "IPCB_RealPlacementGuide",
                 new JsonObject { ["identity"] = "exact native guide semantics; coordinate edits are delete/create", ["native_name"] = "unavailable" }));
         }
@@ -471,14 +476,25 @@ public static class PcbMirrorCodec
         var polygonNameCounts = Items(snapshot, "polygons").GroupBy(item => item["name"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
         var polygonManagerRows = new List<(string Address, int PourIndex, bool Shelved)>();
-        foreach (var polygon in Items(snapshot, "polygons").OrderBy(item => item["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal))
+        var polygonRows = Items(snapshot, "polygons").ToArray();
+        // Two polygons with the same name, layer, net and outline (or a copied etch polygon) share a semantic address.
+        var polygonAddresses = DistinctAddresses(polygonRows, row =>
         {
-            var key = polygon["semantic_key"]?.GetValue<string>() ?? polygon.ToJsonString();
+            var rowName = row["name"]?.GetValue<string>() ?? "";
+            var rowUniqueId = row["unique_id"]?.GetValue<string>() ?? "";
+            var rowManaged = rowUniqueId.StartsWith("etch:pcb/polygon/", StringComparison.Ordinal) ? rowUniqueId["etch:".Length..] : null;
+            return (rowManaged ?? (polygonNameCounts.GetValueOrDefault(rowName) == 1 ? priorPolygon.GetValueOrDefault(rowName) : null)
+                ?? Mint("pcb/polygon/", row["semantic_key"]?.GetValue<string>() ?? row.ToJsonString()), false);
+        }, "pcb/polygon/");
+        foreach (var polygonIndex in Enumerable.Range(0, polygonRows.Length).OrderBy(index => polygonRows[index]["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal))
+        {
+            var polygon = polygonRows[polygonIndex];
             var netName = polygon["net_name"]?.GetValue<string>() ?? "";
             var name = polygon["name"]?.GetValue<string>() ?? "";
-            var uniqueId = polygon["unique_id"]?.GetValue<string>() ?? "";
-            var managedAddress = uniqueId.StartsWith("etch:pcb/polygon/", StringComparison.Ordinal) ? uniqueId["etch:".Length..] : null;
-            var address = managedAddress ?? (polygonNameCounts.GetValueOrDefault(name) == 1 ? priorPolygon.GetValueOrDefault(name) : null) ?? Mint("pcb/polygon/", key);
+            var (address, _, occurrence) = polygonAddresses[polygonIndex];
+            if (occurrence > 1)
+                AddReviewed(reviewed, address, "POLYGON_DUPLICATE_DISAMBIGUATED",
+                    $"Native polygon repeats an earlier polygon's identity; occurrence {occurrence} got its own stable address.");
             var pourSettings = polygon["pour_settings"]?.DeepClone().AsObject() ?? new JsonObject();
             var pourIndex = pourSettings["pour_index"]?.GetValue<int>() ?? 0;
             pourSettings.Remove("pour_index");
@@ -550,9 +566,15 @@ public static class PcbMirrorCodec
                 keepoutResource["altium"]!["component_key"] = componentKey;
             resources.Add(keepoutResource);
         }
-        foreach (var dimension in Items(snapshot, "dimensions").OrderBy(item => item.ToJsonString(), StringComparer.Ordinal))
+        var dimensionRows = Items(snapshot, "dimensions").ToArray();
+        var dimensionAddresses = DimensionAddresses(dimensionRows, dimensionPrior);
+        foreach (var dimensionIndex in Enumerable.Range(0, dimensionRows.Length).OrderBy(index => dimensionRows[index].ToJsonString(), StringComparer.Ordinal))
         {
-            var (address, providerOwned) = DimensionAddress(dimension, dimensionPrior);
+            var dimension = dimensionRows[dimensionIndex];
+            var (address, providerOwned, occurrence) = dimensionAddresses[dimensionIndex];
+            if (occurrence > 1)
+                AddReviewed(reviewed, address, "DIMENSION_DUPLICATE_DISAMBIGUATED",
+                    $"Native dimension repeats an earlier dimension's identity; occurrence {occurrence} got its own stable address.");
             var componentKey = dimension["component_key"]?.GetValue<string>();
             // A dimension written by the provider (durable UnionIndex) is managed: removing it from the desired state deletes it.
             var dimensionResource = Resource(address, "dimension", providerOwned && componentKey is not { Length: > 0 } ? "managed" : "observe", new JsonObject
@@ -738,23 +760,37 @@ public static class PcbMirrorCodec
     /// and the keepout writer both use this, so the plan and the apply agree.
     /// </summary>
     public static (string Address, bool ProviderOwned, int Occurrence)[] KeepoutAddresses(IReadOnlyList<JsonObject> rows,
-        (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior)
+        (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior) =>
+        DistinctAddresses(rows, row => KeepoutAddress(row, prior), "pcb/keepout/k-");
+    /// <summary>The mirror addresses of a set of native dimension rows (same joint rule as <see cref="KeepoutAddresses"/>).</summary>
+    public static (string Address, bool ProviderOwned, int Occurrence)[] DimensionAddresses(IReadOnlyList<JsonObject> rows,
+        (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior) =>
+        DistinctAddresses(rows, row => DimensionAddress(row, prior), "pcb/dimension/d-");
+    /// <summary>
+    /// The shared address rule for primitive families whose address can be a row hash (no native UniqueID to tell copies
+    /// apart): index-aligned with <paramref name="rows"/>, rows visited in canonical (compact JSON, ordinal) order, the first
+    /// row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
+    /// <paramref name="mintPrefix"/> + hash(row JSON + "\n#" + occurrence) and is never provider-owned. Identical rows are
+    /// interchangeable, so a re-pull in any input order gives the same addresses. Python twin: pcb_mirror._distinct_addresses.
+    /// </summary>
+    public static (string Address, bool ProviderOwned, int Occurrence)[] DistinctAddresses(IReadOnlyList<JsonObject> rows,
+        Func<JsonObject, (string Address, bool ProviderOwned)> address, string mintPrefix)
     {
         var result = new (string Address, bool ProviderOwned, int Occurrence)[rows.Count];
         var used = new HashSet<string>(StringComparer.Ordinal);
         foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => rows[index].ToJsonString(), StringComparer.Ordinal))
         {
-            var (address, providerOwned) = KeepoutAddress(rows[index], prior);
+            var (rowAddress, providerOwned) = address(rows[index]);
             var occurrence = 1;
-            if (!used.Add(address))
+            if (!used.Add(rowAddress))
             {
                 var seed = rows[index].ToJsonString();
                 do
-                    address = Mint("pcb/keepout/k-", seed + "\n#" + ++occurrence);
-                while (!used.Add(address));
+                    rowAddress = Mint(mintPrefix, seed + "\n#" + ++occurrence);
+                while (!used.Add(rowAddress));
                 providerOwned = false;
             }
-            result[index] = (address, providerOwned, occurrence);
+            result[index] = (rowAddress, providerOwned, occurrence);
         }
         return result;
     }
