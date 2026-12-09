@@ -1,0 +1,192 @@
+{
+ "_recording": {
+  "action": "pcb.layout.replicate.plan",
+  "args": {
+   "path": "audio4\\EtchAudio4.PcbDoc",
+   "source_room": "CH1"
+  },
+  "fixture": "etch/audio4 (etch-built 4-channel test board EtchAudio4, rooms CH1-CH4, no owner data; channels scrambled first, so pcb.room.apply of the plan needs allow_locked_components=true: the scramble locks the moved parts)",
+  "etch_version": "etch 1.8.10",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "process_id": 27224,
+  "id": "8af83cacfe5645549dd3e7b4f1aa9bf4",
+  "action": "pcb.layout.replicate.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:43:40.0671424+00:00",
+  "completedUtc": "2026-12-09T18:43:44.3117228+00:00",
+  "result": {
+   "status": "planned",
+   "path": "audio4\\EtchAudio4.PcbDoc",
+   "expected_sha256": "a100d86f75f60bb0055e271381565fb3341f4e44888db5db38344da8e6f96ab1",
+   "source_room": "CH1",
+   "match": "source unique id (last segment), same part in every channel",
+   "targets": [
+    {
+     "room": "CH2",
+     "offset_nm": [
+      0,
+      9000000
+     ],
+     "matched": 10,
+     "moved": 1,
+     "locked": [
+      "C5B"
+     ],
+     "room_shape": false,
+     "copper_copied": 0,
+     "copper_skipped_nets": [],
+     "unmatched_source": [],
+     "unmatched_target": []
+    },
+    {
+     "room": "CH3",
+     "offset_nm": [
+      0,
+      18000002
+     ],
+     "matched": 10,
+     "moved": 1,
+     "locked": [
+      "U1C"
+     ],
+     "room_shape": true,
+     "copper_copied": 0,
+     "copper_skipped_nets": [],
+     "unmatched_source": [],
+     "unmatched_target": []
+    },
+    {
+     "room": "CH4",
+     "offset_nm": [
+      0,
+      27000002
+     ],
+     "matched": 10,
+     "moved": 1,
+     "locked": [
+      "R4D"
+     ],
+     "room_shape": false,
+     "copper_copied": 0,
+     "copper_skipped_nets": [],
+     "unmatched_source": [],
+     "unmatched_target": []
+    }
+   ],
+   "operation_count": 4,
+   "plan": {
+    "plan_hash": "sha256:46db82bf3ac50f76efeab3ac032efce9cd35245a64277770b7f7f17265e167e1",
+    "applicable": true,
+    "conflicts": [],
+    "bind_instance_classes": false,
+    "operations": [
+     {
+      "action": "create",
+      "family": "component-placement",
+      "address": "replicate/ch2/component/c5b",
+      "instance_id": "CH2",
+      "properties": {
+       "designator": "C5B",
+       "source_hierarchical_path": "Top\\CH2",
+       "at_nm": [
+        17600000,
+        15000001
+       ],
+       "rotation_udeg": 90000000,
+       "side": "top",
+       "locked": true
+      }
+     },
+     {
+      "action": "create",
+      "family": "component-placement",
+      "address": "replicate/ch3/component/u1c",
+      "instance_id": "CH3",
+      "properties": {
+       "designator": "U1C",
+       "source_hierarchical_path": "Top\\CH3",
+       "at_nm": [
+        14000000,
+        23000002
+       ],
+       "rotation_udeg": 0,
+       "side": "top",
+       "locked": true
+      }
+     },
+     {
+      "action": "create",
+      "family": "room-shape",
+      "address": "replicate/ch3/room",
+      "instance_id": "CH3",
+      "properties": {
+       "room": "CH3",
+       "points_nm": [
+        [
+         499999,
+         18450001
+        ],
+        [
+         32500001,
+         18450001
+        ],
+        [
+         32500001,
+         27450001
+        ],
+        [
+         499999,
+         27450001
+        ]
+       ]
+      }
+     },
+     {
+      "action": "create",
+      "family": "component-placement",
+      "address": "replicate/ch4/component/r4d",
+      "instance_id": "CH4",
+      "properties": {
+       "designator": "R4D",
+       "source_hierarchical_path": "Top\\CH4",
+       "at_nm": [
+        10000000,
+        30800002
+       ],
+       "rotation_udeg": 90000000,
+       "side": "top",
+       "locked": true
+      }
+     }
+    ]
+   },
+   "apply_with": "pcb.room.apply {path, expected_sha256, plan, allow_locked_components: true} (locked parts stay locked)",
+   "authority": "AD26 typed IPCB_Component/IPCB_ConfinementConstraint/routed-primitive reads; no Altium command",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 2280,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 411.069,
+   "lifecycle_initial_census": 2.426,
+   "queue_wait": 18.543,
+   "dispatch_preflight": 20.516,
+   "native_action": 3800.673,
+   "main_thread_total": 4242.864,
+   "messages_after_and_diff": 0.383,
+   "lifecycle_finish_receipt": 2.561,
+   "lifecycle_finish": 420.432,
+   "lifecycle_finish_census_before_close": 6.729,
+   "messages_before": 0.406,
+   "action_total": 4242.864
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

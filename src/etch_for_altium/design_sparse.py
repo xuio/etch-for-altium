@@ -157,6 +157,38 @@ def mirror(stager: Any, native_root: str, local_root: Path) -> dict:
     return {"objects": len(seen), "downloaded": downloaded}
 
 
+def _upload_batched(stager: Any, items: list[tuple[Path, str, str]]) -> list[tuple[Path, str, str, bool]] | None:
+    """Objects through the batch routes: one hash probe and one write request per batch, not two requests per object
+    (each signed request claims a host replay-cache nonce). None when the host has no batch routes."""
+    import base64
+    from .etch_daily import BATCH_WRITE_BYTES, _chunks, _run_batch
+    pending = [item for item in items if stager.slot_reset or stager.manifest.get(item[1]) != item[2]]
+    many = getattr(stager, "remote_sha256_many", None)
+    if many is None:
+        return None
+    remote = many([native for _, native, _ in pending]) if pending else {}
+    if remote is None:
+        return None
+    changed = [(local, native, digest, remote.get(native)) for local, native, digest in pending if remote.get(native) != digest]
+
+    def single(item: tuple[Path, str, str, str | None]) -> None:
+        local, native, _, current = item
+        stager.bridge.upload_artifact(local, native, overwrite=current is not None, expected_current_sha256=current)
+
+    for chunk in _chunks(changed, size=lambda item: item[0].stat().st_size, max_bytes=BATCH_WRITE_BYTES):
+        batch = []
+        for item in chunk:
+            local, native, digest, current = item
+            payload = {"path": native, "sha256": digest, "content_base64": base64.b64encode(local.read_bytes()).decode("ascii")}
+            if current is not None:
+                payload.update(overwrite=True, expected_current_sha256=current)
+            batch.append((payload, item))
+        if not _run_batch(stager.bridge, "write", batch, lambda replies, done: None, single):
+            raise RuntimeError("artifact batch routes disappeared during an upload")
+    sent = {native for _, native, _, _ in changed}
+    return [(local, native, digest, native in sent) for local, native, digest in items]
+
+
 def upload_root(stager: Any, local_root: Path, native_root: str) -> dict:
     """Upload a local PcbDoc root to ``native_root`` on the host: objects first, manifest last, unchanged files skipped."""
     from concurrent.futures import ThreadPoolExecutor
@@ -175,10 +207,11 @@ def upload_root(stager: Any, local_root: Path, native_root: str) -> dict:
             stager.bridge.upload_artifact(local, native, overwrite=remote is not None, expected_current_sha256=remote)
         return local, native, digest, remote != digest
 
-    if len(items) > 1:
+    results = _upload_batched(stager, items) if len(items) > 1 else None
+    if results is None and len(items) > 1:
         with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
             results = list(pool.map(send, items))
-    else:
+    elif results is None:
         results = [send(item) for item in items]
     results.append(send((manifest, ntpath.join(native_root, "manifest.json"), _sha256(manifest))))
     stager.manifest.set_many([(native, digest, local) for local, native, digest, _ in results])

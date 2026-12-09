@@ -21,8 +21,11 @@ try
     Case("not paused: every job runs", !EtchPauseCore.RefusesJob(false, true, true));
     Case("paused: changing routes are refused", EtchPauseCore.ChangingRoutes.All(route => EtchPauseCore.RefusesRoute(true, "POST", route)));
     Case("paused: reads, job cancel and the dialog-latch clear pass",
-        !EtchPauseCore.RefusesRoute(true, "GET", "/v1/artifacts/content") && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/jobs/abc/cancel")
+        !EtchPauseCore.RefusesRoute(true, "GET", "/v1/artifacts/content") && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/batch/hashes")
+        && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/batch/read") && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/jobs/abc/cancel")
         && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/dialog-policy/clear") && !EtchPauseCore.RefusesRoute(true, "GET", "/v1/access-log"));
+    Case("paused: a batch write is refused like a single-file write",
+        EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/batch/write") && EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/content"));
     Case("not paused: no route is refused", EtchPauseCore.ChangingRoutes.All(route => !EtchPauseCore.RefusesRoute(false, "POST", route)));
     Case("code and hint", EtchPauseCore.Code == "ETCH_PAUSED" && EtchPauseCore.Hint == "etch changes are paused by the user in Altium's etch panel; reads still work");
     Case("no route can clear the pause", !EtchPauseCore.ChangingRoutes.Any(route => route.Contains("pause", StringComparison.OrdinalIgnoreCase)));
