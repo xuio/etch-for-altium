@@ -73,7 +73,7 @@ internal static class WorkspaceStateActions
         Directory.CreateDirectory(targetDirectory);
         var backup = journalPath + ".native.bak";
         if (existed)
-            File.Copy(input.Path, backup, true);
+            { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var staged = Path.Combine(targetDirectory, Path.GetFileNameWithoutExtension(input.Path) + ".provider-input.DsnWrk");
         File.WriteAllText(staged, WorkspaceMirrorCodec.NativeInput(desired, input.Path), new UTF8Encoding(false));
         var candidateSaved = journalPath + ".candidate-saved.DsnWrk";

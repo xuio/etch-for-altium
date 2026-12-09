@@ -55,7 +55,7 @@ internal static class SchLibMutationActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(request.Path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(request.Path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(request.Path, backup, false);
+        { File.Copy(request.Path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(request.Path, backup); }
         var applied = new List<object>();
         try
         {
@@ -78,7 +78,7 @@ internal static class SchLibMutationActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(request.Path);
             ClosePath(client, request.Path);

@@ -142,6 +142,8 @@ def design_pin_swap_option_set(
     pcb_path: str,
     artifact_path: str = ...,
     component_designators: list[str] = ...,
+    pad_swap_ids: list[Any] = ...,
+    plan_only: bool = False,
     preference_dialog_phase: Any = ...,
     preference_dialog_probe: bool = False,
     preference_result_path: str = ...,

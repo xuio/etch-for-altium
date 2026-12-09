@@ -1116,6 +1116,39 @@ static int Run(string[] args)
                 var filesNode=new JsonObject();foreach(var (key,value) in files){var exts=new JsonObject();foreach(var (ext,names) in value) exts[ext]=new JsonArray(names.Select(name=>(JsonNode?)name).ToArray());filesNode[key]=exts;}
                 Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode},{"shared_output_files",filesNode}}.ToJsonString());return 0;
             }
+            case "restart-rollback":
+            {
+                // Input: {ledger, records:[{path,backup,pre_sha256,post_sha256}]}: append the records, then run the host's restart restore.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var ledger=raw["ledger"]!.GetValue<string>();
+                foreach(var item in (raw["records"] as JsonArray??[]).OfType<JsonObject>())
+                    RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(item["path"]!.GetValue<string>(),item["backup"]!.GetValue<string>(),item["pre_sha256"]?.GetValue<string>(),item["post_sha256"]!.GetValue<string>()));
+                Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
+            }
+            case "restart-rollback-track":
+            {
+                // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}|{op:"sealed",saved}]}: replay an action's
+                // backup-then-save sequence through Track/SealSaved with a ledger recorder attached, then run the restart restore.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var ledger=raw["ledger"]!.GetValue<string>();
+                RestartRollbackCore.Attach((path,backup,pre,post)=>RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(path,backup,pre,post)));
+                try
+                {
+                    foreach(var step in (raw["steps"] as JsonArray??[]).OfType<JsonObject>())
+                    {
+                        switch(step["op"]!.GetValue<string>())
+                        {
+                            case "track": File.Copy(step["path"]!.GetValue<string>(),step["backup"]!.GetValue<string>(),false);RestartRollbackCore.Track(step["path"]!.GetValue<string>(),step["backup"]!.GetValue<string>());break;
+                            case "write": File.WriteAllText(step["path"]!.GetValue<string>(),step["text"]!.GetValue<string>());break;
+                            case "seal": RestartRollbackCore.SealSaved();break;
+                            case "sealed": RestartRollbackCore.Sealed(step["saved"]!.GetValue<bool>());break;
+                            default: throw new ArgumentException("unknown op");
+                        }
+                    }
+                }
+                finally { RestartRollbackCore.Attach(null); }
+                Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
+            }
             case "post-job-outcome":
             {
                 // Input: {action, check_details, action_result, result_spilled, starts:[{path,existed,length,last_write_utc}],

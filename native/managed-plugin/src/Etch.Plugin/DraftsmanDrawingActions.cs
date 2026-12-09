@@ -81,7 +81,7 @@ internal static class DraftsmanDrawingActions
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = creating ? null : journalPath + ".native.bak";
         if (backup is not null)
-            File.Copy(input.Path, backup, true);
+            { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
@@ -779,7 +779,7 @@ internal static class DraftsmanDrawingActions
         model.Document.IsModified = true;
         model.ServerDocument.SetModified(true);
         Step("save", "saving the drawing");
-        if (!model.ServerDocument.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(model.ServerDocument.DoSafeFileSave("")))
             throw new ApiException(422, "DRAFTSMAN_SAVE_REJECTED", input.Path);
         Step("close", "closing the drawing");
         Close(client, input.Path);
@@ -1221,7 +1221,7 @@ internal static class DraftsmanDrawingActions
                 workspace.DM_RemoveSourceDocument(input.Path);
                 var server = IProjectHelper.DM_ServerDocument(workspace);
                 server?.SetModified(true);
-                server?.DoSafeFileSave("");
+                { server?.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
         }
         if (File.Exists(input.Path))

@@ -192,7 +192,7 @@ internal static class SnippetActions
             phase = "save";
             target = Open(client, request.Kind, request.Path);
             target.SetModified(true);
-            target.DoSafeFileSave("");
+            { target.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             Close(client, request.Path);
             phase = "reopen";
@@ -736,7 +736,7 @@ internal static class SnippetActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
 

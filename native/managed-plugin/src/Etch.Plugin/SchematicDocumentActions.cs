@@ -41,7 +41,7 @@ internal static class SchematicDocumentActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         try
         {
             var document = preexisting ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
@@ -126,7 +126,7 @@ internal static class SchematicDocumentActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".title.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         try
         {
             var document = preexisting ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
@@ -373,7 +373,7 @@ internal static class SchematicDocumentActions
             var backupRoot = Path.Combine(Path.GetDirectoryName(sheet)!, EtchSidecars.Backups);
             Directory.CreateDirectory(backupRoot);
             backups[sheet] = Path.Combine(backupRoot, Path.GetFileName(sheet) + "." + stamp + ".portref.bak");
-            File.Copy(sheet, backups[sheet], false);
+            { File.Copy(sheet, backups[sheet], false); Etch.ProviderData.RestartRollbackCore.Track(sheet, backups[sheet]); }
         }
         try
         {
@@ -625,7 +625,7 @@ internal static class SchematicDocumentActions
             var backupRoot = Path.Combine(Path.GetDirectoryName(row.Sheet)!, EtchSidecars.Backups);
             Directory.CreateDirectory(backupRoot);
             backups[row.Sheet] = Path.Combine(backupRoot, Path.GetFileName(row.Sheet) + "." + stamp + ".sheets.bak");
-            File.Copy(row.Sheet, backups[row.Sheet], false);
+            { File.Copy(row.Sheet, backups[row.Sheet], false); Etch.ProviderData.RestartRollbackCore.Track(row.Sheet, backups[row.Sheet]); }
         }
         try
         {

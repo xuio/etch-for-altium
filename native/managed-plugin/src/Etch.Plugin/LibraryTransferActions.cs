@@ -90,7 +90,7 @@ internal static class LibraryTransferActions
                 preprocessed = false;
             }
             open.Destination.SetModified(true);
-            open.Destination.DoSafeFileSave("");
+            { open.Destination.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, request.DestinationPath);
             var reopened = IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath) ?? throw new ApiException(422, "LIBRARY_TRANSFER_REOPEN_FAILED", request.DestinationPath);
             var verification = request.Kind == "SchLib" ? VerifySch(request) : VerifyPcb(request);
@@ -597,7 +597,7 @@ internal static class LibraryTransferActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

@@ -47,7 +47,7 @@ internal static partial class MultiBoardActions
         var newModules = state.Desired.Modules.Where(m => state.Result.Changes.Any(c => c.Object == "module" && c.Key == m.Designator)).ToArray();
         var newConnections = state.Desired.Connections.Where(c => state.Result.Changes.Any(x => x.Object == "connection" && x.Key == c.Key)).ToArray();
         var backup = state.MbsPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".system.bak";
-        File.Copy(state.MbsPath, backup, false);
+        { File.Copy(state.MbsPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(state.MbsPath, backup); }
         var steps = new List<object>();
         try
         {

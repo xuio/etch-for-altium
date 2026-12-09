@@ -227,7 +227,7 @@ internal static class ProjectConvergenceActions
             string? hash = null;
             if (kind == "file")
             {
-                File.Copy(path, backup, false);
+                { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
                 hash = Hash(path);
             }
             else if (kind == "directory")

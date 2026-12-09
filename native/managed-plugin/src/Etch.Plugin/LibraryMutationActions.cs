@@ -375,7 +375,7 @@ internal static class LibraryMutationActions
             var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
             Directory.CreateDirectory(backupRoot);
             backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         }
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp" + extension;
         try
@@ -503,7 +503,7 @@ internal static class LibraryMutationActions
         }
         finally { server.PostProcess(); }
         document.SetModified(true);
-        document.DoSafeFileSave("");
+        { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         return components.Length;
     }
 
@@ -547,7 +547,7 @@ internal static class LibraryMutationActions
         using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
         {
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         }
         Etch.ProviderData.EtchSelfWriteGuard.Note(path);
         return components.Count;
@@ -613,7 +613,7 @@ internal static class LibraryMutationActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(request.Path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(request.Path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(request.Path, backup, false);
+        { File.Copy(request.Path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(request.Path, backup); }
         JobPhases.Mark("mutation.hash_backup");
         var applied = new List<object>();
         PCB.IPCB_ServerInterface? server = null;

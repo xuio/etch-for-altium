@@ -77,6 +77,14 @@ CODES: dict[str, Entry] = {
                                               "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "PCB_PAD_SWAP_IDS_INVALID": (False, None, "send pad_swap_ids as [{designator, pad, swap_id_pad?, swap_id_part?}], "
+                                 "each pad once and with at least one swap id"),
+    "PCB_PAD_SWAP_PAD_NOT_FOUND": (False, None, "the named pad does not exist on exactly one PCB component; nothing was "
+                                   "written (details.designator, details.pad); check the footprint pad names"),
+    "PCB_PAD_SWAP_PAD_AMBIGUOUS": (False, None, "several pads of the component share that name; nothing was written "
+                                   "(details.pad_matches)"),
+    "PCB_PAD_SWAP_READBACK_FAILED": (False, None, "a pad did not keep its swap ids after save; inspect the candidate "
+                                     "(details.pads) before retrying"),
     "SWAP_OPTIMIZER_NO_SWAP_INFO": (False, None, "no PCB component has pin swapping enabled and pad swap IDs, so the optimizer "
                                     "was not run (no native call); configure swap information first (details lists the counts)"),
     "SWAP_OPTIMIZER_CONFIGURATION_DIALOG": (False, None, "Altium opened its pin-swap configuration dialog; etch cancelled it and "
@@ -127,6 +135,10 @@ CODES: dict[str, Entry] = {
     # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
     "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
                                       "swap whose two pins are on the same part, or use the default update method"),
+    # host start: an interrupted job's restart rollback left files it could not restore safely (JOURNAL-NO-RESTART-ROLLBACK)
+    "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
+                                             "was changed since or lost its backup, so it was left as found; compare "
+                                             "details.files (path, backup, hashes) and restore or keep each file by hand"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

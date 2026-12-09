@@ -102,7 +102,7 @@ internal static class VariantStateActions
         var affected = operations.Select(value => Required(value, "address")).ToHashSet(StringComparer.Ordinal);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = journalPath + ".native.bak";
-        File.Copy(input.ProjectPath, backup, true);
+        { File.Copy(input.ProjectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath, backup); }
         var journal = new JsonObject
         {
             ["schema"] = "org.etch.variant-transaction-journal",
@@ -125,7 +125,7 @@ internal static class VariantStateActions
             Stamp(journalPath, journal);
             var currentBefore = ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter)).UniqueId;
             projectDocument.SetModified(true);
-            projectDocument.DoSafeFileSave("");
+            { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             CloseProject(input.ProjectPath);
             project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
             {
