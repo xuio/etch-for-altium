@@ -483,7 +483,10 @@ internal static partial class PcbRoutingPathActions
 
     static bool SliverByGeometry(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, (double X, double Y) at, double diameter, PCB.IPCB_Primitive other)
     {
-        if (other is not PCB.IPCB_Via via)
+        if (!PcbBoardFinishActions.IsVia(other))   // object id, not a COM type test (a pad: "Interface not supported")
+            return false;
+        var via = (PCB.IPCB_Via)other;
+        if (via.GetState_IsTenting_Top() && via.GetState_IsTenting_Bottom())   // no mask opening: no sliver
             return false;
         var d = Math.Sqrt(Math.Pow(Nm(via.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(via.GetState_YLocation()) - at.Y, 2));
         return SliverGapViolates(d, diameter / 2.0 + MaskExpansion(board, probe), Nm(via.GetState_Size()) / 2.0 + MaskExpansion(board, other), Sliver(board, probe));
