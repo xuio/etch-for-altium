@@ -20,8 +20,10 @@ internal static class PcbDimensionState
     [
         "references_nm", "text_at_nm", "line_width_nm", "text_height_nm", "text_width_nm", "text_line_width_nm", "text_gap_nm", "precision",
         "prefix", "suffix", "arrow_size_nm", "arrow_line_width_nm", "arrow_length_nm", "extension_offset_nm", "extension_line_width_nm",
-        "extension_pick_gap_nm", "unit", "style", "text_position", "arrow_position"
+        "extension_pick_gap_nm", "unit", "style", "text_position", "arrow_position", "radius_nm", "sector"
     ];
+    // Angular-only geometry: the arc radius around the vertex and the quadrant (sector) the angle is measured in.
+    private static readonly string[] AngularFields = ["radius_nm", "sector"];
 
     internal static bool IsDimension(PCB.IPCB_Primitive value) => value.Internal_GetState_ObjectID() == DimensionObject;
 
@@ -58,6 +60,11 @@ internal static class PcbDimensionState
             ["text_position"] = (int)PCB.IPCB_DimensionHelper.GetState_TextPosition(dimension),
             ["arrow_position"] = (int)PCB.IPCB_DimensionHelper.GetState_ArrowPosition(dimension)
         };
+        if (value is PCB.IPCB_AngularDimension angular && kindName == "eAngularDimension")
+        {
+            geometry["radius_nm"] = NativeUnits.CoordToNanometers(angular.GetState_Radius());
+            geometry["sector"] = (int)angular.GetState_Sector();
+        }
         return new JsonObject
         {
             ["unique_id"] = value.GetState_UniqueId() ?? "",
@@ -86,6 +93,9 @@ internal static class PcbDimensionState
             var unknown = geometry.Select(pair => pair.Key).Where(key => !GeometryFields.Contains(key)).ToArray();
             if (unknown.Length > 0)
                 throw new ApiException(422, "DIMENSION_GEOMETRY_FIELD_UNKNOWN", string.Join(", ", unknown), new { address, allowed = GeometryFields });
+            var angularOnly = kind == "angular" ? [] : geometry.Select(pair => pair.Key).Where(AngularFields.Contains).ToArray();
+            if (angularOnly.Length > 0)
+                throw new ApiException(422, "DIMENSION_GEOMETRY_FIELD_UNKNOWN", string.Join(", ", angularOnly) + " apply to angular dimensions only.", new { address, kind });
             if (geometry["references_nm"] is not JsonArray { Count: > 0 } references
                 || references.Any(point => point is not JsonArray { Count: 2 } pair || pair.Any(axis => axis is not JsonValue)))
                 throw new ApiException(422, "DIMENSION_REFERENCES_REQUIRED", "geometry.references_nm must be a non-empty list of [x_nm, y_nm].", new { address });

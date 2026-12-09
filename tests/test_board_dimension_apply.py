@@ -167,3 +167,26 @@ def test_footprint_dimension_and_identity_only_difference_plan_nothing(twin: Twi
     desired = twin.desired(observed, edit)
     assert twin.plan(desired, observed)["operations"] == []
 
+
+
+def test_angular_radius_and_sector_are_desired_state(twin: Twin):
+    """An angular dimension carries its arc radius and sector (without them AD26 draws a zero-radius sliver); a 1 nm
+    coordinate-rounding readback plans nothing and a sector change plans one update."""
+    address = "pcb/dimension/angle"
+    row = _row(0, union_index=_dimension_ownership_index(address), unique_id="DDDD0004", kind="angular")
+    row["geometry"].update({"references_nm": [[99_000_000, 46_000_000], [91_000_000, 46_000_000], [99_000_000, 46_000_000],
+                                              [93_343_146, 51_656_854]], "radius_nm": 6_000_001, "sector": 1})
+    observed = twin.pull([row])
+    name = twin.collections(observed)["dimensions"][0]["address"]
+
+    def rounded(items):
+        result = deepcopy(items)
+        result[0]["spec"]["geometry"]["radius_nm"] = 6_000_000
+        return result
+    assert twin.plan(twin.desired(observed, rounded), observed)["operations"] == []
+
+    def sector(items):
+        result = deepcopy(items)
+        result[0]["spec"]["geometry"]["sector"] = 2
+        return result
+    assert _ops(twin.plan(twin.desired(observed, sector), observed)) == {name: "update"}

@@ -1149,7 +1149,9 @@ widen what a request may do.
   (`linear`, `angular`, `radial`, `leader`, `datum`, `baseline`, `center`,
   `linear-diameter`, `radial-diameter`): layer, lock, reference points, text
   position, height, width, gap, precision, prefix/suffix, unit, style and arrow
-  and extension settings, with the same identity rules as keepouts (own reserved
+  and extension settings (angular dimensions also `radius_nm` and `sector`: four
+  references, two per measured line, the arc drawn at `radius_nm` around their
+  intersection; without a radius the arc collapses), with the same identity rules as keepouts (own reserved
   `UnionIndex` namespace; a pulled dimension stays observed until adopted; a
   footprint's own dimensions are never deleted). Dimensions are low approval tier.
   Mechanical bodies and
