@@ -18,6 +18,13 @@ which always share one version number.
   parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
   hand-built Merkle bundle.
 
+- `variant_edit` `alternates` (designator -> library reference): a library alternate whose alternate link (library,
+  library reference, footprint) is copied from a component in the pull that uses that library reference; unknown or
+  ambiguous references are refused. The repeat plan after `design.variant.apply` checks that the alternate link reads
+  back valid with that library reference (before, it compared the component's own library reference, which stays the
+  base part); the link's display and validity are Altium-derived. Docs name `if_hash` (not the deprecated
+  `expected_plan_hash`) and `project` for `design.variant.apply` / `design.variant.delete`.
+
 - `design.variant.pull` and the post-apply check of `design.variant.apply`: a fitted or not-fitted variation whose varied
   Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
   blocker (before, a variant with a Comment parameter variation rolled back after apply). Other alternate-part text on a

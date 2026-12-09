@@ -14,7 +14,12 @@ Edit file (JSON)::
      "parameters": {"Assembly": "lite"},      # optional variant parameters (replace the set)
      "not_fitted": ["R8"],                    # designators that are not fitted in this variant
      "parameter_variations": {"R13": {"Comment": "22k"}},   # fitted, with varied parameters
-     "fitted": ["R5"]}                        # optional: drop an existing variation's not-fitted mark
+     "fitted": ["R5"],                        # optional: drop an existing variation's not-fitted mark
+     "alternates": {"R2": "RES_0603"}}        # optional: fitted with a library alternate (its library reference)
+
+An alternate's library link (library, library reference, footprint) is copied from a component in the pull
+that already uses that library reference; a reference no component uses, or one whose users disagree on
+library or footprint, is refused (the edit never invents a library identity).
 
 Resources the edit does not name stay as observed (`ownership: observe`) and are ignored by the
 planner. The output mirrors what a later pull of the applied project reads back, so a repeat
@@ -35,7 +40,8 @@ from typing import Any
 from .design_merkle import VERSION, build_bundle, read_collections, read_root_document
 
 RESOURCE_SCHEMA = "org.etch.project-variant-resource"
-EDIT_FIELDS = {"variant", "internal_name", "unique_id", "parameters", "not_fitted", "parameter_variations", "fitted"}
+EDIT_FIELDS = {"variant", "internal_name", "unique_id", "parameters", "not_fitted", "parameter_variations", "fitted", "alternates"}
+LIBRARY_IDENTIFIER_NAME_WITH_TYPE = 2  # TLibIdentifierKind eLibIdentifierKind_NameWithType (library file name with extension)
 VARIANT_FLAGS = ("allow_variation_past_mask", "allow_fabrication_outputs", "overwrite_schematic_symbol", "overwrite_pcb_footprint")
 
 
@@ -96,7 +102,10 @@ def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any]) -> tuple[l
     if not isinstance(variations, dict):
         raise VariantEditError("parameter_variations must map designators to parameter maps")
     variations = {designator: _string_map(params, f"parameter_variations[{designator}]") for designator, params in variations.items()}
-    named = not_fitted + fitted + list(variations)
+    alternates = _string_map(edit.get("alternates") or {}, "alternates")
+    if any(not value.strip() for value in alternates.values()):
+        raise VariantEditError("alternates must map designators to a non-empty library reference")
+    named = not_fitted + fitted + list(variations) + list(alternates)
     duplicates = sorted({d.upper() for d in named if [n.upper() for n in named].count(d.upper()) > 1})
     if duplicates:
         raise VariantEditError("designator named more than once: " + ", ".join(duplicates))
@@ -161,6 +170,25 @@ def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any]) -> tuple[l
         row = variation_for(designator)
         row["spec"].update(fitted=True, alternate_part=None)
         row["altium"]["properties"].update(kind="fitted", alternate_link=None)
+        changed.append(row["address"])
+    for designator, library_reference in alternates.items():
+        own = component_for(designator)["spec"]
+        if own.get("library_reference") == library_reference:
+            raise VariantEditError(f"{designator} already uses library reference {library_reference}: not an alternate")
+        identities = {(r["spec"].get("source_library") or "", r["spec"].get("footprint") or "")
+                      for rows in components.values() for r in rows if r["spec"].get("library_reference") == library_reference}
+        if not identities:
+            raise VariantEditError(f"no component in the pull uses library reference {library_reference}: its library is unknown")
+        if len(identities) > 1 or not next(iter(identities))[0]:
+            raise VariantEditError(f"library reference {library_reference} has no single library and footprint in the pull")
+        library, footprint = next(iter(identities))
+        row = variation_for(designator)
+        row["spec"].update(fitted=True, alternate_part=library_reference)
+        row["altium"]["properties"].update(kind="alternate", alternate_link={
+            "identifier_kind": LIBRARY_IDENTIFIER_NAME_WITH_TYPE, "library_identifier": library,
+            "symbol_reference": library_reference, "design_item_id": library_reference, "source_library": library,
+            "database_table": None, "vault_guid": None, "item_guid": None, "revision_guid": None, "footprint": footprint,
+            "same_footprint": footprint == (own.get("footprint") or ""), "display": "", "valid": True, "linked_to_vault": False})
         changed.append(row["address"])
     for designator, params in variations.items():
         row = variation_for(designator)

@@ -1825,7 +1825,14 @@ widen what a request may do.
   `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
   --output <new dir>`. The edit names the variant (`variant`, the semantic name),
   optional variant `parameters`, `not_fitted` and `fitted` designator lists and
-  `parameter_variations` (designator -> parameter map). A missing variant is
+  `parameter_variations` (designator -> parameter map), and `alternates`
+  (designator -> the alternate's library reference). An alternate's library link
+  (library, library reference, footprint) is copied from a component in the pull
+  that already uses that library reference; a reference no component uses, or
+  one whose users disagree on library or footprint, is refused. After apply the
+  repeat plan checks that the variation's alternate link reads back valid with
+  that library reference (the link's display and validity are Altium-derived; the
+  component's own library reference stays the base part). A missing variant is
   created with a unique ID derived from its name (or `unique_id`) and the
   internal label `Variant` (or `internal_name`). Only the named variant and
   variations become `ownership: managed`; every other row stays as observed. An
@@ -1842,7 +1849,8 @@ widen what a request may do.
   `variant-approval-subject --plan <plan> --output <subject>` makes the same
   file). Run `plan.review` and `plan.approve` (tier `top`) on the subject, then
   call `design.variant.apply` with `approval_path` and
-  `attribution_ledger_path` as well. Apply rebuilds the subject from the
+  `attribution_ledger_path` as well (the plan hash goes in `if_hash`; the old
+  name `expected_plan_hash` warns `PARAM_DEPRECATED`). Apply rebuilds the subject from the
   re-verified plan and checks the seal, the pinned assertion and single use
   before any lock, backup or document open. Without `approval_path` it refuses
   403 `APPROVAL_DECISION_UNSEALED` ("re-approve with this version"); the other
@@ -3795,7 +3803,7 @@ request, `org.etch.variant-approval-ledger`, and a sealed, single-use
 `plan.approve` approval of the plan's approval subject). The ledger only
 reproduces the approved plan; the sealed approval is the authority.
 
-1. `design.variant.delete_plan` (read-only). Params: `project_path`,
+1. `design.variant.delete_plan` (read-only). Params: `project`,
    `variant_uid`, `expected_project_sha256` (**with the `sha256:` prefix**),
    `plan_path`, optional `approval_request_path`, `approval_ledger_path`,
    `approval_subject_path`, `artifact_path`. It opens and compiles the project, takes the full native
@@ -3812,9 +3820,9 @@ reproduces the approved plan; the sealed approval is the authority.
    `delete_plan` with `approval_ledger_path` and `approval_subject_path` to
    write the approved plan and its approval subject. A person approves the
    subject with `etch release approve` (`plan.review` + `plan.approve`, tier `top`).
-3. `design.variant.delete`. Params: `project_path`, `variant_uid`,
+3. `design.variant.delete`. Params: `project`, `variant_uid`,
    `expected_project_sha256` (`sha256:` prefix), `plan_path`,
-   `expected_plan_hash`, `approval_request_path`, `approval_ledger_path`,
+   `if_hash` (the plan hash; the old name `expected_plan_hash` warns `PARAM_DEPRECATED`), `approval_request_path`, `approval_ledger_path`,
    `approval_path`, `attribution_ledger_path`,
    optional `navigation_right_keys` (1..40, a hint only),
    `fault_after` (`ui-delete|save|reopen`), `artifact_path`.

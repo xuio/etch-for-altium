@@ -262,16 +262,20 @@ public static class VariantPlanCore
     /// <summary>Variation fields Altium derives on readback (the owning component's identity, the calculated
     /// alternate): read-only, so they neither block a plan nor count against convergence.</summary>
     private static bool IsAltiumDerived(string? path) => path is "/altium/properties/component" or "/altium/properties/calculated_alternate_part"
+        or "/altium/properties/alternate_link/display" or "/altium/properties/alternate_link/valid" or "/altium/properties/alternate_link/linked_to_vault"
         || (path?.StartsWith("/altium/properties/component/", StringComparison.Ordinal) ?? false);
 
-    /// <summary>A converged variation that requests an alternate part must read back with that part as its
-    /// component's library reference; otherwise the alternate link did not take.</summary>
+    /// <summary>A converged variation that requests an alternate part must read back with a valid alternate
+    /// library link whose library reference is that part; otherwise the alternate link did not take. (The
+    /// component's own library reference stays the base part while another variant is current.)</summary>
     private static string? AlternateMismatch(JsonObject desired, JsonObject? observed)
     {
         if (Text(desired["spec"]?["alternate_part"]) is not { Length: > 0 } requested || observed is null)
             return null;
-        var actual = Text(observed["altium"]?["properties"]?["component"]?["library_reference"]);
-        return actual == requested ? null : $"alternate part not linked: component library_reference is '{actual}', requested '{requested}'";
+        var link = observed["altium"]?["properties"]?["alternate_link"] as JsonObject;
+        var actual = Text(link?["symbol_reference"]);
+        var valid = link?["valid"] is JsonValue flag && flag.TryGetValue<bool>(out var isValid) && isValid;
+        return actual == requested && valid ? null : $"alternate part not linked: alternate link library_reference is '{actual}' (valid: {valid}), requested '{requested}'";
     }
 
     private static string? UnsupportedReason(string type, string action, JsonArray changes)
