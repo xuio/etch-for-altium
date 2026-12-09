@@ -55,7 +55,7 @@ _USER_SCOPE_ENV = ("ETCH_CONFIG", "ETCH_STATE_DIR", "ETCH_MODE", "ETCH_URL", "ET
 @pytest.fixture(autouse=True)
 def _isolated_user_config(tmp_path_factory, monkeypatch):
     """No test reads the real ~/.config/etch (config.json, token, hmac-secret, host-ca.pem, instances/),
-    ~/.cache/etch, Claude Desktop's config (home / app-support folder) or the user's ETCH_* shell variables:
+    ~/.cache/etch, Claude Desktop's config (home / app-support folder), %ProgramData% or the user's ETCH_* shell variables:
     every test starts from an absent config in a fresh temp folder (= the built-in defaults), also in child processes, which inherit the environment. A test
     that needs a mode, url or config sets it itself (monkeypatch.setenv or its own ETCH_CONFIG)."""
     for name in _USER_SCOPE_ENV:
@@ -64,6 +64,9 @@ def _isolated_user_config(tmp_path_factory, monkeypatch):
     monkeypatch.setenv("ETCH_CONFIG", str(root / "config.json"))
     monkeypatch.setenv("ETCH_STATE_DIR", str(root / "state"))
     monkeypatch.setenv("ETCH_CLAUDE_DESKTOP_CONFIG", str(root / "claude_desktop_config.json"))
+    # %ProgramData% fallbacks (plugin config root, upgrade-gate qualification records): the literal C:\ProgramData is
+    # relative on macOS/Linux (a stray folder in the cwd) and the real machine folder on Windows.
+    monkeypatch.setenv("PROGRAMDATA", str(root / "programdata"))
 
 
 @pytest.fixture(autouse=True)

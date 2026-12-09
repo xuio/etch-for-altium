@@ -120,3 +120,20 @@ def test_cli_rejects_an_unknown_family_before_connecting(installed, monkeypatch,
     monkeypatch.setattr(etch_cli, "_bridge", no_bridge)
     assert etch_cli.main(["upgrade", "check", "--family", "nope"]) != 0
     assert "UPGRADE_CHECK_UNKNOWN_FAMILY" in capsys.readouterr().err
+
+
+def test_an_installed_run_writes_nothing_into_the_cwd(installed, tmp_path, monkeypatch, tmp_path_factory):
+    """The qualification record's local fallback is %ProgramData%\\Etch\\Plugin\\upgrade-gate; without PROGRAMDATA on
+    macOS/Linux that is the RELATIVE path ``C:\\ProgramData/...`` and landed in the checkout. conftest sets PROGRAMDATA."""
+    from test_etch_upgrade import FakeBridge, _stub_cases
+    _stub_cases(monkeypatch)
+    monkeypatch.setattr(etch_site, "config_data", lambda env=None: {})
+    monkeypatch.setattr(etch_site, "site_defaults", lambda env=None: {})
+    monkeypatch.setenv("ETCH_MODE", "local")        # local mode: the record goes beside the plugin's canary receipt
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.chdir(cwd)
+    summary = etch_upgrade.check(FakeBridge(), tmp_path / "state", lambda line: None, env={})
+    assert list(cwd.iterdir()) == []
+    if summary["record"]["written"]:
+        assert Path(summary["record"]["path"]).resolve().is_relative_to(tmp_path_factory.getbasetemp().resolve())

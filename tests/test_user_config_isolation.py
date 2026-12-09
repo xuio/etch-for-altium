@@ -92,3 +92,16 @@ def test_the_desktop_override_wins_over_the_per_os_path(tmp_path):
            "XDG_CONFIG_HOME": str(tmp_path / "xdg")}
     assert etch_mcp_config.desktop_config_path(env) == path
     assert "Claude" in etch_mcp_config.desktop_config_path({}).parts          # unset: the per-OS default
+
+
+def test_the_programdata_fallback_is_a_temp_folder(tmp_path_factory, monkeypatch, tmp_path):
+    """etch_platform.plugin_root() falls back to the literal ``C:\\ProgramData``: relative on macOS/Linux (a stray folder
+    in the cwd), the real machine folder on Windows. Tests see a temp PROGRAMDATA instead."""
+    from types import SimpleNamespace
+    from etch_for_altium import etch_compat
+    base = tmp_path_factory.getbasetemp()
+    monkeypatch.chdir(tmp_path)
+    root = etch_platform.plugin_root()
+    assert root.is_absolute() and _inside(root, base)
+    local = SimpleNamespace(mode="local", server_config=None, instance_id="default", state_dir=None)
+    assert _inside(etch_compat.qualification_path(local), base)
