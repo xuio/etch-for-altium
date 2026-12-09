@@ -76,8 +76,9 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         if approved:
             approvals.append(deepcopy(approval))
         promoted = _is_promoted(after, resource_type)
-        unwritable = (f"ADOPT_NOT_STORABLE: ownership of resource_type={resource_type} cannot be stored by the writer; "
-                      "change the resource or leave it observe"
+        unwritable = (f"ADOPT_NOT_STORABLE: ownership of resource_type={resource_type} cannot be stored by the writer: "
+                      "the family has no native per-object field for the etch ownership key (only text, fill, region, "
+                      "keepout and dimension do); change the resource or leave it observe"
                       if adopt and resource_type not in ADOPTABLE else _unwritable_change(resource_type, changes))
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
@@ -229,7 +230,7 @@ def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str
 
 
 # Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.
-ADOPTABLE = frozenset({"text", "fill", "region"})
+ADOPTABLE = frozenset({"text", "fill", "region", "keepout", "dimension"})
 
 
 def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:

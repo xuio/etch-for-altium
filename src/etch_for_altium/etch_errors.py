@@ -86,6 +86,9 @@ CODES: dict[str, Entry] = {
     "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
                                      "union or another etch feature); leave it observed, or remove it from that union "
                                      "in Altium first (details.address, details.union_index)"),
+    "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
+                            "union or another etch feature); leave it observed, or remove it from that union in Altium "
+                            "first (details.address, details.union_index)"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

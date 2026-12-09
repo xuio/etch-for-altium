@@ -192,6 +192,11 @@ internal static class DesignPcbStateActions
             .Select(operation => operation["address"]!.GetValue<string>()).Where(PcbFreePrimitiveState.IsAddress).ToHashSet(StringComparer.Ordinal);
         var freePrimitiveAdoptAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "adopt")
             .Select(operation => operation["address"]!.GetValue<string>()).Where(PcbFreePrimitiveState.IsAddress).ToHashSet(StringComparer.Ordinal);
+        // Keepout and dimension adopts (C04-ADOPT) store ownership on the existing object: no remove + recreate.
+        var keepoutDimensionAdoptAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "adopt")
+            .Select(operation => operation["address"]!.GetValue<string>())
+            .Where(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal) || address.StartsWith("pcb/dimension/", StringComparison.Ordinal))
+            .ToHashSet(StringComparer.Ordinal);
         var freePrimitiveResources = operationAddresses.Where(address => PcbFreePrimitiveState.IsAddress(address) && desiredIndex.ContainsKey(address))
             .Select(address => desiredIndex[address]).Where(resource => resource["ownership"]?.GetValue<string>() == "managed")
             .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
@@ -282,9 +287,11 @@ internal static class DesignPcbStateActions
                         FinalizePolygonShelving(polygonManagerState.Value.Polygons, polygonManagerState.Value.Shelved, () => Fault(ref setters, faultAfter));
                 }
                 if (keepoutsAffected)
-                    PcbKeepoutState.Apply(board, server, keepoutResources, keepoutDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
+                    PcbKeepoutState.Apply(board, server, keepoutResources, keepoutDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
+                        keepoutDimensionAdoptAddresses);
                 if (dimensionsAffected)
-                    PcbDimensionState.Apply(board, server, dimensionResources, dimensionDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
+                    PcbDimensionState.Apply(board, server, dimensionResources, dimensionDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
+                        keepoutDimensionAdoptAddresses);
                 if (freePrimitivesAffected)
                     PcbFreePrimitiveState.Apply(board, server, freePrimitiveResources, freePrimitiveDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
                         freePrimitiveAdoptAddresses);

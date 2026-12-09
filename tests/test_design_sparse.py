@@ -403,8 +403,8 @@ def test_patch_delete_of_an_observed_unknown_or_also_edited_address_is_refused(t
     assert caught.value.code == code and target in str(caught.value)
 
 
-def test_adopt_of_a_family_that_cannot_store_ownership_is_a_blocker_not_a_silent_noop(tmp_path):
-    # ADOPT-NOOP ruling: only text/fill/region store an adopt (UnionIndex); others refuse with a clear code.
+def test_adopt_of_a_dimension_through_a_sparse_patch_is_a_storable_adopt(tmp_path):
+    # ADOPT-NOOP ruling + C04-ADOPT: text/fill/region/keepout/dimension store an adopt (UnionIndex); others refuse.
     root, managed, observed = _managed_pull(tmp_path / "board.observed")
     patch_file = tmp_path / "d.patch.json"
     design_sparse.pull_extras(root, [observed], patch_file)
@@ -413,4 +413,4 @@ def test_adopt_of_a_family_that_cannot_store_ownership_is_a_blocker_not_a_silent
     patch_file.write_text(json.dumps(patch))
     plan = build_pcb_plan(Path(design_sparse.resolve(patch_file)[0]), root, MIGRATION)
     assert [(op["address"], op["action"]) for op in plan["operations"]] == [(observed, "adopt")]
-    assert [row["reason"].split(":")[0] for row in plan["blockers"]] == ["ADOPT_NOT_STORABLE"]
+    assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
