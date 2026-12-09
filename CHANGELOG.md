@@ -94,6 +94,12 @@ which always share one version number.
 
 ### Fixed
 
+- Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
+  fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
+  no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native
+  auto-size size (1,000,000 internal = 100 mil) instead of 100 (a flat sliver). `auto_size: true` with a
+  `width_internal` above 1,000,000 (the readback floor seed) is refused at plan time with
+  `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`. Plan, apply and readback use one rule (`SchematicDirectivePlan.PortGeometry`).
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
