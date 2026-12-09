@@ -3540,6 +3540,41 @@ the siblings unchanged and held on cold readback in separate jobs; replaying the
 consumed approved plan is refused with `NATIVE_STATE_STALE`.
 Contract tests: `tests/test_variant_delete_approval.py`.
 
+### Run an allowlisted script (`system.script.plan`, `system.script.apply`)
+
+etch runs a DelphiScript, VBScript or JScript procedure inside Altium only when
+the host allows that exact script file. The host keeps the allowlist in
+`script-allowlist.json` in the plugin instance root, as
+`{"sha256": ["<64 hex>", ...]}`. The repository never ships one. Without the
+file every script is refused (`SCRIPT_ALLOWLIST_ABSENT`, 403). An unreadable
+file gives `SCRIPT_ALLOWLIST_INVALID`, and a script whose SHA-256 is not listed
+gives `SCRIPT_NOT_ALLOWLISTED`.
+
+1. `system.script.plan` (read-only). Params: `script_path` (`.pas`, `.vbs` or
+   `.js`), `entry` (a plain procedure identifier, `SCRIPT_ENTRY_INVALID`
+   otherwise), `plan_path`, optional `script_project_path` (`.PrjScr`). It
+   hashes the script and checks the allowlist. Then it writes a hash-bound plan
+   with the script hash, the entry, the language, the optional script-project
+   hash and a pull of the open documents (`documents_before`).
+2. A person approves the plan with `etch release approve` (sealed, single-use).
+3. `system.script.apply` (destructive). Params: `plan_path`,
+   `expected_plan_hash`, `approval_path`, `attribution_ledger_path`,
+   `receipt_path`. It re-checks the plan hash (`SCRIPT_PLAN_STALE`), the script
+   hash (`SCRIPT_HASH_MISMATCH` after any edit: re-plan and re-approve), the
+   script-project hash and the allowlist (a hash removed after approval no
+   longer runs), then the sealed approval. Every target needs the approval; the
+   candidate-folder exception does not apply to scripts. Then it runs the entry
+   through Altium's scripting-system process (`ScriptingSystem:RunScript` with
+   `ProjectName` and `ProcName`), with no UI input. The receipt (`etch.system.script.apply.receipt/v1`)
+   carries the plan hash, script hash, entry, any process error and a diff of
+   the open documents before and after (`changed`, `opened`, `closed`,
+   `unchanged`), plus the approval attribution.
+
+Over MCP both actions are left out of a default `etch_search` (shown with
+`include_hidden=true`). Read-only access refuses `system.script.apply`;
+restricted access makes it the user's step. The CLI twin is
+`etch call system.script.plan` / `etch call system.script.apply`.
+
 ### Approval-input refusals (`APPROVAL_INPUT_INVALID`)
 
 Every caller-supplied approval input goes through one shared helper

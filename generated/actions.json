@@ -5451,6 +5451,36 @@
       }
     },
     {
+      "action": "system.script.apply",
+      "description": "Destructive: run one host-allowlisted script entry procedure under a sealed approval of the exact system.script.plan, via the ScriptingSystem:RunScript process call; receipt keeps script hash, entry and the open-document pull before/after diff.",
+      "effect": "destructive",
+      "family": "system",
+      "maturity": "available-experimental",
+      "mutating": true,
+      "params": {
+        "approval_path": "output-path",
+        "attribution_ledger_path": "output-path",
+        "expected_plan_hash": "handle",
+        "plan_path": "output-path",
+        "receipt_path": "output-path"
+      },
+      "restricted": "script apply"
+    },
+    {
+      "action": "system.script.plan",
+      "description": "Read-only: hash a DelphiScript/VBScript/JScript file, refuse unless the SHA-256 is on the host script allowlist, and save a plan (script hash, entry, open-document pull) for approval.",
+      "effect": "read",
+      "family": "system",
+      "maturity": "available-experimental",
+      "mutating": false,
+      "params": {
+        "entry": "value",
+        "plan_path": "output-path",
+        "script_path": "design-doc",
+        "script_project_path": "design-doc"
+      }
+    },
+    {
       "action": "system.server_commands",
       "description": "Read an installed Altium server's registered process commands and parameters through typed SDK metadata.",
       "effect": "read",

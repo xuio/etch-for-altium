@@ -3,6 +3,18 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `system.script.plan` / `system.script.apply` (experimental): run one
+  DelphiScript, VBScript or JScript entry procedure inside Altium. A script
+  runs only when its SHA-256 is on the host's `script-allowlist.json` (no list:
+  every script is refused). Apply needs a sealed approval on every target. Its
+  receipt holds the script hash, the entry and a diff of the open documents.
+  Hidden from a default MCP search; refused in read-only access; the user's
+  step in restricted access.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

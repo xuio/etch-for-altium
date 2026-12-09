@@ -131,6 +131,9 @@ STEPS: dict[str, str] = {
     "qualify-manual": ("a manual qualification approves etch's writes on a new Altium build on someone's word; that "
                        "is a decision only the user makes: show the user `etch upgrade status` and ask them to run "
                        "`etch upgrade qualify --manual --family <family> --reason \"...\"` themselves"),
+    "script apply": ("running a script inside Altium is the user's step in restricted MCP access: show the user the "
+                     "system.script.plan result (script hash, entry, open documents) and ask them to run "
+                     "`etch call system.script.apply` with their sealed approval themselves"),
     "profile control": ("starting, stopping or clearing the plugin profiler is the user's step in restricted MCP access: "
                         "read it with etch_profile, or ask the user to run `etch profile start|stop|clear`"),
     "owner-approved": ("this action changes the Altium host itself (a deliberate fault, the upgrade-gate run, a raw "
@@ -255,7 +258,7 @@ HUMAN_ONLY: dict[str, str] = {name: STEPS[step] for name, step in HUMAN_STEP_VER
 
 
 #: Commands of user steps that have no plan-approval text of their own.
-_STEP_ONLY_COMMAND = {"clean-force": "etch clean --yes --force"}
+_STEP_ONLY_COMMAND = {"clean-force": "etch clean --yes --force", "script apply": "etch call system.script.apply"}
 
 
 def _upload_command(params: dict[str, Any] | None) -> str:
@@ -948,7 +951,10 @@ LEGACY_REMOVAL = "next minor"
 
 #: Hidden-row reason codes (the `hidden` breakdown keys) and the text a row carries.
 HIDDEN_TEXT = {"not_promoted": "not promoted", "overlay_absent": "needs the private overlay (not in this build)",
-               "legacy": "legacy alias"}
+               "legacy": "legacy alias",
+               "script": "runs a host-allowlisted script (destructive; describe it by name)"}
+#: Script execution (architecture invariant 10): callable by name, never offered in a default search.
+SCRIPT_ACTIONS = frozenset({"system.script.plan", "system.script.apply"})
 
 
 def deprecation(name: str) -> dict[str, str] | None:
@@ -982,6 +988,8 @@ def hidden_code(row: dict[str, Any]) -> str | None:
         return "overlay_absent"
     if row["name"] in LEGACY_ACTIONS:
         return "legacy"
+    if row["name"] in SCRIPT_ACTIONS:
+        return "script"
     return None
 
 

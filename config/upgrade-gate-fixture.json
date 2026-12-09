@@ -350,6 +350,8 @@
     "system.occ_probe",
     "system.ping",
     "system.process_policy.inspect",
+    "system.script.apply",
+    "system.script.plan",
     "system.server_commands",
     "system.servers",
     "system.upgrade_gate.accept_canary",

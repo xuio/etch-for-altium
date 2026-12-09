@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **391**.
+Total actions: **393**.
 
 ## connectivity
 
@@ -458,6 +458,8 @@ Total actions: **391**.
 | `system.occ_probe` | `available-diagnostic` | no | yes | Run one build-fingerprinted OCC-family kernel probe in a fresh Altium process; external campaign deadlines kill a hung host and no status-code semantics are guessed. |
 | `system.ping` | `available` | no | yes | In-process Altium identity and dispatcher liveness. |
 | `system.process_policy.inspect` | `available` | no | yes | Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without invoking Altium's process launcher. |
+| `system.script.apply` | `available-experimental` | yes | yes | Destructive: run one host-allowlisted script entry procedure under a sealed approval of the exact system.script.plan, via the ScriptingSystem:RunScript process call; receipt keeps script hash, entry and the open-document pull before/after diff. |
+| `system.script.plan` | `available-experimental` | no | yes | Read-only: hash a DelphiScript/VBScript/JScript file, refuse unless the SHA-256 is on the host script allowlist, and save a plan (script hash, entry, open-document pull) for approval. |
 | `system.server_commands` | `available` | no | yes | Read an installed Altium server's registered process commands and parameters through typed SDK metadata. |
 | `system.servers` | `available` | no | yes | Verify required installed Altium server modules without invoking the cold-start-unsafe native registry. |
 | `system.upgrade_gate.accept_canary` | `available` | no | yes | Record a behavioral canary receipt produced on the installed Altium modules; with a fresh build stamp it authorizes daily writes on this Altium (etch upgrade check). |

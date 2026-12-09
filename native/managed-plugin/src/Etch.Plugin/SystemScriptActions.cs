@@ -101,9 +101,17 @@ internal static class SystemScriptActions
         var path = Path.Combine(ServerConfig.Root, AllowlistFile);
         if (!File.Exists(path))
             throw new ApiException(403, "SCRIPT_ALLOWLIST_ABSENT", "No host script allowlist; system.script.apply refuses every script.", new { expected_file = AllowlistFile });
-        var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile);
-        var hashes = (root["sha256"] as JsonArray ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile))
-            .Select(n => n?.GetValue<string>()?.ToLowerInvariant() ?? "").ToArray();
+        string[] hashes;
+        try
+        {
+            var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile);
+            hashes = (root["sha256"] as JsonArray ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile))
+                .Select(n => n?.GetValue<string>()?.ToLowerInvariant() ?? "").ToArray();
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+            throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", "The host script allowlist is not {\"sha256\": [\"<64 hex>\", ...]}.");
+        }
         if (hashes.Any(h => h.Length != 64 || !h.All(Uri.IsHexDigit)))
             throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", "Entries must be 64-hex SHA-256 values.");
         return hashes.ToHashSet(StringComparer.Ordinal);
