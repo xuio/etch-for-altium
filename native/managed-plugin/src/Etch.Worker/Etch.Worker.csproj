@@ -163,6 +163,7 @@
     <Compile Include="..\Etch.Plugin\PcbConnectionLines.cs" Link="PcbConnectionLines.cs" />
     <Compile Include="..\Etch.Plugin\PcbDocumentResources.cs" Link="PcbDocumentResources.cs" />
     <Compile Include="..\Etch.Plugin\MbaMirrorActions.cs" Link="MbaMirrorActions.cs" />
+    <Compile Include="..\Etch.Plugin\MbaExportActions.cs" Link="MbaExportActions.cs" />
     <Compile Include="..\Etch.Plugin\DesignCheckActions.cs" Link="DesignCheckActions.cs" />
     <Compile Include="..\Etch.Plugin\DesignPcbStateActions.cs" Link="DesignPcbStateActions.cs" />
     <Compile Include="..\Etch.Plugin\ProjectScaffoldActions.cs" Link="ProjectScaffoldActions.cs" />

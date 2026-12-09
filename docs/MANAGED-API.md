@@ -2283,6 +2283,13 @@ this Altium build lacks a member the route uses it fails with 422
 `multiboard.inspect` now also lists each module's `entries` (`id`, `designator`, `is_system`) and each
 connection's `entry_ends`.
 
+`multiboard.assembly.export` writes a `.MbaDoc` assembly as STEP (`format: step`, the assembly document's
+`Export3DStep`) or Parasolid (`format: parasolid`, `MultiBoardAssembly:ExportPart` with `Action=ExportToXT` and
+`FileName`); `pdf3d` is accepted by the same process call. `output_path` must carry the format's extension and may
+exist only with `overwrite: true`; the MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to
+the call before it is opened, so the document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12;
+`pdf3d` is not.
+
 `multiboard.assembly.inspect` loads `.MbaDoc` assemblies
 through `IMBA_ServerDocument`/`IMBA2_SDK_Document` and returns native parts,
 transforms, bounds and mates. `multiboard.assembly.validate` (3.0.0) runs the
@@ -4360,15 +4367,20 @@ supported ones.
   wrote its `.NET` on a PCB project but no file on a harness project. A print run fails with `NATIVE_MESSAGES_ERROR`
   when compiling the project adds errors to Messages even though the PDF is written (live: SpiritLevel's two
   duplicate-net-name compiler errors with `pcb-3d-print`); that is the design's state, not the print.
+- `mcad` (4, container `Folder Structure`): `parasolid` (`.x_t`), `vrml` (`.wrl`), `idf` (`.brd` + `.pro` and an
+  `IDFReport_<board>.html`) and `dxf` (the board as `.DWG`/`.DXF`). Altium 26.12 reads a new Parasolid or VRML output
+  back as `ExportSTEP` and a DXF output as `AutoCAD PCB`; both count as the same generator. `pcb.export` with
+  `format` `parasolid`, `vrml` or `idf` plus `project_path`, `outjob_path`, `output_directory` and `output_medium` runs
+  such an OutJob (`dxf` keeps its own route with a DXF readback).
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
 `bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`
 in the status report, each in its own container): the Racal netlist and the component cross reference report. Also
-not offered: the power-plane print set and the harness layout drawing print. Run live, each in its own container,
-both raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
+not offered: the power-plane print set, the harness layout drawing print and the 3D PDF (`PDF3D`). Run live, each in a
+PDF container, all three raised an Altium `Error` message box that blocks Altium until its process is restarted (the dialog monitor
 records a `DIALOG_POLICY_UNKNOWN` incident and hard-stops the instance; etch never clicks the box). `outjob.run` (also
 through `bom.export`, `change_set.apply`, `design.state.apply`) refuses a container that holds one of them in the saved
-OutJob (native type `Plane` or `Harness Layout Drawing Print` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
+OutJob (native type `Plane`, `Harness Layout Drawing Print` or `PDF3D` with a non-zero `OutputEnabled{n}_OutputMedium{m}`, whatever
 its global enable flag) with 422 `OUTJOB_OUTPUT_NOT_RUNNABLE` before it compiles or runs anything; `details.output_medium`
 and `details.outputs` (`index`, `name`, `native_type`, `type`). Remove the output from that container, or move it to a
 container of its own and run that one in Altium by hand.

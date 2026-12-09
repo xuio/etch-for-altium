@@ -58,8 +58,8 @@ def test_dxf_export_goes_through_the_outjob_outputer_with_parser_readback():
     assert "OutJobActions.Run(" in body and '"DXF_EXPORT_MISSING"' in body and '"DXF_EXPORT_EMPTY"' in body
     assert body.index("var before = DxfFiles(") < body.index("OutJobActions.Run(") < body.index("BoardSweepCore.FreshDxfFiles(before, DxfFiles(outputDirectory))")
     assert body.index("NativeDxfImport.ReadContent(") < body.index("BoardSweepCore.DxfHasContent(")
-    # No guessed outputer name in the route text, and the authority says the route is not live-proven yet.
-    assert "ExportDXF outputer" not in EXCHANGE and "'Export AutoCAD dwg/dxf PCB' output" in body and "not yet proven live" in body
+    # No guessed outputer name in the route text; the route is proven live on 26.12 (MCADX3), so no caveat remains.
+    assert "ExportDXF outputer" not in EXCHANGE and "'Export AutoCAD dwg/dxf PCB' output" in body and "not yet proven live" not in body
     content = between(DXF, "internal static (string[] Layers, int ModelSpaceEntities) ReadContent(", "private static Dxf.IAcadBlock ModelBlock(")
     assert "importer.Open(path)" in content and "ModelBlock(importer).GetItemsCount()" in content and "DisposeTeigha()" in content
 

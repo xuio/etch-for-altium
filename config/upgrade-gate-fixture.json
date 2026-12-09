@@ -113,6 +113,7 @@
     "logical.connectivity.plan",
     "multiboard.apply",
     "multiboard.assembly.apply",
+    "multiboard.assembly.export",
     "multiboard.assembly.initialize",
     "multiboard.assembly.inspect",
     "multiboard.assembly.mating_candidates",

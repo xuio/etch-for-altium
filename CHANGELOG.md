@@ -48,12 +48,17 @@ which always share one version number.
   describes its members.
 - `etch_search include_hidden` (CLI `--include-hidden`): rows not callable here (not promoted, or needing the
   private overlay) are hidden by default and counted in `hidden`.
+- `outjob.outputs.plan`/`apply` family `mcad`: Parasolid, VRML, IDF and board DXF/DWG outputs in a `Folder Structure`
+  container; `pcb.export` runs Parasolid, VRML and IDF through such an OutJob.
+- `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog (3D PDF not yet live-proven).
 
 ### Fixed
 
 - `bom.diff`: `before_sha256` and `after_sha256` are now the SHA-256 of the file bytes, so they match `bom.export`'s
   `sha256` for the same file. The canonical-content hashes moved to `before_content_sha256` and `after_content_sha256`
   (diff schema version 2.1.0).
+- `multiboard.assembly.export` leases the MbaDoc before it opens it: the export wrote its file but the job failed with
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` because `.MbaDoc` paths were not counted as the call's own documents.
 
 ### Changed
 
@@ -105,6 +110,8 @@ which always share one version number.
   `--wait-timeout`); `etch job <id> --wait [--timeout N]` waits for it. Without the flag the CLI waits as before.
 - Host job warnings in MCP replies belong to that call only (concurrent calls kept a shared list), and a bounded wait
   on the host's job stream ends at its deadline instead of up to 15 s later when no event arrives.
+- `outjob.run` refuses a container holding a 3D PDF (`PDF3D`) output with `OUTJOB_OUTPUT_NOT_RUNNABLE`: run live it
+  raised a blocking Altium error box. The board DXF refusal now names the `mcad`/`dxf` output that creates the route.
 
 ## 1.8.6 - 2026-12-09
 
