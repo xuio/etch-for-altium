@@ -76,6 +76,10 @@ which always share one version number.
 
 ### Fixed
 
+- Model staging re-uploads models whose host folder was deleted. The client's slot manifest used to skip every
+  model it had staged before without asking the host, so after a scratch folder was removed nothing was sent and
+  the next library apply failed `MODEL_NOT_FOUND`. Models the manifest trusts are now checked with one batch hash
+  request (one probe per folder on hosts without batch routes); if any is missing, all are staged again.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

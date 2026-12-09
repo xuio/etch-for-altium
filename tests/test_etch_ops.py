@@ -257,9 +257,10 @@ def test_first_apply_after_pull_reuses_the_pulled_host_assets(tmp_path, monkeypa
     result = etch_daily.pull_library(stager, library, tmp_path / "lib" / "x.observed.json")
     assert refreshed == [{"asset_directory": native_assets, "allow_cache": True}] and result["assets_downloaded"] == 1
     probes = []
-    monkeypatch.setattr(stager, "remote_sha256", lambda native: probes.append(native))
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: probes.append(native) or step)
     staged = etch_daily.stage_assets(stager, bundle, Path(result["asset_directory"]), native_assets)
-    assert staged["assets_uploaded"] == 0 and probes == []
+    # MODEL-CACHE-STALE: a host without batch routes gets one existence probe per folder, no upload.
+    assert staged["assets_uploaded"] == 0 and probes == [native_assets + "\\models\\a.step"]
 
 
 def test_pull_of_a_local_schdoc_refreshes_the_sheet_not_a_library(tmp_path, monkeypatch):

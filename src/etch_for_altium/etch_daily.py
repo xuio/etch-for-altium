@@ -1103,6 +1103,20 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
             "placeholder_component": result.get("placeholder_component")}
 
 
+def _trusted_assets_gone(stager: Stager, trusted: list[tuple[Path, str, str]]) -> bool:
+    """True when the host no longer holds a model the slot manifest trusts.
+
+    One batch hash request covers them all; an older host without batch routes gets one probe per
+    host folder, which catches the case that matters (a deleted scratch folder)."""
+    remote = stager.remote_sha256_many([native for _, native, _ in trusted])
+    if remote is not None:
+        return any(remote.get(native) != digest for _, native, digest in trusted)
+    first: dict[str, tuple[Path, str, str]] = {}
+    for item in trusted:
+        first.setdefault(ntpath.dirname(item[1]).lower(), item)
+    return any(stager.remote_sha256(native) != digest for _, native, digest in first.values())
+
+
 def stage_assets(stager: Stager, bundle: dict, root: Path, native_directory: str) -> dict:
     """Stage the bundle's model assets; files the slot manifest already trusts are skipped.
 
@@ -1122,6 +1136,11 @@ def stage_assets(stager: Stager, bundle: dict, root: Path, native_directory: str
         stager._require_content(local)
         items.append((local, ntpath.join(native_directory, *relative.parts), sha256_file(local)))
     pending = [item for item in items if stager.slot_reset or stager.manifest.get(item[1]) != item[2]]
+    trusted = [item for item in items if item not in pending]
+    if trusted and _trusted_assets_gone(stager, trusted):
+        # MODEL-CACHE-STALE: the host folder was deleted after the manifest recorded it; trust nothing.
+        stager.slot_reset = True
+        pending = items
 
     def probe_and_upload(item: tuple[Path, str, str]) -> tuple[Path, str, str, str | None, bool]:
         local, native, digest = item
