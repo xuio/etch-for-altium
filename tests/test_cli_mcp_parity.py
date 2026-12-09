@@ -211,6 +211,7 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_board': {'overwrite_host': _VERB_ROUTE},
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},
+    'etch_describe': {'schema': 'CLI shorthand for sections ["schema"] (typed JSON Schemas only)'},
     'etch_design_review_queue': {'render_result': _VERB_ROUTE},
     'etch_dialog': {'dialog_action': _SPELLING_R},
     'etch_diff': {'against': _VERB_ROUTE, 'limit': _VERB_ROUTE, 'review': _VERB_ROUTE, 'review_size': _VERB_ROUTE},

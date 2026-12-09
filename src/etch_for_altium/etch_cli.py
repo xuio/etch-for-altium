@@ -976,6 +976,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_p.add_argument("--sections", nargs="+", metavar="KEY",
                             help="keep only these keys of each entry (e.g. params example errors)")
     describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
+    describe_p.add_argument("--schema", action="store_true", help="only the typed JSON Schemas of params and result "
+                                                                   "(etch_describe sections=[\"schema\"])")
     describe_p.add_argument("--json", action="store_true")
     ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
                                               "pin-map mismatches against a symbol's pins; no host")
@@ -2183,9 +2185,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                               + "--include-hidden)"] if hidden else []
                 else:
                     one = {"name": args.name[0]} if len(args.name) == 1 else {"names": args.name}
-                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": args.sections})
+                    sections = [*(args.sections or []), *(["schema"] if args.schema else [])]
+                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": sections})
                     lines = (etch_actions.describe_lines(etch_actions.describe(args.name[0]))
-                             if value.get("kind") == "action" and not args.sections
+                             if value.get("kind") == "action" and not sections
                              else [json.dumps(value, indent=1, ensure_ascii=False)])
             except (KeyError, ValueError, etch_daily.InputError) as exc:
                 ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})

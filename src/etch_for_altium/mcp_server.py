@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_async, etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_paging, etch_platform
+from . import etch_async, etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_paging, etch_platform, etch_schemas
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -445,7 +445,7 @@ TOOLS = [
     {"name": "etch_convergence_plan", "description": "Run the declared library-to-output member planners serially and emit one hash-bound whole-project composite plan.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "receipt_path": {"type": "string"}}, ["request_path", "plan_path"])},
     {"name": "etch_convergence_apply", "description": "Apply one exact ELEVATED-or-higher whole-project plan through existing gated member transactions; stop at the first failure.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "expected_plan_hash": {"type": "string"}, "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}, "receipt_path": {"type": "string"}, "rollback_on_failure": {"type": "boolean"}}, ["request_path", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path"])},
     {"name": "etch_actions", "description": "Like `etch actions`: list managed actions by family as [name, flags (r/w + maturity), one-line summary]; filter matches name or description. No Altium; start here, then etch_describe.", "inputSchema": _schema({"filter": {"type": "string"}, "family": {"type": "string"}, "read_only": {"type": "boolean"}})},
-    {"name": "etch_describe", "description": "Like `etch describe`: one action's params (type, required, default, allowed values), error codes and an example etch_call, derived from the handler source. No Altium.", "inputSchema": _schema({"action": {"type": "string"}}, ["action"])},
+    {"name": "etch_describe", "description": "Like `etch describe`: one action's params (type, required, default, allowed values), error codes and an example etch_call, derived from the handler source. No Altium.", "inputSchema": _schema({"action": {"type": "string"}, "sections": {"type": "array", "items": {"enum": ["schema"]}}}, ["action"])},
     {"name": "etch_capabilities", "description": "List promoted native Altium actions and mutation metadata.", "inputSchema": _schema()},
     {"name": "etch_activity", "description": "Read native Altium loading, modal, queue, progress and message state.", "inputSchema": _schema()},
     {"name": "etch_wait_idle", "description": "Wait for stable native Altium readiness without CPU or UI heuristics.", "inputSchema": _schema({"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 60000}, "stable_ms": {"type": "integer", "minimum": 0, "maximum": 5000}})},
@@ -538,6 +538,10 @@ HYBRID_TOOLS.insert(1, next(tool for tool in DAILY_TOOLS if tool["name"] == "etc
 # A call that outlives its wait answers with a job handle; these two follow or cancel it directly.
 HYBRID_TOOLS.extend(tool for tool in TOOLS if tool["name"] in ("etch_job", "etch_cancel"))
 
+#: etch_describe sections (`etch describe <name> --schema`): "schema" = the typed JSON Schemas of params and result.
+DESCRIBE_SECTIONS = ("schema",)
+
+
 META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
@@ -546,7 +550,8 @@ META_TOOLS = [
                              "include_hidden": _BOOL, "include_legacy": _BOOL})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
                                              "etch_search name or direct tool (names: several); verbose adds errors "
-                                             "and notes; sections keeps only those keys.",
+                                             "and notes; sections keeps only those keys (sections [\"schema\"]: the "
+                                             "typed JSON Schemas of params and result only).",
      "inputSchema": _schema({"name": _PATH, "names": _STRINGS, "sections": _STRINGS, "verbose": _BOOL})},
     {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused. "
                                               "fields keeps only these result keys; verbose returns the full job.",
@@ -1574,6 +1579,10 @@ def _describe_one(arguments: dict[str, Any], listed: list[dict[str, Any]] | None
     if not target:
         raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name (or names)")
     sections = [str(key) for key in arguments.get("sections") or []]
+    if set(sections) & set(DESCRIBE_SECTIONS):
+        if len(sections) != 1:
+            raise ValueError(f"sections {sections}: {', '.join(DESCRIBE_SECTIONS)} stands alone (typed JSON Schemas only)")
+        return describe_schema(str(target))
     verbose = bool(arguments.get("verbose")) or bool(sections)
     direct = next((tool for tool in (PROFILES["all"] if listed is None else listed) if tool["name"] == target), None)
     if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
@@ -1649,6 +1658,18 @@ def _sections(value: dict[str, Any], sections: list[str], verbose: bool) -> dict
     value["omitted"] = sorted(set(value.get("omitted") or []) | set(dropped))
     value["more"] = f"sections={json.dumps([key for key in dropped if key != 'full texts'] or ['params'])} returns them"
     return value
+
+
+def describe_schema(target: str) -> dict[str, Any]:
+    """{name, kind, schema: {$schema, params, result}}: a native action's params from generated/action-schemas.json,
+    a client verb's from its argparse rows, a direct tool's from its inputSchema; result null = not catalogued yet."""
+    kind = etch_mcp_catalog.kind_of(target)
+    direct = next((tool for tool in PROFILES["all"] if tool["name"] == target), None)
+    if kind is None and direct is None:
+        etch_mcp_catalog.lookup(target, PROFILES["all"])            # raises with the close names
+    tool_input = direct.get("inputSchema") if direct is not None and kind != "action" else None
+    schema = etch_schemas.for_name(target, etch_schemas.document(), tool_input)
+    return {"name": target, "kind": kind or "direct-tool", "schema": schema}
 
 
 def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:

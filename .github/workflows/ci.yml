@@ -44,6 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/generate_api_surface.py --check
+          PYTHONPATH=src python scripts/generate_action_schemas.py --check
           python scripts/generate_capability_docs.py --check
           python scripts/generate_upgrade_gate_fixture.py --check
       - name: Repository hygiene

@@ -33,6 +33,12 @@ which always share one version number.
   readback, restore and refusals as `pcb.constraints.clearance.apply`. Width and differential pair values are written on
   every signal layer; min <= preferred <= max is checked. Read-back values are on Altium's coordinate grid (0.3 mm reads
   back as 299999 nm).
+- Typed JSON Schemas per action: `generated/action-schemas.json` has a param schema for every managed action (from
+  the handler-source params) and result schemas for `etch_ask`, `etch_summary`, `pcb.query` and `sch.query`;
+  `etch describe <name> --schema` and MCP `etch_describe sections=["schema"]` return them (same JSON). One example
+  per action plus recorded replies are checked by a contract test; `scripts/generate_action_schemas.py --check` runs in CI.
+  Client verbs have param schemas generated from their CLI options (closed, checked against what `etch_exec` accepts);
+  `outjob.inspect` has a result schema; `counts.results_need_capture` lists the read-set names still without one.
 
 ### Fixed
 

@@ -808,6 +808,22 @@ def _param(action: argparse.Action) -> dict[str, Any]:
     return row
 
 
+def verb_schema_rows(name: str) -> tuple[list[dict[str, Any]], dict[str, str], list[list[str]]]:
+    """(describe param rows, long-flag alias -> dest, required mutually exclusive groups) of a verb: the input of
+    etch_schemas.verb_schema, read from the same argparse definitions as describe and verb_argv."""
+    rows, _ = _arguments(name)
+    dests = {action.dest for action in rows}
+    aliases: dict[str, str] = {}
+    for action in rows:
+        for flag in action.option_strings:
+            key = flag[2:].replace("-", "_")
+            if flag.startswith("--") and key not in dests:
+                aliases.setdefault(key, action.dest)
+    groups = [[action.dest for action in group._group_actions] for group in verb_parser(name)[0]._mutually_exclusive_groups
+              if group.required]
+    return [_param(action) for action in rows], aliases, groups
+
+
 def _placeholder(row: dict[str, Any]) -> Any:
     if row.get("choices"):
         return row["choices"][0]
