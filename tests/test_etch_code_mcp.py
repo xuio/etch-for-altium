@@ -1,0 +1,119 @@
+"""Code mode (preview) wiring: MCP etch_code behind ETCH_MCP_PROFILE=hybrid+code and its CLI twin `etch run`.
+Offline: the fake CPython runner stands in for Pyodide on Deno, a fake etch_exec_read route for the host."""
+import json
+from unittest.mock import Mock
+
+import pytest
+
+from etch_for_altium import etch_cli, etch_code, etch_mcp_catalog, etch_ops, etch_daily, mcp_server
+from test_etch_code import FAKE
+
+FAMILIES, EFFECTS = etch_code.surface()
+STUB = {action: f"{module}.{fn}" for module, fns in FAMILIES.items() for fn, action in fns.items()}
+
+
+def _allowed_read() -> str:
+    for action, effect in sorted(EFFECTS.items()):
+        decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call("action", action, {}), "read-only",
+                                              read_only_route=True)
+        if effect == "read" and not isinstance(decision, etch_mcp_catalog.Refusal):
+            return action
+    raise AssertionError("no read action passes the read-only guard with empty params")
+
+
+READ = _allowed_read()
+WRITE = next(action for action, effect in sorted(EFFECTS.items()) if effect == "write-design")
+
+
+@pytest.fixture
+def srv(monkeypatch):
+    monkeypatch.setattr(etch_code, "runtime_command", lambda env=None: FAKE)
+    server = mcp_server.McpServer(Mock(), profile="hybrid+code")
+    server.exec_calls = []
+
+    def fake_exec(arguments, *, read_only):
+        server.exec_calls.append((arguments["name"], read_only))
+        return mcp_server._text_result({"value": 7, "warnings": ["w1"]})
+    monkeypatch.setattr(server, "_exec", fake_exec)
+    return server
+
+
+def code(server, arguments):
+    reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": "etch_code", "arguments": arguments}})
+    return reply.get("result"), (json.loads(reply["result"]["content"][0]["text"]) if "result" in reply else reply)
+
+
+def test_profile_hybrid_code_lists_etch_code_only_there(monkeypatch):
+    monkeypatch.setenv("ETCH_MCP_PROFILE", "hybrid+code")
+    assert mcp_server.profile_from(False) == "hybrid+code" and mcp_server.profile_from(True) == "all"
+    monkeypatch.setenv("ETCH_MCP_PROFILE", "")
+    assert mcp_server.profile_from(False) == "hybrid"
+    names = {p: {tool["name"] for tool in tools} for p, tools in mcp_server.PROFILES.items()}
+    assert "etch_code" in names["hybrid+code"] and "etch_code" not in names["hybrid"] | names["all"]
+    assert names["hybrid+code"] - {"etch_code"} == names["hybrid"]
+    tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
+    assert tool["annotations"] == {"readOnlyHint": True}
+
+
+def test_etch_code_is_unknown_in_the_plain_hybrid_profile():
+    reply = mcp_server.McpServer(Mock()).handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                                "params": {"name": "etch_code", "arguments": {"script": "result = 1"}}})
+    assert reply["error"]["code"] == -32602 and "unknown tool etch_code" in reply["error"]["message"]
+
+
+def test_read_call_runs_on_the_etch_exec_read_route(srv):
+    result, value = code(srv, {"script": f"import etch_api\nresult = etch_api.{STUB[READ]}()['value']"})
+    assert not result.get("isError") and value["ok"] and value["result"] == 7
+    assert srv.exec_calls == [(READ, True)]
+    assert value["safety"] == [{"call": 1, "name": READ, "warnings": ["w1"]}]
+
+
+def test_write_action_refused_before_any_route(srv):
+    script = (f"import etch_api\ntry:\n    etch_api.{STUB[WRITE]}()\nexcept etch_api.EtchCallError as e:\n"
+              "    result = e.code")
+    _, value = code(srv, {"script": script})
+    assert value["result"] == "CODE_WRITE_REFUSED" and srv.exec_calls == []
+
+
+def test_guard_refusal_in_read_only_mode_reaches_the_script(srv, monkeypatch):
+    real = etch_mcp_catalog.authorize
+    monkeypatch.setattr(etch_mcp_catalog, "authorize", lambda call, mode=None, **kw: (
+        etch_mcp_catalog.Refusal("READ_ONLY", f"mode={mode}") if call.name == READ else real(call, mode, **kw)))
+    script = (f"import etch_api\ntry:\n    etch_api.{STUB[READ]}()\nexcept etch_api.EtchCallError as e:\n"
+              "    result = [e.code, str(e)]")
+    _, value = code(srv, {"script": script})
+    assert value["result"][0] == "READ_ONLY" and "mode=read-only" in value["result"][1] and srv.exec_calls == []
+
+
+def test_undeclared_argument_and_bad_cap_are_refused(srv):
+    result, value = code(srv, {"script": "result = 1", "approve": True})
+    assert result["isError"] and value["error"]["code"] == "UNDECLARED"
+    result, value = code(srv, {"script": "result = 1", "max_calls": 0})
+    assert result["isError"] and value["error"]["code"] == "CODE_BAD_PARAMS"
+
+
+def test_error_reply_becomes_the_calls_code():
+    with pytest.raises(etch_code.CodeCallRefused) as exc:
+        mcp_server._code_reply(mcp_server._refusal_result("DESIGN_FILE", "no"))
+    assert exc.value.code == "DESIGN_FILE"
+    assert mcp_server._code_reply(mcp_server._text_result({"a": 1})) == {"a": 1}
+
+
+def test_cli_run_is_the_twin(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(etch_code, "runtime_command", lambda env=None: FAKE)
+    monkeypatch.setattr(etch_daily, "load_settings", lambda: {})
+    seen = []
+
+    def job(bridge, settings, action, params, **kw):
+        seen.append(action)
+        return {"status": "succeeded", "result": {"n": 3}}
+    monkeypatch.setattr(etch_ops, "call_job_file_result", job)
+    script = tmp_path / "s.py"
+    script.write_text(f"import etch_api\nprint('hi')\nresult = etch_api.{STUB[READ]}()\n"
+                      f"try:\n    etch_api.{STUB[WRITE]}()\nexcept etch_api.EtchCallError as e:\n    result = [result, e.code]")
+    args = etch_cli.build_parser().parse_args(["run", str(script), "--max-calls", "4", "--json"])
+    assert etch_cli._run_script(Mock(), args) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] and out["result"][1] == "CODE_WRITE_REFUSED" and out["stdout"].strip() == "hi"
+    assert out["caps"]["max_calls"] == 4 and seen == [READ]

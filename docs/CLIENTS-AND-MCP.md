@@ -446,6 +446,20 @@ test-only params are left out. The files are generated with the catalogue
 The stubs describe the API only: there is no script runner yet, and calls still go
 through `etch_exec` / `etch call`. Load the stub of the names you need, not the whole package.
 
+### Code mode (preview)
+
+`ETCH_MCP_PROFILE=hybrid+code` adds one tool to the hybrid surface: `etch_code {script, max_calls?}` (CLI twin:
+`etch run <script|-> [--max-calls N] [--json]`). The script is Python run in Pyodide on Deno with no network, file,
+process or environment access; `etch_api.<family>.<function>(**params)` (the names of the typed stubs) runs one
+read-only catalogue action and returns its compact reply, a refused or failed call raises `etch_api.EtchCallError`
+with the etch code. Set `result` to answer. Write effects are refused (`CODE_WRITE_REFUSED`); writes stay direct
+plan/apply calls. Caps: `max_calls` (default 32), 120 s wall clock, 64 KB script and output. The reply is
+`{ok, result, stdout, error, calls, trace, safety?}`.
+
+The runtime is optional and not part of the package: install Deno (PATH or `ETCH_DENO`) and point `ETCH_PYODIDE_DIR`
+at a Pyodide 0.28 dist folder (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.wasm`, `python_stdlib.zip`,
+`pyodide-lock.json`, `package.json`; about 12 MB). Without it `etch_code` answers `CODE_RUNTIME_MISSING`.
+
 ## Agent skills
 
 The package ships four skills (`src/etch_for_altium/skills/<name>/SKILL.md`): **etch-core** (daily use,

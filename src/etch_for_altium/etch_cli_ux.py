@@ -80,6 +80,7 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("describe", "Parameters and an example call for one verb, action or tool"),
         ("api", "Typed Python stubs of the action catalogue (preview)"),
         ("call", "Run any plugin action directly"),
+        ("run", "Run a read-only Python script of etch calls (preview)"),
         ("dialog", "Dialog watch status; dismiss a blocking dialog"),
         ("settings", "Read or change reviewed Altium preferences"),
         ("plugin", "Package the plugin zip"),

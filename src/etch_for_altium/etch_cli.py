@@ -896,6 +896,37 @@ def _command_path(args: argparse.Namespace) -> str:
     return " ".join(words)
 
 
+def _run_script(bridge: Any, args: argparse.Namespace) -> int:
+    """`etch run`: the CLI twin of MCP etch_code (same sandbox, caps and read-only guard as etch_call --read-only)."""
+    from . import etch_code, etch_mcp_catalog, etch_naming
+    from .mcp_server import _shape_job
+    script = sys.stdin.read() if args.script == "-" else Path(args.script).read_text(encoding="utf-8")
+    settings = etch_daily.load_settings()
+
+    def call_host(action: str, params: dict[str, Any]) -> Any:
+        wire, params, notices = etch_naming.resolve(action, params)
+        try:
+            params = etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", wire, params), "read-only",
+                                              read_only_route=True)
+        except etch_mcp_catalog.PolicyRefusal as exc:
+            raise etch_code.CodeCallRefused(exc.code, exc.text) from None
+        job = etch_ops.call_job_file_result(bridge, settings, wire, params, inline=False, idempotency_key=None,
+                                            warnings=notices)
+        return _shape_job(job, {"verbose": False, "fields": [], "name": wire})
+
+    envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls)
+    if args.json or not sys.stdout.isatty():
+        _print(envelope)
+    else:
+        if envelope.get("stdout"):
+            print(envelope["stdout"], end="" if envelope["stdout"].endswith("\n") else "\n")
+        if envelope.get("ok"):
+            _print(envelope.get("result"))
+        else:
+            print(f"etch run: {envelope['error']['code']}: {envelope['error']['message']}", file=sys.stderr)
+    return 0 if envelope.get("ok") else (2 if (envelope.get("error") or {}).get("code") in
+                                         ("CODE_BAD_PARAMS", "CODE_RUNTIME_MISSING") else 1)
+
 def build_parser() -> argparse.ArgumentParser:
     """The full `etch` argument parser (no side effects); tests parse documented command lines with it."""
     return _main([], parser_only=True)
@@ -1018,6 +1049,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_warning_p = sub.add_parser("describe-warning", help="Full text of a warning printed as a short code "
                                                                   "(e.g. SNAP-LIBS-3f2a1c); no host")
     describe_warning_p.add_argument("code")
+    run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (preview; needs Deno "
+                                       "and ETCH_PYODIDE_DIR)")
+    run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`")
+    run_p.add_argument("--max-calls", type=int, default=32, help="etch calls allowed (default 32, MCP max_calls)")
+    run_p.add_argument("--json", action="store_true", help="print the full reply envelope")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")
     call_p.add_argument("action")
     call_p.add_argument("--params", help="JSON object")
@@ -2546,6 +2582,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 from .mcp_server import McpServer
                 value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
                 return _print_capped(value, args.inline)
+            if args.command == "run":
+                return _run_script(bridge, args)
             if args.command == "call":
                 from . import etch_errors, etch_naming
                 etch_errors.CALL_NAME.set(args.action)      # error replies name this action in their next call
