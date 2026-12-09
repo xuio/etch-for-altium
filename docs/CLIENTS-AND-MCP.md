@@ -172,6 +172,7 @@ keeps these figures within 10 % of the measured size):
   Actions whose parameters are nested recipes carry a worked `recipe` (for example
   `symbol.placement.apply`, which places a SchLib symbol on a sheet). A direct
   tool (`etch_pull`, `etch_check`, ...) is described too, as `kind: "direct-tool"`.
+  `sections: ["stub"]` adds the action's typed Python stub (see "Typed stubs (preview)").
 - `etch_exec_read {name, params, fields?, verbose?, wait_seconds?}` (read-only) and `etch_exec {name, params,
   idempotency_key?, fields?, verbose?, wait_seconds?}` (may change documents). Replies are compact by
   default: a native action's job reply leaves out host bookkeeping (`instance_id`,
@@ -378,6 +379,24 @@ code (`etch_exec_read` name `describe-warning`). The plugin remains the
 security and capability authority; MCP exposes no shell or filesystem bypass.
 Agents should read before they write, keep idempotency keys for mutations, and
 inspect job messages and artifacts before accepting a result.
+
+### Typed stubs (preview)
+
+`generated/etch_api/<family>.pyi` holds one typed, keyword-only Python function
+per catalogue action, grouped by family (`pcb.pyi`, `library_state.pyi`, ...).
+Action `design.pcb.pull` becomes `design_pcb_pull(...)`; the comment above each
+function names the action and its effect. Param types, defaults and choices come
+from the same handler-derived hints as `etch_describe`; results are
+`dict[str, Any]` until actions carry result schemas. Legacy aliases and
+test-only params are left out. The files are generated with the catalogue
+(`scripts/generate_api_surface.py`, `--check` fails on drift).
+
+- One stub: `etch_describe {name, sections: ["stub"]}`, or `etch describe <name> --stub`
+  (text; add `--json` for the MCP reply).
+- All stubs: `etch api stubs --out <dir>` writes `<dir>/etch_api/`.
+
+The stubs describe the API only: there is no script runner yet, and calls still go
+through `etch_exec` / `etch call`. Load the stub of the names you need, not the whole package.
 
 ## Agent skills
 
