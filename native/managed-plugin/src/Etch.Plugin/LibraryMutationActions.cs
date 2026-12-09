@@ -1554,7 +1554,7 @@ internal static class LibraryMutationActions
     }
 
     /// <summary>Mask detail beyond the shared expansions, written after registration (the pad cache is
-    /// published then) and read back at once: paste sized by percent (any primitive, IPCB_Primitive2) and
+    /// published then) and read back at once: paste sized by percent (pads only: plan refuses it elsewhere) and
     /// a separate bottom solder mask expansion (pads, kept in V7_PadCache). An absent field means off, so a
     /// seeded copy never keeps a seed's percent or bottom value.</summary>
     private static void WriteMaskDetail(PCB.IPCB_Primitive primitive, JsonElement item)
@@ -1934,7 +1934,7 @@ internal static class LibraryMutationActions
                         JsonFields.Int(item, name);
                 break;
             case "region":
-                RequiredString(item, "name");
+                PresentString(item, "name");
                 JsonFields.Int(item, "region_kind");
                 PointRing(item, "main_contour_internal", 3);
                 if (item.TryGetProperty("holes_internal", out var holes))
@@ -2204,7 +2204,7 @@ internal static class LibraryMutationActions
                         return false;
                 break;
             case "region":
-                if (!string.Equals(RequiredString(expected, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || JsonFields.Int(expected, "region_kind") != specific.GetProperty("region_kind").GetInt32())
+                if (!string.Equals(PresentString(expected, "name"), specific.GetProperty("name").GetString() ?? "", StringComparison.Ordinal) || JsonFields.Int(expected, "region_kind") != specific.GetProperty("region_kind").GetInt32())
                     return false;
                 if (!ContourMatches(expected.GetProperty("main_contour_internal"), specific.GetProperty("main_contour").GetProperty("points")))
                     return false;
@@ -2246,7 +2246,7 @@ internal static class LibraryMutationActions
                 PCB.IPCB_GeometricPolygonHelper.AddContourIsHole(polygon, Contour(hole), true);
             PCB.IPCB_RegionHelper.SetGeometricPolygon(region, polygon);
         }
-        region.SetState_Name(RequiredString(item, "name"));
+        region.SetState_Name(PresentString(item, "name"));
         region.SetState_Kind(JsonFields.Int(item, "region_kind"));
     }
 
@@ -2400,6 +2400,9 @@ internal static class LibraryMutationActions
         return new(path, expected, operations.ToArray(), allowDelete);
     }
 
+    /// <summary>A string field that must be present but may be empty: Altium regions are normally unnamed and are
+    /// identified by unique_id like every other unnamed primitive.</summary>
+    private static string PresentString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static int Int(JsonElement value, string name, int? fallback = null) => JsonFields.Int(value, name, fallback);
     private static double Double(JsonElement value, string name, double fallback) => value.TryGetProperty(name, out var item) ? Finite(item) : fallback;

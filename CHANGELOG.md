@@ -108,6 +108,12 @@ which always share one version number.
 - Hot-reload worker: when the host runs outside the default assembly load context (the registered build in a
   plugin context, or the `etch-host-pin` copy), the worker's context resolves Etch.Plugin, Altium and DXP assemblies
   through the host's own context (then the default one), so the worker binds the same copies as the host.
+- Library converge (PcbLib): unnamed regions converge. Altium returns no name for an unnamed region; the readback
+  compared that null to the planned `""` and rolled back with `LIBRARY_PRIMITIVE_READBACK_MISMATCH`. Pull now writes
+  `""`, and a region `name` of `""` is accepted. Solder and paste mask modes and manual expansions on fills and
+  regions converge and re-plan to no change (live). An integral number such as `60.0` in a desired bundle hashes
+  like `60` on the host, so the plan is no longer `LIBRARY_BUNDLE_HASH_STALE`. `paste_mask_percent` on a fill,
+  region or other non-pad primitive is refused with `LIBRARY_PASTE_PERCENT_PAD_ONLY` (Altium does not keep it).
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
