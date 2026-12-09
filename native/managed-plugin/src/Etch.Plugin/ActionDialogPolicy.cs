@@ -257,6 +257,12 @@ internal static class ActionDialogPolicy
                                 extended_style = current.ExtendedStyle, observed_utc = DateTimeOffset.UtcNow, classification = "popup-menu-shadow", controls_pressed = false });
                             continue;
                         }
+                        if (DialogStructuralIdentity.HeadsUpInfoOverlay(current.ClassName, current.Title, current.Controls.Length, current.AutomationElements.Length))
+                        {
+                            NonDialogWindows.Enqueue(new { window_handle = window.Handle.ToInt64(), @class = current.ClassName, title = current.Title,
+                                observed_utc = DateTimeOffset.UtcNow, classification = "passive-heads-up-overlay", grant = "H88-B14C", controls_pressed = false });
+                            continue;
+                        }
                         // A deferred declaration is left for the action's own HandleDeclared call.
                         // A WinForms form is classified on a settled capture (its child windows appear after it is shown).
                         if (DialogStructuralIdentity.IsWinFormsForm(current.ClassName))

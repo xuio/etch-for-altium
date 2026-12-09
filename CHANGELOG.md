@@ -9,6 +9,9 @@ which always share one version number.
 
 ### Added
 
+- Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
+  child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
+  the action as ACTION_DIALOG_UNKNOWN (seen at save-board in `pcb.constraints.rule.apply`); variants with controls fail closed.
 - `pcb.constraints.rule.plan` / `.apply` take `op` `delete`: removes a named Constraint Manager
   rule (backup, save, Constraint Manager sync, absence checked after a fresh open and after the sync;
   a missing rule answers `unchanged`; `values` refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`).

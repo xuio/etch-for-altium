@@ -273,6 +273,10 @@ ones by their own identity, unknown ones by the denylist and fail-closed path.
 A window hidden after its control was pressed counts as closed. The menu's
 drop-shadow windows (`TdxBarShadowPart`: layered, untitled, no child windows) are
 recorded as decoration only while a popup menu of the process is visible.
+Altium's heads-up info overlay (`TForm_HeadsUpInfoTranslucent` with no child
+windows and no UI Automation elements, seen over the PCB editor while a board
+saves) is recorded as passive (grant H88-B14C): it is neither clicked nor closed
+and the action continues; any variant with controls fails closed as usual.
 The multi-board assembly editor's menus (`TxpBarSubMenuControl`) are popup menus
 too. Some menu items accept UI Automation Invoke without running their command
 (the Rules Editor tree's *Import Rules...*); for those, `MenuItemMouse` posts
