@@ -353,6 +353,7 @@ internal static class SheetDrawingBookActions
                     pageReceipt["title_block"] = JsonSerializer.SerializeToNode(SchematicDocumentActions.ApplyTitleBlock(client, path, HashFile(path),
                         titleBlock.ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>(), StringComparer.Ordinal)), JsonOptions.Default);
                 pageReceipt["after_sha256"] = HashFile(path);
+                VerifyPageSaved(client, key, path, pageReceipt);
                 journal["pages"]!.AsArray().Add(pageReceipt);
                 if (key == faultAfterPage)
                     throw new ApiException(422, "BOOK_FORCED_FAILURE", "Candidate rollback canary after " + key);
@@ -492,9 +493,13 @@ internal static class SheetDrawingBookActions
             journal["phase"] = "project-save";
             journal["project_save"] = SaveProjectNatively(projectPath);
             journal["phase"] = "state";
+            // The state records page hashes as applied: write it only when every page is saved (none left modified).
             var documents = new JsonObject();
             foreach (var pair in pagePaths.OrderBy(value => value.Key, StringComparer.Ordinal))
+            {
+                VerifyPageSaved(client, pair.Key, pair.Value, null);
                 documents[pair.Key] = HashFile(pair.Value);
+            }
             var harnesses = new JsonObject();
             foreach (var definition in desired["harness_definitions"]!.AsArray().OfType<JsonObject>().OrderBy(value => value["name"]!.GetValue<string>(), StringComparer.Ordinal))
                 harnesses[definition["name"]!.GetValue<string>()] = HashFile(Path.Combine(destination, definition["file_name"]!.GetValue<string>()));
@@ -527,7 +532,11 @@ internal static class SheetDrawingBookActions
                 try
                 {
                     if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+                    {
+                        // An unsaved edit (failed save) is discarded, never saved over the restore.
+                        open.SetModified(false);
                         IClientHelper.CloseDocument(client, open);
+                    }
                 }
                 catch (Exception closeError) { rollbackErrors.Add(path + ": " + closeError.Message); }
             }
@@ -676,6 +685,22 @@ internal static class SheetDrawingBookActions
         save["after"] = after;
         save["reason"] = "sheet symbols without sheet entries";
         return save;
+    }
+
+    private static void VerifyPageSaved(IClient client, string key, string path, JsonObject? pageReceipt)
+    {
+        var unsaved = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        var wrote = pageReceipt is not null && new[] { "sheet_options", "primitives", "blocks", "title_block" }.Any(pageReceipt.ContainsKey);
+        var unchanged = wrote && pageReceipt!["before_sha256"]!.GetValue<string>() == pageReceipt["after_sha256"]!.GetValue<string>();
+        if (unsaved || unchanged)
+            throw new ApiException(422, "BOOK_PAGE_NOT_SAVED", "Book page " + key + " was not saved to disk; the apply rolls back.", new
+            {
+                page_key = key,
+                path,
+                unsaved_in_altium = unsaved,
+                unchanged_on_disk = unchanged,
+                read_only = File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0
+            });
     }
 
     private static JsonObject SaveProjectNatively(string projectPath)

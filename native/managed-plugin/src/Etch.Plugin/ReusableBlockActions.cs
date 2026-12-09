@@ -123,7 +123,7 @@ internal static partial class ReusableBlockActions
                 });
             }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            SchDocSave.Commit(document, path);
             ClosePath(client, path);
             var reopened = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var reopenedSchematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
