@@ -9,12 +9,17 @@ which always share one version number.
 
 - `outjob.outputs.plan`/`apply` family `mcad`: Parasolid, VRML, IDF and board DXF/DWG outputs in a `Folder Structure`
   container; `pcb.export` runs Parasolid, VRML and IDF through such an OutJob.
-- `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog (not yet live-proven).
+- `multiboard.assembly.export`: a multi-board assembly as STEP or Parasolid without a dialog (3D PDF not yet live-proven).
 
 ### Changed
 
 - `outjob.run` refuses a container holding a 3D PDF (`PDF3D`) output with `OUTJOB_OUTPUT_NOT_RUNNABLE`: run live it
   raised a blocking Altium error box. The board DXF refusal now names the `mcad`/`dxf` output that creates the route.
+
+### Fixed
+
+- `multiboard.assembly.export` leases the MbaDoc before it opens it: the export wrote its file but the job failed with
+  `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED` because `.MbaDoc` paths were not counted as the call's own documents.
 
 ## 1.8.6 - 2026-12-09
 

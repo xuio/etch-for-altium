@@ -2249,7 +2249,9 @@ connection's `entry_ends`.
 `multiboard.assembly.export` writes a `.MbaDoc` assembly as STEP (`format: step`, the assembly document's
 `Export3DStep`) or Parasolid (`format: parasolid`, `MultiBoardAssembly:ExportPart` with `Action=ExportToXT` and
 `FileName`); `pdf3d` is accepted by the same process call. `output_path` must carry the format's extension and may
-exist only with `overwrite: true`; the MbaDoc is not saved and its modified flag is restored. Not yet live-proven.
+exist only with `overwrite: true`; the MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to
+the call before it is opened, so the document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12;
+`pdf3d` is not.
 
 `multiboard.assembly.inspect` loads `.MbaDoc` assemblies
 through `IMBA_ServerDocument`/`IMBA2_SDK_Document` and returns native parts,

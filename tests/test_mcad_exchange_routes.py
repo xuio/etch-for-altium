@@ -34,3 +34,10 @@ def test_mba_export_checks_format_and_extension_before_opening_the_assembly():
     for code in ("MBA_EXPORT_FORMAT_UNSUPPORTED", "MBA_EXPORT_EXTENSION_MISMATCH", "MBA_EXPORT_OUTPUT_EXISTS"):
         assert body.index(code) < opened
     assert '["step"] = ("ExportToSTEP"' in text and '["parasolid"] = ("ExportToXT"' in text
+
+
+def test_mba_export_leases_the_assembly_before_opening_it():
+    # Live 2026-12-09: without the lease the job failed with DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED.
+    body = _text("MbaExportActions.cs")
+    body = body[body.index("internal static object Export("):]
+    assert body.index("AutomationModule.LeaseDocumentPaths([path])") < body.index("MbaMirrorActions.Open(")

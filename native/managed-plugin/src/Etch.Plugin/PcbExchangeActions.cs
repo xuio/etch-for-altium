@@ -286,7 +286,7 @@ internal static class PcbExchangeActions
 
     /// <summary>Board DXF/DWG through a project OutJob's 'Export AutoCAD dwg/dxf PCB' output (26.12 has no direct export
     /// process), then a readback of every fresh .dxf/.dwg with the installed Altium.Dxf parser: the file must open and hold
-    /// a model-space entity or a layer besides the default 0. Not yet proven live on 26.12.</summary>
+    /// a model-space entity or a layer besides the default 0. Proven live on 26.12.</summary>
     private static object ExportDxfOutJob(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.export DXF OutJob params", "format", "project_path", "outjob_path", "output_directory", "output_medium", "variant_name");
@@ -309,7 +309,7 @@ internal static class PcbExchangeActions
             output_directory = outputDirectory,
             files,
             outjob = run,
-            authority = "an OutJob 'Export AutoCAD dwg/dxf PCB' output run through outjob.run, plus Altium.Dxf parser readback of every fresh file (model-space entity or a layer besides 0); this route is not yet proven live on 26.12"
+            authority = "an OutJob 'Export AutoCAD dwg/dxf PCB' output run through outjob.run, plus Altium.Dxf parser readback of every fresh file (model-space entity or a layer besides 0)"
         };
     }
 
