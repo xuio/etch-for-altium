@@ -95,3 +95,9 @@ def test_success_next_hints_follow_pull_plan_review():
     failed = {"error": {"code": "X"}}
     assert etch_errors.with_next(failed, "pull") is failed
     assert "next" not in etch_errors.with_next({"ok": True}, "check")
+
+
+def test_error_reference_doc_is_generated():
+    doc = (ROOT / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")
+    assert doc == etch_errors.reference_markdown(), \
+        "docs/ERROR-CODES.md is stale: python -m etch_for_altium.etch_errors > docs/ERROR-CODES.md"

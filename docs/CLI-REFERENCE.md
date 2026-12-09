@@ -334,7 +334,8 @@ Project snapshot v1.1 remains compatible for existing callers.
   piped, a plain `etch: progress ...` line when the step changes and at most every 10 s otherwise; with `--json`
   nothing. `etch upgrade check` adds `[n/N, about ... left]` to each family's PASS/FAIL line.
   When stderr is not a terminal (agents, scripts, the MCP server) etch prints the JSON envelope
-  `{"error": {"code": ..., "message": ...}}` as before, followed by `etch: <hint>`. `--json` (or a command's own
+  `{"error": {"code": ..., "message": ..., "retryable": ..., "next": {"mcp": ..., "cli": ...}}}`, followed by
+  `etch: <hint>` ([ERROR-CODES.md](ERROR-CODES.md); a terminal shows `next: <command>`). `--json` (or a command's own
   `--json`, or `--verbose`) prints the envelope on a terminal too; `ETCH_ERRORS=json` forces the envelope; `ETCH_ERRORS=human` applies on a terminal only and never overrides `--json`, a pipe or MCP.
   Input errors found before anything is sent to Altium have their own codes: `PATH_NOT_FOUND`,
   `ARGUMENT_REQUIRED` (an option the command needs is missing), `ARGUMENT_INVALID` (a value or a combination

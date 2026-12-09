@@ -241,3 +241,52 @@ def with_next(value: Any, verb: str) -> Any:
     if str(value.get("status") or "").lower() in ("failed", "error", "refused", "rejected"):
         return value
     return {**value, "next": SUCCESS_NEXT[step]}
+
+
+def reference_markdown() -> str:
+    """docs/ERROR-CODES.md (generated: `python -m etch_for_altium.etch_errors > docs/ERROR-CODES.md`)."""
+    def cell(kind: str | None, reason: str) -> str:
+        if kind is None:
+            return f"none: {reason}"
+        mcp, cli = NEXT[kind]
+        return f"`{mcp}` / `{cli}`"
+    lines = [
+        "# Error codes: retryable and next call",
+        "",
+        "<!-- generated from src/etch_for_altium/etch_errors.py; do not edit by hand -->",
+        "",
+        "Every error reply (MCP tools, `etch call`, verbs with `--json`, the CLI error envelope) carries two fields",
+        "from one registry, next to `code` and `message`:",
+        "",
+        "- `retryable`: `true` when the same call can succeed later unchanged (busy host, timeout, lost connection).",
+        "- `next`: the call that usually fixes or follows the error, as `{\"mcp\": ..., \"cli\": ...}`. It is left out",
+        "  when the fix is not a call (the reason is listed below).",
+        "",
+        "A `*_STALE` refusal also returns `fresh_hash` (the file's current hash) when the host reports it: re-plan",
+        "against it, check the plan still holds, and never pass the refused value back. Exit codes are unchanged.",
+        "A host reply that already sets `retryable` keeps its own fields.",
+        "",
+        "Successful `pull`, `release plan` and `release review` replies carry `next` too (pull -> plan -> review ->",
+        "apply): " + ", ".join(f"{step}: `{value['mcp']}` / `{value['cli']}`" for step, value in SUCCESS_NEXT.items())
+        + ".",
+        "",
+        "`{name}` is the action or verb that failed, `{plan}` the `.plan` action of an `.apply` (a stale verb apply",
+        "names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair names `etch_status`),",
+        "`{job}` the job id (without one, `etch_wait_idle`).",
+        "",
+        "## Codes declared one by one",
+        "",
+        "| Code | Retryable | Next |",
+        "|---|---|---|",
+    ]
+    lines += [f"| `{code}` | {'yes' if retryable else 'no'} | {cell(kind, reason)} |"
+              for code, (retryable, kind, reason) in sorted(CODES.items())]
+    lines += ["", "## Code families (first match wins)", "", "| Pattern | Retryable | Next |", "|---|---|---|"]
+    lines += [f"| `{pattern.replace('|', '&#124;')}` | {'yes' if retryable else 'no'} | {cell(kind, reason)} |"
+              for pattern, retryable, kind, reason in FAMILIES]
+    lines += ["", "tests/test_error_registry.py fails when an emitted code matches neither table.", ""]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":      # pragma: no cover
+    print(reference_markdown(), end="")

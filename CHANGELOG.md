@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- Error replies (MCP, `etch call`, verb `--json`, the CLI error envelope) carry `retryable` and `next` (the
+  follow-up call as MCP and CLI) from one registry covering every emitted code; a `*_STALE` refusal also returns
+  `fresh_hash`. Exit codes are unchanged. Reference: docs/ERROR-CODES.md.
+- Successful `pull`, `release plan` and `release review` replies name the usual next call (`next`).
 - `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
 - `etch describe` takes any verb, action, raw host tool or direct tool name and `--verbose`.
 - `etch status --input/--output/--cached-only` gives the offline drift report, like MCP `etch_status input_path`.
