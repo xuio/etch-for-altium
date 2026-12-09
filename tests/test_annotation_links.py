@@ -109,3 +109,29 @@ def test_sibling_link_still_refuses_a_wrong_designator_or_two_linked_gates():
     assert sibling("JUMLOEDH", U1, ["LINKED01=U7"]) is False
     assert sibling("JUMLOEDH", U1, ["LINKED01=U1", "UDNBJJIE=U1"]) is False
     assert sibling("R7UID", ["R7UID=R7,1,1"], ["LINKED01=R7"]) is False
+
+
+def targets(pins, target, schematic):
+    args = ["dotnet", str(CLI), "annotation-link-target", "--target", target]
+    for flag, rows in (("--pin", pins), ("--schematic", schematic)):
+        for row in rows:
+            args += [flag, row]
+    result = subprocess.run(args, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["target"]
+
+
+def test_compiled_net_pin_with_a_sheet_path_matches_the_schematic_target():
+    # Live PINSWAP20 apply (SWAP_FIXTURE_HEALTH_FAILED): compiled net TRD1_N carries "MQJMXSTQ\AYJIFATV" (U11A)
+    # and "MQJMXSTQ\VUJHGWLU" (J11); the plan target is the schematic part "AYJIFATV".
+    pins = ["MQJMXSTQ\\VUJHGWLU", "MQJMXSTQ\\AYJIFATV"]
+    assert targets(pins, "AYJIFATV", ["AYJIFATV", "VUJHGWLU"]) == [False, True]
+
+
+def test_compiled_net_target_exact_and_flat_uids_still_match():
+    assert targets(["\\R7UID", "XFLAT1"], "R7UID", ["R7UID", "XFLAT1"]) == [True, False]
+    assert targets(["X1", "SHEET\\X1"], "X1", ["X1"]) == [True, False]
+
+
+def test_compiled_net_target_on_a_repeated_channel_leaf_stays_unmatched():
+    assert targets(["CHA\\X1", "CHB\\X1"], "X1", ["X1"]) == [False, False]

@@ -1879,6 +1879,14 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["status"] = "ok", ["keys"] = body }.ToJsonString());
                 return 0;
             }
+            case "annotation-link-target":
+            {
+                // The plugin's CompiledNetTopology target test: --target <schematic UID> --pin <compiled pin part UID> ... --schematic <schematic UID> ...
+                var pins = (options.TryGetValue("pin", out var pinValues) ? pinValues : []).ToArray();
+                var flags = AnnotationLinkCore.TargetPins(pins, Required(options, "target"), options.TryGetValue("schematic", out var schematicUids) ? schematicUids : []);
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["target"] = new JsonArray(flags.Select(flag => (JsonNode?)flag).ToArray()) }.ToJsonString());
+                return 0;
+            }
             case "annotation-link-verify":
             {
                 // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.

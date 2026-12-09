@@ -2387,7 +2387,7 @@ internal static partial class AnnotationSwapActions
         var expectedGroups = selectedPins.Select(value => value.Pin[groupField]?.GetValue<string>() ?? "").Where(value => value.Length > 0).ToHashSet(StringComparer.Ordinal);
         var pcbGroupsAdvertised = pairMode ? targetRows.Length == endpointKeys.Count : targetRows.Length == endpointKeys.Count && targetRows.All(value => expectedGroups.Contains(value["swap_id_pad"]?.GetValue<string>() ?? ""));
         var padMappingComplete = targetRows.Length == endpointKeys.Count && targetRows.All(row => { var name = row["pad_name"]?.GetValue<string>() ?? ""; var pin = selectedPins.SingleOrDefault(value => value.Pin["number"]!.GetValue<string>().Equals(name, StringComparison.OrdinalIgnoreCase)); return pin.Pin is not null && row["owner_part_id"]?.GetValue<int>() == PcbOwnerPartId(pin.Pin["part_id"]!.GetValue<int>()); });
-        var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+        var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, context.Mirror, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         var nativePairObjects = PcbDifferentialPairEvidence(context.PcbPath, plan);
         var nativePairObjectsComplete = !pairMode || nativePairObjects.Count == plan["differential_pair_contracts"]!.AsArray().Count * 2;
         var labelsPresent = selectedPins.Length == endpointKeys.Count && selectedPins.All(value => CompiledNetHasExplicitLabel(context.Flattened, value.Pin["net"]?.GetValue<string>() ?? ""));
@@ -2438,7 +2438,10 @@ internal static partial class AnnotationSwapActions
         return new JsonArray(rows.OfType<JsonObject>().OrderBy(value => value["positive_net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value.DeepClone()).ToArray());
     }
 
-    private static JsonObject CompiledNetTopology(IDocument flattened, string sourceUniqueId, JsonObject targetPin)
+    /// <summary>Compiled net of one target pin: the flattened document names each pin's part by its sheet-symbol path
+    /// ("SHEET\COMP") while the plan target is the schematic UID ("COMP"), so the target is matched through
+    /// <see cref="AnnotationLinkCore.TargetPins"/> (exact UID, else a leaf unique on the net; a repeated channel matches none).</summary>
+    private static JsonObject CompiledNetTopology(IDocument flattened, JsonObject mirror, string sourceUniqueId, JsonObject targetPin)
     {
         var netName = targetPin["net"]?.GetValue<string>() ?? "";
         var endpoints = new JsonArray();
@@ -2451,19 +2454,26 @@ internal static partial class AnnotationSwapActions
                 found = net;
                 break;
             }
+        var pins = new List<INetItem>();
         if (found is not null)
             for (var index = 0; index < found.DM_PinCount(); index++)
                 if (found.Internal_DM_Pins(index) is INetItem pin)
-                {
-                    var component = StableUid(pin.DM_PartUniqueId() ?? "");
-                    var number = pin.DM_PinNumber() ?? "";
-                    var isTarget = component.Equals(StableUid(sourceUniqueId), StringComparison.OrdinalIgnoreCase) && pin.DM_PartID() == targetPin["part_id"]!.GetValue<int>() && number.Equals(targetPin["number"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
-                    if (isTarget)
-                        targetCount++;
-                    else if (component.Length > 0)
-                        remoteComponents.Add(component);
-                    endpoints.Add(new JsonObject { { "component_source_unique_id", component }, { "designator", pin.DM_FullLogicalPartDesignator() ?? pin.DM_FullPhysicalPartDesignator() ?? "" }, { "part_id", pin.DM_PartID() }, { "pin", number }, { "target", isTarget } });
-                }
+                    pins.Add(pin);
+        var components = pins.Select(pin => StableUid(pin.DM_PartUniqueId() ?? "")).ToArray();
+        var schematicUids = mirror["parts"]?.AsArray().OfType<JsonObject>().Select(part => part["source_unique_id"]?.GetValue<string>() ?? "") ?? [];
+        var targetComponent = AnnotationLinkCore.TargetPins(components, sourceUniqueId, schematicUids);
+        for (var index = 0; index < pins.Count; index++)
+        {
+            var pin = pins[index];
+            var component = components[index];
+            var number = pin.DM_PinNumber() ?? "";
+            var isTarget = targetComponent[index] && pin.DM_PartID() == targetPin["part_id"]!.GetValue<int>() && number.Equals(targetPin["number"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+            if (isTarget)
+                targetCount++;
+            else if (component.Length > 0)
+                remoteComponents.Add(component);
+            endpoints.Add(new JsonObject { { "component_source_unique_id", component }, { "designator", pin.DM_FullLogicalPartDesignator() ?? pin.DM_FullPhysicalPartDesignator() ?? "" }, { "part_id", pin.DM_PartID() }, { "pin", number }, { "target", isTarget } });
+        }
         return new JsonObject { { "net", netName }, { "pin_count", found?.DM_PinCount() ?? 0 }, { "label_count", found?.DM_NetLabelCount() ?? 0 }, { "target_pin_count", targetCount }, { "remote_component_count", remoteComponents.Count }, { "endpoints", endpoints } };
     }
 

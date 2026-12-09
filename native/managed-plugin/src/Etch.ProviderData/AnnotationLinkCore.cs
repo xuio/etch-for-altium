@@ -67,6 +67,19 @@ public static class AnnotationLinkCore
             return !leaf.Equals(uid, StringComparison.OrdinalIgnoreCase) && schematic.Contains(leaf) && !exact.Contains(leaf) && leafCount[leaf] == 1 ? leaf : uid;
         }, StringComparer.OrdinalIgnoreCase);
     }
+    /// <summary>
+    /// Which compiled-net pins belong to the schematic target part. The flattened (compiled) document carries the
+    /// sheet-symbol path ("SHEET\COMP") while the plan target is the schematic part UID ("COMP"): a pin matches when
+    /// its UID maps to the target under <see cref="SchematicKeys"/> over the net's pin UIDs, so an exact UID wins and a
+    /// leaf shared by several pins on the net (a repeated channel) matches none.
+    /// </summary>
+    public static bool[] TargetPins(IReadOnlyList<string> pinUids, string targetUid, IEnumerable<string> schematicUids)
+    {
+        var target = Stable(targetUid);
+        var keys = SchematicKeys(pinUids, schematicUids.Append(target));
+        return pinUids.Select(uid => target.Length > 0 && keys.TryGetValue(Stable(uid), out var key) && key.Equals(target, StringComparison.OrdinalIgnoreCase)).ToArray();
+    }
+
     /// <summary>One schematic part as the link checks see it (<c>Designator</c> = full physical designator, "U1A").</summary>
     public readonly record struct SchematicPart(string Uid, string Designator, int PartId, int MaxPartCount);
 
