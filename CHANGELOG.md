@@ -9,6 +9,13 @@ which always share one version number.
 
 ### Added
 
+- `pcb.via_fence.plan` / `apply`: a fence or shield site that fails hole-to-hole or the
+  solder-mask sliver against an earlier site of the same generator (a segment joint) is now
+  moved along its path by the smallest shift (at most a quarter pitch, steps of 1/40 pitch)
+  that passes every site check; it is dropped only when no shifted position passes
+  (STITCH-D4 dropped it). Fence rows report `moved` (count per reason), `moved_count` and
+  `moved_sample`; a re-plan computes the same positions.
+
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and

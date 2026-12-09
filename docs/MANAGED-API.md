@@ -4692,7 +4692,12 @@ the smaller pitch merge into the earlier one: `merged <id>`), or no same-net cop
 site (a via needs same-net pour copper, a region/fill, an internal plane of the net, or
 same-net copper on at least two of its layers; a multi-layer pad counts as all layers:
 `no_net_contact` / `dead_end <kinds>`, which would be Net Antennae violations; pour the
-polygons first) skips it with the reason.
+polygons first) skips it with the reason. A site that fails hole-to-hole or the mask sliver only against an
+earlier site of the SAME generator (a segment joint) is moved along its path (the segment's
+offset line, or the shield outline) by the smallest shift up to a quarter pitch (steps of
+1/40 pitch, away from that site first) that passes every check above; only if none passes is
+it skipped. The row reports `moved` (count per reason), `moved_count` and `moved_sample`
+(`<reason> [x, y] -> [x, y] (<shift> nm)`).
 Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
 baseline runs before planning and the after-DRC before the readback re-plan, so the detached
 probe vias of the site checks never reach either DRC.

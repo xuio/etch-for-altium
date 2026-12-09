@@ -537,8 +537,8 @@ def test_fence_site_check_counts_mask_sliver_against_board_vias_by_geometry():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRouteAuxActions.cs").read_text(encoding="utf-8")
     plan = source[source.index("static FencePlan[] PlanFences("):]
-    mask = plan[plan.index("var mask = drilled."):plan.index('Skip("mask_sliver "')]
-    assert "SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)" in mask
+    mask = plan[plan.index("var mask = drilled."):plan.index('return "mask_sliver "')]
+    assert "SliverByGeometry(board, p, at, spec.DiameterNm, solid.Copper.Primitive)" in mask
     conflict = source[source.index("static string? SiteConflict("):source.index("static string[] PlaneNets(")]
     assert "SliverGapViolates(d, " in conflict
     body = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S)
@@ -586,4 +586,31 @@ def test_fence_sliver_checks_sites_of_the_same_generator():
     assert same < conflict.index('"merged "') < conflict.index('"hole_to_hole site "') < conflict.index('"mask_sliver site "')
     assert "SliverGapViolates(d, " in conflict
     plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
-    assert plan.index("SiteConflict(board, probe, spec, at, accepted") < plan.index("accepted.Add((at.X, at.Y, spec, probe))")
+    assert plan.index("SiteConflict(board, p, spec, at, accepted") < plan.index("accepted.Add((at.X, at.Y, spec, probe!))")
+
+
+def test_fence_joint_site_moves_its_neighbour_along_the_path_instead_of_dropping_it():
+    """STITCH-MOVE: a same-generator joint pair that fails hole-to-hole or the mask sliver keeps the earlier (joint) site and moves
+    the neighbour along its path by the smallest shift (within 0.25 pitch) that passes every site check; it is dropped only if no
+    shifted position passes. The plan reports the moves (count + reason). Shifts depend only on the board and the accepted sites
+    of this plan (owned vias are no obstacle), so a re-plan computes the same moved positions."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    joint = source[source.index("static bool JointConflict("):source.index("static string? SiteConflict(")]
+    assert '"hole_to_hole site " + spec.Id' in joint and '"mask_sliver site " + spec.Id' in joint
+    shifts = joint[joint.index("JointShifts("):]
+    assert "0.25 * pitchNm" in shifts and "for (var k = 1; k <= Steps; k++)" in shifts
+    assert shifts.index("yield return away * shift;") < shifts.index("yield return -away * shift;")
+    plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
+    check = plan[plan.index("string? Check((double X, double Y) at"):plan.index("foreach (var candidate in candidates)")]
+    for reason in ('"outside_board"', '"board_outline"', '"no_net_contact"', '"clearance "', '"hole_to_hole "', '"mask_sliver "', "SiteConflict("):
+        assert reason in check, reason
+    loop = plan[plan.index("foreach (var candidate in candidates)"):]
+    assert loop.index("JointConflict(why, spec)") < loop.index("JointShifts(spec.PitchNm") < loop.index("onPath(to)") \
+        < loop.index("Check(to, out var shifted) is not null") < loop.index("moved[reason]") < loop.index("Skip(why, at)")
+    assert re.search(r"var foreign = objects\.Where\(value => !\(PcbBoardFinishActions\.IsVia\(value\) && PcbTopologyActions\.IsOwnedBy\(value, prefix\)\)\)", plan)
+    assert source.count("moved = plan.Moved, moved_count = plan.Moved.Values.Sum(), moved_sample = plan.MovedSample,") == 2
+    candidates = source[source.index("FenceCandidates(PCB.IPCB_Board board"):source.index("static JsonElement FenceViaProps(")]
+    assert candidates.count("onPath = p =>") == 2 and "dx / len, dy / len" in candidates
