@@ -24,6 +24,13 @@ which always share one version number.
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
 
+### Fixed
+
+- `project.documents.compare` no longer hangs Altium when both documents belong to one project: Altium's comparator
+  raised a modal error on its main thread and the job never returned (could not be cancelled). Such a pair is now
+  refused at once with 409 `COMPARE_SAME_PROJECT_UNSUPPORTED`; copy the project folder and pass the copy as
+  `second_project_path` (two-project compares are unchanged).
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

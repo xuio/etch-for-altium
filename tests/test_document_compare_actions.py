@@ -51,3 +51,16 @@ def test_registered_everywhere():
     assert "project.documents.compare" in json.dumps(actions)
     from etch_for_altium.etch_mcp_capabilities import ACTIONS  # noqa: PLC0415
     assert "read" in json.dumps(ACTIONS["project.documents.compare"])
+
+
+def test_same_project_pair_refused_before_native_compare():
+    # Altium's comparator raises a modal Error on its main thread and never returns when both documents
+    # belong to one project (live: identical copies and two different PcbDocs alike), so refuse first.
+    assert '"COMPARE_SAME_PROJECT_UNSUPPORTED"' in SOURCE
+    refuse = SOURCE.index("if (ReferenceEquals(projectA, projectB))")
+    assert SOURCE.index("var projectB =") < refuse < SOURCE.index("new PcbEcoActions.SchematicSourcesLoaded(client, projectA)")
+    assert refuse < SOURCE.index("new ProjectHelper().DoCompare(")
+    assert "second_project_path" in SOURCE[refuse:refuse + 900] and "copy the project folder" in SOURCE[refuse:refuse + 900]
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    line = next(row for row in catalog.splitlines() if 'new("project.documents.compare"' in row)
+    assert "COMPARE_SAME_PROJECT_UNSUPPORTED" in line and "second_project_path" in line
