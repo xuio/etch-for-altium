@@ -108,7 +108,10 @@ internal static class ProjectOptionsActions
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "PROJECT_OPTIONS_SECOND_PLAN_NOT_EMPTY", "Unchanged project options produced a non-empty second plan.", second["operations"]?.DeepClone());
             var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "project_path", projectPath }, { "plan_hash", expected }, { "project_options_hash", after["semantic_hash"]?.DeepClone() }, { "native_sha256_before", "sha256:" + beforeHash }, { "native_sha256_after", "sha256:" + Hash(projectPath) }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "operation_count", operations.Count }, { "setter_count", SetterCount(fresh["desired_state"]!.AsObject(), operations) }, { "authority", "typed IProject/IProjectProperties/IWSM_Project/IComparisonOption native getters and family-minimal setters; IWSM_Project.Save; forced native re-pull" }, { "boundary_crossings", journal["boundary_crossings"]?.DeepClone() } };
-            AttachApproval(receipt, attribution);
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "candidate-target";
             Stamp(receiptPath, receipt);
             if (attribution is not null)
                 ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
@@ -411,7 +414,10 @@ internal static class ProjectOptionsActions
     {
         var consumed = attribution is not null;
         var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "project_options_hash", plan["observed_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "approval_consumed", consumed } };
-        AttachApproval(receipt, attribution);
+        if (attribution is not null)
+            ApprovalAttributionActions.Attach(receipt, attribution);
+        else
+            receipt["approval"] = "candidate-target";
         Stamp(receiptPath, receipt);
         // Single-use holds for a zero-change plan too: the approval is consumed, so it cannot be applied again.
         if (attribution is not null)
@@ -428,14 +434,6 @@ internal static class ProjectOptionsActions
             second_plan_empty = true,
             approval_consumed = consumed
         };
-    }
-    /// <summary>Sealed approval attached as before; a candidate target (no approval) records approval=candidate-target.</summary>
-    private static void AttachApproval(JsonObject receipt, ApprovalAttributionActions.Attribution? attribution)
-    {
-        if (attribution is not null)
-            ApprovalAttributionActions.Attach(receipt, attribution);
-        else
-            receipt["approval"] = "candidate-target";
     }
     private static void Rollback(string projectPath, string backup, string expectedHash)
     {
