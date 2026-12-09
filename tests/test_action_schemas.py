@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import jsonschema
 import pytest
 
-from etch_for_altium import etch_cli, etch_mcp_catalog, etch_paging, etch_schemas, mcp_server
+from etch_for_altium import etch_cli, etch_mcp_catalog, etch_naming, etch_paging, etch_schemas, mcp_server
 from netquery_demo import demo_export
 from test_mcp_server import call, daily_server
 
@@ -104,10 +104,10 @@ def _invalid(schema: dict, value: object) -> None:
 def test_bom_export_schema_carries_the_conditional_output_path() -> None:
     """PARAMFIX2: output_path is required unless format is an OutJob-native one (BomActions.cs lowercases format)."""
     schema = DOCUMENT["params"]["bom.export"]
-    _invalid(schema, {"project_path": "a.PrjPcb"})
-    _invalid(schema, {"project_path": "a.PrjPcb", "format": "csv"})
-    for value in ({"project_path": "a.PrjPcb", "output_path": "bom.csv"}, {"project_path": "a.PrjPcb", "format": "xlsx"},
-                  {"project_path": "a.PrjPcb", "format": "PDF"}, {"project_path": "a.PrjPcb", "format": "native"}):
+    _invalid(schema, {"project": "a.PrjPcb"})
+    _invalid(schema, {"project": "a.PrjPcb", "format": "csv"})
+    for value in ({"project": "a.PrjPcb", "output_path": "bom.csv"}, {"project": "a.PrjPcb", "format": "xlsx"},
+                  {"project": "a.PrjPcb", "format": "PDF"}, {"project": "a.PrjPcb", "format": "native"}):
         _valid(schema, value)
 
 
@@ -119,6 +119,8 @@ def test_every_conditional_requirement_is_exported_as_json_schema() -> None:
     for name, key in rows:
         schema = DOCUMENT["params"][name]
         assert "x-required-unless" not in schema, name
+        key = etch_naming.param_aliases(name).get(key, key) if key in schema["properties"] and \
+            schema["properties"][key].get("deprecated") else key          # renamed: the canonical name carries it
         assert any(key in (branch.get("required") or []) for group in schema.get("allOf", [])
                    for branch in group.get("anyOf", [])), (name, key)
 
@@ -159,7 +161,7 @@ def test_required_if_conditions_translate_to_any_of_not() -> None:
 
 def test_pcb_export_schema_needs_the_outjob_params_for_an_outjob_format() -> None:
     schema = DOCUMENT["params"]["pcb.export"]
-    full = {"format": "gerber", "project_path": "p.PrjPcb", "outjob_path": "o.OutJob", "output_directory": "out",
+    full = {"format": "gerber", "project": "p.PrjPcb", "outjob_path": "o.OutJob", "out_dir": "out",
             "output_medium": "Gerber"}
     _valid(schema, full)
     _invalid(schema, {key: value for key, value in full.items() if key != "output_medium"})

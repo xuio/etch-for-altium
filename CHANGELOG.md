@@ -12,6 +12,10 @@ which always share one version number.
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
   pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
   the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
+- `design.swap_optimizer.run` answers Altium's "Confirm Iterative Optimizer?" modal (SWAPOPT-ITERATIVE): new
+  parameter `iterative` (bool, default `false` = No, a single pass; `true` = Yes); the audited dialog identity
+  `sha256:02dce137...bac45` is declared in the action's dialog policy; journal, receipt and result record
+  `iterative_confirm` (`requested`, `asked`, `answer`). Any other modal stays refused.
 
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
   child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
@@ -79,6 +83,10 @@ which always share one version number.
 
 ### Changed
 
+- `pcb.constraints.inspect` with `open_schematic_manager` also returns `manager_probe` (CSTRSCH2 diagnostic, read-only):
+  a 10 s poll of `IDocument.DM_GetSchConstraintsManager` on every logical document while the CstrSCH view is open
+  (`polled_ms`, `first_non_null_ms`), and for each opened view the manager lookup through its server document, its
+  views and the workspace document for its file name, with the public interop interfaces each object answers to.
 - Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
 - Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
   to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
@@ -101,6 +109,21 @@ which always share one version number.
 ### Fixed
 
 - `harness.wiring.apply` readback compiles the reopened document before it reads wire ends (`DM_ScrapCompile`, project `DM_Compile` as fallback) with bytes and modified flag unchanged, and reports `readback.connectivity_compile`. This is a diagnostic, not a fix: HARNESS-WIRE-ENDPOINTS-NULL is still open (live, neither compile fills the wire ends, so the readback still fails with `HARNESS_WIRING_READBACK_MISMATCH` and rolls back).
+- PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
+  ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
+  places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
+  ownership is declared by the desired state, never stored (the pull reads every component as `observe`); both
+  planner twins agree. Other families that cannot store ownership still plan the blocker.
+- PCB plans: polygons and the polygon manager declared `managed` with no other change are converged too
+  (POLYGON-ADOPT-NOT-STORABLE). `scripts/build_demo_board.py` marks its ground pours and the polygon manager
+  `managed`; the pull reads them back as `observe`, so the second plan blocked on three `ADOPT_NOT_STORABLE`
+  ownership flips and the supply apply rolled back. Their ownership is declared like a component's; both planner
+  twins agree. A real polygon edit is still an `update`.
+- The health pre-check before a job submit on a named instance no longer fails a busy host after a fixed 5 s: it
+  now waits min(client timeout, 15 s). When it does time out, the `CONNECTION_ERROR` message says "health
+  pre-check timed out after N s; no job was submitted" instead of the bare socket text. The server identity
+  (server-proof) health check follows the same rule: it waits min(client timeout, 15 s) instead of a fixed 5 s, and
+  a timeout there says "server-proof health check timed out after N s; no job was submitted".
 - `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
   now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
   with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
@@ -113,6 +136,16 @@ which always share one version number.
 
 
 - Install: the config tree checks no longer fail when another instance's runtime file (instances\<id>\document-locks\*.json) vanishes mid-walk (INSTALL-LOCKS-RACE: `dev install --previous` stopped with "Cannot find path ..." after the instance had already been stopped). Only "not found" is skipped; access denied and every other error stay fatal. The server.json ACL check walks the tree without `-Recurse` (which follows junctions in PowerShell 5.1).
+- Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
+  project) with the type, required-ness and conditions the old name had; the old name stays listed as a
+  deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.
+  The MCP param guard accepts the canonical name; the action schema examples use it.
+- Generated action schemas now express either-of params: when a handler refuses a call that gives none of two or
+  more params (`if (a.Length == 0 && b is null) throw ...`), each of them is required unless another is given
+  (`pcb.diff_pairs.plan/apply` patterns/pairs, `pcb.rules.apply` and `pcb.routing.constraints.apply`
+  rules/remove/batch_check, `pcb.routing.corridors` net/width_mm, `schematic.block.plan` instances/delete_stable_ids).
+  Old param names that still work with a PARAM_DEPRECATED warning (the param rename table) are marked
+  `"deprecated": true` with the new name in the description (for example `project.snapshot` project_path).
 - Generated action schemas (`etch describe`, action-schemas.json) now mark fields required that the handler always
   requires through a helper two or more unconditional calls deep (`design.snippet.create.plan/apply` snippet_dir), in an
   initializer argument of a base-level statement (`project.compile.explain` project_path, previous_snapshot_path), or

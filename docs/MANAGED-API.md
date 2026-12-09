@@ -2223,6 +2223,15 @@ widen what a request may do.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
+  When a component is eligible, Altium first asks "Confirm Iterative
+  Optimizer?"; the action answers it from `iterative` (bool, default `false`:
+  No, a single optimizer pass with bounded runtime; `true`: Yes, iterative
+  passes). Journal, receipt and result record `iterative_confirm`
+  (`requested`, `asked`, `answer`; the buttons, and the Results OK, are
+  pressed by UI Automation Invoke, so `answer` is the button's accessibility
+  name, `No` or `Yes`; `asked` is true whenever the modal was matched, also on
+  a failed attempt). Any other modal, or this one with a changed
+  fingerprint, still hard-stops.
 - `design.pin_swap_option.set`: sets the PCB component's native
   `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`
   (`[{designator, pad, swap_id_pad?, swap_id_part?}]`), the per-pad swap IDs
@@ -4705,7 +4714,11 @@ Nothing here writes Altium yet; apply comes later.
   keepout or dimension that already belongs to a union etch does not own (a
   user union) is refused with `ADOPT_UNION_FOREIGN` (nothing is written). Other
   families cannot store an adopt and plan a blocker `ADOPT_NOT_STORABLE`, whose
-  message names the family and the reason.
+  message names the family and the reason. Components, polygons and the
+  polygon manager are the exception: their ownership is declared, not stored
+  (the pull reads them all as `observe`), so `managed` on one only lets the
+  writer change it, and one with no other change plans nothing (converged, no
+  blocker).
   A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
   then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
   when it changed) and upload the merged root (objects first, manifest last,

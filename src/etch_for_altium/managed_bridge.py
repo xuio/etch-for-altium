@@ -451,7 +451,13 @@ def _proof_error(code: str, message: str) -> ManagedBridgeError:
     return ManagedBridgeError(0 if code == "CONNECTION_ERROR" else 502, {"error": {"code": code, "message": message}})
 
 
-def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_file: str | None) -> None:
+#: Upper bound of the health pre-check before a job submit on a named instance; a busy host gets this long
+#: (or the client's ``timeout_s`` when that is shorter) before the call fails without submitting.
+HEALTH_PRECHECK_TIMEOUT_CAP_S = 15.0
+
+
+def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_file: str | None,
+                        timeout: float = HEALTH_PRECHECK_TIMEOUT_CAP_S) -> None:
     """Raise unless the listener at ``base`` proves it holds ``token``. Never logs the token or the answer."""
     key = (base, instance_id or "", hashlib.sha256(token.encode("utf-8")).hexdigest())
     if time.monotonic() - _SERVER_PROOF_OK.get(key, float("-inf")) < SERVER_PROOF_TTL_S:
@@ -462,11 +468,16 @@ def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_fi
     request = Request(base + "/v1/health?" + urlencode({"proof_nonce": nonce}), headers=headers)
     context = _ssl_context(ca_file) if ca_file and base.lower().startswith("https:") else None
     try:
-        with urlopen(request, timeout=5, context=context) as response:
+        with urlopen(request, timeout=timeout, context=context) as response:
             value = json.loads(response.read())
     except (HTTPError, URLError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, TimeoutError):
+            raise _proof_error("CONNECTION_ERROR", f"server-proof health check timed out after {timeout:g} s; no job "
+                               f"was submitted ({base} did not answer the server identity check; the token was not "
+                               "sent)") from exc
         raise _proof_error("CONNECTION_ERROR", f"{base} did not answer the server identity check "
-                           f"({getattr(exc, 'reason', exc)}); the token was not sent") from exc
+                           f"({reason}); the token was not sent") from exc
     proof = value.get("server_proof") if isinstance(value, dict) else None
     mac = proof.get("mac") if isinstance(proof, dict) else None
     if not isinstance(mac, str):
@@ -486,15 +497,20 @@ def forget_server_proof() -> None:
     _SERVER_PROOF_OK.clear()
 
 
-def open_request(request: Request, *, timeout: float, ca_file: str | None = None, instance_id: str | None = None):
-    """Open one client request: server proof first when it carries a bearer token, then etch's transport policy."""
+def open_request(request: Request, *, timeout: float, ca_file: str | None = None, instance_id: str | None = None,
+                 proof_timeout: float | None = None):
+    """Open one client request: server proof first when it carries a bearer token, then etch's transport policy.
+
+    The proof's health call waits ``proof_timeout`` (default: min(timeout, HEALTH_PRECHECK_TIMEOUT_CAP_S))."""
     url = request.full_url
     authorization = request.get_header("Authorization") or ""
     if authorization.startswith("Bearer ") and server_proof_needed(url, ca_file):
         parts = urlsplit(url)
         prefix = parts.path.rsplit("/v1/", 1)[0] if "/v1/" in parts.path else ""
         _check_server_proof(f"{parts.scheme}://{parts.netloc}{prefix}", authorization[len("Bearer "):],
-                            instance_id=instance_id, ca_file=ca_file)
+                            instance_id=instance_id, ca_file=ca_file,
+                            timeout=(min(timeout, HEALTH_PRECHECK_TIMEOUT_CAP_S) if proof_timeout is None
+                                     else proof_timeout))
     context = _ssl_context(ca_file) if ca_file and url.lower().startswith("https:") else None
     try:
         return urlopen(request, timeout=timeout, context=context) if context is not None else urlopen(request, timeout=timeout)
@@ -582,7 +598,7 @@ class ManagedBridge:
                  sign_action: str | None = None, sign_params: dict | None = None,
                  timeout: float | None = None) -> dict:
         if method != "GET" and self.instance_id not in (None, "default"):
-            self.health()  # An older/wrong endpoint must fail before a mutation is submitted.
+            self._precheck_health()  # An older/wrong endpoint must fail before a mutation is submitted.
         data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                    "X-Etch-Client": client_header()}
@@ -679,7 +695,8 @@ class ManagedBridge:
             temporary.unlink(missing_ok=True)
 
     def _urlopen(self, request: Request, timeout: float):
-        return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id)
+        return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id,
+                            proof_timeout=min(self.timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S))
 
     def _validate_instance(self, value: dict) -> None:
         if self.instance_id is None:
@@ -688,19 +705,26 @@ class ManagedBridge:
         if actual != self.instance_id and not (actual is None and self.instance_id == "default"):
             raise ManagedBridgeError(409, {"error": {"code": "INSTANCE_MISMATCH", "message": "Selected etch instance does not match the endpoint; no mutation submitted."}})
 
-    def health(self) -> dict:
+    def health(self, *, timeout: float = 5, precheck: bool = False) -> dict:
         headers = {"X-Etch-Client": client_header()}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         request = Request(self.base_url.rstrip("/") + "/v1/health", headers=headers)
         try:
-            with self._urlopen(request, timeout=5) as response:
+            with self._urlopen(request, timeout=timeout) as response:
                 value = json.loads(response.read())
                 self._validate_instance(value)
                 return value
-        except URLError as exc:
-            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
-                                     "message": str(exc.reason)}}) from exc
+        except (URLError, TimeoutError) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            message = str(reason)
+            if precheck and isinstance(reason, TimeoutError):
+                message = f"health pre-check timed out after {timeout:g} s; no job was submitted ({message})"
+            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": message}}) from exc
+
+    def _precheck_health(self) -> dict:
+        """Health pre-check before a mutation on a named instance: min(timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S)."""
+        return self.health(timeout=min(self.timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S), precheck=True)
 
     def ready(self) -> dict:
         request = Request(self.base_url.rstrip("/") + "/v1/ready", headers={"X-Etch-Client": client_header()})
@@ -832,7 +856,7 @@ class ManagedBridge:
         query={"path":native_path,"sha256":digest,"overwrite":str(overwrite).lower()}
         if expected_current_sha256:query["expected_current_sha256"]=expected_current_sha256
         if self.instance_id not in (None, "default"):
-            self.health()
+            self._precheck_health()
         headers={"Authorization":"Bearer "+self.token,"X-Etch-Client":client_header(),
                  "Content-Type":"application/octet-stream","Content-Length":str(len(payload))}
         if self.instance_id is not None:

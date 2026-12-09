@@ -293,7 +293,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'design.swap_optimizer.run': _d('write-design', {
         "artifact_path": "output-path", "discovery_only": "value", "fault_after": "test-only",
-        "journal_path": "output-path", "pcb_path": "design-doc", "project_path": "design-doc",
+        "iterative": "value", "journal_path": "output-path", "pcb_path": "design-doc", "project_path": "design-doc",
         "receipt_path": "output-path", "scope": "value",
     }),
     'design.sync.check': _d('read', {
