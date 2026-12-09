@@ -3,6 +3,14 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Changed
+- `schematic.plan` / `schematic.apply` documentation: a No ERC with a suppressed error subset (`suppress_all=false`,
+  `error_kinds`) suppresses selectively in ERC, also after close and reload from disk, and `etch check` counts it under
+  `suppressed`. The 1.8.5/1.8.6 note that subsets do not suppress selectively is withdrawn: a No ERC on a net label's
+  hotspot attaches the label, so the floating net label warning is not raised at all (see docs/MANAGED-API.md).
+
 ## 1.8.6 - 2026-12-09
 
 ### Added

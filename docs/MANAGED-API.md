@@ -1408,13 +1408,17 @@ widen what a request may do.
   those same defaults. `image` takes `embedded` (default true; false links the
   file). Readback reports each of these fields. Observed on Altium 26.12:
   `suppress_all=true` stores every native error kind and connection pair
-  (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
-  stored and read back exactly, but ERC was seen to suppress a floating net
-  label under a non-matching subset, so do not rely on subsets for selective
-  suppression. This holds for a No ERC created with the subset (never
-  suppress-all), and after the sheet is closed and loaded again from disk;
-  the typed error-kind set behind the string field is not part of the public
-  interface, so etch cannot read what ERC uses. A collapsed compile mask no longer masks its contents.
+  (read back in `error_kinds` / `connection_pairs`). A subset No ERC
+  (`suppress_all=false`, `error_kinds` as comma-separated native names such
+  as `Nets with only one pin`) is stored, read back exactly and suppresses
+  selectively: ERC hides only violations of the listed kinds at the marker,
+  also after the sheet is closed and loaded again from disk. `etch check`
+  counts these under `suppressed`. Place the marker on the electrical point
+  of the object (pin end, wire vertex); a marker off any connection point is
+  reported as `Floating No ERC` and suppresses nothing. A No ERC placed on a
+  net label's hotspot attaches the label, so ERC no longer reports it as a
+  floating net label whatever the subset is: that is connectivity, not
+  suppression, and `suppressed` stays 0. A collapsed compile mask no longer masks its contents.
 - `schematic.plan` with `compare: true` reads the open sheet and gives every
   operation a `state`: `noop` (already in place), `pending`, `conflict`
   (create over a different object) or `missing` (update of an absent object),
