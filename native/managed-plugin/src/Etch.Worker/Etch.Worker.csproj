@@ -192,6 +192,7 @@
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardConstraintMigration.cs" Link="PcbBoardConstraintMigration.cs" />
+    <Compile Include="..\Etch.Plugin\PcbConstraintRuleWrite.cs" Link="PcbConstraintRuleWrite.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleExportActions.cs" Link="PcbRuleExportActions.cs" />
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />

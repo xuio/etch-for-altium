@@ -2421,6 +2421,35 @@
       }
     },
     {
+      "action": "pcb.constraints.clearance.apply",
+      "description": "Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "minimum_mm": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "rule_name": "value"
+      }
+    },
+    {
+      "action": "pcb.constraints.clearance.plan",
+      "description": "Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "minimum_mm": "value",
+        "path": "design-doc",
+        "project_path": "design-doc",
+        "rule_name": "value"
+      }
+    },
+    {
       "action": "pcb.constraints.inspect",
       "description": "Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
       "effect": "read",

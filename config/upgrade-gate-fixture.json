@@ -150,6 +150,8 @@
     "pcb.connectivity.apply",
     "pcb.connectivity.inspect",
     "pcb.connectivity.plan",
+    "pcb.constraints.clearance.apply",
+    "pcb.constraints.clearance.plan",
     "pcb.constraints.inspect",
     "pcb.construction.apply",
     "pcb.copper.inspect",

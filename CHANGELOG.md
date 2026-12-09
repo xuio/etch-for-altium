@@ -93,6 +93,12 @@ which always share one version number.
   folder (`<state dir>/results`) can be paged; MCP confines `path` to that folder alone (it is not added to the MCP
   roots) and refuses anything else, including links that point out of it, with `PATH_NOT_ALLOWED`. The summary of
   a spilled reply names the command.
+- `pcb.constraints.clearance.plan` / `pcb.constraints.clearance.apply`: set the minimum of one named clearance constraint
+  on a Constraint Manager board: writes the board's clearance rule object, then opens and saves the board's Constraint
+  Manager so its constraint data follows, with fresh-reopen readback of the gap and the constraint data, folder backup and
+  restore (`CONSTRAINT_MANAGER_SYNC_REVERTED` when the Constraint Manager save drops the change), and the same refusals
+  as the other rule writers (classic projects/boards are never converted).
+  Dialog policies may now bind one approved box to several named actions (`a|b` in `required_active_action`).
 
 ### Fixed
 

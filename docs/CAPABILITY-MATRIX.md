@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **375**.
+Total actions: **377**.
 
 ## connectivity
 
@@ -198,6 +198,8 @@ Total actions: **375**.
 | `pcb.connectivity.apply` | `available` | yes | yes | Apply native PCB net and class edits with rollback and readback. |
 | `pcb.connectivity.inspect` | `available` | no | yes | Inspect native PCB nets, assignments, classes and component source links after an in-memory connectivity refresh (connectivity_state: refresh_error on failure, invalid before/after, modified flag, on_disk_file_unchanged = saved file only; observation-only, excluded from design-state hashes); nets carry track_length_mm (free copper track+arc length) and routed_length_mm, null with routed_length_reason where Altium reports 0 next to tracks; include_internal_units adds routed_length_internal). Coordinates are absolute; the header reports board_origin_nm. |
 | `pcb.connectivity.plan` | `available` | no | yes | Hash-bound plan for native PCB net and class edits. |
+| `pcb.constraints.clearance.apply` | `available` | yes | yes | Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving. |
+| `pcb.constraints.clearance.plan` | `available` | no | yes | Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only. |
 | `pcb.constraints.inspect` | `available` | no | yes | Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only. |
 | `pcb.construction.apply` | `available` | yes | yes | Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback. |
 | `pcb.cutouts.apply` | `available` | yes | yes | Create or replace ownership-tagged native board-cutout regions with exact typed readback. |

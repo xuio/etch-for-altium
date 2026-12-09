@@ -387,6 +387,8 @@ internal static class ManagedActions
         "pcb.rules.export" => PcbRuleExportActions.Export(client, parameters),
         "pcb.constraints.inspect" => PcbRuleSystem.Inspect(client, parameters),
         "project.constraint_manager.migrate" => PcbRuleSystem.Migrate(client, parameters),
+        "pcb.constraints.clearance.plan" => PcbConstraintRuleWrite.Plan(client, parameters),
+        "pcb.constraints.clearance.apply" => PcbConstraintRuleWrite.Apply(client, parameters),
         "pcb.board_shape.apply" => PcbActions.ApplyBoardShape(client, parameters),
         "pcb.room.inspect" => RoomActions.Inspect(client, parameters),
         "pcb.rooms.inspect" => PcbRoomStateActions.Inspect(client, parameters),
