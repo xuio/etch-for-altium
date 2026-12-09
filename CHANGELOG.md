@@ -3,6 +3,14 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- Library pull and converge round-trip pad stacks: `pad_mode` 1 and 2, full-stack inner layers
+  (`stack_layers`, size and shape) and the pad's offset from the hole. Altium saves one offset per pad in every
+  pad mode, so differing mid/bottom or per-layer offsets are refused (`PAD_OFFSET_ONE_PER_PAD`) instead of lost.
+
 ## 1.8.8 - 2026-12-09
 
 ### Added

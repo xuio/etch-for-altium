@@ -103,6 +103,15 @@ def test_converge_writer_uses_the_shared_point_compare():
     assert '"PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED"' in text and '"ecustomshape" => AltiumEnum.Value<PCB.TShape>("eCustomShape")' in text
 
 
+
+def test_pad_offsets_are_one_per_pad_in_every_mode():
+    # Seen live: simple, top-mid-bottom and full-stack pads all reopen with the last offset written on every layer.
+    text = MUTATION.read_text(encoding="utf-8")
+    assert text.count('"PAD_OFFSET_ONE_PER_PAD"') == 2 and "if (mx != tx || my != ty || bx != tx || by != ty)" in text
+    assert "PAD_OFFSET_SHARED_IN_SIMPLE_MODE" not in text and "PAD_STACK_LAYER_OFFSET_UNSUPPORTED" not in text
+    assert '"PAD_STACK_MID_LAYER1_IS_SUMMARY"' in text
+
+
 RESAVE = ROOT / "tests/fixtures/library_compare/custom_pad_resave.json"
 
 

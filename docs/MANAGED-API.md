@@ -716,6 +716,12 @@ widen what a request may do.
   (the Altium build has no custom pad shape API), `PAD_CUSTOM_SHAPE_NOT_APPLIED`
   (the pad did not keep the shape); a point mismatch after save rolls the apply
   back like any other readback mismatch.
+- Pad stacks: pull writes `pad_mode` (0 simple, 1 top-mid-bottom, 2 full stack) and, for a full stack,
+  `stack_layers` rows (`MidLayer2`..`MidLayer30`: size and shape) only where an inner layer differs from the mid
+  summary; `MidLayer1` is the mid summary itself (`PAD_STACK_MID_LAYER1_IS_SUMMARY` refuses a different row).
+  Offsets follow what Altium saves: ONE offset from the hole per pad in every pad mode (`offset_x_internal`,
+  `offset_y_internal`). A differing `mid_offset_*`/`bottom_offset_*` or a `stack_layers` row offset would reopen
+  as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back.
 - For repeated multi-library work, submit ordered `library.converge` operations
   through one `bulk.execute` job (the Python convenience method is
   `converge_library_states`). Planning, mutation, save/reopen, re-export and the
