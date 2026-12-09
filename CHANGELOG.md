@@ -101,6 +101,11 @@ which always share one version number.
   reads of an unchanged sheet give the same fingerprint.
   Other documents keep `null` for both.
 
+### Fixed
+
+- Tests: the three host-pin installer harness tests that need Windows PowerShell are marked Windows-only, so
+  Linux CI no longer fails on them; on Windows they run unchanged.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
