@@ -74,7 +74,10 @@ which always share one version number.
 - PcbDoc apply of a sparse layer-set patch (B09): the host counted every observe-only layer set as a removal
   and refused with `PCB_LAYER_SET_DELETE_UNAVAILABLE` (byte-exact rollback). Only a set missing from the desired
   root is a removal now; the managed set is updated in place by name (`UpdateLayerSetV7`, no delete + create).
-  `PCB_LAYER_SET_DELETE_UNAVAILABLE` is documented in ERROR-CODES.
+  An edit to one of Altium's built-in sets (`&All Layers`, `&Mechanical Layers`, ...), which Altium regenerates
+  from the layer stack on save/reopen, is refused before any write with `PCB_LAYER_SET_BUILTIN_READONLY` (live: the
+  in-place update did not survive reopen and failed late with `DESIGN_CONVERGENCE_FAILED`). Both codes are in
+  ERROR-CODES.
 - A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
   `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
 - `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`

@@ -225,6 +225,14 @@ internal static class PcbDocumentResources
         // save/reopen), so a desired state with no active set must be writable.
         if (active.Length > 1)
             throw new ApiException(422, "PCB_LAYER_SET_ACTIVE_INVALID", "At most one desired layer set may be active.");
+        // Altium's built-in sets ("&All Layers", "&Signal Layers", "&Mechanical Layers", ...) are regenerated from the
+        // layer stack on save/reopen (live 2026-12-09: an in-place membership update did not survive and the apply
+        // rolled back on convergence). Refuse before any write instead of failing late.
+        var builtIn = resources.Select(r => Required(r["spec"]!.AsObject(), "name"))
+            .Where(name => name.StartsWith('&') && nativeNames.Contains(name)).Order(StringComparer.Ordinal).ToArray();
+        if (builtIn.Length > 0)
+            throw new ApiException(422, "PCB_LAYER_SET_BUILTIN_READONLY",
+                "Altium regenerates its built-in layer sets from the layer stack; change the stack or a user layer set instead.", builtIn);
         var utils = PCB.IPCB_ServerInterfaceHelper.LayerSet(server);
         foreach (var resource in resources.OrderBy(r => NonNegative(r["spec"]!.AsObject(), "position")))
         {
