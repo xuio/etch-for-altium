@@ -115,6 +115,18 @@ def openapi(rows: list[dict[str, object]]) -> str:
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
 
+def action_aliases(rows: list[dict], params: dict[str, dict], root: Path) -> str:
+    """generated/action-aliases.json: the naming canon (src/etch_for_altium/etch_naming.py) applied to the catalogue."""
+    import sys
+    sys.path.insert(0, str(root / "src"))
+    from etch_for_altium import etch_mcp_catalog, etch_naming
+    table = etch_naming.build_table([row["action"] for row in rows], params, set(etch_mcp_catalog.LEGACY_ACTIONS))
+    problems = etch_naming.check_table(table)
+    if problems:
+        raise SystemExit("naming canon:\n  " + "\n  ".join(problems))
+    return json.dumps(table, indent=2, sort_keys=True) + "\n"
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser()
@@ -130,6 +142,8 @@ def main() -> None:
         root / "generated/action-params.json": params_manifest(
             root / "native/managed-plugin/src/Etch.Plugin", rows),
     }
+    outputs[root / "generated/action-aliases.json"] = action_aliases(
+        rows, json.loads(outputs[root / "generated/action-params.json"])["actions"], root)
     for path, content in outputs.items():
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8") != content:

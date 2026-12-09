@@ -126,6 +126,13 @@ which always share one version number.
 - `assign-copper-nets` gives nets to tracks, vias and pads only. Arcs and fills still carry the flood, but the plan
   lists their assignments under `unsupported_free_shape`, and the apply refuses such a job with
   `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` before it writes anything.
+- Naming canon: every native action has one canonical name (ends with `inspect`, `pull`, `plan`, `apply`, `check`,
+  `run`, `export`, `import` or `query`; one word per domain) and path params have canonical names (`path`, `project`,
+  `out_dir`, `if_hash`). The client maps a canonical name to the plugin's action id before policy and the call, on
+  MCP (`etch_exec`, `etch_exec_read`, `etch_call`) and `etch call` alike; search and describe show canonical names.
+  The old names are hidden legacy aliases until the next minor release (`ACTION_DEPRECATED`, `PARAM_DEPRECATED`);
+  a param given under both names is refused. `scripts/generate_api_surface.py` writes the table
+  (`generated/action-aliases.json`), and `--check` also fails on a new off-canon name.
 
 ## 1.8.7 - 2026-12-09
 
