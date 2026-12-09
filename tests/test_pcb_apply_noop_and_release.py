@@ -38,7 +38,7 @@ def test_teardrops_drc_guard_rolls_back_after_repour_and_save():
     assert 'JsonFields.Bool(parameters, "drc", true)' in TEARDROPS
     assert '"TEARDROP_REPOUR_INVALID"' in TEARDROPS and 'repour is not ("auto" or "never")' in TEARDROPS
     try_at = TEARDROPS.index("try\n")
-    repour = TEARDROPS.index("RepourAllPolygons()")
+    repour = TEARDROPS.index("RepourPolygons(list)")
     save = TEARDROPS.index("SaveReopen(client, context)")
     after = TEARDROPS.index("DrcCounts(client, context.Path, \"after\"")
     regression = TEARDROPS.index('"TEARDROP_DRC_REGRESSION"')
@@ -48,6 +48,16 @@ def test_teardrops_drc_guard_rolls_back_after_repour_and_save():
     # Any new rule or a higher total refuses; the throw sits inside the try so Rollback restores the original.
     assert "added.Count > 0 || after.Total > before.Total" in TEARDROPS
     assert TEARDROPS.rindex("return new", 0, catch) > regression
+
+
+def test_teardrops_repour_only_polygons_on_touched_layers():
+    # A whole-board repour would refresh and save unrelated stale pours and let the DRC delta refuse for them.
+    assert "RepourAllPolygons" not in TEARDROPS
+    select = TEARDROPS.index("var repourPolygons = repour == \"auto\"")
+    window = TEARDROPS[select:TEARDROPS.index("RepourPolygons(list)")]
+    assert '"ePolyObject"' in window and "touchedLayers.Any(layer => RenderLayerResolver.SameLayerName(" in window
+    assert "CreatePCBPrimitiveList()" in window and "list.Add((RT_PCB.IPCB_Primitive)(object)polygon)" in window
+    assert "if (repourPolygons.Count > 0)" in window and "repoured_polygons = repourPolygons.Count" in TEARDROPS
     assert 'internal static DrcSummary DrcCounts(IClient client, string path, string tag, string kind = "tuning")' in TUNING
     assert '"-" + kind + "-drc-" + tag + ".html"' in TUNING
 

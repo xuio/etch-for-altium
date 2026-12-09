@@ -604,11 +604,19 @@ internal static class PcbTopologyActions
                 reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);
             }
             finally { context.Server.PostProcess(); }
-            // Like pcb.routing.tuning.apply: pours on a touched layer are repoured so the DRC sees the real clearance.
+            // Pours on a touched layer are repoured so the DRC sees the real clearance. Only those: a whole-board
+            // repour would also refresh unrelated stale pours, save them, and let the DRC delta refuse for violations
+            // the teardrops did not cause.
             var repoured = false;
-            if (repour == "auto" && Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && touchedLayers.Any(layer => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(context.Board, value)))))
+            var repourPolygons = repour == "auto"
+                ? Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && touchedLayers.Any(layer => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(context.Board, value)))).ToList()
+                : [];
+            if (repourPolygons.Count > 0)
             {
-                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
+                var list = ((RT_PCB.IPCB_ServerInterface)(object)context.Server).CreatePCBPrimitiveList();
+                foreach (var polygon in repourPolygons)
+                    list.Add((RT_PCB.IPCB_Primitive)(object)polygon);
+                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourPolygons(list);
                 repoured = true;
             }
             SaveReopen(client, context);
@@ -670,6 +678,7 @@ internal static class PcbTopologyActions
                 readback,
                 reanalyzed_nets = reanalyzedNets,
                 repoured,
+                repoured_polygons = repourPolygons.Count,
                 drc,
                 authority = "AD26 typed copper IPCB_Region desired state with durable UnionIndex ownership, net/layer binding and exact save/reopen postconditions"
             };

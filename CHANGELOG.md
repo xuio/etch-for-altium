@@ -97,7 +97,8 @@ which always share one version number.
 
 - `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
   hash stays unchanged.
-- `pcb.teardrops.apply` repours the affected polygons (`repour`: `auto` default, or `never`) and compares a DRC run
+- `pcb.teardrops.apply` repours the affected polygons, only those on the layers the teardrops touch (`repour`:
+  `auto` default, or `never`; `repoured_polygons` counts them), and compares a DRC run
   before and after (`drc`, default on). A rise in violations rolls the change back and fails with
   `PCB_TEARDROP_TOPOLOGY_ROLLED_BACK` carrying `TEARDROP_DRC_REGRESSION` as the native code (rule names and counts in
   the details). Before, a teardrop into an unrepoured pour added a clearance violation silently.
