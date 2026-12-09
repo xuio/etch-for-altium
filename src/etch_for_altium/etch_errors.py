@@ -64,6 +64,11 @@ CODES: dict[str, Entry] = {
                                               "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "SWAP_OPTIMIZER_NO_SWAP_INFO": (False, None, "no PCB component has pin swapping enabled and pad swap IDs, so the optimizer "
+                                    "was not run (no native call); configure swap information first (details lists the counts)"),
+    "SWAP_OPTIMIZER_CONFIGURATION_DIALOG": (False, None, "Altium opened its pin-swap configuration dialog; etch cancelled it and "
+                                            "rolled the run back; configure swap information first"),
+    "SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE": (False, None, _INTERNAL),
     "FANOUT_APPLY_NO_COPPER": (False, None, "fanout apply is refused for now (live runs created no copper); "
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),

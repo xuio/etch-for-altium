@@ -1099,6 +1099,32 @@
         "[\"stable-name\",\"TXPRadioButton\",\"rbDocumentStyle\"]"
       ],
       "sha256": "sha256:dab71eba216f59903407b67cf410f7b1311047c1efabdd91472ae158913b30b0"
+    },
+    {
+      "aliases": [
+        "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21"
+      ],
+      "class_name": "TConfigureAllPinSwap",
+      "normalized_title": "Configure Swapping Information In Components",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Configure Component...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TdxTreeList\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Cancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_ConfigureComponent\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_OK\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_SwappableOnly\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Bottom\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Main\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TdxTreeList\",\"Grid_Main\"]"
+      ],
+      "sha256": "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21"
     }
   ]
 }
