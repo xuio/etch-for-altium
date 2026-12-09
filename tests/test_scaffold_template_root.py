@@ -1,5 +1,5 @@
 """project.scaffold template resolution: a relative template name resolves against etch's own template root
-(C:\\Etch\\templates), never against the Altium process working folder (C:\\WINDOWS\\system32 on the rig, which made
+(C:\\Etch\\templates), never against the Altium process working folder (C:\\WINDOWS\\system32 on the instance, which made
 apply roll back). Plan refuses a template outside the allowed roots or missing, so apply never discovers it."""
 from __future__ import annotations
 
