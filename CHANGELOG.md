@@ -67,6 +67,13 @@ which always share one version number.
 
 ### Fixed
 
+- `pcb.via_fence.plan` / `apply`: a fence or shield site (new or moved) is now accepted only
+  if its copper edge-to-edge gap to every accepted site and every board via (grid vias
+  included), of ANY net, is at least the pair's dominant clearance rule gap, or the board's
+  minimum clearance when no rule resolves; touching copper always fails (`copper_gap`
+  reason). Before, two moved joint sites could end up touching (live: 0.600 mm apart with
+  0.6 mm vias; merged mask openings hid the sliver) and the fence write was rolled back with
+  `VIA_FENCE_DRC_REGRESSION` (+2 same-net via pairs).
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
   no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native

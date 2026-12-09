@@ -614,3 +614,41 @@ def test_fence_joint_site_moves_its_neighbour_along_the_path_instead_of_dropping
     assert source.count("moved = plan.Moved, moved_count = plan.Moved.Values.Sum(), moved_sample = plan.MovedSample,") == 2
     candidates = source[source.index("FenceCandidates(PCB.IPCB_Board board"):source.index("static JsonElement FenceViaProps(")]
     assert candidates.count("onPath = p =>") == 2 and "dx / len, dy / len" in candidates
+
+
+def test_fence_site_copper_gap_to_accepted_sites_and_board_vias_any_net():
+    """STITCH-MOVE3 (ruling main 20:39): live par6 the planner moved two sites of one fence to x=21.9 mm, y 15.725 / 16.325 mm:
+    centre distance 0.600 mm with 0.6 mm vias, so the copper touched; the mask openings merged (no sliver) and the holes passed,
+    and Altium flagged the same-net pair (DRC 224 -> 226). A site (new or moved) is accepted only if its copper edge-to-edge gap
+    to EVERY accepted site and board via, any net, is at least the pair's clearance rule gap (else the board minimum), checked
+    inside the per-site Check so every shifted position is re-checked."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    m = re.search(r"internal static bool CopperGapViolates\(double centreDistance, double diameterA, double diameterB, double requiredGap\) =>\s*(.*?);\n", source, re.S)
+    assert m, "CopperGapViolates missing"
+    expr = m.group(1).replace("Math.Max", "max").replace("/ 2.0", "/ 2.0")
+
+    def violates(d, a, b, gap):
+        return eval(expr, {"max": max}, {"centreDistance": d, "diameterA": a, "diameterB": b, "requiredGap": gap})
+    mm = 1_000_000
+    d = round(((21.9 - 21.9) ** 2 + (16.325 - 15.725) ** 2) ** 0.5 * mm)
+    assert d == 600_000
+    assert violates(d, 0.6 * mm, 0.6 * mm, 0.127 * mm)   # the live pair: touching copper
+    assert violates(d, 0.6 * mm, 0.6 * mm, 0)            # touching fails even without a rule gap
+    assert not violates(d + 0.2 * mm, 0.6 * mm, 0.6 * mm, 0.127 * mm)
+    assert violates(0.7 * mm, 0.6 * mm, 0.6 * mm, 0.127 * mm)  # 0.1 mm gap < 0.127 mm rule
+    pair = source[source.index("static double PairClearance("):source.index("static double BoardMinimumClearance(")]
+    assert "Internal_FindDominantRuleForObjectPair(probe, other, (int)clearance)" in pair and "GetState_DRCEnabled()" in pair and ": boardMinimum" in pair
+    conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
+    gap = conflict.index('"copper_gap site "')
+    assert conflict.index('"merged "') < gap and "CopperGapViolates(d, spec.DiameterNm, other.Spec.DiameterNm, PairClearance(" in conflict
+    # any net: the copper-gap test is not behind a net or generator filter
+    assert not re.search(r"Eq\(other\.Spec\.Net, spec\.Net\)[^\n]*CopperGapViolates", conflict)
+    plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
+    assert "var boardMinimum = BoardMinimumClearance(board, clearance);" in plan
+    assert 'var vias = all.Where(s => s.Copper.Kind == "via").ToArray();' in plan
+    check = plan[plan.index("string? Check((double X, double Y) at"):plan.index("foreach (var candidate in candidates)")]
+    assert check.index('"copper_gap "') < check.index("SiteConflict(board, p, spec, at, accepted, clearance, holeToHole, sliver, boardMinimum)")
+    assert '"copper_gap site " + spec.Id' in source[source.index("static bool JointConflict("):source.index("internal static IEnumerable<double> JointShifts(")]

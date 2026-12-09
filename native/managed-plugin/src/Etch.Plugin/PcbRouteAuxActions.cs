@@ -451,7 +451,26 @@ internal static partial class PcbRoutingPathActions
     }, JsonOptions.Default);
 
     /// <summary>STITCH-MOVE: a hole-to-hole or mask-sliver conflict with an accepted site of the same generator (a segment joint).</summary>
-    static bool JointConflict(string why, FenceSpec spec) => why == "hole_to_hole site " + spec.Id || why == "mask_sliver site " + spec.Id;
+    static bool JointConflict(string why, FenceSpec spec) => why == "hole_to_hole site " + spec.Id || why == "mask_sliver site " + spec.Id || why == "copper_gap site " + spec.Id;
+
+    /// <summary>STITCH-MOVE3: two round via copper discs closer than the required gap (edge to edge = centre distance - both
+    /// radii). Live par6 (STITCH-MOVE2): two moved sites of one fence at 0.600 mm centre distance with 0.6 mm vias touched, their
+    /// mask openings merged (no sliver) and holes passed, and Altium flagged the same-net pair (DRC +2). Touching (gap 0) is
+    /// always a violation, even when the required gap is 0.</summary>
+    internal static bool CopperGapViolates(double centreDistance, double diameterA, double diameterB, double requiredGap) =>
+        centreDistance - (diameterA + diameterB) / 2.0 < Math.Max(requiredGap, 1);
+
+    /// <summary>STITCH-MOVE3 (ruling main 20:39): the copper gap a fence site needs to another via, ANY net (same net included):
+    /// the gap of the dominant DRC-enabled clearance rule for the pair; when no rule resolves, the board's minimum clearance.</summary>
+    static double PairClearance(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, PCB.IPCB_Primitive other, PCB.TRuleKind clearance, double boardMinimum) =>
+        board.Internal_FindDominantRuleForObjectPair(probe, other, (int)clearance) is PCB.IPCB_ClearanceConstraint rule && ((PCB.IPCB_Rule)rule).GetState_DRCEnabled()
+            ? Nm(rule.GetState_Gap()) : boardMinimum;
+
+    /// <summary>The smallest gap of the board's DRC-enabled clearance rules (0 when there is none).</summary>
+    static double BoardMinimumClearance(PCB.IPCB_Board board, PCB.TRuleKind clearance) =>
+        PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>()
+            .Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == clearance && rule.GetState_DRCEnabled() && rule is PCB.IPCB_ClearanceConstraint)
+            .Select(rule => Nm(((PCB.IPCB_ClearanceConstraint)rule).GetState_Gap())).DefaultIfEmpty(0).Min();
 
     /// <summary>STITCH-MOVE: shifts (nm along the site's path tangent) tried for a joint site, smallest first, within the pitch
     /// tolerance of 0.25 pitch (sites closer than 0.75 pitch merge, so a site may move up to a quarter pitch); steps of 1/40
@@ -478,7 +497,7 @@ internal static partial class PcbRoutingPathActions
     /// closer than 0.75 of the smaller pitch merge (the earlier one serves both), otherwise Altium hole-to-hole, other-net
     /// clearance and solder-mask-sliver rules between the two via probes; hole-to-hole also geometrically (rule gap).</summary>
     static string? SiteConflict(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, FenceSpec spec, (double X, double Y) at,
-        List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)> accepted, PCB.TRuleKind clearance, PCB.TRuleKind holeToHole, PCB.TRuleKind sliver)
+        List<(double X, double Y, FenceSpec Spec, PCB.IPCB_Primitive Probe)> accepted, PCB.TRuleKind clearance, PCB.TRuleKind holeToHole, PCB.TRuleKind sliver, double boardMinimum)
     {
         foreach (var other in accepted)
         {
@@ -494,6 +513,9 @@ internal static partial class PcbRoutingPathActions
                 ? Nm(((PCB.IPCB_HoleToHoleClearanceRule)rule).GetState_Gap()) : 0;
             if (d - (spec.HoleNm + other.Spec.HoleNm) / 2.0 < holeGap)
                 return "hole_to_hole site " + other.Spec.Id;
+            // STITCH-MOVE3: copper edge-to-edge gap to every accepted site, any net and any generator (same net included).
+            if (CopperGapViolates(d, spec.DiameterNm, other.Spec.DiameterNm, PairClearance(board, probe, other.Probe, clearance, boardMinimum)))
+                return "copper_gap site " + other.Spec.Id;
             if (!Eq(other.Spec.Net, spec.Net) && GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, clearance, "PCB_VIA_FENCE_MUTATED").Violation is not null)
                 return "clearance site " + other.Spec.Id;
             if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
@@ -569,6 +591,7 @@ internal static partial class PcbRoutingPathActions
         var holeToHole = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance");
         var sliver = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver");
         var planeNets = PlaneNets(board);
+        var boardMinimum = BoardMinimumClearance(board, clearance);
         // Every via this prefix owns is regenerated or deleted by this plan: it is no obstacle (re-plan stays a no-op);
         // the sites accepted for earlier generators of the same plan are checked instead.
         var foreign = objects.Where(value => !(PcbBoardFinishActions.IsVia(value) && PcbTopologyActions.IsOwnedBy(value, prefix))).ToArray();
@@ -599,6 +622,7 @@ internal static partial class PcbRoutingPathActions
                 var solids = all.Where(s => s.Copper.Net is null || !Eq(s.Copper.Net, spec.Net)).ToArray();
                 // Drilled / mask-opened neighbours of any net: Altium hole-to-hole and solder-mask-sliver rules.
                 var drilled = all.Where(s => s.Copper.Kind is "via" or "pad").ToArray();
+                var vias = all.Where(s => s.Copper.Kind == "via").ToArray();
                 var through = Eq(RoomActions.StackLayerName(board, spec.StartLayer), RoomActions.StackLayerName(board, "Top Layer")) && Eq(RoomActions.StackLayerName(board, spec.StopLayer), RoomActions.StackLayerName(board, "Bottom Layer"));
                 var mates = all.Where(s => s.Copper.Kind != "keepout" && Eq(s.Copper.Net, spec.Net)
                     && (through || s.AllLayers || Eq(s.Copper.Layer, spec.StartLayer) || Eq(s.Copper.Layer, spec.StopLayer))).ToArray();
@@ -629,7 +653,12 @@ internal static partial class PcbRoutingPathActions
                     var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && (GeometryDistanceActions.GatedActualCheck(board, p, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
                         || SliverByGeometry(board, p, at, spec.DiameterNm, solid.Copper.Primitive)));
                     if (mask is not null) return "mask_sliver " + mask.Copper.Label;
-                    return SiteConflict(board, p, spec, at, accepted, clearance, holeToHole, sliver);
+                    // STITCH-MOVE3: copper gap to every board via (grid vias included), any net, same net included.
+                    var via = vias.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && solid.Copper.Primitive is PCB.IPCB_Via v
+                        && CopperGapViolates(Math.Sqrt(Math.Pow(Nm(v.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(v.GetState_YLocation()) - at.Y, 2)), spec.DiameterNm, Nm(v.GetState_Size()),
+                            PairClearance(board, p, solid.Copper.Primitive, clearance, boardMinimum)));
+                    if (via is not null) return "copper_gap " + via.Copper.Label;
+                    return SiteConflict(board, p, spec, at, accepted, clearance, holeToHole, sliver, boardMinimum);
                 }
                 foreach (var candidate in candidates)
                 {

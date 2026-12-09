@@ -4698,6 +4698,10 @@ offset line, or the shield outline) by the smallest shift up to a quarter pitch 
 1/40 pitch, away from that site first) that passes every check above; only if none passes is
 it skipped. The row reports `moved` (count per reason), `moved_count` and `moved_sample`
 (`<reason> [x, y] -> [x, y] (<shift> nm)`).
+Every site (new or shifted) also needs a copper edge-to-edge gap, to every accepted site and every
+board via of ANY net (same net included), of at least the pair's dominant DRC-enabled clearance rule
+gap, else the board's smallest clearance rule gap; touching copper always fails (`copper_gap <via>` /
+`copper_gap site <id>`; a same-generator `copper_gap site` is a joint conflict and tries the shifts).
 Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
 baseline runs before planning and the after-DRC before the readback re-plan, so the detached
 probe vias of the site checks never reach either DRC.
