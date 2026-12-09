@@ -10,10 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _unreleased() -> str:
-    # Newest section: "## Unreleased" during development, "## <version>" once the release bump renames it.
+    # The newest section that names the reply cap: "## Unreleased" during development, "## <version>" after the
+    # release bump, and an older version once a later "## Unreleased" section sits above it.
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    start = text.index("\n## ") + 1
-    return text[start:text.index("\n## ", start + 3)]
+    sections = text.split("\n## ")[1:]
+    return next("## " + s for s in sections if "inline reply cap" in " ".join(s.split()))
 
 
 def test_changelog_names_the_cap_migration_and_exit_codes() -> None:
