@@ -20,12 +20,32 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/LibraryMutationActions.cs"
 
 
-def _host_hash(tmp_path, document: dict, mode: str = "stream") -> str:
+def _host_hash(tmp_path, document, mode: str = "stream", library_numbers: bool = True) -> str:
     path = tmp_path / f"doc-{mode}.json"
-    path.write_text(json.dumps(document), encoding="utf-8")
+    path.write_text(document if isinstance(document, str) else json.dumps(document), encoding="utf-8")
     out = subprocess.run(["dotnet", str(LAZY_CLI), "hash-document", "--input", str(path), "--mode", mode,
-                          "--compare-legacy", "true"], check=True, capture_output=True, text=True).stdout
+                          "--compare-legacy", "true", "--library-numbers", str(library_numbers).lower()],
+                         check=True, capture_output=True, text=True).stdout
     return json.loads(out)["content_hash"]
+
+
+# F05G: the integral-number rule belongs to the library.state read path only. The generic canonical hash
+# (ProviderDocuments.Hash, pinned by the site golden) must keep 0.0 / 1.0 as written: pinned from origin/main 120b3947.
+OLD_SHAPE = '{"kind":"fill","native_token_overlap":0.0,"score":1.0,"nested":[2.0,{"v":-40000.00}],"n":3,"r":0.5}'
+OLD_SHAPE_MAIN_HASH = "sha256:51e32371f0c9fb5519f72c6aaea0c935a299ebf29c03f65b4f764cd4b3386a89"
+
+
+def test_generic_hash_of_old_shape_document_is_unchanged_from_main(tmp_path):
+    assert _host_hash(tmp_path, OLD_SHAPE, library_numbers=False) == OLD_SHAPE_MAIN_HASH
+    assert _host_hash(tmp_path, OLD_SHAPE, mode="legacy", library_numbers=False) == OLD_SHAPE_MAIN_HASH
+
+
+def test_library_number_rule_is_applied_only_on_the_library_state_read_path():
+    source = SOURCE.with_name("LibraryStateActions.cs").read_text(encoding="utf-8")
+    read = source[source.index("private static JsonObject ReadCanonical("):]
+    assert "ProviderDocuments.NormalizeIntegralNumbers(value);" in read[:read.index("CanonicalHash(value)")]
+    documents = (SOURCE.parents[1] / "Etch.ProviderData/ProviderDocuments.cs").read_text(encoding="utf-8")
+    assert documents.count("TryIntegralNumber(") == 2  # definition + NormalizeIntegralNumbers only
 
 
 @pytest.mark.parametrize("literal", ["60.0", "6e1", "6.0E1", "-0.0", "-40000.00"])

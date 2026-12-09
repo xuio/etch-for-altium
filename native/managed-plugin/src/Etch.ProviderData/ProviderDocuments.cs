@@ -112,13 +112,42 @@ public static class ProviderDocuments
             if (key == "map_as_string")
                 return JsonValue.Create(CanonicalPinMap(text))!;
         }
-        if (node is JsonValue number && TryIntegralNumber(number, out var integral))
-            return JsonNode.Parse(integral)!;
         return node?.DeepClone() ?? JsonValue.Create((string?)null)!;
     }
 
-    /// <summary>One number rule shared with the Python hash (library_state._normalize): an integral number is
-    /// canonical as an integer, so 60.0, 6e1 and 60 hash alike. Non-integral numbers keep their text.</summary>
+    /// <summary>The library-state number rule shared with the Python hash (library_state._normalize): rewrites every
+    /// integral number literal in place as an integer, so 60.0, 6e1 and 60 hash alike; non-integral numbers keep their
+    /// text. Applied only where a library bundle or desired file is read (library.state), never inside Hash/Serialize:
+    /// the generic canonical form of every other document stays byte-identical (site golden, F05G).</summary>
+    public static JsonNode? NormalizeIntegralNumbers(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(pair => pair.Key).ToList())
+                {
+                    var child = obj[key];
+                    var normalized = NormalizeIntegralNumbers(child);
+                    if (!ReferenceEquals(child, normalized))
+                        obj[key] = normalized;
+                }
+                return obj;
+            case JsonArray array:
+                for (var i = 0; i < array.Count; i++)
+                {
+                    var child = array[i];
+                    var normalized = NormalizeIntegralNumbers(child);
+                    if (!ReferenceEquals(child, normalized))
+                        array[i] = normalized;
+                }
+                return array;
+            case JsonValue scalar when TryIntegralNumber(scalar, out var integral):
+                return JsonNode.Parse(integral);
+            default:
+                return node;
+        }
+    }
+
     private static bool TryIntegralNumber(JsonValue scalar, out string raw)
     {
         raw = "";
@@ -416,11 +445,6 @@ public static class ProviderDocuments
                 writer.WriteRawValue(JsonValue.Create(CanonicalAngle(text))!.ToJsonString(Compact), true);
             else
                 writer.WriteRawValue(JsonValue.Create(CanonicalPinMap(text))!.ToJsonString(Compact), true);
-            return;
-        }
-        if (TryIntegralNumber(scalar, out var integral))
-        {
-            writer.WriteRawValue(integral, true);
             return;
         }
         scalar.WriteTo(writer, Compact);

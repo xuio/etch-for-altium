@@ -2250,6 +2250,8 @@ internal static class LibraryStateActions
     private static JsonObject ReadCanonical(string path, string schema)
     {
         var value = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8))?.AsObject() ?? throw new ApiException(400, "LIBRARY_BUNDLE_INVALID", path);
+        // Python hashes 60.0 as 60 (library_state._normalize); only library-state reads apply that rule (F05G).
+        ProviderDocuments.NormalizeIntegralNumbers(value);
         if (!IrNamespace.Matches(Text(value["schema"]), schema) || Text(value["version"]) != Version)
         {
             var (message, details) = IrNamespace.Unsupported(path, value["schema"], value["version"], schema, Version);

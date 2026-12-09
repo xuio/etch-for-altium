@@ -2287,12 +2287,15 @@ static int Run(string[] args)
                 var mode = options.TryGetValue("mode", out var modes) && modes.Count == 1 ? modes[0] : "stream";
                 if (mode is not "stream" and not "legacy") throw new ArgumentException("--mode must be stream or legacy.");
                 var compareLegacy = options.ContainsKey("compare-legacy") && bool.TryParse(Required(options, "compare-legacy"), out var flag) && flag;
+                var libraryNumbers = options.ContainsKey("library-numbers") && bool.TryParse(Required(options, "library-numbers"), out var numbersFlag) && numbersFlag;
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
                 GC.WaitForPendingFinalizers();
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
                 var process = Process.GetCurrentProcess();
                 var timer = Stopwatch.StartNew();
                 var document = ProviderDocuments.Read(path);
+                if (libraryNumbers)
+                    ProviderDocuments.NormalizeIntegralNumbers(document); // the library.state read path (F05G)
                 var parseMs = timer.ElapsedMilliseconds;
                 process.Refresh();
                 var afterParse = process.WorkingSet64;
@@ -2500,7 +2503,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch state-set-prevent-destroy --state STATE --output STATE --address ADDRESS --value true|false");
     Console.Error.WriteLine("etch verify-closure --closure JSON --summary JSON --summary JSON --second-summary JSON --second-summary JSON [--output JSON]");
     Console.Error.WriteLine("etch migrate-ir --input JSON --output JSON [--desired-hash HASH] [--prior-state-hash HASH]");
-    Console.Error.WriteLine("etch hash-document --input JSON [--mode stream|legacy] [--compare-legacy true]");
+    Console.Error.WriteLine("etch hash-document --input JSON [--mode stream|legacy] [--compare-legacy true] [--library-numbers true]");
     Console.Error.WriteLine("etch assemble-bundle --output JSON --fields JSON [--resource JSON]...");
     Console.Error.WriteLine("etch patch-bundle-description --input BUNDLE --output BUNDLE --name NAME --description TEXT|--suffix TEXT");
     return code;
