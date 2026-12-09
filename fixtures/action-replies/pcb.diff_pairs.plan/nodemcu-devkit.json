@@ -1,0 +1,109 @@
+{
+ "_recording": {
+  "action": "pcb.diff_pairs.plan",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "patterns": [
+    "_P/_N"
+   ]
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "c930272d3bf445688a77431067eb72fe",
+  "action": "pcb.diff_pairs.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:22.5670058+00:00",
+  "completedUtc": "2026-12-09T17:58:27.9760371+00:00",
+  "result": {
+   "schema": "org.etch.pcb-diff-pairs-plan",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "status": "noop",
+   "patterns": [
+    "_P/_N"
+   ],
+   "plan": {
+    "change_count": 0,
+    "changes": [
+     {
+      "op": "noop",
+      "name": "D",
+      "positive_net": "D_P",
+      "negative_net": "D_N",
+      "source": "pattern _P/_N",
+      "existing_name": "D",
+      "reasons": []
+     }
+    ],
+    "class": null,
+    "unpaired_candidates": [],
+    "single_legs": [],
+    "blockers": []
+   },
+   "pairs": {
+    "differential_impedance_profiles": [],
+    "classes": [],
+    "pairs": [
+     {
+      "name": "D",
+      "positive_net": "D_P",
+      "negative_net": "D_N",
+      "classes": [],
+      "rule": {
+       "name": "DiffPairsRouting",
+       "scope1": "All",
+       "enabled": true,
+       "properties": {
+        "min_width_nm": 177800,
+        "preferred_width_nm": 177800,
+        "max_width_nm": 2540000,
+        "min_gap_nm": 177800,
+        "preferred_gap_nm": 177800,
+        "max_gap_nm": 254000,
+        "max_uncoupled_nm": 12700000,
+        "impedance_driven": false,
+        "min_ohm": 50,
+        "preferred_ohm": 50,
+        "max_ohm": 50
+       }
+      },
+      "findings": [
+       "PAIR_RULE_DEFAULT_SCOPE_ONLY"
+      ]
+     }
+    ],
+    "rule_finding_count": 1
+   },
+   "authority": "native IPCB_Net / IPCB_DifferentialPair / differential-pair IPCB_ObjectClass readback compared with the desired pairs (DiffPairCore); rule = IPCB_Board FindDominantRuleForObject(eRule_DifferentialPairsRouting)"
+  },
+  "resultBytes": 1231,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 415.03,
+   "lifecycle_initial_census": 1.769,
+   "queue_wait": 61.034,
+   "dispatch_preflight": 20.453,
+   "native_action": 4955.324,
+   "main_thread_total": 5407.211,
+   "messages_after_and_diff": 0.225,
+   "lifecycle_finish_receipt": 2.114,
+   "lifecycle_finish": 430.538,
+   "lifecycle_finish_census_before_close": 13.334,
+   "messages_before": 0.187,
+   "action_total": 5407.211
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -1,0 +1,66 @@
+{
+ "_recording": {
+  "action": "design.snippet.create.plan",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "name": "rec4-u1",
+   "designators": [
+    "U1"
+   ],
+   "snippet_dir": "out\\snippets"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "035b185a5e46498f81b4a32ca3bbb923",
+  "action": "design.snippet.create.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:13.5782655+00:00",
+  "completedUtc": "2026-12-09T17:58:20.2064752+00:00",
+  "result": {
+   "schema": "org.etch.snippet-create-plan",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "kind": "pcb",
+   "target": "out\\snippets\\rec4-u1.PcbDoc",
+   "status": "planned",
+   "designators": [
+    "U1"
+   ],
+   "object_count": 1,
+   "blockers": [],
+   "warnings": [
+    "Altium's snippet writer refused PcbDoc sources in the AD26 live test (CanCreateSnippet false, apply fails closed with SNIPPET_CREATE_UNSUPPORTED); schematic snippets are the proven create path."
+   ],
+   "read_only_unchanged": true
+  },
+  "resultBytes": 624,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 762.028,
+   "lifecycle_initial_census": 1.085,
+   "queue_wait": 21.155,
+   "dispatch_preflight": 13.047,
+   "native_action": 5833.908,
+   "main_thread_total": 6626.277,
+   "messages_after_and_diff": 0.224,
+   "lifecycle_finish_receipt": 1.828,
+   "lifecycle_finish": 778.649,
+   "lifecycle_finish_census_before_close": 14.738,
+   "messages_before": 0.112,
+   "action_total": 6626.277
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

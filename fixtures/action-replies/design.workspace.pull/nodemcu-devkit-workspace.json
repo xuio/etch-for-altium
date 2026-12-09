@@ -1,0 +1,81 @@
+{
+ "_recording": {
+  "action": "design.workspace.pull",
+  "args": {
+   "path": "ws\\fixture.DsnWrk",
+   "output_directory": "out\\design.workspace.pull"
+  },
+  "fixture": "open-source/nodemcu-devkit (design workspace file naming only the fixture project)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "e7c115c100bd4f04ae8e444947bd05bf",
+  "action": "design.workspace.pull",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:30.0820114+00:00",
+  "completedUtc": "2026-12-09T17:58:30.2435997+00:00",
+  "result": {
+   "status": "pulled",
+   "path": "ws\\fixture.DsnWrk",
+   "output_directory": "out\\design.workspace.pull",
+   "native_sha256": "sha256:7f1e877c79eb529dffd36c7f2cac4833e177e0acdd43f89eb0ebb7e9446db464",
+   "manifest_hash": "sha256:42997ec18a18feaad0175677ad3ff71ce18ce9cb5c300f80aa8cab16495ca144",
+   "provider_fingerprint": "sha256:ec282edea18ae27b655e0d43ed223f5e4ba91a3eed6af160a8ed58c54cfca2e4",
+   "dirty_resource_count": 2,
+   "dirty_addresses": [
+    "workspace/member/p-cb13d215a3d6792e799a",
+    "workspace/root"
+   ],
+   "reused_resource_count": 0,
+   "reused_addresses": [],
+   "removed_resource_count": 0,
+   "removed_addresses": [],
+   "loss_complete": true,
+   "loss_blocker_count": 0,
+   "object_count": 6,
+   "verified": {
+    "status": "verified",
+    "manifest_hash": "sha256:42997ec18a18feaad0175677ad3ff71ce18ce9cb5c300f80aa8cab16495ca144",
+    "object_count": 6,
+    "authority": "shared .NET canonical bytes plus recursive content-address verification"
+   },
+   "altium_object_model_touched": false,
+   "read_only_unchanged": true,
+   "authority": "strict file-backed AD26 DsnWrk parser and shared .NET IR-v2 projection; open-window state excluded"
+  },
+  "resultBytes": 1121,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param output_directory is an old name, removed in the next minor release: use out_dir",
+    "param": "output_directory",
+    "replacement": "out_dir",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1.824,
+   "lifecycle_initial_census": 1.334,
+   "queue_wait": 22.257,
+   "dispatch_preflight": 17.198,
+   "native_action": 132.7,
+   "main_thread_total": 159.829,
+   "messages_after_and_diff": 0.274,
+   "lifecycle_finish_receipt": 1.729,
+   "lifecycle_finish": 8.948,
+   "lifecycle_finish_census_before_close": 5.327,
+   "messages_before": 0.249,
+   "action_total": 159.829
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
