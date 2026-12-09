@@ -196,6 +196,7 @@ which always share one version number.
 - `project.documents.compare` can report "Changed Simulation Model" differences
   (`ComponentSimulationModel`) between schematics that are identical, so a compare of two copies of the same
   project is not reported as identical. Check other difference kinds before trusting the result.
+  `pcb.eco.describe` lists the same simulation-model differences on an unmodified copy.
 - `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
   tests but not yet proven live in Altium.
 - Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
