@@ -19,6 +19,13 @@ which always share one version number.
 - `scripts/generate_api_surface.py` fails (exit 1) and names file, line and text of every catalogue row it cannot
   parse; such a row used to be left out of `generated/actions.json`, `openapi.json` and `action-params.json` silently.
 
+### Changed
+
+- `schematic.plan` / `schematic.apply` documentation: a No ERC with a suppressed error subset (`suppress_all=false`,
+  `error_kinds`) suppresses selectively in ERC, also after close and reload from disk, and `etch check` counts it under
+  `suppressed`. The 1.8.5/1.8.6 note that subsets do not suppress selectively is withdrawn: a No ERC on a net label's
+  hotspot attaches the label, so the floating net label warning is not raised at all (see docs/MANAGED-API.md).
+
 ## 1.8.7 - 2026-12-09
 
 ### Added
