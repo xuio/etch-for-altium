@@ -22,7 +22,8 @@ def test_accepted_routes_are_api_or_process_call_only():
 
 
 def test_typed_pad_net_route_is_pin_mode_unrouted_and_skips_pin_pair_registration():
-    assert 'executionRoute == "typed-pad-net" && mode != "pin"' in SOURCE
+    # pin and pair-to-pair run on the typed writer; part swaps (across parts) stay on native-normalize.
+    assert 'executionRoute == "typed-pad-net" && mode is not ("pin" or "pair")' in SOURCE
     assert '"TYPED_PAD_NET_MODE_UNSUPPORTED"' in SOURCE
     body = SOURCE[SOURCE.index("private static JsonObject ExecuteTypedPadNets("):]
     body = body[:body.index("private static PinSwapCommandScope BeginPinSwapCommandScope(")]
@@ -44,3 +45,41 @@ def test_pin_swap_option_reads_the_global_option_through_command_state_not_the_p
     readout = SOURCE[SOURCE.index("internal static JsonObject PinSwapOptionReadout("):]
     readout = readout[:readout.index("private static PcbPinSwapState PcbPinSwapCommandState(")]
     assert "PcbPinSwapCommandState(client)" in readout and "ForegroundLease.ShowDocument(client, document)" in readout
+
+
+def test_part_swap_pins_span_every_gate_of_one_component():
+    # Each gate of a multipart component has its own source unique id; plan, PCB pad map and the
+    # native writer gather the pins of all gates by physical designator, not by one unique id.
+    assert "var target = ComponentParts(parts, uid);" in SOURCE
+    assert "ComponentParts(context.Mirror[\"parts\"]!.AsArray().OfType<JsonObject>().ToArray(), uid)" in SOURCE
+    assert "var allPins = ComponentNativeParts(parts, uid)" in SOURCE
+    helper = SOURCE[SOURCE.index("internal static JsonObject[] ComponentParts("):]
+    helper = helper[:helper.index("private static string MemberKey(")]
+    assert '"max_part_count"' in helper and '"designator"' in helper and "DM_MaxPartCount() > 1" in helper
+    # Gates are named U11A / U11B (U1AA = part 27): the join key strips the suffix of the part id,
+    # in the JSON mirror, the native writer and the PCB uid resolution alike.
+    assert "ComponentDesignator(p).Equals(designator" in helper
+    assert "NativeComponentDesignator(part), designator" in helper
+    resolve = SOURCE[SOURCE.index("private static string ResolvePcbUid("):]
+    resolve = resolve[:resolve.index("private static void RequireCompleteLinks(")]
+    assert "ComponentDesignator(value).Equals(designator" in resolve
+    key = SOURCE[SOURCE.index("internal static string ComponentDesignator(string full"):]
+    key = key[:key.index("private static IPart[] ComponentNativeParts(")]
+    assert "(n - 1) % 26" in key and "(n - 1) / 26" in key and 'full.EndsWith(suffix' in key
+
+
+def test_pin_swap_option_receipt_is_compact_not_a_board_pin_pair_dump():
+    # A whole-board IPCB_PinPairsManager dump made one option.set receipt 10.8 MB (OUTCAP 32 KB):
+    # the receipt keeps counts, a hash of the full manager state and only the touched pairs.
+    optimizer = (ROOT / "native/managed-plugin/src/Etch.Plugin/SwapOptimizerActions.cs").read_text()
+    assert '{ "pin_pairs_manager", PinPairsManagerState(board, targets, pcbPath) }' in optimizer
+    state = optimizer[optimizer.index("private static JsonObject PinPairsManagerState("):]
+    state = state[:state.index("private static JsonArray NativeServerCommands(")]
+    for key in ('"pin_pair_count"', '"pin_pairs_sha256"', '"touched_pin_pair_count"', '"touched_pin_pairs"'):
+        assert key in state, key
+    assert '{ "pin_pairs", pairs }' not in state
+    assert "IncrementalHash.CreateHash(HashAlgorithmName.SHA256)" in state
+    # Live PINSWAP16 (U11, 14 touched of 1282 pairs): the touched rows with every track/via primitive were 66 KB;
+    # a touched row keeps the target component's pads plus a hash of its primitive list.
+    touched = state[state.index("touched.Add("):state.index("touched.Add(") + 400]
+    assert '"primitives_sha256"' in touched and '"pads"' in touched and '"primitives", primitives' not in touched

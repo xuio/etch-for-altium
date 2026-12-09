@@ -104,6 +104,11 @@ which always share one version number.
   uploads the merged root to `<DIR>.<patch stem>.<hash>.desired` on the host (unchanged files are not re-sent). Both
   refuse a stale base or a plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
   other resource types is `SELECT_FAMILY_UNSUPPORTED`.
+- `design.annotation_swap`: differential pair-to-pair swaps (`mode: "pair"`) run on the `typed-pad-net` route too,
+  with `routed_copper: "unroute"`, the DRC gate, sheet readback and byte-exact rollback of pin swaps. The pair
+  contract is unchanged (two compiled pairs, one Pair Group, polarity kept). Part swaps stay on `native-normalize`.
+- `design.annotation_swap.apply`: the receipt and the reply carry a top-level `unroute` block (`nets`, `removed`
+  per object kind, `removed_total`); before, the counts were only in the journal's execution evidence.
 
 ### Fixed
 
@@ -171,6 +176,18 @@ which always share one version number.
   board frame before, so the readback `size_mm` was the board size.
 - `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
   likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
+- `design.annotation_swap`: part swaps (`mode: "part"`) gather the pins of every gate of a multipart component.
+  Each gate has its own unique id, so the plan target, the PCB pad map and the native writer used to see only
+  one gate. Gates are joined by component designator (the gate suffix of the part id is stripped: U11A and U11B
+  are U11, U1AA is part 27 of U1); the same key maps a gate without a PCB link to its PCB component.
+- `design.pin_swap_option.set` accepts the same candidate targets as `design.pcb.apply` (`IsCandidateOrDaily`):
+  the anchored canaries root or the instance's own work root, never a release root or a path through a reparse
+  point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
+  could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
+- `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
+- `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
+  `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
+  (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
 
 ### Changed
 
