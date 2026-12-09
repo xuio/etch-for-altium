@@ -289,6 +289,50 @@ keeps these figures within 10 % of the measured size):
 - Only the listed tools can be called directly; in the hybrid profile every
   other name goes through `etch_exec`, with the same checks.
 
+### Action and param names
+
+Native actions have one canonical name each. A canonical name ends with one of the verbs `inspect`, `pull`, `plan`,
+`apply`, `check`, `run`, `export`, `import` or `query`, and uses one word per domain (`schematic`, not `sch`;
+`render`, not `visual`; `multiboard`, not `mba`; `room`, not `rooms`). Path params use `path`, `project`, `out_dir`
+and `if_hash`; any other `<role>_directory` becomes `<role>_dir`. The rules and the full table live in
+`src/etch_for_altium/etch_naming.py`; `generated/action-aliases.json` is generated from it
+(`scripts/generate_api_surface.py --check` fails when the table is stale or a new name breaks the rules).
+
+Search and describe show the canonical names. The old names stay as aliases until the next minor release. They are
+hidden in search like other legacy aliases (`include_legacy` shows them), and they keep working on every call path
+(`etch_exec`, `etch_exec_read`, `etch_call` and `etch call`):
+
+| Old name | Canonical name |
+| --- | --- |
+| `altium.selection.get` / `.validate` | `altium.selection.inspect` / `.check` |
+| `bom.validate`, `outjob.validate`, `library.template.validate` | `bom.check`, `outjob.check`, `library.template.check` |
+| `multiboard.assembly.validate`, `pcb.mechanical.validate`, `pcb.testpoints.validate` | `...check` |
+| `schematic.sheet_plan.validate`, `pcb.room.verify`, `state.moves.verify` | `...check` |
+| `bulk.execute` | `bulk.run` |
+| `design.mba.pull` | `design.multiboard.pull` |
+| `design.pcb.census`, `work.inventory` | `design.pcb.inspect`, `work.inspect` |
+| `pcb.eco.describe`, `pcb.exchange.discover` | `pcb.eco.inspect`, `pcb.exchange.inspect` |
+| `system.native_bindings.status`, `system.upgrade_gate.status`, `system.worker.status` | `...inspect` |
+| `draftsman.export_pdf`, `pcb.mcad.export_step` | `draftsman.pdf.export`, `pcb.mcad.step.export` |
+| `pcb.drc` | `pcb.drc.check` |
+| `sch.query`, `visual.inspect` | `schematic.query`, `render.inspect` |
+
+| Old param | Canonical param |
+| --- | --- |
+| `project_path` | `project` |
+| `pcb_path`, `board_path`, `document_path` | `path` |
+| `output_directory` | `out_dir` |
+| `expected_plan_hash`, `plan_hash` | `if_hash` |
+| `<role>_directory` (for example `scratch_directory`) | `<role>_dir` |
+
+A call by an old action name runs and its reply starts `warnings` with `{code: ACTION_DEPRECATED, replacement,
+removal}`. A call with an old param name runs and carries `{code: PARAM_DEPRECATED, param, replacement, removal}`.
+`etch call` also prints both warnings on stderr. Passing a param under both its old and canonical names is
+refused (`INVALID_PARAMS` on `etch_exec` and `etch_exec_read`, `INVALID` on `etch_call`, `ARGUMENT_INVALID`
+on the CLI). `etch_describe` of an action lists its params under the
+canonical names and names the old spellings in `aliases` (`name`, `params`). Names that are off the rules but have
+no rename yet are listed in `pending_actions` / `pending_params` of the generated table and keep their names.
+
 ### How the checks are declared
 
 Every name MCP can reach declares its capabilities in one table,

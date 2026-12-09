@@ -164,8 +164,22 @@ aliases until the next minor release. Move to `design.outjob.plan`/`apply`, `des
 - `outjob.outputs.apply` no longer reports `UNEXPECTED_DOCUMENT_OPENED` when it adds a new OutJob to a project: the
   project's `.Annotation` file that the native project save opens is closed as part of the job.
 
+Migration (action and param names): 25 native actions have a new canonical name (for example `bom.validate` ->
+`bom.check`, `sch.query` -> `schematic.query`, `work.inventory` -> `work.inspect`), and path params have canonical
+spellings (`project_path` -> `project`, `pcb_path`/`board_path`/`document_path` -> `path`, `output_directory` ->
+`out_dir`, `expected_plan_hash`/`plan_hash` -> `if_hash`, `<role>_directory` -> `<role>_dir`). The old names keep
+working until the next minor release with `ACTION_DEPRECATED` / `PARAM_DEPRECATED` warnings; move scripts and
+agent prompts to the canonical names. The table is `generated/action-aliases.json`.
+
 ### Changed
 
+- Naming canon: every native action has one canonical name (ends with `inspect`, `pull`, `plan`, `apply`, `check`,
+  `run`, `export`, `import` or `query`; one word per domain) and path params have canonical names (`path`, `project`,
+  `out_dir`, `if_hash`). The client maps a canonical name to the plugin's action id before policy and the call, on
+  MCP (`etch_exec`, `etch_exec_read`, `etch_call`) and `etch call` alike; search and describe show canonical names.
+  The old names are hidden legacy aliases until the next minor release (`ACTION_DEPRECATED`, `PARAM_DEPRECATED`);
+  a param given under both names is refused. `scripts/generate_api_surface.py` writes the table
+  (`generated/action-aliases.json`), and `--check` also fails on a new off-canon name.
 - Search hides the legacy direct writers (`outjob.apply`, `variant.apply`, `draftsman.apply`, `library.plan`) unless
   `include_legacy` (CLI `etch search --include-legacy`); `hidden` is now a count per reason (`not_promoted`,
   `overlay_absent`, `legacy`) instead of one number. A call of a legacy alias still works and its reply starts
