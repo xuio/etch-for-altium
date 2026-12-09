@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `design.draftsman.drawing.plan/apply` offers `ordinate-dimension` (`origin_mm`,
+  `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
+  point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the
+  zero line from the origin towards `at_mm` (0, 45 or 90 degree directions). The plan
+  matches origin, points and `at_mm` within the same 0.5 mm.
+
 ### Changed
 
 - `design.draftsman.drawing.plan/apply` offers `linear-dimension` again: apply snaps

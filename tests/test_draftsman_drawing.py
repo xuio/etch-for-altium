@@ -236,6 +236,12 @@ def test_new_kind_fields_are_validated():
         {"kind": "center-mark", "size_mm": [5, 5]},
         {"kind": "note", "label": "A"},
         {"kind": "realistic-view", "side": "left"},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0]},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": []},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": [[1, 1], [1, 1]]},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": [[0, 0]]},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": [[5, 0]], "at_mm": [3, 7]},
+        {"kind": "linear-dimension", "start_mm": [0, 0], "end_mm": [1, 1], "points_mm": [[1, 0]]},
     ]
     results = run_json("draftsman-drawing-plan", [{"desired": {**SPEC, "pages": [{"items": [item]}]}} for item in bad])
     assert all("error" in result for result in results), results
@@ -243,8 +249,31 @@ def test_new_kind_fields_are_validated():
 
 def test_new_kinds_are_typed_public_constructors():
     for constructor in ("new BoardRealisticView(document, board!)", "new BoardProjectionView(document, board!)",
-                        "new ComponentView(document, board!)", "new LinearDimensionDocumentItem(document)",
+                        "new ComponentView(document, board!)", "new LinearDimensionDocumentItem(document)", "new OrdinateDimensionsItem(document)",
                         "new CenterMarkDocumentItem(document)", "new DatumFeatureDocumentItem(document)",
                         "new SurfaceFinishDocumentItem(document)"):
         assert constructor in ACTIONS
     assert '[AltiumSurface("SnapAnchorType", "PointOnPage")]' in ACTIONS
+
+
+def test_ordinate_dimension_snaps_lays_its_zero_line_and_converges():
+    item = {"kind": "ordinate-dimension", "origin_mm": [40, 80], "points_mm": [[55, 80], [70.684, 80]], "at_mm": [40, 72]}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["origin_mm"], op["points_mm"], op["at_mm"]) for op in plan["operations"]] == [
+        ("add_item", [40.0, 80.0], [[55.0, 80.0], [70.684, 80.0]], [40.0, 72.0])]
+    # Snapped 0.3 mm away: origin, points and the text line it carries converge within the snap distance.
+    observed["pages"][0]["items"] = [{"id": 9, "kind": "ordinate-dimension", "at_mm": [40.3, 72.0], "size_mm": [0.0, 0.0],
+                                      "origin_mm": [40.3, 80.0], "points_mm": [[55.0, 79.7], [70.684, 80.0]]}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    observed["pages"][0]["items"][0]["origin_mm"] = [42.0, 80.0]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"origin_mm": [40.0, 80.0], "at_mm": [40.0, 72.0]}]
+    observed["pages"][0]["items"][0]["origin_mm"] = [40.0, 80.0]
+    observed["pages"][0]["items"][0]["points_mm"] = [[55.0, 80.0]]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"points_mm": [[55.0, 80.0], [70.684, 80.0]]}]
+    # Live: origin + zero-line direction * length is the text line; anchors are cleared through RemoveDuplicatedAnchors
+    # because Altium's RemoveAnchor never removes the first one.
+    assert "SnapOrdinate(model, page, ordinate, at, origin)" in ACTIONS and "ordinate.RemoveDuplicatedAnchors()" in ACTIONS
+    assert "zero.X + ordinate.ZeroLineDirection.X * ordinate.ZeroLineLength" in ACTIONS

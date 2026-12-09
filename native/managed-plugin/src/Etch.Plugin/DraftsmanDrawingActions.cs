@@ -8,6 +8,7 @@ using Etch.ProviderData;
 #if ETCH_DRAFTSMAN_TYPED
 using Altium.Designer.PcbDrawing;
 using Altium.Designer.PcbDrawing.Contracts;
+using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Dimensions.Ordinate;
 using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.BillOfMaterials;
 #endif
 
@@ -273,6 +274,7 @@ internal static class DraftsmanDrawingActions
         ("projection-view", "BoardProjectionView"),
         ("component-view", "ComponentView"),
         ("linear-dimension", "LinearDimension"),
+        ("ordinate-dimension", "OrdinateDimensions"),
         ("center-mark", "CenterMark"),
         ("datum-feature", "DatumFeature"),
         ("surface-finish", "SurfaceFinish"),
@@ -380,6 +382,13 @@ internal static class DraftsmanDrawingActions
                 if (dimension.EndAnchor is { } end)
                     row["end_mm"] = AnchorOnPage(ui, page, end);
                 break;
+            case OrdinateDimensionsItem ordinate when ordinate.ZeroDimensionAnchor is { } zeroAnchor:
+                // The text line runs through origin + ZeroLineDirection * ZeroLineLength (Altium's ordinate placement).
+                var zero = AnchorPointOnPage(ui, page, zeroAnchor);
+                row["origin_mm"] = Mm(zero.X, zero.Y);
+                row["at_mm"] = Mm(zero.X + ordinate.ZeroLineDirection.X * ordinate.ZeroLineLength, zero.Y + ordinate.ZeroLineDirection.Y * ordinate.ZeroLineLength);
+                row["points_mm"] = new JsonArray(ordinate.DimensionAnchors.Select(anchor => (JsonNode?)AnchorOnPage(ui, page, anchor)).ToArray());
+                break;
             case CenterMarkDocumentItem mark when mark.TargetAnchor is { } anchor:
                 row["at_mm"] = Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
                 break;
@@ -430,6 +439,55 @@ internal static class DraftsmanDrawingActions
         }
     }
 
+    /// <summary>Binds an ordinate's origin and points to board-view point snaps (as <see cref="SnapDimension"/>) and lays
+    /// its zero line the way Altium's placement does: a unit direction from the origin and a length to the text line.</summary>
+    private static void SnapOrdinate(Model model, DrawingDocumentPage page, OrdinateDimensionsItem ordinate, System.Windows.Point? at, System.Windows.Point? requestedOrigin)
+    {
+        var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = ordinate.Id });
+        ordinate.ZeroDimensionAnchor = Snapped(renderer, ordinate.Id, ordinate.ZeroDimensionAnchor, "origin_mm");
+        var anchors = ordinate.DimensionAnchors.ToList();
+        // Snapped() returns an anchor that is already a snap unchanged, so a changed reference means a fresh page point.
+        var snapped = new List<SnapAnchor>(anchors.Count);
+        var changed = false;
+        for (var k = 0; k < anchors.Count; k++)
+        {
+            snapped.Add(Snapped(renderer, ordinate.Id, anchors[k], $"points_mm[{k}]"));
+            changed |= !ReferenceEquals(snapped[k], anchors[k]);
+        }
+        if (changed)
+        {
+            ClearAnchors(ordinate);
+            foreach (var anchor in snapped)
+                ordinate.AddAnchor(anchor);
+        }
+        var origin = AnchorPointOnPage(model.Ui, page, ordinate.ZeroDimensionAnchor);
+        if (at is { } text)
+        {
+            var from = requestedOrigin ?? origin;
+            var direction = new System.Windows.Vector(text.X - from.X, text.Y - from.Y);
+            if (direction.Length < 1e-9)
+                direction = ordinate.ZeroLineDirection.Length > 1e-9 ? ordinate.ZeroLineDirection : new System.Windows.Vector(1, 0);
+            direction.Normalize();
+            ordinate.ZeroLineDirection = direction;
+            ordinate.ZeroLineLength = (text.X - origin.X) * direction.X + (text.Y - origin.Y) * direction.Y;
+        }
+        else if (ordinate.ZeroLineDirection.Length < 1e-9)
+            ordinate.ZeroLineDirection = new System.Windows.Vector(1, 0);
+    }
+
+    /// <summary>Altium's RemoveAnchor never removes the first anchor (index > 0 check); RemoveDuplicatedAnchors drops every
+    /// anchor equal to the zero anchor at any index, so each anchor is cleared through it and the zero anchor restored.</summary>
+    private static void ClearAnchors(OrdinateDimensionsItem ordinate)
+    {
+        var zero = ordinate.ZeroDimensionAnchor;
+        foreach (var anchor in ordinate.DimensionAnchors.ToList())
+        {
+            ordinate.ZeroDimensionAnchor = anchor;
+            ordinate.RemoveDuplicatedAnchors();
+        }
+        ordinate.ZeroDimensionAnchor = zero;
+    }
+
     [AltiumSurface("SnapAnchorType", "Snap")]
     [AltiumSurface("DrawingSnapType", "Point")]
     private static SnapAnchor Snapped(IDrawingPageRenderer renderer, int id, SnapAnchor? anchor, string field)
@@ -477,6 +535,7 @@ internal static class DraftsmanDrawingActions
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
+        var ordinates = new List<(DrawingDocumentPage Page, OrdinateDimensionsItem Item, System.Windows.Point? At, System.Windows.Point? Origin)>();
         foreach (var operation in operations.OfType<JsonObject>())
         {
             var op = operation["op"]!.GetValue<string>();
@@ -520,6 +579,8 @@ internal static class DraftsmanDrawingActions
                     page.Items.Add(item);
                     if (item is LinearDimensionDocumentItem addedDimension)
                         dimensions.Add((page, addedDimension, TextPoint(operation)));
+                    if (item is OrdinateDimensionsItem addedOrdinate)
+                        ordinates.Add((page, addedOrdinate, TextPoint(operation), OriginPoint(operation)));
                     var entry = operation.DeepClone().AsObject();
                     entry["unset_public_properties"] = unset;
                     applied.Add(entry);
@@ -535,6 +596,8 @@ internal static class DraftsmanDrawingActions
                     Set(item, operation["set"]!.AsObject());
                     if (item is LinearDimensionDocumentItem updatedDimension && (operation["set"]!["start_mm"] is not null || operation["set"]!["end_mm"] is not null || operation["set"]!["at_mm"] is not null))
                         dimensions.Add((page, updatedDimension, TextPoint(operation["set"]!.AsObject())));
+                    if (item is OrdinateDimensionsItem updatedOrdinate)
+                        ordinates.Add((page, updatedOrdinate, TextPoint(operation["set"]!.AsObject()), OriginPoint(operation["set"]!.AsObject())));
                     break;
                 }
                 default:
@@ -554,12 +617,14 @@ internal static class DraftsmanDrawingActions
         }
         foreach (var (item, entry) in added)
             Finish(model.Document, item, entry);
-        if (dimensions.Count > 0)
+        if (dimensions.Count > 0 || ordinates.Count > 0)
         {
             // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
             System.Windows.Forms.Application.DoEvents();
             foreach (var (page, dimension, at) in dimensions)
                 SnapDimension(model, page, dimension, at);
+            foreach (var (page, ordinate, at, origin) in ordinates)
+                SnapOrdinate(model, page, ordinate, at, origin);
         }
         // The document opens on its first sheet again.
         Current(model, model.Document.Pages[0]);
@@ -717,6 +782,7 @@ internal static class DraftsmanDrawingActions
             "projection-view" => new BoardProjectionView(document, board!),
             "component-view" => new ComponentView(document, board!),
             "linear-dimension" => new LinearDimensionDocumentItem(document),
+            "ordinate-dimension" => new OrdinateDimensionsItem(document),
             "center-mark" => new CenterMarkDocumentItem(document),
             "datum-feature" => new DatumFeatureDocumentItem(document),
             "surface-finish" => new SurfaceFinishDocumentItem(document),
@@ -913,6 +979,15 @@ internal static class DraftsmanDrawingActions
             ((LinearDimensionDocumentItem)item).StartAnchor = PagePoint(start);
         if (values["end_mm"] is JsonArray end)
             ((LinearDimensionDocumentItem)item).EndAnchor = PagePoint(end);
+        if (values["origin_mm"] is JsonArray zeroAt)
+            ((OrdinateDimensionsItem)item).ZeroDimensionAnchor = PagePoint(zeroAt);
+        if (values["points_mm"] is JsonArray points)
+        {
+            var ordinate = (OrdinateDimensionsItem)item;
+            ClearAnchors(ordinate);
+            foreach (var point in points.OfType<JsonArray>())
+                ordinate.AddAnchor(PagePoint(point));
+        }
         if (values["at_mm"] is JsonArray anchorAt)
         {
             // An annotation is placed by its anchor; Altium derives its frame from it.
@@ -920,6 +995,8 @@ internal static class DraftsmanDrawingActions
             {
                 // Its text point is an offset from the snapped end anchor: written after snapping (SnapDimension).
                 case LinearDimensionDocumentItem: return;
+                // Its zero line (direction + length from the snapped origin) is laid after snapping (SnapOrdinate).
+                case OrdinateDimensionsItem: return;
                 case CenterMarkDocumentItem mark: mark.TargetAnchor = PagePoint(anchorAt); return;
                 case DatumFeatureDocumentItem datumAt: datumAt.TargetAnchor = PagePoint(anchorAt); datumAt.FreePoint = datumAt.TargetAnchor.AnchorPoint; return;
                 case SurfaceFinishDocumentItem finishAt: finishAt.TargetAnchor = PagePoint(anchorAt); finishAt.FreePoint = finishAt.TargetAnchor.AnchorPoint; return;
@@ -948,6 +1025,7 @@ internal static class DraftsmanDrawingActions
             File.Delete(input.Path);
     }
 
+    private static System.Windows.Point? OriginPoint(JsonObject values) => values["origin_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
     private static System.Windows.Point? TextPoint(JsonObject values) => values["at_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
 
     private static double Dip(JsonNode mm) => mm.GetValue<double>() * 96d / 25.4d;

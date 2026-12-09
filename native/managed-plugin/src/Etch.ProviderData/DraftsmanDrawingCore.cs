@@ -29,6 +29,7 @@ public static class DraftsmanDrawingCore
         ["projection-view"] = ["top", "bottom", "left", "right", "front", "back", "isotop", "isobottom", "isofront", "isoback"],
         ["component-view"] = [],
         ["linear-dimension"] = [],
+        ["ordinate-dimension"] = [],
         ["center-mark"] = [],
         ["datum-feature"] = [],
         ["surface-finish"] = [],
@@ -36,7 +37,7 @@ public static class DraftsmanDrawingCore
 
     /// <summary>Annotation kinds: placed at a page point (their target anchor; for a linear dimension the dimension-line
     /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
-    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "center-mark", "datum-feature", "surface-finish"];
+    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "center-mark", "datum-feature", "surface-finish"];
 
 
 
@@ -53,7 +54,7 @@ public static class DraftsmanDrawingCore
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
     public const double SnapDistanceMm = 0.5;
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -139,6 +140,30 @@ public static class DraftsmanDrawingCore
                     row["start_mm"] = Pair(item["start_mm"], where + ".start_mm", allowNegative: true);
                     row["end_mm"] = Pair(item["end_mm"], where + ".end_mm", allowNegative: true);
                 }
+                if (kind == "ordinate-dimension" || item["origin_mm"] is not null || item["points_mm"] is not null)
+                {
+                    if (kind != "ordinate-dimension" || item["origin_mm"] is null || item["points_mm"] is not JsonArray points || points.Count is 0 or > 64)
+                        throw Invalid(where + ".origin_mm and .points_mm (1..64 [x, y] points) are both required for an ordinate-dimension and only there.");
+                    var origin = Pair(item["origin_mm"], where + ".origin_mm", allowNegative: true);
+                    var list = new JsonArray();
+                    for (var k = 0; k < points.Count; k++)
+                    {
+                        var point = Pair(points[k], $"{where}.points_mm[{k}]", allowNegative: true);
+                        if (JsonNode.DeepEquals(point, origin) || list.Any(seen => JsonNode.DeepEquals(seen, point)))
+                            throw Invalid($"{where}.points_mm[{k}] repeats the origin or another point.");
+                        list.Add(point);
+                    }
+                    // Altium keeps the zero line on a 45-degree direction from the origin; the text line runs through at_mm.
+                    if (row["at_mm"] is JsonArray text)
+                    {
+                        var dx = Math.Abs(text[0]!.GetValue<double>() - origin[0]!.GetValue<double>());
+                        var dy = Math.Abs(text[1]!.GetValue<double>() - origin[1]!.GetValue<double>());
+                        if (dx > 0.001 && dy > 0.001 && Math.Abs(dx - dy) > 0.001)
+                            throw Invalid(where + ".at_mm of an ordinate-dimension lies on a horizontal, vertical or 45-degree line from origin_mm.");
+                    }
+                    row["origin_mm"] = origin;
+                    row["points_mm"] = list;
+                }
                 outItems.Add(row);
             }
             var outPage = new JsonObject();
@@ -187,11 +212,14 @@ public static class DraftsmanDrawingCore
                 }
                 var set = new JsonObject();
                 foreach (var field in ItemFields.Skip(1))
-                    if (want[field] is not null && !Same(field, want[field]!, match[field]))
+                    if (want[field] is not null && !Same(field, want[field]!, match[field], kind))
                         set[field] = want[field]!.DeepClone();
                 // Altium keeps a dimension's text point as an offset from its end anchor: moving an end moves the text,
                 // so a re-anchored dimension carries its page point again.
                 if (kind == "linear-dimension" && (set["start_mm"] is not null || set["end_mm"] is not null) && set["at_mm"] is null && want["at_mm"] is not null)
+                    set["at_mm"] = want["at_mm"]!.DeepClone();
+                // An ordinate's text line is a length along its zero line from the origin: a moved origin carries it again.
+                if (kind == "ordinate-dimension" && set["origin_mm"] is not null && set["at_mm"] is null && want["at_mm"] is not null)
                     set["at_mm"] = want["at_mm"]!.DeepClone();
                 if (set.Count > 0)
                     operations.Add(new JsonObject { ["op"] = "update_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence, ["id"] = match["id"]!.DeepClone(), ["set"] = set });
@@ -218,10 +246,15 @@ public static class DraftsmanDrawingCore
         return plan;
     }
 
-    private static bool Same(string field, JsonNode want, JsonNode? have)
+    private static bool Same(string field, JsonNode want, JsonNode? have, string kind)
     {
         if (have is null)
             return false;
+        if (field == "points_mm")
+            return have is JsonArray points && points.Count == want.AsArray().Count && points.Zip(want.AsArray()).All(pair => Same("start_mm", pair.Second!, pair.First, kind));
+        // Snapping moves an ordinate's origin, and with it the text line, by up to the snap distance.
+        if (field is "origin_mm" || (field == "at_mm" && kind == "ordinate-dimension"))
+            return Same("start_mm", want, have, kind);
         if (field == "width_mm")
             return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
         if (field is "start_mm" or "end_mm")

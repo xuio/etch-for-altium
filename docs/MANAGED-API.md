@@ -1854,7 +1854,13 @@ widen what a request may do.
   the same 0.5 mm, so a snapped dimension converges. `at_mm` is the sheet point the
   dimension line passes through (the text sits on the line, centred on `at_mm`'s x for
   a horizontal dimension); Altium stores it relative to the end anchor, so a plan that
-  moves an end also re-sends `at_mm`. Live on 26.12.2.9: plan,
+  moves an end also re-sends `at_mm`. An ordinate-dimension (`origin_mm`,
+  `points_mm` with 1-64 distinct points other than the origin, optional `at_mm`) is
+  snapped the same way (fields `origin_mm`, `points_mm[k]` in the 422 details); its
+  values are measured along the zero line, which runs from the origin towards `at_mm`
+  (a 0, 45 or 90 degree direction; default along +x); `at_mm` is read back as
+  origin + direction x zero-line length, and a plan that moves the origin re-sends it.
+  Live on 26.12.2.9: plan,
   apply and an empty second plan for assembly-view, component-view, note,
   center-mark, datum-feature, surface-finish and linear-dimension.
   Section, detail and region views, callouts, radial/diametral/angular
