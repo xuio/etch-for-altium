@@ -595,6 +595,10 @@
     "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsReader": {
       "count": 1,
       "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomReplicateActions.cs|is|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "single-kind-source"
     }
   }
 }
