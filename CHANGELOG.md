@@ -108,6 +108,19 @@ which always share one version number.
 
 ### Fixed
 
+- `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
+  The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
+  from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
+  match their pre-apply values (else `DRAFTSMAN_ROLLBACK_FAILED`).
+- `draftsman.drawing.apply`: a rollback now records which path restored the project (`rollback_path`: `native_remove`
+  or `backup_restore`) in the journal and the 422 details, and removes the files the apply created next to the project
+  or the drawing (for example a `.PrjPcb.<timestamp>.bak` or a new `.PrjPcbStructure`) plus its own backups, listed in
+  `rollback_removed`. Only names absent from the pre-apply folder listing are deleted; a leftover fails the rollback
+  with `DRAFTSMAN_ROLLBACK_FAILED`.
+- `draftsman.drawing.apply`: a rollback now closes a project the apply loaded (only with 0 modified documents, else it
+  stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
+  the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
+  and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
 - PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
   ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
   places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
@@ -218,6 +231,12 @@ which always share one version number.
   (not only the param-declared ones), and its `next_step` names the journal restore instead of a rollback
   action that does not exist.
 
+- Draftsman (`design.draftsman.drawing.plan/apply`): a generic `table` placed an empty one-cell box. It now
+  requires `rows` (1..64 rows of the same 1..32 string cells), apply writes them as Altium table cells, readback
+  reports them, and Altium sizes the table from its cells (`size_mm` is refused for a table). A
+  `transmission-line-table` on a board without layer-stack impedance profiles placed an empty 0 x 0 item; apply
+  now refuses it and rolls back (422 `DRAFTSMAN_TRANSMISSION_LINES_NONE`, or 422
+  `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the board update left no layer-stack data).
 - Draftsman (`design.draftsman.drawing.apply`): a new fabrication-view starts on the top layer, as Altium's own
   placement does; before, it had no active layer and drew the board outline only. The planner refuses section-view,
   detail-view and region-view by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (no public constructor binds them to the

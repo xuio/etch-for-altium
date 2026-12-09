@@ -71,7 +71,7 @@ public static class DraftsmanDrawingCore
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
     public const double SnapDistanceMm = 0.5;
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "rows", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -126,6 +126,9 @@ public static class DraftsmanDrawingCore
                         throw Invalid(where + ".size_mm is not managed for a note; use width_mm.");
                     if (Annotations.Contains(kind))
                         throw Invalid($"{where}.size_mm is not managed for a {kind}; Altium sizes it from its style.");
+                    // A table's frame is the sum of its column widths and text row heights (TableItemRenderer).
+                    if (kind == "table")
+                        throw Invalid(where + ".size_mm is not managed for a table; Altium sizes it from its cells.");
                     row["size_mm"] = Pair(item["size_mm"], where + ".size_mm", allowNegative: false);
                 }
                 if (item["width_mm"] is not null)
@@ -139,6 +142,15 @@ public static class DraftsmanDrawingCore
                     if (kind != "note" || item["lines"] is not JsonArray lines || lines.Count > 64 || lines.Any(line => Text(line) is null))
                         throw Invalid(where + ".lines is a list of up to 64 strings, for a note only.");
                     row["lines"] = new JsonArray(lines.Select(line => (JsonNode?)JsonValue.Create(Text(line))).ToArray());
+                }
+                if (item["rows"] is not null || kind == "table")
+                {
+                    // DRAFT-TABLE-EMPTY: a table without content places an empty one-cell box, so a table needs its rows.
+                    var width = item["rows"] is JsonArray { Count: > 0 } first && first[0] is JsonArray head ? head.Count : -1;
+                    if (kind != "table" || item["rows"] is not JsonArray rows || rows.Count is 0 or > 64 || width is < 1 or > 32
+                        || rows.Any(cells => cells is not JsonArray list || list.Count != width || list.Any(cell => Text(cell) is not { Length: <= 256 })))
+                        throw Invalid(where + ".rows is required for a table and only there: 1..64 rows of the same 1..32 cells, each a string of up to 256 characters.");
+                    row["rows"] = new JsonArray(rows.Select(cells => (JsonNode?)new JsonArray(cells!.AsArray().Select(cell => (JsonNode?)JsonValue.Create(Text(cell))).ToArray())).ToArray());
                 }
                 if (item["designator"] is not null || kind == "component-view")
                 {

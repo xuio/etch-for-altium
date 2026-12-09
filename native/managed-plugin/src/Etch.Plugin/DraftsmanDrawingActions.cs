@@ -10,6 +10,7 @@ using Altium.Designer.PcbDrawing;
 using Altium.Designer.PcbDrawing.Contracts;
 using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Dimensions.Ordinate;
 using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.BillOfMaterials;
+using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.Table;
 #endif
 
 namespace Etch.Plugin;
@@ -79,10 +80,23 @@ internal static class DraftsmanDrawingActions
         var creating = !File.Exists(input.Path);
         var nativeBefore = creating ? null : QualifiedHash(input.Path);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
+        // The rollback deletes only entries that appear next to the project or the drawing during the apply
+        // (project.documents.add's .PrjPcb.<ts>.bak, a new .PrjPcbStructure): snapshot both folders first.
+        var watched = WatchedFolders(input);
+        var listingBefore = FolderListing(watched);
+        // Altium writes a .PrjPcbStructure when it unloads a project: a rollback closes a project this apply loaded
+        // (project.documents.add loads it hidden; an update opens it) BEFORE the sweep (DRAFT-ROLLBACK-CLOSE).
+        var projectLoadedBefore = input.ProjectPath is null || ProjectLoaded(input.ProjectPath);
         var backup = creating ? null : journalPath + ".native.bak";
         if (backup is not null)
             { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
-        var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        // A new drawing is registered in its project (project.documents.add): back the project file up so the rollback
+        // can prove it byte-exact (DRAFT-ROLLBACK-PRJ).
+        var projectBefore = creating && input.ProjectPath is not null ? FileSha256.Hex(input.ProjectPath) : null;
+        var projectBackup = projectBefore is null ? null : journalPath + ".project.bak";
+        if (projectBackup is not null)
+            { File.Copy(input.ProjectPath!, projectBackup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath!, projectBackup); }
+        var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "project_sha256_before", projectBefore }, { "project_backup_path", projectBackup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
         // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
@@ -132,6 +146,9 @@ internal static class DraftsmanDrawingActions
         }
         catch (Exception error)
         {
+            var rollbackPath = "backup_restore";
+            var removed = new JsonArray();
+            var projectClose = "was-open";
             try
             {
                 Close(client, input.Path);
@@ -141,16 +158,34 @@ internal static class DraftsmanDrawingActions
                     if (QualifiedHash(input.Path) != nativeBefore)
                         throw new IOException("Restored Draftsman hash mismatch.");
                 }
-                else
-                    RemoveCreated(client, input);
+                if (backup is null)
+                    rollbackPath = RemoveCreated(client, input, projectBefore, projectBackup);
+                // rollback_verified covers every file the apply touched: drawing (above), project (RemoveCreated), board.
+                if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
+                    throw new IOException("Board hash changed during the apply.");
+                // Close the project this apply loaded first (0 modified documents only), so its unload writes land before the sweep.
+                if (!projectLoadedBefore)
+                    projectClose = CloseProjectLoadedHere(client, input.ProjectPath!);
+                // Hashes verified: the backups are spent. Remove them and every entry the apply created; the journal stays.
+                foreach (var spent in new[] { backup, projectBackup })
+                    if (spent is not null && File.Exists(spent))
+                    {
+                        File.Delete(spent);
+                        removed.Add(Path.GetFullPath(spent));
+                    }
+                foreach (var entry in RemoveNewEntries(watched, listingBefore, journalPath, receiptPath, JsonFields.String(parameters, "attribution_ledger_path")).ToArray())
+                    removed.Add(entry!.DeepClone());
                 journal["status"] = "rolled-back";
+                journal["rollback_path"] = rollbackPath;
+                journal["rollback_removed"] = removed.DeepClone();
+                journal["rollback_project_close"] = projectClose;
                 journal["rollback_verified"] = true;
                 journal["error"] = error.Message;
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 Stamp(journalPath, journal);
             }
             catch (Exception rollback) { throw new ApiException(500, "DRAFTSMAN_ROLLBACK_FAILED", "Draftsman drawing apply and its rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
-            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true });
+            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true, rollback_path = rollbackPath, rollback_removed = removed, rollback_project_close = projectClose });
         }
         }
         finally
@@ -163,6 +198,40 @@ internal static class DraftsmanDrawingActions
         }
     }
 
+    /// <summary>Folders a rollback sweeps: those of the project and the drawing that exist now (never a shared journal folder).</summary>
+    private static string[] WatchedFolders(Input input) =>
+        new[] { input.ProjectPath, input.Path }.Where(p => p is not null).Select(p => Path.GetDirectoryName(Path.GetFullPath(p!))!)
+            .Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>Deletes the top-level entries of <paramref name="folders"/> that were absent from <paramref name="before"/>
+    /// (never a pre-existing one, never a kept path); fails when any new entry is left.</summary>
+    private static JsonArray RemoveNewEntries(string[] folders, HashSet<string> before, params string?[] keep)
+    {
+        var kept = new HashSet<string>(keep.Where(k => k is not null).Select(k => Path.GetFullPath(k!)), StringComparer.OrdinalIgnoreCase);
+        var removed = new JsonArray();
+        foreach (var entry in FolderListing(folders).Where(entry => !before.Contains(entry) && !kept.Contains(entry)).OrderBy(e => e, StringComparer.OrdinalIgnoreCase))
+        {
+            if (Directory.Exists(entry))
+                Directory.Delete(entry, true);
+            else
+                File.Delete(entry);
+            removed.Add(entry);
+        }
+        // A deferred native write (project unload) can land just after the deletes: settle, then list again.
+        for (var waited = 0; waited < SettleMs; waited += 250)
+        {
+            System.Windows.Forms.Application.DoEvents();
+            Thread.Sleep(250);
+        }
+        var left = FolderListing(folders).Where(entry => !before.Contains(entry) && !kept.Contains(entry)).ToArray();
+        if (left.Length > 0)
+            throw new IOException("Rollback left new files next to the project: " + string.Join(", ", left));
+        return removed;
+    }
+
+    private static HashSet<string> FolderListing(IEnumerable<string> folders) =>
+        new(folders.Where(Directory.Exists).SelectMany(Directory.EnumerateFileSystemEntries).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>One step of apply after (or around) the per-operation loop, as job progress, so a slow step names
     /// itself in the progress line and in the job's activity trail (draftsman.&lt;step&gt;).</summary>
     private static void Step(string step, string message) => AutomationModule.ReportActivity("draftsman." + step, "Draftsman: " + message);
@@ -172,6 +241,33 @@ internal static class DraftsmanDrawingActions
     {
         var opened = WorkspaceActions.OpenProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
         return !JsonSerializer.SerializeToElement(opened, JsonOptions.Default).GetProperty("was_open").GetBoolean();
+    }
+
+    private const int SettleMs = 2000;
+
+    private static bool ProjectLoaded(string projectPath)
+    {
+        var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."));
+        var full = Path.GetFullPath(projectPath);
+        return Enumerable.Range(0, workspace.DM_ProjectCount()).Select(index => IWorkspaceHelper.DM_Projects(workspace, index))
+            .Any(project => project is not null && string.Equals(project.DM_ProjectFullPath(), full, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Closes a project the apply loaded, through the client route that refuses (409 UNSAVED_DOCUMENT_CHANGES)
+    /// when any document is modified: then the project stays open and the reason is returned (closed | not-loaded | left-open: ...).</summary>
+    private static string CloseProjectLoadedHere(IClient client, string projectPath)
+    {
+        if (!ProjectLoaded(projectPath))
+            return "not-loaded";
+        try
+        {
+            _ = WorkspaceActions.CloseProject(client, JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+            return "closed";
+        }
+        catch (ApiException refused) when (refused.Code == "UNSAVED_DOCUMENT_CHANGES")
+        {
+            return "left-open: " + refused.Message;
+        }
     }
 
     private static void CloseProjectOpenedHere(IClient client, string projectPath)
@@ -356,6 +452,8 @@ internal static class DraftsmanDrawingActions
                     Annotation(item, row, model.Ui, page);
                     if (item is NoteDocumentItem noteLines)
                         row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
+                    if (item is TableItem table && table.Rows is { } tableRows)
+                        row["rows"] = new JsonArray(tableRows.Select(cells => (JsonNode?)new JsonArray(cells.Select(cell => (JsonNode?)JsonValue.Create(cell?.Text ?? "")).ToArray())).ToArray());
                     items.Add(row);
                 }
                 pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "sheet_template", page.SheetProperties.TemplateFileName is { Length: > 0 } sheetTemplate ? sheetTemplate : null }, { "sheet_size_mm", Mm(page.SheetProperties.Size.Width, page.SheetProperties.Size.Height) }, { "template_items", fromTemplate }, { "items", items } });
@@ -750,6 +848,22 @@ internal static class DraftsmanDrawingActions
             throw new ApiException(409, "DRAFTSMAN_BOARD_PROJECT_NOT_OPEN", "Draftsman cannot reach the bound board because the drawing's project is not open; pass project_path (apply opens it) or call workspace.open_project first.",
                 new { source = model.Document.SourceDocumentName, native = error.Message });
         }
+        // DRAFT-TABLE-EMPTY: a transmission-line table lists the layer stack's impedance profiles; on a board without
+        // any it places a 0 x 0 item that draws nothing, so apply refuses it (and rolls back) instead.
+        // Load path (Altium.Designer.PcbDrawing 26.12): UpdateBoard runs the board retrieval synchronously inside a modal
+        // progress form and sets Document.BoardData.LayerStack (always non-null, Lines from the layer-stack manager); the
+        // item's BoardData is the same repository entry (GetBoardData(item.BoardReference ?? Document.BoardReference)).
+        // A null LayerStack therefore means "not loaded", never "no profiles": refuse that separately, never as "none".
+        foreach (var (item, _) in added)
+            if (item is TransmissionLineTable lineTable)
+            {
+                if (lineTable.BoardData?.LayerStack is not { } stack)
+                    throw new ApiException(422, "DRAFTSMAN_BOARD_DATA_UNAVAILABLE", "UpdateBoard left no layer-stack data for the transmission-line table, so its rows cannot be verified.",
+                        new { source = model.Document.SourceDocumentName });
+                if ((stack.TransmissionLines?.Lines?.Length ?? 0) == 0)
+                    throw new ApiException(422, "DRAFTSMAN_TRANSMISSION_LINES_NONE", "The bound board's layer stack has no impedance profiles, so a transmission-line table has no rows; add an impedance profile to the board first.",
+                        new { source = model.Document.SourceDocumentName });
+            }
         if (added.Count > 0)
             Step("finish_items", $"finishing {added.Count} new item(s)");
         foreach (var (item, entry) in added)
@@ -970,6 +1084,9 @@ internal static class DraftsmanDrawingActions
                     DesignatorColor = System.Windows.Media.Colors.Black
                 };
                 break;
+            case TableItem table when table.TextColor == default:
+                table.TextColor = System.Windows.Media.Colors.Black;
+                break;
             case NoteDocumentItem note when note.Width <= 0:
                 // A note wraps its lines at its width; Altium's placement starts it at a readable width.
                 note.Width = 120d * 96d / 25.4d;
@@ -1151,6 +1268,14 @@ internal static class DraftsmanDrawingActions
             foreach (var line in lines)
                 note.Elements.Add(new NoteElementItem { Id = (++index).ToString(System.Globalization.CultureInfo.InvariantCulture), Text = line!.GetValue<string>() });
         }
+        if (values["rows"] is JsonArray rows)
+        {
+            if (item is not TableItem table)
+                throw new ApiException(422, "DRAFTSMAN_ROWS_UNSUPPORTED", item.ItemType.ToString());
+            // Each cell takes the table's style (colour, font, column width) from its constructor; Altium's renderer
+            // sizes the table frame from the cells' column widths and text heights.
+            table.Rows = rows.Select(cells => cells!.AsArray().Select(cell => new TableItemCell(table) { Text = cell!.GetValue<string>() }).ToArray()).ToArray();
+        }
         if (values["width_mm"] is JsonValue width)
         {
             if (item is not NoteDocumentItem widthNote)
@@ -1211,21 +1336,41 @@ internal static class DraftsmanDrawingActions
             item.Location = new System.Windows.Point(Dip(at[0]!), Dip(at[1]!));
     }
 
-    private static void RemoveCreated(IClient client, Input input)
+    /// <summary>Undoes a created drawing; returns the rollback path that restored the project:
+    /// native_remove (DM_RemoveSourceDocument + save reproduced the bytes) or backup_restore (byte-exact copy).</summary>
+    private static string RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup)
     {
-        if (input.ProjectPath is not null && IClientHelper.GetDocumentByPath(client, input.ProjectPath) is not null)
+        var path = "native_remove";
+        // project.documents.add loads the project hidden (DM_LoadProjectHidden): its .PrjPcb has no client document, so
+        // the project is resolved through the workspace, never gated on IClientHelper.GetDocumentByPath (DRAFT-ROLLBACK-PRJ).
+        if (input.ProjectPath is not null)
         {
-            var workspace = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default));
-            if (workspace.DM_IndexOfSourceDocument(input.Path) >= 0)
+            var projectParams = JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default);
+            var project = WorkspaceActions.ResolveProject(projectParams);
+            if (project.DM_IndexOfSourceDocument(input.Path) >= 0)
             {
-                workspace.DM_RemoveSourceDocument(input.Path);
-                var server = IProjectHelper.DM_ServerDocument(workspace);
-                server?.SetModified(true);
-                { server?.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+                project.DM_RemoveSourceDocument(input.Path);
+                var server = IProjectHelper.DM_ServerDocument(project) ?? throw new IOException("Project server document unavailable for the rollback.");
+                server.SetModified(true);
+                { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            }
+            if (projectBefore is not null && FileSha256.Hex(input.ProjectPath) != projectBefore)
+            {
+                // The native save need not reproduce the original bytes: restore the backup byte-exact the way
+                // project.documents.add rolls back (close, copy, reload).
+                WorkspaceActions.CloseProject(projectParams);
+                File.Copy(projectBackup!, input.ProjectPath, true);
+                _ = WorkspaceActions.ResolveProject(projectParams);
+                if (FileSha256.Hex(input.ProjectPath) != projectBefore)
+                    throw new IOException("Restored project hash mismatch.");
+                path = "backup_restore";
             }
         }
         if (File.Exists(input.Path))
             File.Delete(input.Path);
+        if (File.Exists(input.Path))
+            throw new IOException("Created Draftsman document still present after the rollback.");
+        return path;
     }
 
     private static System.Windows.Point? OriginPoint(JsonObject values) => values["origin_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
@@ -1237,7 +1382,7 @@ internal static class DraftsmanDrawingActions
     private static JsonObject Read(IClient client, string path) => throw NotInBuild();
     private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter) => throw NotInBuild();
     private static int ExportPdf(IClient client, string path, string pdfPath) => throw NotInBuild();
-    private static void RemoveCreated(IClient client, Input input) => throw NotInBuild();
+    private static string RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup) => throw NotInBuild();
     private static ApiException NotInBuild() => new(501, "DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD", "This build was compiled without the Draftsman extension reference.");
 #endif
 

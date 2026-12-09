@@ -1972,7 +1972,15 @@ widen what a request may do.
   `label`). transmission-line-table, wiring-list and connection-table are bound
   to the source board through their public (document, board) constructors;
   `table` is Altium's generic table (public (document) constructor, no board
-  needed). None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
+  needed). A `table` requires `rows` (1..64 rows of the same 1..32 cells, each
+  a string of up to 256 characters; `rows` is refused on every other kind):
+  apply writes them as Altium table cells and readback reports them; Altium
+  sizes the table from its cells, so `size_mm` is refused for a table. A
+  transmission-line-table lists the bound board's layer-stack impedance
+  profiles: apply refuses it and rolls back with 422
+  `DRAFTSMAN_TRANSMISSION_LINES_NONE` when the board has none (it would place an
+  empty 0 x 0 item), and with 422 `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the
+  board update left no layer-stack data. None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
   so `size_mm` is refused. The planner refuses realistic-view, projection-view,
   wiring-list and connection-table
