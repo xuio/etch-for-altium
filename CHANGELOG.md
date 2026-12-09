@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `design.draftsman.drawing.plan`/`apply`: `angular-dimension` items (`line1_mm`, `line2_mm`
+  on two straight edges of a board view, `at_mm` text point). Each line point snaps to the
+  closest board-view line within the snap distance, as Altium's own placement does; the
+  dimension measures the angle of the sector between the two lines that holds `at_mm`, and
+  its arc runs through `at_mm` around the lines' intersection. Parallel lines: 422
+  `DRAFTSMAN_ANGULAR_LINES_PARALLEL`. A plan that moves a line re-sends `at_mm`.
 - `design.draftsman.drawing.plan`/`apply`: `radial-dimension` items (`target_mm` on a hole,
   round pad or arc edge of a board view, `at_mm` text point, `value` `radius` | `diameter`).
   The target snaps to the closest arc within the snap distance as Altium's own placement does;
