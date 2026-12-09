@@ -194,3 +194,11 @@ def test_call_cap_default_is_64_on_mcp_and_cli():
     assert "max_calls (default 64, max 200)" in tool["description"]
     assert schema["maximum"] == 200 and "default 64" in schema["description"]
     assert etch_cli.build_parser().parse_args(["run", "s.py"]).max_calls == 64
+
+
+def test_etch_run_is_dispatched_by_main(monkeypatch, tmp_path):
+    # `etch run` was parsed but fell through to AssertionError(run) in _main: the twin test called _run_script only
+    seen = []
+    monkeypatch.setattr(etch_cli, "_run_script", lambda bridge, args: seen.append(args.script) or 7)
+    monkeypatch.setattr(etch_daily, "configured_bridge", lambda *a, **k: Mock())
+    assert etch_cli.main(["run", str(tmp_path / "s.py")]) == 7 and seen == [str(tmp_path / "s.py")]

@@ -40,7 +40,31 @@ internal static class PostJobEvidence
         var spilled = bytes.LongLength > maxInlineBytes;
         var reported = spilled ? JsonSerializer.SerializeToNode(InspectionArtifacts.SpillJobResult(job.Id, bytes)) : resultNode;
         var checkDetails = error.Details is null ? null : error.Details as JsonNode ?? JsonSerializer.SerializeToNode(error.Details);
-        return PostJobOutcomeCore.Details(job.Action, checkDetails, reported, spilled, resultNode, starts, starts.Select(start => Now(start.Path)).ToArray());
+        var journalFiles = JournalFiles(PostJobOutcomeCore.EvidencePaths(resultNode));
+        var paths = starts.Select(start => start.Path).Concat(journalFiles.Select(file => file.Path)).Distinct(StringComparer.OrdinalIgnoreCase);
+        return PostJobOutcomeCore.Details(job.Action, checkDetails, reported, spilled, resultNode, starts, paths.Select(Now).ToArray(), journalFiles);
+    }
+
+    /// <summary>Largest journal read for its backed-up file list; a bigger one is skipped (the list then stays param-declared).</summary>
+    private const long MaxJournalBytes = 16L * 1024 * 1024;
+
+    /// <summary>The files every journal the result names backed up. Unreadable or oversized journals are skipped. Never throws.</summary>
+    private static PostJobOutcomeCore.JournalFile[] JournalFiles(JsonArray evidence)
+    {
+        var found = new List<PostJobOutcomeCore.JournalFile>();
+        foreach (var item in evidence.OfType<JsonObject>())
+        {
+            if (item["field"]?.GetValue<string>() is not { } field || !field.Contains("journal", StringComparison.OrdinalIgnoreCase) || item["path"]?.GetValue<string>() is not { } path)
+                continue;
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Exists && info.Length <= MaxJournalBytes)
+                    found.AddRange(PostJobOutcomeCore.JournalFiles(JsonNode.Parse(File.ReadAllBytes(path))));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException or InvalidOperationException) { }
+        }
+        return found.ToArray();
     }
 
     /// <summary>When the full details cannot be built: still mark the outcome, never success.</summary>

@@ -50,10 +50,46 @@ which always share one version number.
   shape checks guard writes only. `pcb.inspect` adds `board_outline_segments_nm` (native segment order, outside
   `native_state_hash`) and `board_outline_warnings`; `board_outline.outline_segments` uses them and falls back to
   `segments_from_readback` for read-backs without native order.
+- `etch_code` saved skills: `etch_api.skills.save(name, code, doc)` / `run` / `load` / `list` / `delete`, a host
+  store under the etch cache (`code-skills/`, one file per skill with a doc line; 16 KB, 200 skills). Saving never
+  runs the code; `run` executes it inside the current script under its caps and read-only rule. `etch_api.search()`
+  and `help()` list saved skills under the family `skills`.
+- `etch_code` trace: each skill `save` / `delete` (a host-store write) appears in the run's `trace` as a host
+  event (`host`, `skill`, `bytes`, `sha256` of the code, `after` = etch calls before it; never the code body).
+  Host events do not count in `calls`.
+- `etch_code` `fingerprint` argument / `etch run --fingerprint {workspace,off}`: `off` keeps a session without
+  reading `workspace.inspect` (instances with a project the caller did not open); default unchanged.
 - `etch_code` REPL sessions: optional `session` argument (default `"default"`); variables, defs, imports and read
   data are kept between runs of one MCP server and cleared on every non-read etch job, on a workspace fingerprint
   change, after 30 min idle, LRU above 8 sessions, or above 8 MB; the reply's `session` block says why.
-  `etch_api.session.reset()` / `info()` in scripts. `etch run` stays stateless for now.
+  `etch_api.session.reset()` / `info()` in scripts. CLI twin: `etch run SCRIPT --session NAME` (files under the
+  etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
+
+### Changed
+
+- Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
+- Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
+  to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
+  `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
+  at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
+- `design.annotation_swap`: swaps that start on the PCB (routes typed-pad-net, native-pin-pairs and
+  selection-command) now need `schematic_update_method` "pin"; any other method is refused with the blocker
+  `SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH`. The native-normalize route keeps "net-label". With "pin", the
+  sheet readback accepts a changed schematic pin only as the exact exchange of a declared swap pair; every
+  other sheet change is still refused with `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`.
+- Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
+  still accepts 1..200. The tool description and `etch run --help` give both numbers.
+- The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process
+  callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
+  option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
+  `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
+- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
+  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
+
+### Fixed
+
+- Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
+  never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
   holds no replies (an empty log directory no longer deletes the committed fixtures).
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
@@ -75,29 +111,19 @@ which always share one version number.
   by `etch_api.help`); an unknown name is `UNKNOWN_FIELD` naming the valid fields. Safety keys are still lifted from
   the full reply.
 
-### Changed
-
-- Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
-- Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
-  to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
-  `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
-  at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
-- Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
-  still accepts 1..200. The tool description and `etch run --help` give both numbers.
-- The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process
-  callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
-  option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
-  `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
-- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
-  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
-
-### Fixed
 
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
 - Etch pause: `POST /v1/artifacts/batch/write` is refused while agent changes are paused, like the single-object `POST /v1/artifacts/content`; the batch reads still work.
+- A writing job that fails a post-job check now lists every file its journal backed up in `declared_files`
+  (not only the param-declared ones), and its `next_step` names the journal restore instead of a rollback
+  action that does not exist.
 
+- Draftsman (`design.draftsman.drawing.apply`): a new fabrication-view starts on the top layer, as Altium's own
+  placement does; before, it had no active layer and drew the board outline only. The planner refuses section-view,
+  detail-view and region-view by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (no public constructor binds them to the
+  board) instead of an unknown-kind error.
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
   no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native
@@ -260,6 +286,18 @@ which always share one version number.
   `design.cross_probe.inspect`, `design.swap_optimizer.probe`, `project.documents.compare`, the upgrade gate, the
   xSignal-class read of PCB inspection, multi-board child connectors and the compiled pin-terminal reads now use the
   shared leased, guarded compile (`load_mode` loaded), as `project.compile.explain` does since COMPILE-EXPLAIN-DIVERGE.
+- `project.compile.explain` / `project.compile_incremental` no longer fail on a freshly loaded project: a fresh snapshot gave `INCREMENTAL_COMPILE_DIVERGED` (the incremental snapshot came from unloaded sheets) and `verify_full: false` gave `UNEXPECTED_DOCUMENT_OPENED`. Full compiles now use the guarded `project.compile` route (sheets leased and loaded), and the new mode `full-native-sources-not-loaded` reports that case. `INCREMENTAL_COMPILE_DIVERGED` details now include `mode`.
+- Write and apply actions that load a project hidden compile it the same way, inside their own action lease and in
+  place (backup and journal order unchanged): `bom.apply`, `outjob.activebom.create`, `design.variant.pull`,
+  `design.variant.apply`, `design.swap_optimizer.run`, `schematic.sheet_plan.apply` and
+  `library.model_transform.board_export_probe` (COMPILE-UNLEASED).
+
+
+
+- `design.variant.apply` keeps the project's current variant (it used to make the last managed variant current,
+  so `design.variant.delete` then refused that variant with VARIANT_CURRENT_DELETE_DENIED). The current variant
+  and the WasSelected flags are restored after the writes; the receipt quotes `current_variant_before` /
+  `current_variant_after`; a changed current variant after reopen rolls back with VARIANT_CURRENT_NOT_RESTORED.
 
 ## 1.8.10 - 2026-12-09
 
@@ -359,7 +397,6 @@ which always share one version number.
 
 ### Fixed
 
-- `project.compile.explain` / `project.compile_incremental` no longer fail on a freshly loaded project: a fresh snapshot gave `INCREMENTAL_COMPILE_DIVERGED` (the incremental snapshot came from unloaded sheets) and `verify_full: false` gave `UNEXPECTED_DOCUMENT_OPENED`. Full compiles now use the guarded `project.compile` route (sheets leased and loaded), and the new mode `full-native-sources-not-loaded` reports that case. `INCREMENTAL_COMPILE_DIVERGED` details now include `mode`.
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
@@ -400,6 +437,7 @@ which always share one version number.
   point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
   could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
 - `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
+- `design.annotation_swap` links every gate of a multipart component through its one PCB-linked gate: the check compared the PCB designator ("U1") with the gate's full designator ("U1A") and reported each unlinked gate as `COMPONENT_LINK_INCOMPLETE` (37 on a 31-gate + 2-gate board). CLI twin `annotation-link-sibling` (ProviderDataCli). Apply looks up the swap target and its pad owners by the schematic key of their PCB source id, so a hierarchical board no longer rolls back at `configure-pcb-swap-metadata` with a missing `SHEET\COMP` key.
 - `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
   `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
   (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).

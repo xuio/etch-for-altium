@@ -37,5 +37,5 @@ for line in iter(sys.stdin.readline, ""):
     if scope is None:
         send({"op": "done", "ms": 0, "error": {"type": "SandboxError", "message": "runner setup failed: no setup"}})
         continue
-    scope["__etch_script"] = msg["script"]
-    send({"op": "done", "ms": 0, **json.loads(eval("_run(__etch_script)", scope))})
+    scope["__etch_script"], scope["__etch_skills"] = msg["script"], msg.get("skills")
+    send({"op": "done", "ms": 0, **json.loads(eval("_run(__etch_script, None, __etch_skills)", scope))})

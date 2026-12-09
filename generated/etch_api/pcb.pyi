@@ -85,7 +85,7 @@ def pcb_component_links_inspect(
 
 
 # pcb.component_links.plan  effect=read
-def pcb_component_links_plan(*, expected_sha256: str, path: str, operations: list[Any] = ...) -> dict[str, Any]:
+def pcb_component_links_plan(*, expected_sha256: str, operations: list[Any], path: str) -> dict[str, Any]:
     """Hash-bound plan for PCB component source-link edits."""
 
 
@@ -111,7 +111,7 @@ def pcb_connectivity_inspect(
 
 
 # pcb.connectivity.plan  effect=read
-def pcb_connectivity_plan(*, expected_sha256: str, path: str, operations: list[Any] = ...) -> dict[str, Any]:
+def pcb_connectivity_plan(*, expected_sha256: str, operations: list[Any], path: str) -> dict[str, Any]:
     """Hash-bound plan for native PCB net and class edits: ensure/rename/merge/remove nets, remove-empty-nets..."""
 
 
@@ -155,12 +155,12 @@ def pcb_constraints_inspect(
 def pcb_constraints_rule_apply(
     *,
     expected_sha256: str,
+    values: dict[str, Any],
     kind: str = ...,
     op: str = ...,
     path: str = ...,
     project_path: str = ...,
     rule_name: str = ...,
-    values: dict[str, Any] = ...,
     **extra: Any,
 ) -> dict[str, Any]:
     """Set millimetre values of one named rule of a Constraint Manager board (clearance, width, routing via style..."""
@@ -169,12 +169,12 @@ def pcb_constraints_rule_apply(
 # pcb.constraints.rule.plan  effect=read
 def pcb_constraints_rule_plan(
     *,
+    values: dict[str, Any],
     kind: str = ...,
     op: str = ...,
     path: str = ...,
     project_path: str = ...,
     rule_name: str = ...,
-    values: dict[str, Any] = ...,
     **extra: Any,
 ) -> dict[str, Any]:
     """Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing..."""
@@ -201,14 +201,14 @@ def pcb_convert_apply(
     *,
     expected_plan_hash: str,
     expected_sha256: str,
+    operations: list[Any],
     path: str,
-    operations: list[Any] = ...,
 ) -> dict[str, Any]:
     """Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and..."""
 
 
 # pcb.convert.plan  effect=read
-def pcb_convert_plan(*, expected_sha256: str, path: str, operations: list[Any] = ...) -> dict[str, Any]:
+def pcb_convert_plan(*, expected_sha256: str, operations: list[Any], path: str) -> dict[str, Any]:
     """Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a..."""
 
 
@@ -216,10 +216,10 @@ def pcb_convert_plan(*, expected_sha256: str, path: str, operations: list[Any] =
 def pcb_cutouts_apply(
     *,
     expected_sha256: str,
+    plan: dict[str, Any],
     allow_locked_components: bool = False,
     allow_replace_owned: bool = False,
     path: str = ...,
-    plan: dict[str, Any] = ...,
 ) -> dict[str, Any]:
     """Create or replace ownership-tagged native board-cutout regions with exact typed readback."""
 
@@ -354,12 +354,7 @@ def pcb_grids_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
 
 
 # pcb.impedance.apply  effect=write-design
-def pcb_impedance_apply(
-    *,
-    expected_native_hash: str = ...,
-    path: str = ...,
-    profiles: list[Any] = ...,
-) -> dict[str, Any]:
+def pcb_impedance_apply(*, expected_native_hash: str, profiles: list[Any], path: str = ...) -> dict[str, Any]:
     """Define persistent master-layer-stack single-ended/differential impedance profiles and per-layer transmission lines."""
 
 
@@ -426,9 +421,9 @@ def pcb_mechanical_layers_inspect(*, path: str, all: bool = False) -> dict[str, 
 def pcb_panel_apply(
     *,
     expected_sha256: str,
+    panel: dict[str, Any],
     path: str,
     expected_project_sha256: str = ...,
-    panel: dict[str, Any] = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes..."""
@@ -440,7 +435,7 @@ def pcb_panel_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
 
 
 # pcb.panel.plan  effect=read
-def pcb_panel_plan(*, path: str, panel: dict[str, Any] = ..., project_path: str = ...) -> dict[str, Any]:
+def pcb_panel_plan(*, panel: dict[str, Any], path: str, project_path: str = ...) -> dict[str, Any]:
     """Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it..."""
 
 
@@ -476,9 +471,9 @@ def pcb_query(*, expression: str, path: str, limit: int = 200) -> dict[str, Any]
 # pcb.reannotate.apply  effect=write-design
 def pcb_reannotate_apply(
     *,
-    expected_plan_hash: str = ...,
+    expected_plan_hash: str,
+    path: str,
     order: str = ...,
-    path: str = ...,
     project_path: str = ...,
     start_index: int = ...,
 ) -> dict[str, Any]:
@@ -488,9 +483,9 @@ def pcb_reannotate_apply(
 # pcb.reannotate.plan  effect=read
 def pcb_reannotate_plan(
     *,
+    path: str,
     artifact_path: str = ...,
     order: str = ...,
-    path: str = ...,
     project_path: str = ...,
     start_index: int = ...,
 ) -> dict[str, Any]:
@@ -502,9 +497,9 @@ def pcb_room_apply(
     *,
     expected_sha256: str,
     path: str,
+    plan: dict[str, Any],
     allow_locked_components: bool = False,
     allow_replace_owned: bool = False,
-    plan: dict[str, Any] = ...,
 ) -> dict[str, Any]:
     """Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification."""
 
@@ -543,7 +538,7 @@ def pcb_room_plan(
 
 
 # pcb.room.verify  effect=read
-def pcb_room_verify(*, path: str, artifact_path: str = ..., plan: dict[str, Any] = ...) -> dict[str, Any]:
+def pcb_room_verify(*, path: str, plan: dict[str, Any], artifact_path: str = ...) -> dict[str, Any]:
     """Verify every native placement, room membership, net and geometry postcondition from a replication plan."""
 
 
@@ -586,5 +581,5 @@ def pcb_rules_import(
 
 
 # pcb.stackup.apply  effect=write-design
-def pcb_stackup_apply(*, expected_sha256: str, path: str, layers: list[Any] = ...) -> dict[str, Any]:
+def pcb_stackup_apply(*, expected_sha256: str, layers: list[Any], path: str) -> dict[str, Any]:
     """Update an exact reviewed physical topology's copper and dielectric material properties; topology changes require..."""

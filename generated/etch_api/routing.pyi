@@ -385,16 +385,16 @@ def pcb_unroute_apply(
     *,
     expected_sha256: str,
     path: str,
+    scope: dict[str, Any],
     drc: bool = False,
     expected_selection_sha256: str = ...,
     full: bool = False,
-    scope: dict[str, Any] = ...,
 ) -> dict[str, Any]:
     """Hash-bound un-route: delete the scope's track/arc/via copper through the object API, save, reopen and re-select to..."""
 
 
 # pcb.unroute.plan  effect=read
-def pcb_unroute_plan(*, path: str, full: bool = False, scope: dict[str, Any] = ...) -> dict[str, Any]:
+def pcb_unroute_plan(*, path: str, scope: dict[str, Any], full: bool = False) -> dict[str, Any]:
     """Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via..."""
 
 
@@ -402,11 +402,11 @@ def pcb_unroute_plan(*, path: str, full: bool = False, scope: dict[str, Any] = .
 def pcb_via_fence_apply(
     *,
     expected_sha256: str,
+    generators: list[Any],
     managed_prefix: str,
     path: str,
     drc: bool = False,
     drc_allowed_new: int = 0,
-    generators: list[Any] = ...,
     repour: str = "none",
     strict: bool = False,
 ) -> dict[str, Any]:
@@ -414,13 +414,7 @@ def pcb_via_fence_apply(
 
 
 # pcb.via_fence.plan  effect=read
-def pcb_via_fence_plan(
-    *,
-    managed_prefix: str,
-    path: str,
-    full: bool = False,
-    generators: list[Any] = ...,
-) -> dict[str, Any]:
+def pcb_via_fence_plan(*, generators: list[Any], managed_prefix: str, path: str, full: bool = False) -> dict[str, Any]:
     """Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one..."""
 
 

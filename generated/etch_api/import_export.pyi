@@ -6,18 +6,12 @@ from typing import Any, Literal
 
 
 # pcb.enclosure.apply  effect=write-design
-def pcb_enclosure_apply(
-    *,
-    expected_sha256: str,
-    path: str,
-    plan_sha256: str,
-    bodies: list[Any] = ...,
-) -> dict[str, Any]:
+def pcb_enclosure_apply(*, bodies: list[Any], expected_sha256: str, path: str, plan_sha256: str) -> dict[str, Any]:
     """Apply a pcb.enclosure.plan (plan_sha256 + expected_sha256): add, replace or remove the etch-owned free enclosure..."""
 
 
 # pcb.enclosure.plan  effect=read
-def pcb_enclosure_plan(*, path: str, bodies: list[Any] = ...) -> dict[str, Any]:
+def pcb_enclosure_plan(*, bodies: list[Any], path: str) -> dict[str, Any]:
     """Plan enclosure STEP models as etch-owned free 3D bodies on a board (identifier enclosure:<id>, board-origin nm..."""
 
 
@@ -29,7 +23,7 @@ def pcb_exchange_discover(*, probe_paths: list[Any] = ...) -> dict[str, Any]:
 # pcb.export  effect=read
 def pcb_export(
     *,
-    format: str = ...,
+    format: str,
     outjob_path: str = ...,
     output_directory: str = ...,
     output_kind: str = ...,

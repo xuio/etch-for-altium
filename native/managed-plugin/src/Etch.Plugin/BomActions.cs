@@ -295,7 +295,7 @@ internal static class BomActions
             ApplyVariantUpdates(parameters, project);
             phase = "post-compile";
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "POST_BOM_COMPILE_FAILED", "Project failed to compile after BOM source updates.", new
                 {
                     violation_count = project.DM_ViolationCount()

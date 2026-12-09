@@ -373,3 +373,16 @@ def test_angular_dimension_spec_errors(item):
     observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
     result = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
     assert (result.get("code") == "INVALID_DESIRED" or "error" in result) and "angular-dimension" in str(result), result
+
+
+def test_section_detail_and_region_views_are_refused_by_name():
+    for kind in ("section-view", "detail-view", "region-view"):
+        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", result
+        assert "no constructor" in result.get("error", ""), result
+
+
+def test_fabrication_view_starts_on_the_top_layer():
+    defaults = ACTIONS[ACTIONS.index("private static void Defaults("):ACTIONS.index("private static System.Windows.Size? Frame(")]
+    assert "if (fabrication.LayerV7Id == 0)" in defaults
+    assert 'AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer")' in defaults and "fabrication.LayerV7Id = new PCB.V7_Layer(top).ID;" in defaults
