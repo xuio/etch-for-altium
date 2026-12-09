@@ -186,3 +186,42 @@ def test_net_and_identity_only_differences_plan_nothing(twin: Twin):
         properties["ownership_index"] = 7
         properties["net_name"] = "VCC"
     assert twin.plan(twin.desired(observed, edit), observed)["operations"] == []
+
+
+def test_ownership_only_adopt_plans_one_metadata_adopt_op(twin: Twin):
+    # ADOPT-NOOP ruling: observe -> managed with the same geometry is a real change (an "adopt" op), never 0 ops.
+    observed = twin.pull([_row("region", 0, unique_id="REGN0002")])
+    address = twin.collections(observed)["regions"][0]["address"]
+
+    def edit(collections):
+        collections["regions"][0]["ownership"] = "managed"
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
+        == [(address, "adopt", ["/ownership"])]
+    assert plan["operations"][0]["changes"][0]["before"] == "observe"
+    assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
+
+
+def test_adopt_writes_only_the_union_index_not_the_geometry():
+    source = (Path(__file__).resolve().parents[1]
+              / "native/managed-plugin/src/Etch.Plugin/PcbFreePrimitiveState.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static void Apply("):source.index("private static JsonObject Properties(")]
+    assert "adoptAddresses" in body and "adoptAddresses.Contains(address)" in body, \
+        "an adopt op must set the UnionIndex without calling ConfigureGeometry"
+
+
+def test_a_primitive_in_a_foreign_union_is_refused_before_any_write():
+    # A non-zero UnionIndex outside the family's provider namespace (a user union or another etch feature) must refuse
+    # the whole apply with FREE_PRIMITIVE_UNION_FOREIGN before BeginModify, geometry or UnionIndex setters run.
+    from etch_for_altium.etch_errors import CODES as ERRORS
+    source = (Path(__file__).resolve().parents[1]
+              / "native/managed-plugin/src/Etch.Plugin/PcbFreePrimitiveState.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static void Apply("):source.index("private static JsonObject Properties(")]
+    update = body[body.index("if (byAddress.TryGetValue(address, out var existing))"):]
+    check = "if (current != 0 && !PcbMirrorCodec.IsFreePrimitiveOwnershipIndex(family, current))"
+    assert check in update, "the update path must classify the current UnionIndex"
+    refuse = update.index('throw new ApiException(409, "FREE_PRIMITIVE_UNION_FOREIGN"')
+    assert update.index(check) < refuse < update.index("existing.BeginModify();")
+    assert refuse < update.index("existing.SetState_UnionIndex(") and refuse < update.index("RoomActions.ConfigureGeometry(")
+    assert "FREE_PRIMITIVE_UNION_FOREIGN" in ERRORS
+    assert "`FREE_PRIMITIVE_UNION_FOREIGN`" in (Path(__file__).resolve().parents[1] / "docs/ERROR-CODES.md").read_text()

@@ -72,7 +72,7 @@ internal static class PcbFreePrimitiveState
     }
 
     internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, IReadOnlySet<string> deleteAddresses,
-        IEnumerable<JsonObject> observed, Action setter)
+        IEnumerable<JsonObject> observed, Action setter, IReadOnlySet<string>? adoptAddresses = null)
     {
         var observedRows = observed.ToArray();
         var nets = new Dictionary<string, PCB.IPCB_Net>(StringComparer.OrdinalIgnoreCase);
@@ -110,7 +110,9 @@ internal static class PcbFreePrimitiveState
                     existing.BeginModify();
                     try
                     {
-                        RoomActions.ConfigureGeometry(server, board, existing, family, existing.GetState_UniqueId() ?? "", props, nets);
+                        // An adopt op (ADOPT-NOOP) stores ownership only: the UnionIndex, no geometry write.
+                        if (adoptAddresses is null || !adoptAddresses.Contains(address))
+                            RoomActions.ConfigureGeometry(server, board, existing, family, existing.GetState_UniqueId() ?? "", props, nets);
                         existing.SetState_UnionIndex(ownershipIndex);
                     }
                     finally { existing.EndModify(); }
@@ -129,6 +131,9 @@ internal static class PcbFreePrimitiveState
     private static JsonObject Properties(string family, JsonObject spec, JsonObject geometry)
     {
         var props = geometry.DeepClone().AsObject();
+        // Pull writes name: null for an unnamed region/fill; null means "no name", and RoomActions only accepts a string.
+        if (props.ContainsKey("name") && props["name"] is null)
+            props.Remove("name");
         props["layer"] = spec["layer_name"]?.DeepClone();
         props["locked"] = spec["locked"]?.DeepClone();
         if (family == "region")

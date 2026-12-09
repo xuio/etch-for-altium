@@ -57,8 +57,13 @@ public static class DesignPlanCore
                 && (after["spec"]?["order"] as JsonArray)?.Count == 0)
                 continue;
             var changes = Changes(before, after);
-            if (changes.Count == 0)
+            // observe -> managed with nothing else changed is an adopt (ADOPT-NOOP): a metadata-only op that stores
+            // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
+            var adopt = changes.Count == 0 && before is not null && before["ownership"]?.GetValue<string>() != "managed";
+            if (changes.Count == 0 && !adopt)
                 continue;
+            if (adopt)
+                changes.Add(new JsonObject { ["path"] = "/ownership", ["before"] = before!["ownership"]?.DeepClone(), ["after"] = "managed" });
             var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
             var afterHash = DesignMerkle.QualifiedHash(after);
             var risk = Risk(after["resource_type"]?.GetValue<string>() ?? "");
@@ -69,7 +74,7 @@ public static class DesignPlanCore
             var operation = new JsonObject
             {
                 ["address"] = address,
-                ["action"] = before is null ? "create" : "update",
+                ["action"] = adopt ? "adopt" : before is null ? "create" : "update",
                 ["before_hash"] = beforeHash,
                 ["after_hash"] = afterHash,
                 ["risk"] = risk,
@@ -80,6 +85,8 @@ public static class DesignPlanCore
             if (approved)
                 approvals.Add(tuple.DeepClone());
             var unwritable = UnwritableChange(resourceType, changes);
+            if (adopt && !Adoptable(resourceType))
+                unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
@@ -406,6 +413,8 @@ public static class DesignPlanCore
 
     private static string ApprovalKey(JsonObject tuple) => string.Join("\n", Required(tuple, "address"), Required(tuple, "risk"), Optional(tuple, "before_hash"), Optional(tuple, "after_hash"), Required(tuple, "tuple_hash"));
     private static string Optional(JsonObject value, string key) => value[key] is null ? "" : ApprovalInputs.Text(value[key]) ?? throw new InvalidDataException(key + " must be a string or null.");
+    /// <summary>Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.</summary>
+    private static bool Adoptable(string resourceType) => resourceType is "text" or "fill" or "region" or "keepout" or "dimension";
     private static string Risk(string resourceType) => resourceType switch
     {
         "layer-stack" or "via-profile" or "impedance-profile" => "top",

@@ -26,7 +26,7 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.7.0",
+        ["version"] = "2.7.2",
         ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
@@ -42,7 +42,9 @@ public static class PcbMirrorCodec
         ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
         ["dimensions"] = "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
         ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
-        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed"
+        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
+        ["layer_sets"] = "named-layer-ids-and-active-flag; no-per-set-active-layer-id",
+        ["duplicate_addresses"] = "provider-owned-rows-claim-first; then-canonical-order"
     });
 
     public sealed record Projection(JsonObject BundleInput, string[] DirtyAddresses, string[] ReusedAddresses, string[] RemovedAddresses);
@@ -853,8 +855,8 @@ public static class PcbMirrorCodec
         return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", CanonicalSeed(keepout)), false);
     }
     /// <summary>
-    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Rows are visited in
-    /// canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
+    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Provider-owned rows
+    /// are visited first, then the rest, each in canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
     /// shared prior identity) gets a deterministic occurrence disambiguator and is never provider-owned. Identical rows are
     /// interchangeable, so a re-pull of an unchanged board, in any input order, gives the same addresses. The pull projection
     /// and the keepout writer both use this, so the plan and the apply agree.
@@ -868,8 +870,8 @@ public static class PcbMirrorCodec
         DistinctAddresses(rows, row => DimensionAddress(row, prior), "pcb/dimension/d-");
     /// <summary>
     /// The shared address rule for primitive families whose address can be a row hash (no native UniqueID to tell copies
-    /// apart): index-aligned with <paramref name="rows"/>, rows visited in canonical (compact JSON, ordinal) order, the first
-    /// row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
+    /// apart): index-aligned with <paramref name="rows"/>, provider-owned rows first, then the rest, each group visited in
+    /// canonical (compact JSON, ordinal) order; the first row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
     /// <paramref name="mintPrefix"/> + hash(row JSON + "\n#" + occurrence) and is never provider-owned. Identical rows are
     /// interchangeable, so a re-pull in any input order gives the same addresses. Python twin: pcb_mirror._distinct_addresses.
     /// </summary>
@@ -878,9 +880,12 @@ public static class PcbMirrorCodec
     {
         var result = new (string Address, bool ProviderOwned, int Occurrence)[rows.Count];
         var used = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
+        var claimed = rows.Select(address).ToArray();
+        // Provider-owned rows claim their recorded address first, so an unowned identical twin never takes it.
+        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => claimed[index].ProviderOwned ? 0 : 1)
+                     .ThenBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
         {
-            var (rowAddress, providerOwned) = address(rows[index]);
+            var (rowAddress, providerOwned) = claimed[index];
             var occurrence = 1;
             if (!used.Add(rowAddress))
             {
@@ -972,7 +977,7 @@ public static class PcbMirrorCodec
         (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior) =>
         DistinctAddresses(rows, row => FreePrimitiveAddress(family, row, prior), FreePrimitiveMint(family));
     public static bool IsDimensionOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x644D0000);
-    private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
+    public static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
     private static string Escape(string value) => Uri.EscapeDataString(value.Normalize(NormalizationForm.FormC)).Replace("%", "~", StringComparison.Ordinal).ToLowerInvariant();
     private static string EndpointKey(IEnumerable<string> values) => string.Join("\n", values.Order(StringComparer.Ordinal));
     private static void AddBlocker(JsonArray blockers, string code, string address, string message, string capability, JsonNode native) => blockers.Add(new JsonObject

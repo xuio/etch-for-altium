@@ -443,3 +443,21 @@ def test_from_to_resource_keeps_the_xsignal_alias_for_one_release():
     assert 'Resource(address, "from-to", "observe"' in codec
     apply = (ROOT / "native/managed-plugin/src/Etch.Plugin/DesignPcbStateActions.cs").read_text()
     assert 'CanonicalKind(string? kind) => kind == "xsignal" ? "from-to"' in apply
+
+
+def test_layer_set_projection_change_is_in_the_provider_fingerprint_of_both_twins():
+    # A pull cache-hits on native hash + provider fingerprint + policy hash. The active_layer_id drop changed the
+    # projected layer-set rows without changing the fingerprint, so a bundle cached by an older host kept
+    # active_layer_id=60, the apply's force-refresh readback dropped it, and the churn check rolled back an
+    # adopt-only apply on 5 layer-sets (C04-TEXT5 live, wifi-a). The projection contract must be fingerprinted.
+    import re
+    from etch_for_altium import pcb_mirror
+    codec = (ROOT / "native/managed-plugin/src/Etch.ProviderData/PcbMirrorCodec.cs").read_text()
+    mirror = (ROOT / "src/etch_for_altium/pcb_mirror.py").read_text()
+    contract = "named-layer-ids-and-active-flag; no-per-set-active-layer-id"
+    assert f'["layer_sets"] = "{contract}"' in codec
+    assert f'"layer_sets": "{contract}"' in mirror
+    cs_version = re.search(r'\["codec"\] = "org\.etch\.pcb-mirror-codec",\s*\["version"\] = "([0-9.]+)"', codec).group(1)
+    py_version = re.search(r'"codec": "org\.etch\.pcb-mirror-codec", "version": "([0-9.]+)"', mirror).group(1)
+    assert cs_version == py_version == "2.7.2"
+    assert pcb_mirror.PROVIDER_FINGERPRINT.startswith("sha256:")

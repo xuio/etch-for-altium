@@ -57,6 +57,36 @@ which always share one version number.
   lifecycle's start snapshot) now leave the template to the action's resolver, so `..` escapes and paths outside the allowed roots get `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and
   an absent template gets `TEMPLATE_NOT_FOUND`. `C:\Etch\templates` is etch's built-in read-only template root for
   `project.scaffold` and the sheet book: templates there are read without the folder being an allowed root.
+- `pcb.primitives.inspect` rows (compact, `full=true`, dimensions) carry `stable_id`, the id `pcb.unions.create`
+  accepts in `stable_ids`, so free text, fills and regions can be put in a union without a topology read.
+- `pcb.primitives.inspect` lists keepouts on request (`kinds: ["keepout"]`: free keepout tracks, arcs, fills and
+  regions with `stable_id`), so keepout tracks and arcs can be named in `pcb.unions.create`.
+- design.pcb adopt (`ownership: managed` on an observed resource) now also covers keepouts and dimensions: apply sets
+  the etch UnionIndex in place (no remove/recreate). A keepout or dimension in a user union is refused with
+  `ADOPT_UNION_FOREIGN`; `ADOPT_NOT_STORABLE` names the family and the reason.
+
+### Fixed
+- Adopting one of several identical keepouts or dimensions converges: on a re-pull, rows etch owns claim their
+  recorded address before unowned identical twins (both codec twins), so the adopted row keeps its address and stays
+  managed instead of being renamed and rolled back with `DESIGN_CONVERGENCE_FAILED`. PcbDoc codec 2.7.2: bundles
+  cached under 2.7.1 miss the pull cache and are re-projected.
+- A PcbDoc pull no longer reuses a cached bundle written before layer-set rows dropped `active_layer_id`: the codec
+  fingerprint now names the layer-set projection (codec 2.7.1). The stale cache made the apply readback see 5
+  layer-sets change (`active_layer_id` 60 -> null) and roll back an adopt-only apply with UNRELATED_BOARD_CHURN.
+- Error replies whose next step is waiting for Altium now name `etch host wait-idle` (the CLI verb); they said
+  `etch host wait_idle`, which the CLI refuses. A test parses every `next.cli` hint with the CLI.
+- `design.pcb.apply` creates a free region or fill copied from a pulled one: the pulled `geometry.name: null`
+  (unnamed) no longer fails the apply with INVALID_FIELD_TYPE and a rollback; a null name means no name.
+- A sparse PcbDoc patch may add the first fill, region, keepout or dimension of a board without a hand-written
+  `patch.collections` entry; the family's collection is used (was PATCH_RESOURCE_INVALID).
+- Adopting an observed free text, fill or region (only `ownership: managed`, no other edit) plans one `adopt` op and
+  apply stores the ownership (the re-pull reads managed); it planned 0 ops and dropped the claim. An adopt of a family
+  that cannot store ownership plans a blocker ADOPT_NOT_STORABLE.
+
+### Added
+- A sparse PcbDoc patch can delete managed resources it lists under `delete: [address, ...]` (plan shows delete ops).
+  An observed or unknown address is refused (PATCH_DELETE_NOT_MANAGED, PATCH_DELETE_UNKNOWN); leaving a resource
+  out of a patch still never deletes it.
 
 ## 1.8.10 - 2026-12-09
 

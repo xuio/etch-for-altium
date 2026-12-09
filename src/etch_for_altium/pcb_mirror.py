@@ -21,7 +21,7 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.0",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.2",
     "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
@@ -37,6 +37,8 @@ PROVIDER_FINGERPRINT = qualified_hash({
     "dimensions": "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
     "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
     "free_primitives": "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
+    "layer_sets": "named-layer-ids-and-active-flag; no-per-set-active-layer-id",
+    "duplicate_addresses": "provider-owned-rows-claim-first; then-canonical-order",
 })
 DURABLE_RULE_FIELDS = {
     "eRule_MaxMinWidth": {"min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"},
@@ -157,14 +159,17 @@ def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str
                         mint_prefix: str) -> list[tuple[str, bool, int]]:
     """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
 
-    Index-aligned with rows. Rows are visited in canonical order; the first keeps its address, every later row that
+    Index-aligned with rows. Provider-owned rows are visited first, then the rest, each group in canonical order; the
+    first keeps its address, every later row that
     repeats a taken address gets mint_prefix + hash(row + "\\n#" + occurrence) and is never provider-owned. Identical rows
     are interchangeable, so a re-pull in any input order gives the same addresses.
     """
     result: list[tuple[str, bool, int]] = [("", False, 0)] * len(rows)
     used: set[str] = set()
-    for index in sorted(range(len(rows)), key=lambda i: _canonical_seed(rows[i])):
-        address, owned = address_of(rows[index])
+    claimed = [address_of(row) for row in rows]
+    # Provider-owned rows claim their recorded address first, so an unowned identical twin never takes it.
+    for index in sorted(range(len(rows)), key=lambda i: (0 if claimed[i][1] else 1, _canonical_seed(rows[i]))):
+        address, owned = claimed[index]
         occurrence = 1
         if address in used:
             seed = _canonical_seed(rows[index])

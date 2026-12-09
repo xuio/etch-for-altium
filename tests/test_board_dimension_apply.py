@@ -190,3 +190,37 @@ def test_angular_radius_and_sector_are_desired_state(twin: Twin):
         result[0]["spec"]["geometry"]["sector"] = 2
         return result
     assert _ops(twin.plan(twin.desired(observed, sector), observed)) == {name: "update"}
+
+
+def test_ownership_only_adopt_of_a_dimension_is_one_adopt_op_and_converges(twin: Twin):
+    # C04-ADOPT: a board dimension stores ownership in its UnionIndex (probe 2026-12-09: pcb.unions.create on two SL1
+    # dimensions persisted index 6 across save + reopen), so observe -> managed is a storable adopt.
+    native = _row(1_000_000, unique_id="ABCD1234")
+    observed = twin.pull([native])
+    address = twin.collections(observed)["dimensions"][0]["address"]
+
+    def adopt(items):
+        for row in items:
+            row["ownership"] = "managed"
+        return items
+    desired = twin.desired(observed, adopt)
+    plan = twin.plan(desired, observed)
+    assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
+        == [(address, "adopt", ["/ownership"])]
+    assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
+    adopted = dict(deepcopy(native), ownership_index=_dimension_ownership_index(address))
+    readback = twin.pull([adopted], prior=desired)
+    assert [(row["address"], row["ownership"]) for row in twin.collections(readback)["dimensions"]] == [(address, "managed")]
+    second = twin.plan(desired, readback)
+    assert second["operations"] == [] and second["blockers"] == []
+
+
+def test_dimension_adopt_writes_only_the_union_index_and_refuses_a_foreign_union():
+    source = (Path(__file__).resolve().parents[1]
+              / "native/managed-plugin/src/Etch.Plugin/PcbDimensionState.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static void Apply("):]
+    assert "adoptAddresses" in body, "an adopt op must not remove and recreate the dimension"
+    adopt = body[body.index("foreach (var (value, address) in adopted)"):]
+    refuse = adopt.index('throw new ApiException(409, "ADOPT_UNION_FOREIGN"')
+    assert refuse < adopt.index("value.BeginModify();") < adopt.index("value.SetState_UnionIndex(")
+    assert "CreateGeometry" not in adopt[:adopt.index("value.EndModify();")]

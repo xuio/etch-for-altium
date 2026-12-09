@@ -160,8 +160,9 @@ internal static class PcbDimensionState
     }
 
     internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, IReadOnlySet<string> deleteAddresses,
-        IEnumerable<JsonObject> observed, Action setter)
+        IEnumerable<JsonObject> observed, Action setter, IReadOnlySet<string>? adoptAddresses = null)
     {
+        adoptAddresses ??= new HashSet<string>(StringComparer.Ordinal);
         var managed = resources.Select(resource => Required(resource, "address")).ToHashSet(StringComparer.Ordinal);
         // Each native board dimension gets the address the plan saw (the observed pull's identity rules). A managed one is
         // rewritten and a planned delete is removed; every other dimension (observed only) stays exactly as it is.
@@ -170,13 +171,28 @@ internal static class PcbDimensionState
         var boardDimensions = PcbRuleActions.Objects(board).Where(value => IsDimension(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).ToArray();
         var boardAddresses = PcbMirrorCodec.DimensionAddresses(boardDimensions.Select(value => Snapshot(board, value)).ToArray(), prior);
         var existing = boardDimensions.Where((value, index) => boardAddresses[index].Address is var address
-                && (managed.Contains(address) || deleteAddresses.Contains(address))).ToArray();
+                && ((managed.Contains(address) && !adoptAddresses.Contains(address)) || deleteAddresses.Contains(address))).ToArray();
+        // An adopt op (C04-ADOPT) stores ownership only: the etch UnionIndex on the existing dimension, no geometry write.
+        // A non-zero UnionIndex outside the dimension namespace is a user union or another etch feature's key: refuse first.
+        var adopted = boardDimensions.Select((value, index) => (value, address: boardAddresses[index].Address))
+            .Where(pair => adoptAddresses.Contains(pair.address)).ToArray();
+        foreach (var (value, address) in adopted)
+        {
+            var current = value.GetState_UnionIndex();
+            if (current != 0 && !PcbMirrorCodec.IsDimensionOwnershipIndex(current))
+                throw new ApiException(409, "ADOPT_UNION_FOREIGN", address, new { address, union_index = current });
+            value.BeginModify();
+            try { value.SetState_UnionIndex(PcbMirrorCodec.DimensionOwnershipIndex(address)); }
+            finally { value.EndModify(); }
+            setter();
+        }
         foreach (var stale in existing)
         {
             board.RemovePCBObject(stale);
             setter();
         }
-        foreach (var resource in resources.OrderBy(resource => Required(resource, "address"), StringComparer.Ordinal))
+        foreach (var resource in resources.Where(resource => !adoptAddresses.Contains(Required(resource, "address")))
+                     .OrderBy(resource => Required(resource, "address"), StringComparer.Ordinal))
         {
             var spec = resource["spec"]!.AsObject();
             var props = spec["geometry"]!.DeepClone().AsObject();

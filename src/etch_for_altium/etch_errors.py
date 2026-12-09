@@ -22,7 +22,7 @@ NEXT: dict[str, tuple[str, str]] = {
     "status": ("etch_status", "etch status"),
     "doctor": ("etch_doctor", "etch doctor"),
     "job": ("etch_job job_id={job}", "etch job {job} --wait"),
-    "wait": ("etch_wait_idle", "etch host wait_idle"),
+    "wait": ("etch_wait_idle", "etch host wait-idle"),
     "search": ("etch_search query={name}", "etch search {name}"),
 }
 
@@ -93,6 +93,9 @@ CODES: dict[str, Entry] = {
                                                 "correct the template and plan again"),
     "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
                                     "put the template there or name an existing one and plan again"),
+    "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
+                            "union or another etch feature); leave it observed, or remove it from that union in Altium "
+                            "first (details.address, details.union_index)"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

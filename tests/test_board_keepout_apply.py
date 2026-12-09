@@ -226,3 +226,40 @@ def test_a_copied_provider_keepout_keeps_one_managed_address_and_observes_the_co
     assert [row["address"] for row in _managed(keepouts)] == ["pcb/keepout/u-6b4f0abc"]
     assert len({row["address"] for row in keepouts}) == 2
     assert twin.plan(twin.pull(rows, prior=observed), observed)["operations"] == []
+
+
+def test_ownership_only_adopt_of_a_board_keepout_is_one_adopt_op_and_converges(twin: Twin):
+    # C04-ADOPT: a board keepout stores ownership in its UnionIndex (probe + live 2026-12-09), so observe -> managed
+    # with the same geometry is a storable adopt, not an ADOPT_NOT_STORABLE blocker.
+    native = _row(1_000_000)
+    observed = twin.pull([native, _footprint_keepout()])
+    address = next(row["address"] for row in twin.collections(observed)["keepouts"] if "component_key" not in row["altium"])
+
+    def adopt(rows):
+        for row in rows:
+            if row["address"] == address:
+                row["ownership"] = "managed"
+        return rows
+    desired = twin.desired(observed, adopt)
+    plan = twin.plan(desired, observed)
+    assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
+        == [(address, "adopt", ["/ownership"])]
+    assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
+    # The writer sets only the UnionIndex on the existing keepout; the re-pull reads it managed at the same address.
+    adopted = dict(deepcopy(native), ownership_index=_keepout_ownership_index(address))
+    second = twin.readback([adopted, _footprint_keepout()], desired)
+    assert second["operations"] == [] and second["blockers"] == []
+
+
+def test_keepout_adopt_writes_only_the_union_index_and_refuses_a_foreign_union():
+    from etch_for_altium.etch_errors import CODES as ERRORS
+    source = (Path(__file__).resolve().parents[1]
+              / "native/managed-plugin/src/Etch.Plugin/PcbKeepoutState.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static void Apply("):source.index("private static JsonObject Properties(")]
+    assert "adoptAddresses" in body, "an adopt op must not remove and recreate the keepout"
+    adopt = body[body.index("foreach (var (value, address) in adopted)"):]
+    refuse = adopt.index('throw new ApiException(409, "ADOPT_UNION_FOREIGN"')
+    assert refuse < adopt.index("value.BeginModify();") < adopt.index("value.SetState_UnionIndex(")
+    assert "CreateGeometry" not in adopt[:adopt.index("value.EndModify();")]
+    assert "ADOPT_UNION_FOREIGN" in ERRORS
+    assert "`ADOPT_UNION_FOREIGN`" in (Path(__file__).resolve().parents[1] / "docs/ERROR-CODES.md").read_text()
