@@ -19,7 +19,7 @@ internal static class SheetDrawingBookActions
 {
     internal static object Plan(JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path");
+        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path", "emit_change_set");
         JsonFields.Require(parameters, "plan_path", "target_path", "project_path", "library_path");
         var planPath = Allowed(Required(parameters, "plan_path"));
         var targetPath = Allowed(Required(parameters, "target_path"));
@@ -187,6 +187,7 @@ internal static class SheetDrawingBookActions
             ProviderDocuments.Write(Allowed(artifact), book);
         return new
         {
+            producer = JsonFields.Bool(parameters, "emit_change_set", false) ? BookChangeSet(book, files, newBook, blockers.Count) : null,
             status = blockers.Count == 0 ? "planned" : "blocked",
             plan = book,
             plan_hash = book["content_hash"]!.GetValue<string>(),
@@ -1243,6 +1244,41 @@ internal static class SheetDrawingBookActions
         }
         return result;
     }
+
+    /// <summary>
+    /// SCHIR: the book's per-page primitive edits as one change set (SheetDrawingPlanActions.ChangeSetProducer).
+    /// Sheet-symbol instances, sheet options/title blocks, new pages and a new book are not schematic.apply rows:
+    /// any of them withholds the change set (schematic.sheet_book.apply stays the route for those).
+    /// </summary>
+    private static JsonObject BookChangeSet(JsonObject book, IReadOnlyDictionary<string, string> files, bool newBook, int blockerCount)
+    {
+        var gaps = new List<string>();
+        if (blockerCount > 0)
+            gaps.Add("plan has blockers");
+        if (newBook)
+            gaps.Add("new book (scaffold)");
+        foreach (var key in book["new_page_keys"]!.AsArray())
+            gaps.Add($"{key}: new page (scaffold)");
+        var pages = new List<(string Id, string Path, List<JsonObject> Operations)>();
+        foreach (var page in book["native_pages"]!.AsArray().OfType<JsonObject>())
+        {
+            var key = page["page_key"]!.GetValue<string>();
+            if (page["block_instances"]!.AsArray().Count > 0 || page["block_deletions"]!.AsArray().Count > 0)
+                gaps.Add($"{key}: sheet-symbol instances (schematic.block.apply)");
+            if (page["set_sheet"]!.GetValue<bool>() || page["set_title_block"]!.GetValue<bool>())
+                gaps.Add($"{key}: sheet options / title block");
+            if (!files.TryGetValue(key, out var path))
+            {
+                gaps.Add($"{key}: no document path");
+                continue;
+            }
+            pages.Add(("page-" + SheetDrawingPlanCoreSlug(key), path, page["schematic_operations"]!.AsArray().OfType<JsonObject>().Select(row => (JsonObject)row.DeepClone()).ToList()));
+        }
+        return SheetDrawingPlanActions.ChangeSetProducer("schematic.sheet_book.plan", book["content_hash"]!.GetValue<string>(), pages, gaps);
+    }
+
+    private static string SheetDrawingPlanCoreSlug(string key) =>
+        new string(key.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
 
     private static JsonObject ProjectSheetSymbol(JsonObject symbol)
     {

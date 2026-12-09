@@ -2531,7 +2531,7 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
     from . import etch_mcp_catalog, etch_paging
     params, paging = etch_paging.to_native(action, params)
     if action in {"schematic.apply", "harness.apply"} and not (params or {}).get("compare"):
-        from . import schematic_ir
+        from . import schematic_plan_ir as schematic_ir
         if schematic_ir.enabled():          # SCHIR: IR plan route (ETCH_SCHEMATIC_IR=1), opt-in until live-proven
             return {"action": action, "state": "succeeded", "route": "ir",
                     "result": schematic_ir.routed_apply(bridge, params or {}, settings.state_dir, action=action)}

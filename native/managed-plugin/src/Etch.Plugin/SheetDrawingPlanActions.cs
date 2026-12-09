@@ -47,15 +47,26 @@ internal static class SheetDrawingPlanActions
 
     internal static object Plan(JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheet_plan.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "artifact_path");
+        JsonFields.Only(parameters, "schematic.sheet_plan.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "artifact_path", "emit_change_set");
+        var emitChangeSet = JsonFields.Bool(parameters, "emit_change_set", false);
         var request = Request.Load(parameters, requireTarget: true);
         var timer = Stopwatch.StartNew();
         var nativePlan = BuildPlan(request);
         timer.Stop();
         if (request.PlanArtifactPath is not null)
             ProviderDocuments.Write(request.PlanArtifactPath, nativePlan);
+        // SCHIR (D1): the plan as a producer for design.state.apply. Read-only; the change set binds the target's
+        // current hash, so it only exists for an existing sheet without blockers (first apply/scaffold, compile and
+        // netlist verification stay on schematic.sheet_plan.apply).
+        JsonObject? producer = null;
+        if (emitChangeSet)
+            producer = nativePlan["blockers"]!.AsArray().Count > 0
+                ? new JsonObject { ["change_set"] = null, ["gaps"] = new JsonArray("plan has blockers") }
+                : ChangeSetProducer("schematic.sheet_plan.plan", nativePlan["content_hash"]!.GetValue<string>(),
+                    [("sheet", request.TargetPath, NativeOperations(nativePlan["operations"]!.AsArray(), request.LibraryPath, PublishedLibrarySha256(request)))], []);
         return new
         {
+            producer,
             status = nativePlan["blockers"]!.AsArray().Count == 0 ? "planned" : "blocked",
             plan = nativePlan,
             plan_hash = nativePlan["content_hash"]!.GetValue<string>(),
@@ -486,6 +497,77 @@ internal static class SheetDrawingPlanActions
                 });
         }
         return result;
+    }
+
+    /// <summary>
+    /// SCHIR / D1 amendment: a design-computed edit as a plan producer. Turns the projected schematic.apply rows of
+    /// each page into one org.etch.change-set (one SchDoc resource and one schematic.apply child per page, bound to
+    /// the page's current SHA-256) for design.state.apply, and records the generator per object beside it (the
+    /// change-set schema has no room for it). Gaps (work a schematic.apply child cannot express) withhold the change
+    /// set entirely: a partial change set would silently differ from the native apply.
+    /// </summary>
+    internal static JsonObject ChangeSetProducer(string generatorAction, string sourcePlanHash,
+        IEnumerable<(string Id, string Path, List<JsonObject> Operations)> pages, IReadOnlyCollection<string> gaps)
+    {
+        var generator = new JsonObject { ["action"] = generatorAction, ["source_plan_hash"] = sourcePlanHash };
+        var resources = new JsonArray();
+        var children = new JsonArray();
+        var generated = new JsonArray();
+        var missing = new List<string>(gaps);
+        foreach (var (id, path, operations) in pages)
+        {
+            if (operations.Count == 0)
+                continue;
+            if (!File.Exists(path))
+            {
+                missing.Add($"{id}: {path} does not exist yet (first apply scaffolds it natively)");
+                continue;
+            }
+            var sha256 = HashFile(path);
+            resources.Add(new JsonObject { ["id"] = id, ["kind"] = "SchDoc", ["path"] = path, ["expected_sha256"] = sha256 });
+            var childParams = new JsonObject
+            {
+                ["path"] = path,
+                ["expected_sha256"] = sha256,
+                ["operations"] = new JsonArray(operations.Select(row => (JsonNode?)row.DeepClone()).ToArray())
+            };
+            if (operations.Any(row => row["action"]!.GetValue<string>() == "delete"))
+                childParams["allow_delete"] = true;
+            children.Add(new JsonObject
+            {
+                ["id"] = id + "-schematic-apply",
+                ["action"] = "schematic.apply",
+                ["resources"] = new JsonArray(JsonValue.Create(id)),
+                ["depends_on"] = new JsonArray(),
+                ["params"] = childParams
+            });
+            foreach (var row in operations)
+                generated.Add(new JsonObject
+                {
+                    ["resource"] = id,
+                    ["stable_id"] = row["stable_id"]!.DeepClone(),
+                    ["kind"] = row["kind"]!.DeepClone(),
+                    ["action"] = row["action"]!.DeepClone(),
+                    ["generator"] = generator.DeepClone()
+                });
+        }
+        var hex = sourcePlanHash.Split(':')[^1];
+        var changeSet = missing.Count > 0 || children.Count == 0 ? null : new JsonObject
+        {
+            ["schema"] = "org.etch.change-set",
+            ["version"] = "1.0.0",
+            ["change_set_id"] = generatorAction.Replace('.', '-') + "-" + hex[..Math.Min(16, hex.Length)],
+            ["resources"] = resources,
+            ["operations"] = children
+        };
+        return new JsonObject
+        {
+            ["change_set"] = changeSet,
+            ["generator"] = generator,
+            ["generated_objects"] = generated,
+            ["gaps"] = new JsonArray(missing.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
+            ["apply_with"] = "design.state.plan + design.state.apply (project_path, change_set)"
+        };
     }
 
     internal static List<JsonObject> NativeOperations(JsonArray operations, string libraryPath, string librarySha256)

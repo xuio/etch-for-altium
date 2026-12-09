@@ -1204,6 +1204,7 @@ ACTIONS: dict[str, dict] = {
         "template_path": "design-doc",
     }),
     'schematic.sheet_book.plan': _d('read', {
+        "emit_change_set": "value",
         "library_hashes_path": "input-path", "library_key": "handle", "library_path": "design-doc",
         "plan_artifact_path": "output-path", "plan_path": "input-path", "project_path": "design-doc",
         "schlib_bundle_path": "output-path", "state_path": "input-path", "target_path": "design-doc",
@@ -1218,6 +1219,7 @@ ACTIONS: dict[str, dict] = {
         "state_path": "output-path", "target_path": "design-doc", "template_path": "design-doc",
     }),
     'schematic.sheet_plan.plan': _d('read', {
+        "emit_change_set": "value",
         "artifact_path": "output-path", "library_hashes_path": "input-path", "library_key": "handle",
         "library_path": "design-doc", "plan_artifact_path": "output-path", "plan_path": "input-path",
         "project_path": "design-doc", "schlib_bundle_path": "output-path", "state_path": "input-path",

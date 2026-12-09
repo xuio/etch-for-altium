@@ -2077,7 +2077,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if getattr(args, "scope", None) == "schematic":
             if not args.observed:
                 parser.error("etch release plan --scope schematic needs --observed <bundle> (etch pull --scope schematic)")
-            from . import schematic_ir
+            from . import schematic_plan_ir as schematic_ir
             try:
                 _print(schematic_ir.plan_files(args.path, Path(args.desired), args.observed, args.last_applied,
                                                args.on_drift, args.out))

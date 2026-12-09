@@ -861,7 +861,7 @@ def _required(arguments: dict[str, Any], *names: str) -> None:
 
 def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
     if arguments.get("scope") == "schematic":       # same as `etch release plan --scope schematic` (offline)
-        from . import schematic_ir
+        from . import schematic_plan_ir as schematic_ir
         if not arguments.get("observed"):
             raise ValueError("etch_plan scope=schematic needs observed (the bundle of etch pull --scope schematic)")
         return schematic_ir.plan_files(arguments["path"], Path(arguments["desired_bundle_path"]),

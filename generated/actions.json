@@ -5439,6 +5439,7 @@
       "maturity": "available",
       "mutating": false,
       "params": {
+        "emit_change_set": "value",
         "library_hashes_path": "input-path",
         "library_key": "handle",
         "library_path": "design-doc",
@@ -5488,6 +5489,7 @@
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
+        "emit_change_set": "value",
         "library_hashes_path": "input-path",
         "library_key": "handle",
         "library_path": "design-doc",

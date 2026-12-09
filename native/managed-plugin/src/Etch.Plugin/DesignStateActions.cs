@@ -311,7 +311,12 @@ internal static class DesignStateActions
             new { parameter = name, failed_scopes = root.TryGetProperty("failed_scopes", out var detail) ? (object)detail.Clone() : Array.Empty<object>() });
     }
 
-    internal static object Plan(IClient client, JsonElement parameters) => Plan(client, parameters, planChangeSet: true);
+    internal static object Plan(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "design.state.plan params", "project_path", "desired_state_path", "change_set");
+        JsonFields.Require(parameters, "project_path");
+        return Plan(client, parameters, planChangeSet: true);
+    }
 
     /// <summary>
     /// Scope drift plus the promoted native change set. A change set is planned whenever one is given, also without
@@ -321,8 +326,6 @@ internal static class DesignStateActions
     /// </summary>
     private static object Plan(IClient client, JsonElement parameters, bool planChangeSet)
     {
-        JsonFields.Only(parameters, "design.state.plan params", "project_path", "desired_state_path", "change_set");
-        JsonFields.Require(parameters, "project_path");
         var hasChangeSet = parameters.TryGetProperty("change_set", out var givenChangeSet) && givenChangeSet.ValueKind == JsonValueKind.Object;
         var hasDesired = parameters.TryGetProperty("desired_state_path", out var givenDesired) && givenDesired.ValueKind == JsonValueKind.String;
         if (!hasDesired && !hasChangeSet)

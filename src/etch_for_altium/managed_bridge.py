@@ -1127,7 +1127,7 @@ class ManagedBridge:
     def call(self, action: str, params: dict | None = None,
              *, idempotency_key: str | None = None) -> dict:
         if action in {"schematic.apply", "harness.apply"} and not (params or {}).get("compare"):
-            from . import schematic_ir
+            from . import schematic_plan_ir as schematic_ir
             if schematic_ir.enabled():              # SCHIR: IR plan route, opt-in until live-proven
                 return schematic_ir.routed_apply(self, params or {}, action=action)
         return self.call_job(action, params, idempotency_key=idempotency_key).get("result", {})
