@@ -49,6 +49,10 @@ which always share one version number.
 
 ### Fixed
 
+- Draftsman (`design.draftsman.drawing.apply`): a new fabrication-view starts on the top layer, as Altium's own
+  placement does; before, it had no active layer and drew the board outline only. The planner refuses section-view,
+  detail-view and region-view by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (no public constructor binds them to the
+  board) instead of an unknown-kind error.
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
   no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native
