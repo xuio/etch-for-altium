@@ -133,21 +133,6 @@ internal static class PcbInteractiveRouteActions
             ModeEntry() is { } entry && int.TryParse(entry.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) && index >= 0 && index < ConflictModes.Length ? ConflictModes[index] : null;
     }
 
-    private static Dictionary<string, PCB.IPCB_Pad> PadIndex(PCB.IPCB_Board board)
-    {
-        var pads = new Dictionary<string, PCB.IPCB_Pad>(StringComparer.OrdinalIgnoreCase);
-        foreach (var value in PcbTopologyActions.Objects(board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "ePadObject"))
-        {
-            var owner = PCB.IPCB_PrimitiveHelper.GetState_Component(value);
-            if (owner is null)
-                continue;
-            var designator = PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text() ?? owner.GetState_SourceDesignator();
-            var pad = (PCB.IPCB_Pad)value;
-            pads.TryAdd($"{designator}-{pad.GetState_Name()}", pad);
-        }
-        return pads;
-    }
-
     // ---------------------------------------------------------------- native router process calls
 
     /// <summary>Altium router commands run as process calls on a native selection: no keyboard or mouse input.</summary>
