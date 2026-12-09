@@ -16,7 +16,8 @@ which always share one version number.
   Apply removes only free, unlocked tracks, arcs and vias of those nets, checks that none are left
   (`PCB_UNROUTE_INCOMPLETE`), then exchanges the pad nets; the swapped connections stay as ratsnest. The DRC
   gate accepts an extra un-routed-net violation only when the native rule kind is Un-Routed Net
-  (`eRule_BrokenNets`), the net named in the native violation text is a planned unroute net, and both of its
+  (`eRule_BrokenNets`), the net named in the native violation text (`description`, else `short_descriptor`;
+  Altium 26 leaves `description` empty on these rows) is a planned unroute net, and both of its
   primitives are authorized pads of those nets (never by net alone); the gate result lists the exempted rows
   (`unroute_exemption`). A swap target whose schematic pins cannot be found refuses
   `PCB_SWAP_TARGET_PINS_MISSING`. A failed apply re-plans cold only after closing the sheets it reopened, and
@@ -25,14 +26,18 @@ which always share one version number.
   copper on a swapped net), `PCB_SWAP_UNROUTE_LOCKED_ROUTING`, `ROUTED_COPPER_POLICY_INVALID`,
   `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; the rollback of a
   failed `unroute` apply is checked on a live board (byte-exact restore, re-plan hash and netlist equal, approval
-  left unconsumed); a successful apply with `unroute` has not been proven on a live board yet.
+  left unconsumed); successful `unroute` applies are checked on a live routed board (two pin pairs, tracks and vias
+  removed, pad nets and schematic net labels exchanged, sync 0, DRC gate clean or baseline-nonregressed with the
+  exempted rows listed, links verified), and a zero-operation re-plan of the result applies as `no-op`.
 - `design.annotation_swap.plan|apply`: the clean-document check snapshots the user's unsaved state before etch
   resolves or compiles, and the swap compiles through `project.compile`'s guarded route: only volatile generated
   parameters may change (else `COMPILE_TRANSIENT_NATIVE_DRIFT`), disk bytes are checked and the transient modified
   flag is cleared, so the job leaves no sheet dirty. Plan reports `compile_effect` (per sheet, object-level, plus the
   guarded `transient_cleanup`; not in the plan hash) and now refuses `UNSAVED_DOCUMENT_CHANGES` like apply. Apply
   refuses `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` if etch's compile changed real sheet objects, and after the DRC
-  closes, reopens and reads the sheets back: only net labels, wires and junctions may differ for swaps, else
+  closes, reopens and reads the sheets back: only net labels, wires and junctions may differ for swaps (a sheet
+  template Altium re-instantiates on reopen under a new unique id with the same fingerprint and path is one
+  `reidentified` row and allowed), else
   `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE` (rollback path). A run that fails after its compile records the sheet
   as etch's own (never a user edit). Swap metadata skips footprint pads without a schematic pin (was
   `PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS`). Known limits: the board itself is not compared object by object after apply;

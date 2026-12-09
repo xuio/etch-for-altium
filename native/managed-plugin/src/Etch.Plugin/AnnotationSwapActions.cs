@@ -2656,10 +2656,10 @@ internal static partial class AnnotationSwapActions
         if (exemption is not null)
             result["unroute_exemption"] = new JsonObject
             {
-                { "match", "un-routed-net rule (eRule_BrokenNets) + net name from the native violation description in the declared unroute nets + both primitive pad unique ids in the authorized pad set of those nets" },
+                { "match", "un-routed-net rule (eRule_BrokenNets) + net name from the native violation description (else short descriptor) in the declared unroute nets + both primitive pad unique ids in the authorized pad set of those nets" },
                 { "nets", new JsonArray(exemption.Nets.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) },
                 { "unrouted_growth", unroutedGrowth },
-                { "exempted_rows", new JsonArray(Rows(after).Where(Declared).Select(row => (JsonNode?)new JsonObject { { "net", UnroutedRowNet(row) }, { "pad1", (row["primitive1"] as JsonObject)?["unique_id"]?.DeepClone() }, { "pad2", (row["primitive2"] as JsonObject)?["unique_id"]?.DeepClone() }, { "description", row["description"]?.DeepClone() } }).ToArray()) }
+                { "exempted_rows", new JsonArray(Rows(after).Where(Declared).Select(row => (JsonNode?)new JsonObject { { "net", UnroutedRowNet(row) }, { "pad1", (row["primitive1"] as JsonObject)?["unique_id"]?.DeepClone() }, { "pad2", (row["primitive2"] as JsonObject)?["unique_id"]?.DeepClone() }, { "description", row["description"]?.DeepClone() }, { "short_descriptor", row["short_descriptor"]?.DeepClone() } }).ToArray()) }
             };
         if (regressions.Count != 0)
         {

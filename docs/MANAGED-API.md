@@ -2845,7 +2845,9 @@ is `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`; an unknown value is
 anything, removes only the free, unlocked tracks, arcs and vias of the two nets,
 and fails with `PCB_UNROUTE_INCOMPLETE` if copper remains. The DRC gate accepts
 an extra un-routed-net violation only when the native rule kind is Un-Routed Net
-(`eRule_BrokenNets`), the net named in the native violation text is a planned
+(`eRule_BrokenNets`), the net named in the native violation text
+(`description`, else `short_descriptor`; Altium 26 leaves `description` empty
+on these rows) is a planned
 unroute net, and both primitives are authorized pads of those nets (never by
 net alone); `native_drc_gate.unroute_exemption` lists the exempted rows. A swap
 target whose schematic pins cannot be found refuses
@@ -2854,8 +2856,11 @@ the sheets the job reopened, only when their disk bytes equal the recorded
 backup (else `ROLLBACK_HASH_MISMATCH`); during apply only PcbDocs are reopened,
 sheets stay closed for the guarded compile. Status: the plan census and the
 rollback of a failed `unroute` apply (byte-exact, re-plan hash and netlist
-equal, approval unconsumed) are checked live; a successful apply with `unroute`
-is not yet live-proven.
+equal, approval unconsumed) are checked live, and so are successful `unroute`
+applies on a routed board (two pin pairs; tracks and vias removed, pad nets and
+net labels exchanged, sync 0, DRC gate clean or baseline-nonregressed with the
+exempted rows listed, links verified) and the zero-operation re-plan of the
+result (`no-op`).
 
 Clean state and compile: the user's unsaved state is snapshotted before etch
 resolves or compiles; plan and apply refuse `UNSAVED_DOCUMENT_CHANGES` for
@@ -2867,7 +2872,9 @@ it is not part of the plan hash. Apply refuses
 `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` when the compile changed real sheet
 objects, and after the DRC it closes, reopens and reads the sheets back against
 the pre-apply readback: only net labels, wires and junctions may differ for a
-swap (annotation also designators, parameters, components), else
+swap (annotation also designators, parameters, components); a sheet template
+that Altium re-instantiates on reopen under a new unique id with the same
+fingerprint and path is one `reidentified` row and allowed; else
 `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`. Pads without a schematic pin get no
 swap metadata. Known limits: no object-level compare of the board after apply;
 the record of sheets etch's own compile left modified is in-memory (lost on a
