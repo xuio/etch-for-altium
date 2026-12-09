@@ -45,7 +45,6 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
 }
 
 _ADMIN = "installer / host administration run by the person, never an MCP route"
-_MCP_GAP = "MCP gap: not in the catalogue VERBS yet (INTERFACE-MAP sec 7)"
 #: CLI commands that are not catalogue verbs (MCP reaches them otherwise, or a reason why not).
 CLI_ONLY: dict[str, str] = {
     "setup": _ADMIN, "uninstall": _ADMIN, "plugin package": _ADMIN, "mcp config": _ADMIN, "mcp install": _ADMIN,
@@ -53,9 +52,9 @@ CLI_ONLY: dict[str, str] = {
     "completion": _ADMIN, "dev": _ADMIN, "update": _ADMIN,
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
-    "ibis-check": _MCP_GAP, "cam compare": _MCP_GAP, "reuse capture": _MCP_GAP, "reuse plan": _MCP_GAP,
-    "reuse apply": _MCP_GAP, "lint": _MCP_GAP, "adopt": "alias of `etch import` (twin of etch_import)", "evidence plan": _MCP_GAP,
-    "evidence build": _MCP_GAP, "evidence lock": _MCP_GAP, "evidence replay": _MCP_GAP, "evidence budget": _MCP_GAP,
+    "reuse apply": "design write (sheets, ECO, placement, copper); MCP exposure waits for a risk/approval review",
+    "adopt": "alias of `etch import` (twin of etch_import)",
+    "evidence replay": "--execute runs a candidate's recorded commands; operator tooling, not an MCP route",
 }
 
 
