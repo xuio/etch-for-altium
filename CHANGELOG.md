@@ -112,6 +112,14 @@ which always share one version number.
 - Tests: the three host-pin installer harness tests that need Windows PowerShell are marked Windows-only, so
   Linux CI no longer fails on them; on Windows they run unchanged.
 
+### Fixed
+
+- `design.pcb.plan`: document, grid, guide, layer-set, dimension and text operations (and their approval tuples)
+  now carry risk `low-risk`, the value the design-plan 2.0.0 schema allows; they said `low`, so such a plan failed
+  schema validation. The required approval tier is unchanged (both values rank lowest). Plans with these operations
+  get a new content hash: re-plan before apply. A test validates a full layer-set + text plan from both planners
+  against the schema.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
