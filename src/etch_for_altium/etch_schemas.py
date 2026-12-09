@@ -68,6 +68,7 @@ _INT = {"type": "integer", "minimum": 0}
 _BOOL = {"type": "boolean"}
 _STRS = {"type": "array", "items": _STR}
 _WARNINGS = {"type": "array"}
+_EXIT = {"type": "integer", "description": "MCP replies only (the CLI reports it as the process exit code)"}
 
 #: The shared ``paging`` object every paged read carries (etch_paging.annotate).
 PAGING = {"type": "object", "required": ["page", "truncated", "next_page"],
@@ -99,7 +100,7 @@ _NET_QUERY = _object(["schema", "version", "source", "where", "count", "returned
     "source": {"enum": list(etch_netquery.SOURCES)},
     "where": _STRS, "variant": _STR, "group_by": _STR, "count": _INT, "returned": _INT,
     "rows": {"type": "array", "items": {"type": "object"}},
-    "truncated": _BOOL, "hint": _STR, "notes": _STRS, "warnings": _WARNINGS})
+    "truncated": _BOOL, "hint": _STR, "notes": _STRS, "warnings": _WARNINGS, "exit_code": _EXIT})
 
 _SUMMARY = _object(["schema", "version", "project", "sheets", "counts", "part_kinds", "power_rails", "net_classes",
                     "component_classes", "diff_pairs", "variants", "pin_types_reported", "compile"], {
@@ -119,7 +120,7 @@ _SUMMARY = _object(["schema", "version", "project", "sheets", "counts", "part_ki
     "pin_types_reported": _BOOL,
     "compile": _object(["stale"], {"compiled": _BOOL, "needs_compile": _BOOL, "violation_count": _INT,
                                    "stale": {"type": ["boolean", "null"]}, "partial_export": {"type": "array"}}),
-    "erc": {"type": "object"}, "warnings": _WARNINGS})
+    "erc": {"type": "object"}, "warnings": _WARNINGS, "exit_code": _EXIT})
 
 #: name -> result schema of the compact reply (MCP text payload / CLI --json; a native action: the job's ``result``).
 RESULTS: dict[str, dict[str, Any]] = {
