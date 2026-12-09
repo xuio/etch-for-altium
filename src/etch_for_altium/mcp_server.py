@@ -1479,32 +1479,35 @@ def _file_reference(text: str) -> dict[str, Any] | None:
     return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
 
 
-def capped_reply(value: Any) -> tuple[str, bool]:
-    """(JSON text, failed) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
-    becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
-    reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
-    failed = False
+def capped_value(value: Any) -> tuple[Any, bool, bool]:
+    """(reply, failed, spilled) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
+    becomes the spill shape (small outcome fields, result_file naming the full reply on disk, result_inline false,
+    summary with counts and the first rows of each list, paging hint). Every reply route shares it: MCP replies,
+    `etch call` / `etch host` output and every CLI verb's JSON output, so all of them behave the same."""
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
     except (OSError, ValueError) as exc:          # fail closed: never send the over-size reply inline
-        reference, failed = None, True
-        value = {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
-                           f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())} and could not be written to the "
-                           f"etch state folder: {exc}"}}
-        text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-    if reference is not None:
-        kept = {key: value[key] for key in _KEPT_FIELDS if isinstance(value, dict) and key in value}
-        for key in ("warnings", "failed_scopes", "log"):
-            if isinstance(kept.get(key), list):
-                kept[key] = kept[key][:_LIST_LIMIT]
-        text = json.dumps({**kept, "result_file": reference, "result_inline": False,
-                           "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
-                           "hint": f"the reply is {reference['bytes']} bytes (over "
-                                   f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())}); page it with "
-                                   "etch_exec_read name=result params={path: result_file.local_path} (`etch result "
-                                   "<path>`; key, cursor, limit) or read result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
-    return text, failed
+        return {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
+                          f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())} and could not be written to the "
+                          f"etch state folder: {exc}"}}, True, True
+    if reference is None:
+        return value, False, False
+    kept = {key: value[key] for key in _KEPT_FIELDS if isinstance(value, dict) and key in value}
+    for key in ("warnings", "failed_scopes", "log"):
+        if isinstance(kept.get(key), list):
+            kept[key] = kept[key][:_LIST_LIMIT]
+    return {**kept, "result_file": reference, "result_inline": False,
+            "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
+            "hint": etch_ops.spill_hint(reference["bytes"])}, False, True
+
+
+def capped_reply(value: Any) -> tuple[str, bool]:
+    """(JSON text, failed) of :func:`capped_value`: the MCP reply text."""
+    reply, failed, spilled = capped_value(value)
+    if not spilled:
+        return json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False), False
+    return json.dumps(reply, separators=(",", ":"), default=str, ensure_ascii=False), failed
 
 
 def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1561,6 +1564,7 @@ def run_cli(argv: list[str], *, timeout_s: float | None = None) -> tuple[int, st
     env["PYTHONPATH"] = os.pathsep.join(item for item in (package_parent, env.get("PYTHONPATH")) if item)
     env["PYTHONIOENCODING"] = "utf-8"
     env["ETCH_ERRORS"] = "json"                         # the envelope, whatever the user's shell sets
+    env["ETCH_REPLY_INLINE"] = "1"                      # full child output: shaped, then capped once by this server
     env[etch_mcp_catalog.CONFINE_ENV] = "1"            # helpers that find extra local files confine them (assets)
     env[etch_mcp_catalog.READ_ONLY_RUN_ENV] = "1" if _READ_ONLY_RUN.get() else ""   # etch_exec_read: no writes beside user files
     if timeout_s is None:
