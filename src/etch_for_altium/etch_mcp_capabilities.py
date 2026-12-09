@@ -252,6 +252,18 @@ ACTIONS: dict[str, dict] = {
     'design.show': _d('write-host', {
         "document_path": "design-doc", "retain_document_path": "design-doc", "selection": "value", "target": "value",
     }),
+    'design.snippet.inspect': _d('read', {"snippet_dir": "host-path"}),
+    'design.snippet.create.plan': _d('read', {
+        "designators": "value", "snippet_dir": "host-path", "include_copper": "value", "name": "value", "path": "design-doc",
+    }),
+    'design.snippet.create.apply': _d('write-design', {
+        "designators": "value", "expected_sha256": "handle", "snippet_dir": "host-path", "include_copper": "value", "name": "value",
+        "path": "design-doc",
+    }),
+    'design.snippet.place.plan': _d('read', {"at_mm": "value", "designators": "value", "path": "design-doc", "snippet": "design-doc"}),
+    'design.snippet.place.apply': _d('write-design', {
+        "at_mm": "value", "designators": "value", "expected_sha256": "handle", "path": "design-doc", "snippet": "design-doc",
+    }),
     'design.state.apply': _d('write-design', {
         "plan_id": "handle", "strict": "value",
         "change_set": "nested-actions", "desired_state_path": "output-path", "expected_plan_hash": "handle",
@@ -289,6 +301,13 @@ ACTIONS: dict[str, dict] = {
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
         "journal_path": "output-path", "observed_bundle_path": "output-path", "plan_path": "output-path",
         "project_path": "design-doc", "receipt_path": "output-path",
+    }),
+    'system.script.apply': _d('destructive', {
+        "approval_path": "output-path", "attribution_ledger_path": "output-path", "expected_plan_hash": "handle",
+        "plan_path": "output-path", "receipt_path": "output-path",
+    }, restricted='script apply'),
+    'system.script.plan': _d('read', {
+        "entry": "value", "plan_path": "output-path", "script_path": "design-doc", "script_project_path": "design-doc",
     }),
     'design.variant.delete': _d('destructive', {
         "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",

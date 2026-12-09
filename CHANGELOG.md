@@ -25,6 +25,34 @@ which always share one version number.
   uploads the merged root to `<DIR>.<patch stem>.<hash>.desired` on the host (unchanged files are not re-sent). Both
   refuse a stale base or a plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
   other resource types is `SELECT_FAMILY_UNSUPPORTED`.
+
+### Fixed
+
+- `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
+  required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
+  and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
+  refused the plan with `FIELD_REQUIRED` unless both were passed by hand.
+- PcbDoc apply of a sparse layer-set patch (B09): the host counted every observe-only layer set as a removal
+  and refused with `PCB_LAYER_SET_DELETE_UNAVAILABLE` (byte-exact rollback). Only a set missing from the desired
+  root is a removal now; the managed set is updated in place by name (`UpdateLayerSetV7`, no delete + create).
+  An edit to one of Altium's built-in sets (`&All Layers`, `&Mechanical Layers`, ...), which Altium regenerates
+  from the layer stack on save/reopen, is refused before any write with `PCB_LAYER_SET_BUILTIN_READONLY` (live: the
+  in-place update did not survive reopen and failed late with `DESIGN_CONVERGENCE_FAILED`). Both codes are in
+  ERROR-CODES.
+- PCB layer-set resources no longer carry `active_layer_id`. Altium reads no per-set active layer back
+  (`IPCB_BoardLayerSet` has only a name and a layer list); the host reported the board's current layer on every
+  row, so an edit of that field could never read back. Pull drops it (also from older hosts' snapshots), and a
+  desired spec that still sets it is refused with `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE`. The write argument is
+  derived: the board's current layer when the set includes it, else the set's first layer.
+- A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
+  `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
+- `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
+  likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
+
+## 1.8.9 - 2026-12-09
+
+### Added
+
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
   (length per layer, counts, hash). Editor-only changes (a split track or arc,
@@ -64,29 +92,36 @@ which always share one version number.
   readback, DRC delta) but refuses up front with `FANOUT_APPLY_NO_COPPER`: in live Altium 26.10 runs the fanout command
   created no copper. Place fanout copper with `pcb.routing.topology.apply`.
 - Router failures (`ROUTER_CREATED_NO_COPPER`, `ROUTER_CHANGED_OTHER_COPPER`) carry the dialog events and the net filter.
+- `design.snippet.*`: local snippets (a snippet is a SchDoc or PcbDoc file in a
+  local snippet folder; Workspace snippets are not used).
+  `design.snippet.inspect` lists a folder (`snippet_dir`) (kind, size, SHA-256, no document
+  opened). `design.snippet.create.plan` / `.apply` write a schematic snippet
+  from named components through Altium's own snippet writer
+  (`IServerDocumentHelper.CreateSnippetFile`, selection mode), hash-bound on
+  the source, selection restored, source verified unchanged, native readback.
+  PcbDoc sources: Altium's writer refuses them (`CanCreateSnippet` false), so
+  the plan carries a warning and the apply fails closed with
+  `SNIPPET_CREATE_UNSUPPORTED` and leaves no file.
+  `design.snippet.place.plan` / `.apply` (experimental, not yet proven on a
+  live host) copy the snippet's objects natively into a SchDoc/PcbDoc at
+  `at_mm` (hash-bound, backup, save/reopen readback, byte-exact rollback;
+  `designators=keep|reset`, reset schematic-only; PCB nets rebound by name).
+  A snippet etch opens for a plan, readback or apply is closed again even when
+  the step fails, and a snippet the caller had open stays open.
+  CLI: `etch call design.snippet.<verb> --params '{...}'`.
+- `system.script.plan` / `system.script.apply` (experimental): run one
+  DelphiScript, VBScript or JScript entry procedure inside Altium. A script
+  runs only when its SHA-256 is on the host's `script-allowlist.json` (no list:
+  every script is refused). Apply needs a sealed approval on every target. Its
+  receipt holds the script hash, the entry and a diff of the open documents.
+  Hidden from a default MCP search; refused in read-only access; the user's
+  step in restricted access.
 
 ### Fixed
 
-- `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
-  required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
-  and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
-  refused the plan with `FIELD_REQUIRED` unless both were passed by hand.
-- PcbDoc apply of a sparse layer-set patch (B09): the host counted every observe-only layer set as a removal
-  and refused with `PCB_LAYER_SET_DELETE_UNAVAILABLE` (byte-exact rollback). Only a set missing from the desired
-  root is a removal now; the managed set is updated in place by name (`UpdateLayerSetV7`, no delete + create).
-  An edit to one of Altium's built-in sets (`&All Layers`, `&Mechanical Layers`, ...), which Altium regenerates
-  from the layer stack on save/reopen, is refused before any write with `PCB_LAYER_SET_BUILTIN_READONLY` (live: the
-  in-place update did not survive reopen and failed late with `DESIGN_CONVERGENCE_FAILED`). Both codes are in
-  ERROR-CODES.
-- PCB layer-set resources no longer carry `active_layer_id`. Altium reads no per-set active layer back
-  (`IPCB_BoardLayerSet` has only a name and a layer list); the host reported the board's current layer on every
-  row, so an edit of that field could never read back. Pull drops it (also from older hosts' snapshots), and a
-  desired spec that still sets it is refused with `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE`. The write argument is
-  derived: the board's current layer when the set includes it, else the set's first layer.
-- A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
-  `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
-- `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
-  likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
+- design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
+- design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.
+- Design content store (Python twin): object bytes now equal the plugin's for escaped text (controls, DEL and C1, non-BMP as uppercase surrogate pairs, unassigned and private-use code points, U+2028/2029, U+FEFF, non-ASCII spaces); keys sort in UTF-16 order like the plugin. Bundles holding such text get the plugin's object hashes.
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
@@ -115,6 +150,11 @@ which always share one version number.
   apart) get the same shared address rule as keepouts (one helper, C# `PcbMirrorCodec.DistinctAddresses` + Python twin,
   same canonical order in both): later occurrences are reported as `DIMENSION_`/`GUIDE_`/`POLYGON_DUPLICATE_DISAMBIGUATED`.
   The dimension writer uses the joint rule too.
+- `design.pcb.pull`: the Python twin now builds row-hash address seeds (keepout `k-`, dimension `d-`, polygon fallback,
+  duplicate occurrence mints, canonical row order) exactly like the plugin: compact JSON in source key order, strings
+  escaped as the System.Text.Json default encoder does (non-ASCII, `"&'+<>` and backtick as uppercase `\uXXXX`). Rows
+  with umlauts, CJK or HTML-sensitive text (e.g. net `+3V3`) now get the same address in both engines. Plugin
+  addresses are unchanged; plain printable-ASCII rows keep their address in both.
 
 ### Changed
 
@@ -125,6 +165,36 @@ which always share one version number.
   unchanged, and boards with empty or duplicate pad/component unique ids keep the per-component scan.
 - `design.annotation_swap.inspect` no longer caches board pad ownership across calls (the cache was keyed on the saved
   PcbDoc hash and missed unsaved edits); every inspect reads the open board, and plans drop `pad_state_cache_key`.
+
+### Known issues
+
+- `project.documents.compare` can report "Changed Simulation Model" differences
+  (`ComponentSimulationModel`) between schematics that are identical, so a compare of two copies of the same
+  project is not reported as identical. Check other difference kinds before trusting the result.
+  `pcb.eco.describe` lists the same simulation-model differences on an unmodified copy.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
+- `etch_cancel` stops a job only while its host job is still queued; a running job is refused with
+  `JOB_NOT_CANCELLABLE`.
+- `multiboard.assembly.export` writes a 3D PDF only through Altium's 'Export File' save dialog, so `format: pdf3d`
+  is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND`. Use STEP or Parasolid.
+- `multiboard.erc.check` on Altium's Mini PC multi-board example returns status `errors`: the example's child
+  projects use net names that do not match across boards (for example the DDR4 data nets). These are findings in the
+  example, not a fault of the action.
+- `multiboard.erc.check` can leave Altium's modified flag set on the system document (`modified_flag_restored: false`
+  in the reply). The file on disk is unchanged; close the document without saving.
 
 ## 1.8.8 - 2026-12-09
 

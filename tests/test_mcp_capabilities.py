@@ -15,7 +15,7 @@ from test_mcp_server import Recorder, call
 
 ROOT = Path(__file__).parents[1]
 #: Today's person-only list (restricted mode), exactly as HUMAN_ONLY held it before the capability model.
-PERSON_ONLY = {"model apply", "reuse apply", "library.model_transform.apply", "release approve", "plan.approve", "etch_approve", "release reject",
+PERSON_ONLY = {"system.script.apply", "model apply", "reuse apply", "library.model_transform.apply", "release approve", "plan.approve", "etch_approve", "release reject",
                "plan.reject", "etch_reject", "convergence apply", "project.convergence.apply",
                "etch_convergence_apply", "release batch apply", "library.release.publish", "etch_apply_release",
                "library.converge", "etch_converge", "work.remove",

@@ -543,7 +543,8 @@ SHARED_CODE_ERRORS: dict[str, dict[str, int]] = {
         "design.draftsman.apply", "pcb.eco_from_schematic", "project.convergence.apply", "library.state.apply",
         "design.pcb.apply",
         # N3: the variant ledger and the sheet-plan operator_approval no longer authorize on their own.
-        "design.variant.apply", "design.variant.delete", "schematic.sheet_plan.apply")},
+        "design.variant.apply", "design.variant.delete", "schematic.sheet_plan.apply",
+        "system.script.apply")},
 }
 
 

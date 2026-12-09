@@ -141,7 +141,7 @@ def library_model_transform_board_export_probe(
     ipc2581_output_directory: str = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
-    """Stage one exact footprint in an empty disposable PcbDoc; export it through the registered ExportSTEP and optional..."""
+    """Board-staged model export probe: Stage one exact footprint in an empty disposable PcbDoc; export it through the..."""
 
 
 # library.model_transform.export_probe  effect=read
@@ -156,7 +156,7 @@ def library_model_transform_export_probe(
     expected_current_transform: Any = ...,
     mode: str = ...,
 ) -> dict[str, Any]:
-    """Probe build-scoped native model export routes against one exact stored transform without mutating the source..."""
+    """Model export route probe: Probe build-scoped native model export routes against one exact stored transform without..."""
 
 
 # library.model_transform.inspect  effect=read
