@@ -3969,7 +3969,8 @@ every item instead of counts. The CLI form is `etch call <action> --params ...`.
 `{kind: all | net | connection | component | room}` with `nets: [names]` (net),
 `from`/`to: {component, pad}` (connection: the copper islands that touch both pads; a
 warning names other pads the same copper reaches), `component: designator` (copper
-touching that part's pads) or `room: rule name` (copper whose bounds lie inside the room),
+touching that part's pads; designators are the board designators, `physical_designator`
+in `pcb.query`, which differ from the source designator on multi-channel or re-annotated boards) or `room: rule name` (copper whose bounds lie inside the room),
 plus `include_unions` (false). Only free track, arc and via copper with a net is
 selected; component-owned primitives, copper without a net and native smart-union members
 (unless `include_unions`) are counted under `skipped`. Errors: `UNROUTE_SCOPE_REQUIRED`,
