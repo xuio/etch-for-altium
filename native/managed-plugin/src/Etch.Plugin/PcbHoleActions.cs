@@ -15,7 +15,7 @@ namespace Etch.Plugin;
 /// (IPCB_Pad3 counterhole list). Every apply is hash-bound, saves, reopens, re-plans to empty and restores the file
 /// otherwise. Via counterholes have no public setter and stay read-only.
 /// </summary>
-internal static class PcbHoleActions
+internal static partial class PcbHoleActions
 {
     const int ListLimit = 50;
 

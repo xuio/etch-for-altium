@@ -87,3 +87,15 @@ def test_counterhole_guard_compares_against_a_repoured_baseline():
     topology = (plugin / "PcbTopologyActions.cs").read_text(encoding="utf-8")
     assert "internal static (Dictionary<string, int> Added, bool Regressed) DrcDelta(DrcSummary baseline, DrcSummary after)" in tuning
     assert "DrcDelta(before, after)" in tuning and "PcbTuningActions.DrcDelta(before, after)" in topology
+
+
+def test_board_regions_use_the_object_api_and_the_shared_apply_core():
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    regions = (plugin / "PcbBoardRegionActions.cs").read_text(encoding="utf-8")
+    assert "internal static partial class PcbHoleActions" in regions and "internal static partial class PcbHoleActions" in HOLES
+    assert 'ApplyCore(client, parameters, "BOARD_REGIONS", ComputeRegions' in regions
+    write = regions[regions.index("static void WriteRegions("):regions.index("static (SplitSpec[]? Splits")]
+    assert write.index("DeleteSplitLine") < write.index("CreateSplitLine") < write.index("RebuildSplitBoardRegions(true)") < write.index("SetState_LayerStack(stack)")
+    assert "SendMessage" not in regions and "RunProcess" not in regions
+    csproj = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert 'Link="PcbBoardRegionActions.cs"' in csproj

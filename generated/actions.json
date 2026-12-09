@@ -2254,6 +2254,44 @@
       }
     },
     {
+      "action": "pcb.board_regions.apply",
+      "description": "Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines, rebuild board regions, assign region sub-stacks; then save, reopen, re-plan to empty and restore otherwise.",
+      "effect": "write-design",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "path": "design-doc",
+        "regions": "value",
+        "split_lines": "value"
+      }
+    },
+    {
+      "action": "pcb.board_regions.inspect",
+      "description": "Read rigid-flex board regions (name, layer sub-stack, flex, priority, 3D lock, bending lines), outline split lines and the layer sub-stacks.",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.board_regions.plan",
+      "description": "Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes.",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "path": "design-doc",
+        "regions": "value",
+        "split_lines": "value"
+      }
+    },
+    {
       "action": "pcb.board_setup.inspect",
       "description": "Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers.",
       "effect": "read",
