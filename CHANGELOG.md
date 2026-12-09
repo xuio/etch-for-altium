@@ -88,6 +88,7 @@ which always share one version number.
 
 ### Fixed
 
+- Install: the config tree checks no longer fail when another instance's runtime file (instances\<id>\document-locks\*.json) vanishes mid-walk (INSTALL-LOCKS-RACE: `dev install --previous` stopped with "Cannot find path ..." after the instance had already been stopped). Only "not found" is skipped; access denied and every other error stay fatal. The server.json ACL check walks the tree without `-Recurse` (which follows junctions in PowerShell 5.1).
 - `etch dialog dismiss` (`system.dialog.dismiss`) can close a latched WPF dialog: the class check rejected every WPF host class (`HwndWrapper[<app-domain>;;<guid>]`) with `DIALOG_RECOVERY_CLASS_INVALID`. It now accepts exactly that shape (an 8-4-4-4-12 GUID, app-domain of letters, digits, `_ . -`) next to plain Win32 class names, and no longer accepts a class with a trailing newline. Main-window and account/license targets stay denied.
 - Model staging re-uploads models whose host folder was deleted. The client's slot manifest used to skip every
   model it had staged before without asking the host, so after a scratch folder was removed nothing was sent and
