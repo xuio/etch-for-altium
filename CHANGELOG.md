@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
+
 ### Added
 
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that

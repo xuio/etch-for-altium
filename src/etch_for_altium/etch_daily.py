@@ -667,9 +667,16 @@ def download_all(bridge: ManagedBridge, items: list[tuple[str, str, Path]]) -> N
         for native, digest, target in items:
             bridge.download_artifact(native, digest, target)
         return
+    # First failure stops the batch: queued downloads are cancelled, not sent (a refused host, e.g.
+    # REPLAY_CACHE_FULL, otherwise got one more request per remaining object).
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
-        for future in [pool.submit(bridge.download_artifact, *item) for item in items]:
-            future.result()
+        futures = [pool.submit(bridge.download_artifact, *item) for item in items]
+        try:
+            for future in futures:
+                future.result()
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
 
 
 def _refuse_other_kind_bundle(local: Path, bundle_local: Path) -> None:
