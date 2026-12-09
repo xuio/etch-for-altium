@@ -456,7 +456,7 @@ internal static class BomActions
                 if (child.Internal_GetState_ObjectId() == (int)AltiumEnum.Value<SCH.TObjectId>("eParameter"))
                 {
                     var p = (SCH.ISch_Parameter)child;
-                    values[p.GetState_Name()] = p.GetState_Text();
+                    values[p.GetState_Name()] = p.GetState_Text() ?? ""; // present-but-empty reads as "", absent as missing
                 }
         }
         finally { var ownedChildren = children; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(component, ref ownedChildren); }

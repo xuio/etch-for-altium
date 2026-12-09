@@ -120,7 +120,9 @@ public static class ParameterBulkCore
     {
         var sheet = Path.GetFileName(edit.SourcePath.Replace('\\', '/'));
         var state = new SortedDictionary<string, string>(Names);
-        foreach (var pair in current) state[pair.Key] = pair.Value;
+        // One rule for empty values: a present parameter always reads as a string (native null text -> ""),
+        // so old=null in a row means "absent" (op add) and never "present but empty".
+        foreach (var pair in current) state[pair.Key] = pair.Value ?? "";
         var rows = new List<Row>();
         var rename = new SortedDictionary<string, string>(Names);
         foreach (var pair in edit.Rename)

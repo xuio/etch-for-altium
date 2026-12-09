@@ -48,6 +48,15 @@ def test_replan_of_applied_state_is_a_no_op():
     assert out["edits"][0]["changed"] is False and out["edits"][0]["rows"] == []
 
 
+def test_present_empty_parameter_reads_as_empty_string_not_absent():
+    # Altium returns null text for an empty parameter; it is present ("") and must not look like an absent one (None).
+    parts = [comp("A9", "C9", "CAP_0402", Value="1u", Supplier=None)]
+    got = rows(run([{"set": {"Supplier": "Digi-Key", "Vendor": "x"}}], parts))
+    assert got["C9"] == [("edit", "Supplier", "", "Digi-Key"), ("add", "Vendor", None, "x")]
+    assert run([{"set": {"Supplier": ""}}], parts)["edits"][0]["rows"] == []
+    assert rows(run([{"remove": ["Supplier"]}], parts))["C9"] == [("remove", "Supplier", "", None)]
+
+
 def test_later_rule_overrides_earlier_and_names_are_case_insensitive():
     out = run([{"set": {"value": "A"}}, {"match": {"designator": "R1"}, "set": {"VALUE": "B"}}])
     assert rows(out)["R1"] == [("edit", "Value", "10k", "B")]
