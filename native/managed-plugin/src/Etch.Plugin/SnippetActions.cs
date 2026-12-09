@@ -456,18 +456,40 @@ internal static class SnippetActions
         var copied = 0;
         foreach (var source in SchTopLevel(SchDocument(request.Snippet)).ToArray())
         {
-            // The sheet's own template/title objects stay with the target sheet.
-            if (AltiumCast.IsSch(source, "eTemplate"))
+            // The sheet's own template/title objects stay with the target sheet. Model links (implementations, maps) are
+            // listed at top level by the iterator but belong to their component and travel with its replicate; they are
+            // not graphical (MoveByXY fails "Interface not supported", live on par6).
+            if (AltiumCast.IsSch(source, "eTemplate", "eImplementation", "eImplementationMap", "eImplementationsList", "eMapDefiner"))
                 continue;
-            var copy = SCH.ISch_BasicContainerHelper.Replicate((SCH.ISch_BasicContainer)source) is { } replicated ? (SCH.ISch_GraphicalObject)replicated : throw new ApiException(422, "SNIPPET_REPLICATE_FAILED", source.GetState_UniqueId());
-            target.RegisterSchObjectInContainer(copy);
-            copy.MoveByXY(dx, dy);
-            if (request.Designators == "reset" && AltiumCast.IsSch(copy, "eSchComponent"))
+            var kind = AltiumCast.SchKind(source);
+            var component = AltiumCast.IsSch(source, "eSchComponent");
+            var step = "replicate";
+            try
             {
-                var text = SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)copy);
-                var current = text?.GetState_Text() ?? "";
-                var prefix = new string(current.TakeWhile(char.IsLetter).ToArray());
-                text?.SetState_Text((prefix.Length > 0 ? prefix : current.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')) + "?");
+                var copy = SCH.ISch_BasicContainerHelper.Replicate(source) ?? throw new ApiException(422, "SNIPPET_REPLICATE_FAILED", source.GetState_UniqueId());
+                step = "register";
+                target.RegisterSchObjectInContainer(copy);
+                if (component)
+                {
+                    // Register can keep the replicated owner but drop its symbol children (pins); rehydrate them before the move,
+                    // as the schematic component copy does.
+                    step = "rehydrate-children";
+                    SchematicActions.ReplicateMissingSymbolChildren((SCH.ISch_Component)source, (SCH.ISch_Component)copy);
+                }
+                step = "move";
+                ((SCH.ISch_GraphicalObject)copy).MoveByXY(dx, dy);
+                if (request.Designators == "reset" && component)
+                {
+                    step = "designator";
+                    var text = SCH.ISch_ComponentHelper.GetState_SchDesignator((SCH.ISch_Component)copy);
+                    var current = text?.GetState_Text() ?? "";
+                    var prefix = new string(current.TakeWhile(char.IsLetter).ToArray());
+                    text?.SetState_Text((prefix.Length > 0 ? prefix : current.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')) + "?");
+                }
+            }
+            catch (Exception error) when (error is not ApiException)
+            {
+                throw new ApiException(422, "SNIPPET_COPY_OBJECT_FAILED", kind ?? "unknown", new { kind, step, index = copied, error = error.Message, hresult = error.HResult });
             }
             copied++;
         }
