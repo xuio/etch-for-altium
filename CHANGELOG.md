@@ -13,7 +13,8 @@ which always share one version number.
 - `pcb.via_fence.plan` / `pcb.via_fence.apply` (experimental): the one action for via fences (along a net's copper, one or both sides)
   and via shields (around a region outline). Generators record their parameters, so a re-plan regenerates the same
   vias; every site is checked before apply (copper clearance, hole-to-hole, solder-mask sliver, sites of the other
-  generators of the plan, same-net copper contact) and skipped sites are reported (`strict` fails on any).
+  generators of the plan, same-net copper contact, poured polygon copper included) and skipped sites are reported
+  (`strict` fails on any). With `drc: true` the DRC baseline runs before planning and the after-DRC before the readback re-plan.
   `pcb.via_fence.plan` with `full: true` lists the sites.
 - `pcb.pads.unused.plan` / `pcb.pads.unused.apply`: remove or restore unused inner-layer pad shapes of vias and
   through-hole pads through the pad stack, scoped by object kind and nets.
@@ -29,6 +30,12 @@ which always share one version number.
   ignored (deprecated). Stitching over pours stays in `etch pcb stitch`.
 - Action parameter hints (`generated/action-params.json`) now type object and array parameters that a handler checks
   by `ValueKind` (for example `scope` of `pcb.unroute.*`, `target` of `design.show`).
+
+### Fixed
+
+- Routing helper copper checks (path clearance, `pcb.via_fence` sites) read the net of poured polygon copper from its polygon:
+  pour tracks, arcs and regions carry no net of their own, so same-net pour copper was treated as an obstacle and never
+  as a connection.
 
 ## 1.8.6 - 2026-12-09
 
