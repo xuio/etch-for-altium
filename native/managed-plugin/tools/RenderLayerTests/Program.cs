@@ -377,4 +377,19 @@ const string untouched = "<svg><text  x = \"1\" y=\"2\" font-size=\"809px\">Upri
     + "<text x=\"5\" y=\"6\" font-size=\"809px\" transform=\"rotate(-180 7 8)\">Other centre</text><text x=\"5\" y=\"6\" transform=\"rotate(-180 5 6)\">No size</text><rect x=\"0\" y=\"0\" transform=\"rotate(-180 0 0)\"/></svg>";
 Check("sch_svg_half_turn_leaves_others", SchSvgText.UprightHalfTurnText(untouched, out var none) == untouched && none == 0);
 Check("sch_svg_half_turn_counts_each", SchSvgText.UprightHalfTurnText(halfTurn + halfTurn, out var two).Split("text-anchor").Length == 3 && two == 2);
+// Stack-layer lookup for writers (RoomActions.StackLayer): user-renamed stack (the SMIP-1P shape), V6 names by id.
+const int Plane2 = Plane1 + 1;
+RenderLayerResolver.StackLayerRow[] renamed = [new(0, 0, "Top Paste", "other", null), new(1, Top, "L1 - Signal Top", "signal", null), new(2, 0, "Dielectric 1", "other", null),
+    new(3, Plane1, "L2 - GND", "plane", 1), new(4, Plane2, "L3 - PWR", "plane", 2), new(5, Mid1, "L4 Inner", "signal", 1), new(6, Bottom, "L5 - Signal Bottom", "signal", null)];
+RenderLayerResolver.StackLayerRow? Stack(string name, RenderLayerResolver.StackLayerRow[] rows) => RenderLayerResolver.StackLayer(name, rows, Top, Bottom);
+Check("stack_renamed_top_by_v6_id", Stack("Top Layer", renamed)?.Name == "L1 - Signal Top" && Stack("TopLayer", renamed)?.LayerId == Top);
+Check("stack_renamed_bottom_by_v6_id", Stack("bottom layer", renamed)?.Name == "L5 - Signal Bottom");
+Check("stack_renamed_own_name_exact", Stack("l2 - gnd", renamed)?.LayerId == Plane1 && Stack("L5 - Signal Bottom", renamed)?.LayerId == Bottom);
+Check("stack_renamed_own_name_spelling", Stack("L3-PWR", renamed)?.LayerId == Plane2);
+Check("stack_v6_generic_names", Stack("Mid-Layer 1", renamed)?.Name == "L4 Inner" && Stack("Internal Plane 2", renamed)?.Name == "L3 - PWR" && Stack("Mid-Layer 2", renamed) is null);
+Check("stack_unknown_is_null", Stack("L9", renamed) is null && Stack("Top Overlay", renamed) is null);
+Check("stack_no_position_rule", Stack("L3", [new(0, Top, "L1", "signal", null), new(1, Mid1, "L3", "signal", 1), new(2, Mid1 + 1, "L2", "signal", 2), new(3, Bottom, "L4", "signal", null)])?.LayerId == Mid1);
+Check("stack_board_name_beats_v6_name", Stack("Top Layer", [new(0, Bottom, "Top Layer", "signal", null), new(1, Top, "X", "signal", null)])?.LayerId == Bottom);
+Check("stack_default_names_unchanged", Stack("Top Layer", [new(0, Top, "Top Layer", "signal", null), new(1, Bottom, "Bottom Layer", "signal", null)])?.Name == "Top Layer");
+Check("stack_not_found_lists_copper_names", RenderLayerResolver.StackLayerNotFound("Top Layer", renamed) == "Top Layer (board copper layers: L1 - Signal Top, L2 - GND, L3 - PWR, L4 Inner, L5 - Signal Bottom)");
 Console.WriteLine(JsonSerializer.Serialize(new { passed }));

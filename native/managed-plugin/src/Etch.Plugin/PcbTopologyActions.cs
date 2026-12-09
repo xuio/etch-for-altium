@@ -1183,16 +1183,10 @@ internal static class PcbTopologyActions
     }
     private static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string name, bool requirePlane)
     {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", name);
-        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_LayerObject legacy && legacy.GetState_LayerName()?.Equals(name, StringComparison.OrdinalIgnoreCase) == true)
-            {
-                var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-                if (requirePlane && (id < AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16")))
-                    throw new ApiException(400, "INTERNAL_PLANE_LAYER_REQUIRED", name);
-                return PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy);
-            }
-        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", name);
+        var (layer, _, id) = RoomActions.StackLayer(board, name);
+        if (requirePlane && (id < (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16")))
+            throw new ApiException(400, "INTERNAL_PLANE_LAYER_REQUIRED", name);
+        return layer;
     }
     private static object SplitDetail(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value) => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), layer = RoomActions.LayerName(board, value), net_name = RoomActions.NetName(value), poured = value.GetState_AreaSize() > 0, points_nm = Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }; }).ToArray() };
     /// <summary>The smallest derived split region on the spec's plane layer whose outline contains at_nm.</summary>
@@ -1279,13 +1273,13 @@ internal static class PcbTopologyActions
         {
             var low = PCB.IPCB_ViaHelper.GetState_LowLayer(via);
             var high = PCB.IPCB_ViaHelper.GetState_HighLayer(via);
-            var wanted = top ? "Top Layer" : "Bottom Layer";
+            var wanted = RoomActions.StackLayerName(board, top ? "Top Layer" : "Bottom Layer");
             return (low is not null && string.Equals(board.LayerName(low), wanted, StringComparison.OrdinalIgnoreCase)) || (high is not null && string.Equals(board.LayerName(high), wanted, StringComparison.OrdinalIgnoreCase));
         }
         if (AltiumCast.IsPcb(value, "ePadObject"))
         {
             var layer = RoomActions.LayerName(board, value);
-            return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, top ? "Top Layer" : "Bottom Layer", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, RoomActions.StackLayerName(board, top ? "Top Layer" : "Bottom Layer"), StringComparison.OrdinalIgnoreCase);
         }
         return false;
     }

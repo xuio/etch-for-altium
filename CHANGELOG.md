@@ -3,6 +3,15 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+- `pcb.routing.context` (and so `etch pcb route plan`) failed with `PCB_LAYER_NOT_FOUND "Top Layer"` on boards whose copper
+  layers are renamed: the routing-via rule probe used the default "Top Layer"/"Bottom Layer" span and the stack lookup matched
+  names only. One shared stack-layer lookup now serves via and test-point spans, via-span matching, drill pairs, plane-layer
+  edits, the routing-context probes and the via-fence through-via test: the board's own layer name first, then the V6 names
+  (Top Layer, Bottom Layer, Mid-Layer n, Internal Plane n) by layer id. `PCB_LAYER_NOT_FOUND` now lists the board's copper layer names.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

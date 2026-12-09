@@ -279,14 +279,7 @@ internal static class PcbDrillActions
     }
     private static RT_PCB.TDrillLayerPairType Type(string value) => value.ToLowerInvariant() switch { "regular" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular"), "microvia" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("MicroViaDrill"), "backdrill" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Backdrill"), "counterhole" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("CounterHole"), _ => throw new ApiException(400, "DRILL_PAIR_KIND_INVALID", value) };
     private static string Kind(RT_PCB.TDrillLayerPairType value) => AltiumEnum.NameOf(value) switch { "Regular" => "regular", "MicroViaDrill" => "microvia", "Backdrill" => "backdrill", "CounterHole" => "counterhole", _ => $"unknown-{(int)value}" };
-    internal static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested)
-    {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);
-        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_LayerObject value && value.GetState_LayerName()?.Equals(requested, StringComparison.OrdinalIgnoreCase) == true)
-                return PCB.IPCB_LayerObjectHelper.V7_LayerID(value);
-        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", requested);
-    }
+    internal static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested) => RoomActions.StackLayer(board, requested).Layer;
     private static Basic.TV7_Layer RawLayer(PCB.V7_LayerBase value) => new() { ID = unchecked((uint)(int)value.GetID()) };
     private static string LayerName(RT_PCB.IPCB_LayerObject? value) => value?.GetState_LayerName() ?? "";
     private static int LayerId(RT_PCB.IPCB_LayerObject? value) => value is PCB.IPCB_LayerObject layer ? unchecked((int)PCB.IPCB_LayerObjectHelper.V7_LayerID(layer).GetID()) : -1;

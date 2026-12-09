@@ -72,6 +72,35 @@ internal static class RenderLayerResolver
         };
     }
 
+    /// <summary>One layer of the board's V7 stack walk (top to bottom, every layer object): Index = walk index, LayerId =
+    /// the TV6_Layer id, Kind "signal", "plane" or "other" (non-copper), Generic = n of Mid-Layer n / Internal Plane n.</summary>
+    internal sealed record StackLayerRow(int Index, int LayerId, string Name, string Kind, int? Generic);
+
+    /// <summary>The stack layer a writer's layer name means (via spans, drill pairs, plane layers). The board's own name wins
+    /// (exact, then the NameKey spelling rule); then the V6 names by layer id: Top Layer / Bottom Layer (topId / bottomId),
+    /// Mid-Layer n and Internal Plane n. So the "Top Layer"/"Bottom Layer" default via span and V6 names work on boards whose
+    /// layers are user-renamed. Unlike ResolveOne there is no L&lt;n&gt; position rule (a layer named L3 stays L3). Null = no layer.</summary>
+    internal static StackLayerRow? StackLayer(string requested, IReadOnlyList<StackLayerRow> stack, int topId, int bottomId)
+    {
+        var hit = stack.FirstOrDefault(row => string.Equals(row.Name, requested, StringComparison.OrdinalIgnoreCase))
+            ?? stack.FirstOrDefault(row => SameLayerName(requested, row.Name));
+        if (hit is not null)
+            return hit;
+        var key = NameKey(requested);
+        if (key is "toplayer" or "bottomlayer")
+            return stack.FirstOrDefault(row => row.LayerId == (key == "toplayer" ? topId : bottomId));
+        var generic = Regex.Match(Key(requested), @"^(midlayer|internalplane)(\d{1,3})$");
+        if (!generic.Success)
+            return null;
+        var kind = generic.Groups[1].Value == "midlayer" ? "signal" : "plane";
+        var n = int.Parse(generic.Groups[2].Value);
+        return stack.FirstOrDefault(row => row.Kind == kind && row.Generic == n);
+    }
+
+    /// <summary>PCB_LAYER_NOT_FOUND message: the request plus the board's real copper layer names, top to bottom.</summary>
+    internal static string StackLayerNotFound(string requested, IReadOnlyList<StackLayerRow> stack) =>
+        $"{requested} (board copper layers: {string.Join(", ", stack.Where(row => row.Kind != "other").Select(row => row.Name))})";
+
     /// <summary>The layer token of capture file names and cache keys. Board-stack layers carry their
     /// copper position (L&lt;n&gt;) because distinct stack names can slug alike (GND/PWR vs GND PWR);
     /// fixed display layers keep their canonical name.</summary>

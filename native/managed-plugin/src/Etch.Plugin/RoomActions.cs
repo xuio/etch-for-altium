@@ -1310,20 +1310,45 @@ internal static class RoomActions
     }
     private static bool ViaSpanMatches(PCB.IPCB_Board board, PCB.IPCB_Via via, JsonElement props)
     {
-        var start = JsonFields.String(props, "start_layer") ?? "Top Layer";
-        var stop = JsonFields.String(props, "stop_layer") ?? "Bottom Layer";
+        var start = StackLayerName(board, JsonFields.String(props, "start_layer") ?? "Top Layer");
+        var stop = StackLayerName(board, JsonFields.String(props, "stop_layer") ?? "Bottom Layer");
         var actualStart = ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_LowLayer(via));
         var actualStop = ViaLayerName(board, PCB.IPCB_ViaHelper.GetState_HighLayer(via));
         return string.Equals(start, actualStart, StringComparison.OrdinalIgnoreCase) && string.Equals(stop, actualStop, StringComparison.OrdinalIgnoreCase);
     }
     internal static string? ViaLayerName(PCB.IPCB_Board board, PCB.V7_LayerBase? layer) => layer is null ? null : board.LayerName(layer);
-    private static PCB.V7_LayerBase FindStackLayer(PCB.IPCB_Board board, string requested)
+    private static PCB.V7_LayerBase FindStackLayer(PCB.IPCB_Board board, string requested) => StackLayer(board, requested).Layer;
+
+    /// <summary>The shared stack-layer lookup (via spans, drill pairs, plane layers, routing probes): the board's own layer name,
+    /// else the V6 name by layer id (Top Layer / Bottom Layer / Mid-Layer n / Internal Plane n), so user-renamed stacks work.
+    /// PCB_LAYER_NOT_FOUND lists the board's real copper layer names. Name = the board's own spelling, LayerId = TV6_Layer id.</summary>
+    internal static (PCB.V7_LayerBase Layer, string Name, int LayerId) StackLayer(PCB.IPCB_Board board, string requested) =>
+        TryStackLayer(board, requested, out var names) ?? throw new ApiException(404, "PCB_LAYER_NOT_FOUND", RenderLayerResolver.StackLayerNotFound(requested, names));
+
+    /// <summary>The board's own name for a requested stack layer, or the request unchanged when the board has no such layer.</summary>
+    internal static string StackLayerName(PCB.IPCB_Board board, string requested) => TryStackLayer(board, requested, out _)?.Name ?? requested;
+
+    private static (PCB.V7_LayerBase Layer, string Name, int LayerId)? TryStackLayer(PCB.IPCB_Board board, string requested, out List<RenderLayerResolver.StackLayerRow> rows)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);
+        var mid1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1");
+        var mid30 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30");
+        var plane1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1");
+        var plane16 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+        rows = [];
+        var layers = new List<PCB.IPCB_LayerObject>();
         for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_LayerObject value && value.GetState_LayerName()?.Equals(requested, StringComparison.OrdinalIgnoreCase) == true)
-                return PCB.IPCB_LayerObjectHelper.V7_LayerID(value);
-        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", requested);
+            if (layer is PCB.IPCB_LayerObject value)
+            {
+                var id = (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
+                var plane = id >= plane1 && id <= plane16;
+                var kind = layer is PCB.IPCB_ElectricalLayer ? (plane ? "plane" : "signal") : "other";
+                int? generic = id >= mid1 && id <= mid30 ? id - mid1 + 1 : plane ? id - plane1 + 1 : null;
+                rows.Add(new(layers.Count, id, value.GetState_LayerName() ?? "", kind, generic));
+                layers.Add(value);
+            }
+        var hit = RenderLayerResolver.StackLayer(requested, rows, (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"), (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"));
+        return hit is null ? null : (PCB.IPCB_LayerObjectHelper.V7_LayerID(layers[hit.Index]), hit.Name, hit.LayerId);
     }
     private static bool DimensionMatches(PCB.IPCB_Dimension dimension, JsonElement props)
     {

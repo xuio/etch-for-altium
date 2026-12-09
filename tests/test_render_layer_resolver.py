@@ -76,6 +76,10 @@ def resolver_cases():
     # half-turn text drawn upright as Altium shows it (SchSvgText; native export writes rotate(-180 x y))
     "sch_svg_half_turn_text_upright", "sch_svg_half_turn_positive_180", "sch_svg_half_turn_anchor_flips",
     "sch_svg_half_turn_leaves_others", "sch_svg_half_turn_counts_each",
+    # writer stack-layer lookup (RoomActions.StackLayer): user-renamed stacks, V6 names by layer id
+    "stack_renamed_top_by_v6_id", "stack_renamed_bottom_by_v6_id", "stack_renamed_own_name_exact", "stack_renamed_own_name_spelling",
+    "stack_v6_generic_names", "stack_unknown_is_null", "stack_no_position_rule", "stack_board_name_beats_v6_name",
+    "stack_default_names_unchanged", "stack_not_found_lists_copper_names",
 ])
 def test_resolver_table_case_passed(resolver_cases, case):
     assert case in resolver_cases
