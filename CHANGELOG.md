@@ -59,8 +59,8 @@ which always share one version number.
   `design.snippet.place.plan` / `.apply` copy the snippet's objects natively
   into a SchDoc/PcbDoc at `at_mm` (hash-bound, backup, save/reopen readback,
   byte-exact rollback; `designators=keep|reset`, reset schematic-only; PCB nets
-  rebound by name). SchDoc placement is proven on a live host; PcbDoc
-  placement is not yet live-proven. A failed apply also removes the copies it
+  rebound by name). SchDoc and PcbDoc placement are proven on a live host.
+  A failed apply also removes the copies it
   had added to the open document before the file is restored. A snippet etch
   opens for a plan, readback or apply is closed again even when the step
   fails, and a snippet the caller had open stays open.
