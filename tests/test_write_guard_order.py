@@ -51,3 +51,19 @@ def test_library_report_deletes_old_reports_only_after_the_modified_refusal() ->
     delete = report.index("foreach (var file in replaced)")
     assert report.index("RequireOutput(") < report.index('"LIBRARY_MODIFIED"') < report.index('if (mode == "probe")') < delete
     assert delete < report.index("Snapshot(directory)") < report.index("DispatchWithPolicy(") if "DispatchWithPolicy(" in report else delete < report.index("Snapshot(directory)")
+
+
+def test_make_from_board_backs_up_the_existing_library_after_the_modified_refusal() -> None:
+    source = (PLUGIN / "LibraryProcessActions.cs").read_text(encoding="utf-8")
+    entry = body(source, "internal static object MakeFromBoard(IClient client, JsonElement parameters)")
+    # No plain delete of the existing library before the refusals; it is backed up first, then removed.
+    refusal = entry.index('"BOARD_MODIFIED"')
+    backup = entry.index("PcbTopologyActions.Backup(output)")
+    assert entry.index('"OUTPUT_EXISTS"') < refusal < backup < entry.index("File.Delete(output)")
+    assert entry.count("File.Delete(") == 1
+    # Any failure restores it; a probe restores it too.
+    assert "catch (Exception error) when (displaced is not null)" in entry and "RestoreDisplaced();" in entry
+    assert "File.Copy(displaced, output, true)" in entry
+    core = body(source, "private static object MakeFromBoardCore(")
+    probe = body(core, 'if (mode == "probe")')
+    assert "restoreDisplaced();" in probe

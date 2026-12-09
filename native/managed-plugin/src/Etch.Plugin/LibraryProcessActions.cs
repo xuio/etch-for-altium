@@ -272,23 +272,47 @@ internal static class LibraryProcessActions
             throw new ApiException(409, "BOARD_IN_PROJECT", "library.make_from_board runs only on a free candidate board; Altium could add the new library to the board's project.", new { path, projects });
         if (IClientHelper.GetDocumentByPath(client, output) is not null)
             throw new ApiException(409, "OUTPUT_OPEN", "The board's library path is already open in Altium; close it first.", new { output_path = output });
-        if (File.Exists(output))
-        {
-            if (!JsonFields.Bool(parameters, "overwrite", false))
-                throw new ApiException(409, "OUTPUT_EXISTS", "library.make_from_board refuses to replace an existing file unless overwrite is true.", new { output_path = output });
-            File.Delete(output);
-        }
+        var replaces = File.Exists(output);
+        if (replaces && !JsonFields.Bool(parameters, "overwrite", false))
+            throw new ApiException(409, "OUTPUT_EXISTS", "library.make_from_board refuses to replace an existing file unless overwrite is true.", new { output_path = output });
         var before = Hash(path);
         var projectsBefore = ProjectHashes(folder);
         var document = WorkspaceActions.OpenShownDocument(client, "PCB", path);
         if (document.GetModified())
             throw new ApiException(409, "BOARD_MODIFIED", "library.make_from_board requires a saved candidate board.", new { path });
+        // The existing <board>.PcbLib is a design file: after every refusal it moves to the backups folder (Altium then
+        // never prompts about it) and comes back after a probe and on any failure.
+        var displaced = replaces ? PcbTopologyActions.Backup(output) : null;
+        if (displaced is not null)
+            File.Delete(output);
+        void RestoreDisplaced()
+        {
+            if (displaced is null)
+                return;
+            CloseDiscarding(client, output);
+            File.Copy(displaced, output, true);
+        }
+        try
+        {
+            return MakeFromBoardCore(client, path, mode, process, folder, output, before, projectsBefore, RestoreDisplaced, displaced);
+        }
+        catch (Exception error) when (displaced is not null)
+        {
+            try { RestoreDisplaced(); }
+            catch (Exception restoreError) { throw new ApiException(500, "ROLLBACK_FAILED", "library.make_from_board failed and the previous library could not be restored.", new { output_path = output, backup = displaced, error = error.Message, restore_error = restoreError.Message }); }
+            throw;
+        }
+    }
+
+    private static object MakeFromBoardCore(IClient client, string path, string mode, string process, string folder, string output, string before, string[] projectsBefore, Action restoreDisplaced, string? displaced)
+    {
         if (mode == "probe")
         {
             var census = RunCensused(client, process, "", folder);
             CloseDiscarding(client, output);
             if (File.Exists(output) && new FileInfo(output).Length == 0)
                 File.Delete(output);
+            restoreDisplaced();
             var afterProbe = Hash(path);
             return new
             {
@@ -341,6 +365,7 @@ internal static class LibraryProcessActions
             native_sha256_after = after,
             source_unchanged = true,
             library_path = output,
+            previous_library_backup = displaced,
             library_sha256 = Hash(output),
             library_bytes = new FileInfo(output).Length,
             board_footprints = expected.Length,
