@@ -83,4 +83,35 @@ public static class NetEditRulesCore
             return MergeReplan.NetNotFound;
         return formerMembers.All(k => string.Equals(memberNet(k), into, StringComparison.OrdinalIgnoreCase)) ? MergeReplan.AlreadyMerged : MergeReplan.NetNotFound;
     }
+
+    /// <summary>Solder mask of a free via, carried from via-to-pad (plan effect and apply receipt <c>via_mask</c>) back to
+    /// pad-to-via so a round trip restores the via's mask opening and tenting (live NETEDIT4: a tented via came back with rule
+    /// expansion, a fab change DRC does not see). Mode rule | manual | none; ExpansionNm only for manual (else 0).</summary>
+    public sealed record ViaMask(string Mode, long ExpansionNm, bool TentingTop, bool TentingBottom, bool FromHoleEdge);
+
+    /// <summary>Validates a <c>via_mask</c> passed back on pad-to-via: mode rule|manual|none, both tenting flags present,
+    /// manual needs expansion_nm (|value| &lt;= 10 mm); anything else refuses with CONVERT_VIA_MASK_INVALID.</summary>
+    public static ViaMask ParseViaMask(string? mode, long? expansionNm, bool? tentingTop, bool? tentingBottom, bool? fromHoleEdge)
+    {
+        if (mode is not ("rule" or "manual" or "none"))
+            throw new RuleException("CONVERT_VIA_MASK_INVALID", "via_mask.mode must be rule, manual or none (the via-to-pad receipt's via_mask).");
+        if (tentingTop is null || tentingBottom is null)
+            throw new RuleException("CONVERT_VIA_MASK_INVALID", "via_mask needs tenting_top and tenting_bottom.");
+        if (mode == "manual" && expansionNm is null)
+            throw new RuleException("CONVERT_VIA_MASK_INVALID", "via_mask mode manual needs expansion_nm.");
+        if (expansionNm is { } e && Math.Abs(e) > 10_000_000)
+            throw new RuleException("CONVERT_VIA_MASK_INVALID", "via_mask.expansion_nm must be within +-10 mm.");
+        return new(mode, mode == "manual" ? expansionNm!.Value : 0, tentingTop.Value, tentingBottom.Value, fromHoleEdge ?? false);
+    }
+
+    /// <summary>Readback check of a restored via mask: equal flags and mode, manual expansion within 10 nm (coord rounding).</summary>
+    public static bool ViaMaskMatches(ViaMask expected, ViaMask actual)
+        => expected with { ExpansionNm = 0 } == actual with { ExpansionNm = 0 } && Math.Abs(expected.ExpansionNm - actual.ExpansionNm) <= 10;
+
+    /// <summary>True when an operation's planned effect changes nothing: a converged convert re-plan (already_applied),
+    /// assign-copper-nets with no assignment (every free island a conflict or unreached), remove-empty-nets with no net.
+    /// An apply whose effects are all no-ops writes nothing (status unchanged, file hash unchanged; live NETEDIT4 rewrote
+    /// the file for a 0-assignment apply).</summary>
+    public static bool NoChange(string kind, bool alreadyApplied, int? assignmentCount, int? netCount)
+        => alreadyApplied || (kind == "assign-copper-nets" && assignmentCount == 0) || (kind == "remove-empty-nets" && netCount == 0);
 }

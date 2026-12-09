@@ -67,9 +67,12 @@ internal static class PcbConvertActions
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.", new { path });
-        var backup = ConnectivityActions.Backup(path);
         var operations = planned.GetProperty("plan").GetProperty("operations").EnumerateArray().ToArray();
         var effects = planned.GetProperty("plan").GetProperty("effects").EnumerateArray().ToArray();
+        // Every op converged (already applied): nothing to write, the file keeps its hash (no backup, no save).
+        if (effects.Length > 0 && effects.Select((e, i) => NetEditRulesCore.NoChange(ConnectivityActions.RequiredString(operations[i], "kind"), e.TryGetProperty("already_applied", out _), null, null)).All(v => v))
+            return new { status = "unchanged", path, input_sha256 = inputHash, output_sha256 = inputHash, plan_hash = planHash, created_count = 0, removed_count = 0, created_read_back_by_geometry = 0, created_geometry = Array.Empty<object>(), authority = "AD26 typed object conversion plan: every operation already applied, nothing written" };
+        var backup = ConnectivityActions.Backup(path);
         var phase = "open";
         try
         {
@@ -117,8 +120,12 @@ internal static class PcbConvertActions
                         throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "created object missing after reopen", new { created });
                     if (hit.GetState_UniqueId() != c.unique_id)
                         byGeometry++;
-                    // Receipt key for a converged re-plan (op field applied_geometry) once the derived unique id is gone.
-                    createdGeometry.Add(new { c.unique_id, c.family, geometry_key = "geo:" + GeoKey(hit) });
+                    var mask = effect.TryGetProperty("via_mask", out var maskValue) ? ParseViaMask(maskValue) : null;
+                    if (mask is not null && c.family == "via" && ReadViaMask((PCB.IPCB_Via)hit) is var actualMask && !NetEditRulesCore.ViaMaskMatches(mask, actualMask))
+                        throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "restored via mask differs after reopen", new { created, expected = MaskJson(mask), actual = MaskJson(actualMask) });
+                    // Receipt key for a converged re-plan (op field applied_geometry) once the derived unique id is gone; via_mask
+                    // (via-to-pad: the removed via's solder mask) goes back on pad-to-via to restore the via's mask and tenting.
+                    createdGeometry.Add(new { c.unique_id, c.family, geometry_key = "geo:" + GeoKey(hit), via_mask = mask is null ? null : MaskJson(mask) });
                 }
                 foreach (var removed in effect.GetProperty("removed").EnumerateArray())
                 {
@@ -200,7 +207,8 @@ internal static class PcbConvertActions
         {
             case "pad-to-via":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint", "applied_geometry");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint", "applied_geometry", "via_mask");
+                var restoreMask = op.TryGetProperty("via_mask", out var maskParam) ? ParseViaMask(maskParam) : null;
                 if (family != "ePadObject")
                     throw new ApiException(409, "CONVERT_SOURCE_KIND", $"{id} is {family}, not a pad.");
                 var pad = (PCB.IPCB_Pad)source;
@@ -209,7 +217,9 @@ internal static class PcbConvertActions
                 if (source.Internal_GetState_Layer() != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer") || pad.GetState_HoleSize() <= 0)
                     throw new ApiException(409, "CONVERT_PAD_NOT_THROUGH_HOLE", $"{id} is not a multi-layer pad with a hole.");
                 var size = Math.Min(pad.GetState_TopXSize(), pad.GetState_TopYSize());
-                return new { kind, created = new[] { new Created(NewId(id, "via"), "via", "Multi-Layer", net, Nm(pad.GetState_XLocation()), Nm(pad.GetState_YLocation()), Nm(size), Nm(pad.GetState_HoleSize()), 0) }, removed = new[] { new Removed(RemovedKey(sourceRef, source), "pad") } };
+                var createdVia = new[] { new Created(NewId(id, "via"), "via", "Multi-Layer", net, Nm(pad.GetState_XLocation()), Nm(pad.GetState_YLocation()), Nm(size), Nm(pad.GetState_HoleSize()), 0) };
+                var removedPad = new[] { new Removed(RemovedKey(sourceRef, source), "pad") };
+                return restoreMask is null ? new { kind, created = createdVia, removed = removedPad } : new { kind, created = createdVia, removed = removedPad, via_mask = MaskJson(restoreMask) };
             }
             case "via-to-pad":
             {
@@ -217,7 +227,7 @@ internal static class PcbConvertActions
                 if (family != "eViaObject")
                     throw new ApiException(409, "CONVERT_SOURCE_KIND", $"{id} is {family}, not a via.");
                 var via = (PCB.IPCB_Via)source;
-                return new { kind, created = new[] { new Created(NewId(id, "pad"), "pad", "Multi-Layer", net, Nm(via.GetState_XLocation()), Nm(via.GetState_YLocation()), Nm(via.GetState_Size()), Nm(via.GetState_HoleSize()), 0) }, removed = new[] { new Removed(RemovedKey(sourceRef, source), "via") } };
+                return new { kind, created = new[] { new Created(NewId(id, "pad"), "pad", "Multi-Layer", net, Nm(via.GetState_XLocation()), Nm(via.GetState_YLocation()), Nm(via.GetState_Size()), Nm(via.GetState_HoleSize()), 0) }, removed = new[] { new Removed(RemovedKey(sourceRef, source), "via") }, via_mask = MaskJson(ReadViaMask(via)) };
             }
             case "outline":
             {
@@ -271,6 +281,8 @@ internal static class PcbConvertActions
                     via.SetState_YLocation(X("y_nm"));
                     via.SetState_Size(X("size_nm"));
                     via.SetState_HoleSize(X("hole_nm"));
+                    if (effect.TryGetProperty("via_mask", out var mask))
+                        SetViaMask(via, ParseViaMask(mask));
                     break;
                 case "pad":
                     var pad = (PCB.IPCB_Pad)value;
@@ -397,6 +409,58 @@ internal static class PcbConvertActions
                 return v;
         }
         return null;
+    }
+
+    /// <summary>The via's solder mask as the receipt carries it (NetEditRulesCore.ViaMask; expansion only for manual).</summary>
+    private static NetEditRulesCore.ViaMask ReadViaMask(PCB.IPCB_Via via)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)via;
+        var mode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
+        var name = mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? "manual"
+            : mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") ? "none"
+            : mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule") ? "rule"
+            : throw new ApiException(409, "CONVERT_VIA_MASK_UNSUPPORTED", $"via solder mask mode {mode} has no receipt form.", new { mode = mode.ToString() });
+        return new(name, name == "manual" ? Nm(primitive2.GetState_SolderMaskExpansion()) : 0, via.GetState_IsTenting_Top(), via.GetState_IsTenting_Bottom(), via.GetState_SolderMaskExpansionFromHoleEdge());
+    }
+
+    /// <summary>Restores a recorded via mask on a new via (same calls as the library via seed).</summary>
+    private static void SetViaMask(PCB.IPCB_Via via, NetEditRulesCore.ViaMask mask)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)via;
+        if (mask.Mode == "manual")
+        {
+            var cache = PCB.IPCB_ViaHelper.GetState_Cache(via);
+            cache.SolderMaskExpansion = NativeUnits.NanometersToCoord(mask.ExpansionNm);
+            cache.SolderMaskExpansionValid = AltiumEnum.Value<PCB.TCacheState>("eCacheManual");
+            PCB.IPCB_ViaHelper.SetState_Cache(via, cache);
+        }
+        var mode = mask.Mode switch
+        {
+            "manual" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"),
+            "none" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"),
+            _ => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule")
+        };
+        primitive2.SetState_SolderMaskExpansionMode((int)mode);
+        via.SetState_SolderMaskExpansionFromHoleEdge(mask.FromHoleEdge);
+        via.SetState_IsTenting_Top(mask.TentingTop);
+        via.SetState_IsTenting_Bottom(mask.TentingBottom);
+    }
+
+    private static object MaskJson(NetEditRulesCore.ViaMask mask) => new { mode = mask.Mode, expansion_nm = mask.ExpansionNm, tenting_top = mask.TentingTop, tenting_bottom = mask.TentingBottom, from_hole_edge = mask.FromHoleEdge };
+
+    /// <summary>A via_mask object (pad-to-via param or plan effect), validated by NetEditRulesCore.ParseViaMask.</summary>
+    private static NetEditRulesCore.ViaMask ParseViaMask(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "CONVERT_VIA_MASK_INVALID", "via_mask must be the via-to-pad receipt's via_mask object.");
+        JsonFields.Only(value, "via_mask", "mode", "expansion_nm", "tenting_top", "tenting_bottom", "from_hole_edge");
+        bool? Flag(string name) => value.TryGetProperty(name, out var v) && v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null;
+        try
+        {
+            return NetEditRulesCore.ParseViaMask(value.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : null,
+                value.TryGetProperty("expansion_nm", out var e) && e.TryGetInt64(out var n) ? n : null, Flag("tenting_top"), Flag("tenting_bottom"), Flag("from_hole_edge"));
+        }
+        catch (NetEditRulesCore.RuleException error) { throw new ApiException(400, error.Code, error.Message); }
     }
 
     private static bool IsRound(PCB.IPCB_Pad pad)

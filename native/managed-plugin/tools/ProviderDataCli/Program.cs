@@ -1118,6 +1118,8 @@ static int Run(string[] args)
                 // NetEditRulesCore (pure); input {"op": "source", "unique_id"?, "guid"?} | {"op": "member-key", ...}
                 //   | {"op": "replan", "from_present", "into", "former_members"?, "nets": {key: net}}
                 //   | {"op": "convert-replan", "applied_geometry"?, "replacement_object_id", "matches"}
+                //   | {"op": "via-mask", "mode", "expansion_nm"?, "tenting_top", "tenting_bottom", "from_hole_edge"?}
+                //   | {"op": "no-change", "kind", "already_applied"?, "assignment_count"?, "net_count"?}
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 string? S(string k)=>raw[k]?.GetValue<string>();
                 JsonObject output;
@@ -1129,6 +1131,8 @@ static int Run(string[] args)
                         "member-key"=>new JsonObject{{"key",NetEditRulesCore.MemberKey(S("unique_id"),S("geometry_key"))}},
                         "replan"=>new JsonObject{{"decision",NetEditRulesCore.Replan(raw["from_present"]!.GetValue<bool>(),S("into")!,raw["former_members"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray(),k=>raw["nets"]?[k]?.GetValue<string>()).ToString()}},
                         "convert-replan"=>new JsonObject{{"decision",NetEditRulesCore.ConvertReplanDecision(S("applied_geometry"),raw["replacement_object_id"]!.GetValue<int>(),raw["matches"]!.GetValue<int>()).ToString()}},
+                        "via-mask"=>NetEditRulesCore.ParseViaMask(S("mode"),raw["expansion_nm"]?.GetValue<long>(),raw["tenting_top"]?.GetValue<bool>(),raw["tenting_bottom"]?.GetValue<bool>(),raw["from_hole_edge"]?.GetValue<bool>()) is var m?new JsonObject{{"mode",m.Mode},{"expansion_nm",m.ExpansionNm},{"tenting_top",m.TentingTop},{"tenting_bottom",m.TentingBottom},{"from_hole_edge",m.FromHoleEdge}}:new JsonObject(),
+                        "no-change"=>new JsonObject{{"no_change",NetEditRulesCore.NoChange(S("kind")!,raw["already_applied"]?.GetValue<bool>()??false,raw["assignment_count"]?.GetValue<int>(),raw["net_count"]?.GetValue<int>())}},
                         var op=>throw new ArgumentException("unknown op "+op)
                     };
                 }

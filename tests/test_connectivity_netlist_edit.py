@@ -175,7 +175,7 @@ def test_convert_readback_and_replan_converge() -> None:
     assert CONVERT.count("already_applied = true") == 3 and 'effect.TryGetProperty("already_applied", out _)' in CONVERT
     # receipt carries the created geometry key; a re-plan passes it back as applied_geometry (pad-to-via / via-to-pad)
     assert 'created_geometry = createdGeometry' in CONVERT and 'geometry_key = "geo:" + GeoKey(hit)' in CONVERT
-    assert CONVERT.count('"fingerprint", "applied_geometry")') == 2 and "NetEditRulesCore.ConvertReplanDecision(" in CONVERT
+    assert CONVERT.count('"fingerprint", "applied_geometry"') == 2 and "NetEditRulesCore.ConvertReplanDecision(" in CONVERT
 
 
 def test_convert_replan_by_receipt_geometry_converges_and_refuses_ambiguity(tmp_path: Path) -> None:
@@ -203,3 +203,47 @@ def test_merge_replan_uses_the_receipt_members_and_apply_skips_merged_nets() -> 
 def test_convert_execute_never_type_tests_a_new_object_against_another_interface() -> None:
     # live 2026-12-09: `case PCB.IPCB_Via` on a new pad raised "Interface not supported" and rolled via-to-pad back
     assert "case PCB.IPCB_Via" not in CONVERT and "switch (family)" in CONVERT
+
+
+def test_via_mask_round_trip_rules(tmp_path: Path) -> None:
+    def mask(**doc):
+        out = rules(tmp_path, {"op": "via-mask", **doc})
+        return out.get("error") or out
+    tented = mask(mode="rule", tenting_top=True, tenting_bottom=True)
+    assert tented == {"mode": "rule", "expansion_nm": 0, "tenting_top": True, "tenting_bottom": True, "from_hole_edge": False}
+    assert mask(mode="manual", expansion_nm=-25400, tenting_top=False, tenting_bottom=False, from_hole_edge=True)["expansion_nm"] == -25400
+    assert mask(mode="rule", expansion_nm=5000, tenting_top=False, tenting_bottom=False)["expansion_nm"] == 0  # only manual keeps it
+    for bad in [dict(mode="open", tenting_top=True, tenting_bottom=True), dict(mode="rule", tenting_top=True),
+                dict(mode="manual", tenting_top=True, tenting_bottom=True), dict(mode="manual", expansion_nm=20_000_000, tenting_top=True, tenting_bottom=True)]:
+        assert mask(**bad) == "CONVERT_VIA_MASK_INVALID", bad
+
+
+def test_via_to_pad_records_and_pad_to_via_restores_the_via_mask() -> None:
+    # via-to-pad: the plan effect and the receipt carry the removed via's mask; pad-to-via takes it back (via_mask) and the
+    # created via gets it before it is added; the reopen readback compares it (CONVERT_READBACK_MISMATCH otherwise).
+    assert "via_mask = MaskJson(ReadViaMask(via))" in CONVERT
+    assert '"fingerprint", "applied_geometry", "via_mask")' in CONVERT and "via_mask = MaskJson(restoreMask)" in CONVERT
+    assert "SetViaMask(via, ParseViaMask(mask))" in CONVERT and "NetEditRulesCore.ViaMaskMatches(mask, actualMask)" in CONVERT
+    assert "via_mask = mask is null ? null : MaskJson(mask)" in CONVERT
+    assert CONVERT.index("SetViaMask(via, ParseViaMask(mask))") < CONVERT.index("board.AddPCBObject(value)")
+
+
+def test_no_change_rules(tmp_path: Path) -> None:
+    def no_change(**doc):
+        return rules(tmp_path, {"op": "no-change", **doc})["no_change"]
+    assert no_change(kind="assign-copper-nets", assignment_count=0) is True
+    assert no_change(kind="assign-copper-nets", assignment_count=2) is False
+    assert no_change(kind="remove-empty-nets", net_count=0) is True
+    assert no_change(kind="remove-empty-nets", net_count=1) is False
+    assert no_change(kind="via-to-pad", already_applied=True) is True
+    assert no_change(kind="merge-nets") is False and no_change(kind="outline") is False
+
+
+def test_apply_with_zero_effective_change_writes_nothing() -> None:
+    conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
+    apply = conn[conn.index("internal static object Apply("):]
+    assert apply.index('status = "unchanged"') < apply.index("var backup = Backup(path);") < apply.index('document.DoSafeFileSave("")')
+    assert "output_sha256 = inputHash" in apply and "plannedOps.Length > 0" in apply
+    convert = CONVERT[CONVERT.index("internal static object Apply("):]
+    assert convert.index('status = "unchanged"') < convert.index("var backup = ConnectivityActions.Backup(path);") < convert.index('document.DoSafeFileSave("")')
+

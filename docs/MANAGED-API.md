@@ -4938,8 +4938,20 @@ vias have no unique id, and their guid changes on every open (a guid from `pcb.q
 next call). The reopen-stable `locator.fingerprint_sha256` is the identity to use for them. Readback after
 close/reopen finds created objects by unique id, or by family, layer and geometry within 10 nm (vias lose their
 unique id on save). Removed objects are checked by unique id or geometry key. A re-plan after via-to-pad or
-outline is an empty plan (`already_applied`). After pad-to-via the new via has lost its derived unique id, so a
-re-plan fails with `PRIMITIVE_NOT_FOUND`.
+outline is an empty plan (`already_applied`). After pad-to-via the new via has lost its derived unique id: pass the
+receipt's `created_geometry[].geometry_key` back as the op's `applied_geometry` and the re-plan is `already_applied`
+(no key: `PRIMITIVE_NOT_FOUND`; two matches: `PRIMITIVE_ID_AMBIGUOUS`).
+
+Via mask round trip: via-to-pad records the removed via's solder mask in the plan effect and the receipt
+(`created_geometry[].via_mask`: `mode` rule|manual|none, `expansion_nm` for manual, `tenting_top`, `tenting_bottom`,
+`from_hole_edge`). Pass it back as the pad-to-via op's `via_mask` and the new via gets that mask and tenting
+(readback after reopen compares it; invalid: `CONVERT_VIA_MASK_INVALID`). Without `via_mask` the new via uses the
+rule expansion. The pad created by via-to-pad keeps Altium's default pad mask (an opening), not the via's tenting.
+
+No-op apply: when every operation changes nothing (`pcb.convert`: all `already_applied`; `pcb.connectivity`:
+`assign-copper-nets` with no assignment, `remove-empty-nets` with no empty net), apply returns `status: "unchanged"`,
+takes no backup and does not save; `output_sha256` equals `input_sha256`. An apply with an empty operation list
+still saves (unchanged behaviour).
 
 ### Port cross references (`schematic.port_refs.*`)
 

@@ -285,6 +285,11 @@ internal static class ConnectivityActions
         };
     }
 
+    private static bool NoChangeEffect(string kind, JsonElement effect) => effect.ValueKind == JsonValueKind.Object
+        && ProviderData.NetEditRulesCore.NoChange(kind, effect.TryGetProperty("already_applied", out _),
+            effect.TryGetProperty("assignments", out var a) && a.ValueKind == JsonValueKind.Array ? a.GetArrayLength() : null,
+            effect.TryGetProperty("nets", out var n) && n.ValueKind == JsonValueKind.Array ? n.GetArrayLength() : null);
+
     internal static object Apply(IClient client, JsonElement parameters, bool linksOnly = false)
     {
         JsonFields.Only(parameters, linksOnly ? "pcb.component_links.apply params" : "pcb.connectivity.apply params", "path", "expected_sha256", "expected_plan_hash", "operations");
@@ -306,6 +311,24 @@ internal static class ConnectivityActions
             });
         var path = RequirePath(parameters);
         var inputHash = HashFile(path);
+        // Zero effective change (assign-copper-nets with every island a conflict, remove-empty-nets with no empty net):
+        // nothing is written and the file keeps its hash (live NETEDIT4: a 0-assignment apply rewrote the file).
+        var plannedOps = parameters.GetProperty("operations").EnumerateArray().ToArray();
+        var plannedEffects = wrapper.GetProperty("plan").GetProperty("effects").EnumerateArray().ToArray();
+        if (plannedOps.Length > 0 && plannedOps.Select((op, i) => NoChangeEffect(RequiredString(op, "kind"), plannedEffects[i])).All(v => v))
+            return new
+            {
+                status = "unchanged",
+                path,
+                input_sha256 = inputHash,
+                output_sha256 = inputHash,
+                plan_hash = actualPlanHash,
+                applied_count = 0,
+                applied = Array.Empty<object>(),
+                reanalyzed_nets = Array.Empty<string>(),
+                effects = plannedEffects,
+                authority = "hash-bound typed AD26 PCB connectivity plan: no operation changes the board, nothing written"
+            };
         var backup = Backup(path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())

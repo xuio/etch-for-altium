@@ -20,6 +20,10 @@ which always share one version number.
   Without them, or when a member is on another net or gone, the re-plan still fails with `NET_NOT_FOUND`.
 - A `pcb.convert` re-plan after apply returns an empty plan (`already_applied`) when the replacement object can still be
   found. Objects that do not keep their unique id after save are read back by geometry (`created_read_back_by_geometry`).
+- via-to-pad records the via's solder mask and tenting (`via_mask` in the plan effect and the receipt); pad-to-via takes
+  it back as `via_mask` and restores it, so a via round trip no longer opens a tented via.
+- `pcb.connectivity.apply` and `pcb.convert.apply` write nothing when no operation changes the board (for example
+  `assign-copper-nets` where every island is a conflict): `status: "unchanged"`, same file hash, no backup.
 
 ## 1.8.6 - 2026-12-09
 

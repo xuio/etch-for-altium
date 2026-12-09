@@ -2382,7 +2382,7 @@
     },
     {
       "action": "pcb.connectivity.apply",
-      "description": "Apply native PCB net and class edits (incl. merge/remove/clean nets and netlist from copper) with rollback and readback.",
+      "description": "Apply native PCB net and class edits (incl. merge/remove/clean nets and netlist from copper) with rollback and readback. A plan that changes nothing (assign-copper-nets with every island a conflict, remove-empty-nets with no empty net) writes nothing (status unchanged).",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -2483,7 +2483,7 @@
     },
     {
       "action": "pcb.convert.apply",
-      "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback.",
+      "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback. A plan where every operation is already applied writes nothing (status unchanged). via-to-pad receipts carry the via's via_mask; pass it to pad-to-via to restore the mask and tenting.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
