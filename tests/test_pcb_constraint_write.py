@@ -85,9 +85,26 @@ def test_registry_policy_is_bound_to_exactly_the_migration_and_the_clearance_app
     policies = [p for p in registry["policies"] if p["id"].startswith("altium-constraint-manager-advanced-key-error")]
     assert len(policies) == 2
     for policy in policies:
-        assert policy["context"]["required_active_action"] == "project.constraint_manager.migrate|pcb.constraints.clearance.apply"
+        assert policy["context"]["required_active_action"] == "project.constraint_manager.migrate|pcb.constraints.clearance.apply|pcb.constraints.rule.apply"
         assert "[H88]" in policy["operator_approval"]["ruling"]
         assert policy["safety"]["scope"] == "candidate-only" and policy["safety"]["data_affecting"] is False
+
+
+def test_h88_grant_extends_advanced_key_error_to_rule_apply_only():
+    registry = json.loads((ROOT / "config/dialog-policy-registry.json").read_text())
+    policies = [p for p in registry["policies"] if p["id"].startswith("altium-constraint-manager-advanced-key-error")]
+    assert [p["id"] for p in policies] == ["altium-constraint-manager-advanced-key-error-close", "altium-constraint-manager-advanced-key-error-send-variant-close"]
+    for policy in policies:
+        actions = policy["context"]["required_active_action"].split("|")
+        assert actions == ["project.constraint_manager.migrate", "pcb.constraints.clearance.apply", "pcb.constraints.rule.apply"]
+        assert "pcb.constraints.rule.plan" not in actions and "pcb.constraints.clearance.plan" not in actions
+        assert "[H88]" in policy["operator_approval"]["ruling"] and "pcb.constraints.rule.apply" in policy["operator_approval"]["ruling"]
+        assert policy["action"]["kind"] == "delegate-active-action" and policy["action"]["fallback"] == "WM_CLOSE"
+        assert policy["safety"]["data_affecting"] is False
+    others = [p for p in registry["policies"] if p not in policies]
+    assert not any("pcb.constraints.rule" in str(p.get("context", {}).get("required_active_action", "")) for p in others)
+    assert 'ActionDialogPolicy.Start(request.ApplyName, PcbBoardConstraintMigration.AdvancedKeyErrorOnly' in SOURCE
+    assert 'internal string ApplyName => Generic ? RuleApplyAction : ApplyAction;' in SOURCE
 
 
 def test_action_pattern_alternatives_are_exact_or_prefix_only():
