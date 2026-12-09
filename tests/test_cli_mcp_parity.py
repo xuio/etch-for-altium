@@ -246,7 +246,7 @@ def test_every_cli_flag_of_a_twin_is_an_mcp_param_or_listed():
 
 
 def test_a_cli_param_matches_by_dest_long_flag_or_positional_metavar_never_by_an_option_metavar():
-    """One param is one argparse action: `--older-than DAYS` is the param older_than, not a param `days` (PARITY3)."""
+    """One param is one argparse action: `--older-than DAYS` is the param older_than, not a param `days`."""
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("inputs", metavar="CSV", nargs="+")
@@ -302,7 +302,7 @@ def _cli_action(tool: str, param: str):
 
 def test_daily_and_hybrid_param_types_have_one_source_the_cli_argparse():
     """A CLI-backed param of a direct tool carries no hand type (type/items/enum come from argparse); a hand type
-    there would be dead and drift from the CLI (PARITY3)."""
+    there would be dead and drift from the CLI."""
     import ast
     typed = []
     for tool, param, value in _literal_properties():

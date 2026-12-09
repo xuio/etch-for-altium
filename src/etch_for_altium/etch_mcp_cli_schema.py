@@ -1,4 +1,4 @@
-"""The `etch` argparse tree is the single source of the direct MCP tools' param types (PARITY3, H115).
+"""The `etch` argparse tree is the single source of the direct MCP tools' param types.
 
 Every property of a daily/hybrid tool whose CLI twin declares the same param (dest, long flag or positional metavar)
 takes its type, items and enum from that argparse action; the tool literal keeps only the description and the

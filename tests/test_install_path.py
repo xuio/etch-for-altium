@@ -214,14 +214,14 @@ def baseline_drift_message(missing: set[str], extra: set[str]) -> str:
              f"no longer in catalogue: {', '.join(sorted(extra))}" if extra else ""]
     return ("config/upgrade-gate-baseline.json differs from the action catalogue ("
             + "; ".join(part for part in parts if part)
-            + "); expected on a feature branch: the baseline is re-recorded by the integration/release lane")
+            + "); expected on a feature branch: the baseline is re-recorded at integration or release")
 
 
 def test_baseline_drift_message_is_one_line_naming_the_actions():
     message = baseline_drift_message({"b.new", "a.new"}, {"old.gone"})
     assert "\n" not in message
     assert "not in baseline: a.new, b.new" in message and "no longer in catalogue: old.gone" in message
-    assert "re-recorded by the integration/release lane" in message
+    assert "re-recorded at integration or release" in message
     assert "no longer in catalogue" not in baseline_drift_message({"a.new"}, set())
 
 
