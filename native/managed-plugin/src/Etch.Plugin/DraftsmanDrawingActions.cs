@@ -623,6 +623,8 @@ internal static class DraftsmanDrawingActions
             case DimensionDocumentItemBase dimension:
                 dimension.DimensionLineStyle ??= DefaultLine(document);
                 dimension.ExtensionLineStyle ??= DefaultLine(document);
+                // Altium's renderer dereferences the arrow style: an item without one throws on page add.
+                dimension.ArrowStyle ??= Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle.Clone();
                 dimension.FontStyle ??= document.DocumentOptions.FontStyle;
                 dimension.UseDocumentFont = true;
                 if (dimension.TextColor == default)
@@ -634,6 +636,7 @@ internal static class DraftsmanDrawingActions
             case DatumFeatureDocumentItem datum:
                 datum.SymbolLineStyle ??= DefaultLine(document);
                 datum.ExtensionLineStyle ??= DefaultLine(document);
+                datum.ArrowStyle ??= Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle.Clone();
                 datum.Font ??= document.DocumentOptions.FontStyle;
                 datum.UseDocumentFontForText = true;
                 if (datum.TextColor == default)
@@ -642,6 +645,7 @@ internal static class DraftsmanDrawingActions
             case SurfaceFinishDocumentItem finish:
                 finish.SymbolLineStyle ??= DefaultLine(document);
                 finish.ExtensionLineStyle ??= DefaultLine(document);
+                finish.ArrowStyle ??= Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle.Clone();
                 finish.Font ??= document.DocumentOptions.FontStyle;
                 finish.UseDocumentFontForText = true;
                 if (finish.TextColor == default)
