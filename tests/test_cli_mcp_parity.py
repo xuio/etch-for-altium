@@ -52,9 +52,9 @@ CLI_ONLY: dict[str, str] = {
     "completion": _ADMIN, "dev": _ADMIN, "update": _ADMIN,
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
-    "reuse apply": "design write (sheets, ECO, placement, copper); MCP exposure waits for a risk/approval review",
     "adopt": "alias of `etch import` (twin of etch_import)",
-    "evidence replay": "--execute runs a candidate's recorded commands; operator tooling, not an MCP route",
+    "evidence replay": "operator step (ruling 2026-12-09): --execute runs a candidate's recorded commands on this "
+                       "machine; never an MCP route",
 }
 
 
@@ -161,6 +161,24 @@ def test_search_and_describe_take_effect_and_read_only_from_the_catalogue_declar
         assert "mutating" not in described, row["name"]
     drc = catalog.describe("pcb.drc", mcp_server.PROFILES["all"])
     assert (drc["effect"], drc["read_only"]) == ("write-host", False)
+
+
+def test_reuse_apply_is_an_mcp_write_design_verb_refused_read_only_and_restricted(tmp_path, monkeypatch):
+    """Ruling 2026-12-09: reuse apply reaches MCP as a write-design verb; read-only and restricted mode refuse it
+    (restricted: the user's step, with the CLI command to run); full mode allows it."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("p.json", "b.json"):
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    params = {"plan": "p.json", "book": "b.json", "pcb": "C:\\W\\T.PcbDoc", "project": "C:\\W\\T.PrjPcb"}
+    assert catalog.declaration("verb", "reuse apply")["effect"] == "write-design"
+    assert not catalog.VERBS["reuse apply"]
+    assert isinstance(catalog.authorize(catalog.Call("verb", "reuse apply", params), "full"), catalog.Allowed)
+    for mode in ("read-only", "restricted"):
+        refusal = catalog.authorize(catalog.Call("verb", "reuse apply", params), mode)
+        assert isinstance(refusal, catalog.Refusal), mode
+    assert "etch reuse apply" in catalog.HUMAN_ONLY["reuse apply"]
+    etch_cli.build_parser().parse_args(["reuse", "apply", "p.json", "--pcb", "T.PcbDoc", "--project", "T.PrjPcb",
+                                        "--book", "b.json"])
 
 
 def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(monkeypatch, tmp_path, capsys):

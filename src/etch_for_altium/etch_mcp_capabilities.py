@@ -1523,6 +1523,10 @@ VERBS: dict[str, dict] = {
                                  "out": "output-path", "page": "value", "pcb": "input-path"}),
     'reuse plan': _d('read', {"block": "input-path", "book": "input-path", "out": "output-path", "pcb": "input-path",
                               "placements": "input-path"}),
+    'reuse apply': _d('write-design', {
+        "allow_locked": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "pcb": "value", "plan": "input-path", "project": "value", "target": "value", "template": "input-path",
+    }, restricted='reuse apply'),
     'evidence plan': _d('read', {"baseline": "input-path", "control_count": "value", "output": "output-path",
                                  "pcblib_state": "input-path", "schlib_state": "input-path"}),
     'evidence build': _d('read', {"output": "output-path", "request": "input-path"}),
