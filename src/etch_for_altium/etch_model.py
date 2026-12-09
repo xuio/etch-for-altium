@@ -18,7 +18,7 @@ from typing import Any, Callable
 from . import etch_daily
 from .managed_bridge import ManagedBridge
 
-PREVIEW_ROOT = r"C:\Etch\canaries\model-preview"
+PREVIEW_ROOT = r"C:\Etch\canaries\model-preview"   # default instance; named instances: preview_root()
 INTERNAL_PER_MM = 10000 / 0.0254              # Altium internal units: 10000 per mil
 # The 24 axis-aligned orientations: which model axis points up (rx, ry) x yaw (rz). Altium renders
 # them, so no rotation convention is assumed here.
@@ -50,6 +50,15 @@ def with_fields(current: dict, fields: dict) -> dict:
     transform["model_dz_internal"] = round(transform["model_dz_mm"] * INTERNAL_PER_MM)
     transform["standoff_height_internal"] = round(transform["standoff_height_mm"] * INTERNAL_PER_MM)
     return transform
+
+
+def preview_root(settings: Any) -> str:
+    """Host folder for preview renders: the shared canary root on the default instance, else
+    ``<host_work_root>\\canaries\\model-preview`` (a named instance only allows its own work root)."""
+    root = str(settings.host_work_root).rstrip("\\/")
+    if root.lower() == etch_daily.DEFAULT_HOST_WORK_ROOT.lower():
+        return PREVIEW_ROOT
+    return rf"{root}\canaries\model-preview"
 
 
 def _stage(bridge: ManagedBridge, library: Path) -> tuple[etch_daily.Stager, Any]:
@@ -93,7 +102,7 @@ def preview(bridge: ManagedBridge, library: Path, footprint: str, state_dir: Pat
         raise ValueError("nothing to preview: pass --coarse and/or --set")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")     # unique per call: agents may preview concurrently
     params: dict[str, Any] = {"path": staged.native, "expected_sha256": staged.sha256, "component": footprint,
-                              "transforms": rows, "output_directory": rf"{PREVIEW_ROOT}\{stamp}"}
+                              "transforms": rows, "output_directory": rf"{preview_root(stager.settings)}\{stamp}"}
     if body:
         params["body_unique_id"] = body
     if views or coarse:
