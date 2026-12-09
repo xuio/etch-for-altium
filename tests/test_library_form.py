@@ -366,3 +366,17 @@ def test_an_unknown_pad_shape_is_still_refused():
     with pytest.raises(library_form.FormError) as caught:
         library_form.canonical_shape("triangle")
     assert caught.value.code == "PAD_SHAPE_INVALID" and "customshape" in str(caught.value)
+
+
+def test_pin_ieee_symbols_use_glyph_names_and_drop_no_symbol():
+    full = {"kind": "pin", "unique_id": "sch-000001", "part": 1, "display_mode": 0, "at_internal": [0, 0], "color": 0,
+            "area_color": 12632256, "name": "CLK", "designator": "1", "orientation": 2, "electrical": 0,
+            "length_internal": 2000000, "show_name": True, "show_designator": True, "hidden": False, "symbol_line_width": 0,
+            "symbol_inner": 3, "symbol_outer_edge": 1}
+    short = library_form.compact_primitive(full, "SchLib")
+    assert short["symbol_inner"] == "Clock" and short["symbol_outer_edge"] == "Dot" and "symbol_outer" not in short
+    assert library_form.expand_primitive(short, "SchLib") == full
+    assert "symbol_outer" not in library_form.expand_primitive({**short, "symbol_outer": "No Symbol"}, "SchLib")
+    assert library_form.expand_primitive({**short, "symbol_inner_edge": "active low input"}, "SchLib")["symbol_inner_edge"] == 4
+    with pytest.raises(library_form.FormError):
+        library_form.expand_primitive({**short, "symbol_inner": "Spiral"}, "SchLib")
