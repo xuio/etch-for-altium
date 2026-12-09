@@ -142,7 +142,7 @@ def test_sparse_text_edit_plans_one_update_and_its_in_place_readback_converges(t
     desired = twin.desired(observed, edit)
     plan = twin.plan(desired, observed)
     assert _ops(plan) == {target["address"]: "update"}
-    assert plan["operations"][0]["risk"] == "low"
+    assert plan["operations"][0]["risk"] == "low-risk"
     edited = next(row for row in twin.collections(desired)["texts"] if row["address"] == target["address"])
     other = next(row for row in texts if row["address"] != target["address"])
     readback = twin.pull([_written(edited, "TEXT0001"), _row("text", 9_000_000, unique_id="TEXT0002")], prior=desired)

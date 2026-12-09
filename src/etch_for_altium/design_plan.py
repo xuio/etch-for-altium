@@ -307,7 +307,7 @@ def _risk(resource_type: str) -> str:
     if resource_type == "room":
         return "layout-risk"
     if resource_type in {"document", "grid", "guide", "layer-set", "dimension", "text"}:
-        return "low"
+        return "low-risk"
     return "observe"
 
 

@@ -24,6 +24,14 @@ which always share one version number.
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
 
+### Fixed
+
+- `design.pcb.plan`: document, grid, guide, layer-set, dimension and text operations (and their approval tuples)
+  now carry risk `low-risk`, the value the design-plan 2.0.0 schema allows; they said `low`, so such a plan failed
+  schema validation. The required approval tier is unchanged (both values rank lowest). Plans with these operations
+  get a new content hash: re-plan before apply. A test validates a full layer-set + text plan from both planners
+  against the schema.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

@@ -411,7 +411,7 @@ public static class DesignPlanCore
         "layer-stack" or "via-profile" or "impedance-profile" => "top",
         "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" or "fill" or "region" => "electrical-risk",
         "room" or "component" => "layout-risk",
-        "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low",
+        "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low-risk",
         _ => "observe"
     };
     private static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);

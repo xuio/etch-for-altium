@@ -130,7 +130,7 @@ def test_added_dimension_plans_one_create_and_its_readback_converges(twin: Twin)
     desired = twin.desired(observed, lambda rows: rows + [added])
     plan = twin.plan(desired, observed)
     assert _ops(plan) == {"pcb/dimension/width": "create"}
-    assert plan["operations"][0]["risk"] == "low"
+    assert plan["operations"][0]["risk"] == "low-risk"
     written = _written(twin.collections(desired)["dimensions"][0])
     readback = twin.pull([written], prior=desired)
     managed = [row for row in twin.collections(readback)["dimensions"] if row["ownership"] == "managed"]
