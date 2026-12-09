@@ -11,7 +11,7 @@ import pytest
 
 from etch_for_altium import etch_async, mcp_server
 from etch_for_altium.etch_cli import main
-from etch_for_altium.managed_bridge import ManagedBridge
+from etch_for_altium.managed_bridge import JobWaitTimeout, ManagedBridge
 
 ACTION = "altium.selection.get"     # a read-only catalogue action; the fake host answers any action the same way
 
@@ -25,6 +25,9 @@ class SlowHost:
         self.release = threading.Event()
         self.hold_queue = False
         self.result: dict = {"rows": [{"kind": "pad", "x": 1}], "total": 1}
+        self.done_ids: set[str] = set()          # jobs released one by one (``release`` releases all)
+        self.next_warnings: list[str] = []       # popped per submitted job: that job's host warning
+        self.stream = False                      # offer a job stream that never sends an event
         host = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -46,6 +49,10 @@ class SlowHost:
                 if path == "/v1/jobs":
                     job = {"id": uuid.uuid4().hex, "action": request.get("action"),
                            "status": "queued" if host.hold_queue else "running"}
+                    if host.next_warnings:
+                        job["_warning"] = host.next_warnings.pop(0)
+                    if host.stream:
+                        job["stream"] = f"/v1/jobs/{job['id']}/stream"
                     host.jobs[job["id"]] = job
                     return self._send(202, job)
                 if path.endswith("/cancel"):
@@ -59,17 +66,26 @@ class SlowHost:
 
             def do_GET(self):
                 path = self.path.partition("?")[0]
+                if path.endswith("/stream"):             # headers, then silence (no event, no heartbeat)
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.end_headers()
+                    self.wfile.flush()
+                    host.release.wait(20)
+                    return None
                 job = host.jobs.get(path.rsplit("/", 1)[-1])
                 if job is None:
                     return self._send(404, {"error": {"code": "JOB_NOT_FOUND", "message": path}})
-                if job["status"] in ("running", "queued") and host.release.is_set():
+                if job["status"] in ("running", "queued") and (host.release.is_set() or job["id"] in host.done_ids):
                     job.update(status="succeeded", result=host.result)
+                    if "_warning" in job:
+                        job["warnings"] = [job["_warning"]]
                     job.pop("progress", None)
                 elif job["status"] == "running":
                     job["progress"] = {"label": "reading", "done": 1, "total": 4, "eta_s": 12.4, "rate": 0.5}
                 elif job["status"] == "queued":
                     job["progress"] = {"queue_ahead": 1}
-                return self._send(200, job)
+                return self._send(200, {key: value for key, value in job.items() if not key.startswith("_")})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -233,3 +249,30 @@ def test_parity_mcp_and_cli_handles_and_final_results(host, capsys):
     code, cli_final = _cli(host, capsys, "job", mcp_handle["job_id"], "--wait")
     mcp_final, _ = _tool(server, "etch_job", job_id=cli_handle["job_id"], wait_seconds=5)
     assert code == 0 and cli_final["result"]["rows"] == mcp_final["result"]["rows"] == host.result["rows"]
+
+
+def test_concurrent_calls_keep_their_own_host_warnings(host):
+    server = _server(host)
+    host.next_warnings = ["warning of A", "warning of B"]
+    first, _ = _tool(server, "etch_exec_read", name=ACTION, params={}, wait_seconds=0)
+    _until(lambda: len(host.jobs) == 1)
+    second, _ = _tool(server, "etch_exec_read", name=ACTION, params={}, wait_seconds=0)
+    _until(lambda: len(host.jobs) == 2)
+    job_a, job_b = list(host.jobs)
+    host.done_ids.add(job_a)                                  # A finishes while B is still waiting
+    reply_a, failed_a = _tool(server, "etch_job", job_id=first["job_id"], wait_seconds=5)
+    host.done_ids.add(job_b)
+    reply_b, failed_b = _tool(server, "etch_job", job_id=second["job_id"], wait_seconds=5)
+    assert not failed_a and not failed_b
+    assert reply_a["warnings"] == ["warning of A"] and reply_b["warnings"] == ["warning of B"]
+
+
+def test_stream_wait_ends_at_its_deadline_not_at_the_read_timeout(host):
+    host.stream = True
+    job_id = uuid.uuid4().hex
+    host.jobs[job_id] = {"id": job_id, "status": "running", "stream": f"/v1/jobs/{job_id}/stream"}
+    bridge = ManagedBridge(host.url, "t" * 32, 5, None, poll_initial_s=0.01, poll_max_s=0.02, wait_timeout_s=0.6)
+    started = time.monotonic()
+    with pytest.raises(JobWaitTimeout):
+        bridge.wait_job(job_id)                               # the stream stays silent (no event, no heartbeat)
+    assert time.monotonic() - started < 3                     # was up to STREAM_READ_TIMEOUT_S (15 s) late

@@ -2119,6 +2119,7 @@ class McpServer:
                     arguments: dict[str, Any], *, shape: dict[str, Any] | None = None) -> dict[str, Any]:
         log: list[str] = []
         bridge = None
+        warnings: list[str] = []
         try:
             if handler is _daily_describe_warning or (handler in SNAPSHOT_READERS and _snapshot_handle(arguments)) or (
                     handler is _daily_spatial and str(arguments.get("source") or "").lower().endswith(".json")):
@@ -2126,9 +2127,8 @@ class McpServer:
             else:
                 etch_snapshot.refuse_live(None, f"the MCP tool {getattr(handler, '__name__', 'tool')}")
                 bridge = self.daily_bridge
-                if isinstance(getattr(bridge, "job_warnings", None), list):
-                    bridge.job_warnings.clear()
-                value, failed = handler(bridge, arguments, log.append), False
+                with etch_async.collect_warnings() as warnings:   # this call's host warnings only
+                    value, failed = handler(bridge, arguments, log.append), False
         except (ManagedBridgeError, ValueError, RuntimeError, OSError) as exc:
             value, failed = _daily_error(exc, bridge), True
         if shape is not None and isinstance(value, dict):
@@ -2137,8 +2137,7 @@ class McpServer:
             log = [line for line in log if not _progress_line(line)]
         if log:
             value["log"] = log[-_LIST_LIMIT:]
-        warnings = getattr(bridge, "job_warnings", None)
-        if isinstance(warnings, list) and warnings and isinstance(value, dict):
+        if warnings and isinstance(value, dict):
             # Host job warnings extend the tool's own warnings (snapshot/partial-export notes), never replace them.
             own = list(value.get("warnings") or [])
             value["warnings"] = own + [warning for warning in warnings if warning not in own]

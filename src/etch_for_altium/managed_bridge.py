@@ -462,6 +462,9 @@ def open_request(request: Request, *, timeout: float, ca_file: str | None = None
         raise
 
 
+#: Guards ManagedBridge.job_warnings (bridge-lifetime, distinct texts) across concurrent call threads.
+_WARNINGS_LOCK = threading.Lock()
+
 @dataclass(frozen=True)
 class ManagedBridge:
     base_url: str
@@ -956,8 +959,12 @@ class ManagedBridge:
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         request = Request(self.base_url.rstrip("/") + f"/v1/jobs/{job_id}/stream{query}", headers=headers)
+        # A bounded wait reads with at most the remaining wait (it only shrinks), so a blocked read between
+        # events ends at the deadline instead of overrunning it by up to STREAM_READ_TIMEOUT_S.
+        read_timeout = STREAM_READ_TIMEOUT_S if limit is None else \
+            min(STREAM_READ_TIMEOUT_S, max(0.5, limit - (time.monotonic() - started)))
         try:
-            response = self._urlopen(request, timeout=STREAM_READ_TIMEOUT_S)
+            response = self._urlopen(request, timeout=read_timeout)
         except HTTPError as exc:
             try: body = json.loads(exc.read())
             except Exception: body = {}
@@ -979,6 +986,9 @@ class ManagedBridge:
                 try:
                     raw = response.readline()
                 except (OSError, http.client.HTTPException) as exc:
+                    elapsed = time.monotonic() - started
+                    if limit is not None and elapsed >= limit:      # the read timed out at the wait deadline
+                        raise JobWaitTimeout(job_id, elapsed, last) from exc
                     raise _StreamFallback(str(exc)) from exc
                 if not raw:
                     raise _StreamFallback("stream ended")
@@ -1051,10 +1061,13 @@ class ManagedBridge:
                     time.sleep(delay)
                     delay = min(max(self.poll_max_s, self.poll_initial_s), delay * 1.5 if delay else self.poll_initial_s)
             for warning in job.get("warnings") or []:
-                if warning not in self.job_warnings:
-                    self.job_warnings.append(warning)
-                    if self.on_warning is not None:
-                        self.on_warning(warning)
+                etch_async.note_warning(warning)      # per call (MCP calls may run on concurrent threads)
+                with _WARNINGS_LOCK:
+                    new = warning not in self.job_warnings
+                    if new:
+                        self.job_warnings.append(warning)
+                if new and self.on_warning is not None:
+                    self.on_warning(warning)
             return job
         except KeyboardInterrupt:
             if not self.cancel_on_interrupt:

@@ -8,12 +8,13 @@ has no process that outlives the command, so there the handle names the host job
 returns that job."""
 from __future__ import annotations
 
+import contextlib
 import contextvars
 import threading
 import time
 import uuid
 from collections import OrderedDict
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 #: Default seconds a call waits before it answers with a handle (MCP); 0 = handle at once.
 DEFAULT_WAIT_S = 25.0
@@ -23,6 +24,8 @@ MAX_WAIT_S = 600.0
 KEEP_DONE = 32
 
 _SUBMITTED: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("etch_async_submitted", default=None)
+#: Host job warnings seen by the current call (per call, so concurrent calls never mix or clear each other's).
+_WARNINGS: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar("etch_async_warnings", default=None)
 
 
 def wait_seconds(value: Any, default: float = DEFAULT_WAIT_S) -> float:
@@ -46,6 +49,24 @@ def note_submitted(job: Any) -> None:
     ids = _SUBMITTED.get()
     if ids is not None and isinstance(job, dict) and job.get("id"):
         ids.append(str(job["id"]))
+
+
+def note_warning(warning: str) -> None:
+    """Record a host job warning for the current call (ManagedBridge.wait_job calls this; each text once)."""
+    seen = _WARNINGS.get()
+    if seen is not None and warning not in seen:
+        seen.append(warning)
+
+
+@contextlib.contextmanager
+def collect_warnings() -> Iterator[list[str]]:
+    """Collect the host job warnings of the calls made inside the block (this thread/context only)."""
+    seen: list[str] = []
+    token = _WARNINGS.set(seen)
+    try:
+        yield seen
+    finally:
+        _WARNINGS.reset(token)
 
 
 def running_handle(job_id: str, job: dict | None = None, *, elapsed_s: float | None = None,
