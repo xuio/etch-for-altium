@@ -51,7 +51,18 @@ def test_iterative_parameter_chooses_the_declared_answer():
     assert 'JsonFields.Bool(parameters, "iterative", false)' in body
     assert re.search(r'Allow\(IterativeConfirmAlias, "TMessageForm", "Confirm Iterative Optimizer\?", "TXPBitBtn", '
                      r'iterativeAnswer\)', body)
-    assert 'var iterativeAnswer = iterative ? "Yes" : "No";' in body
+    assert 'var iterativeAnswer = iterative ? "&Yes" : "&No";' in body
+
+
+def test_iterative_answers_are_the_raw_captured_captions():
+    # PADSWAP-SET2 live red (job aef59e75, ACTION_DIALOG_CONTROL_UNAVAILABLE): the modal's buttons are
+    # "&No"/"&Yes" (skeleton \u0026No) and the policy compares the raw caption. Declare it raw; never strip "&".
+    body = run_body()
+    answer = re.search(r'var iterativeAnswer = iterative \? "([^"]*)" : "([^"]*)";', body)
+    assert answer and answer.groups() == ("&Yes", "&No")
+    policy = (ROOT / "native" / "managed-plugin" / "src" / "Etch.Plugin" / "ActionDialogPolicy.cs").read_text(encoding="utf-8")
+    assert "control.Text == value.ControlText" in policy  # Match(): several declarations on one structure
+    assert "value.Text == controlText" in policy  # named-control route
     start = body.index('ActionDialogPolicy.Start("design.swap_optimizer.run"')
     assert start < body.index("DispatchGovernedCandidate")
     # Only the three declared dialogs; any other modal fails closed.

@@ -364,7 +364,7 @@ internal static partial class SwapOptimizerActions
         // SWAPOPT-MODAL: read swap information natively first; no native PinSwapper command runs before this.
         var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
         var iterative = JsonFields.Bool(parameters, "iterative", false);
-        var iterativeAnswer = iterative ? "Yes" : "No";
+        var iterativeAnswer = iterative ? "&Yes" : "&No";
         JsonObject IterativeConfirm(bool asked) => new() { { "requested", iterative }, { "asked", asked }, { "answer", asked ? iterativeAnswer : null } };
         var iterativeAsked = false;
         var hashesBefore = sources.Select(source => "sha256:" + Hash(source)).ToArray();
