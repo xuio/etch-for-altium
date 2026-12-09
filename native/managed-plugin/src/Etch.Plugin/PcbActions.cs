@@ -1064,7 +1064,7 @@ internal static class PcbActions
             var vertex = Point("vertex_nm");
             var segment = new PCB.PolySegment
             {
-                Kind = AltiumEnum.Value<PCB.TPolySegmentType>(kind == "arc" ? "ePolySegmentArc" : "ePolySegmentLine"),
+                Kind = kind == "arc" ? AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentArc") : AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"),
                 Vx = vertex.x,
                 Vy = vertex.y
             };
