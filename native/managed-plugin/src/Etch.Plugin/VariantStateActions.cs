@@ -132,7 +132,7 @@ internal static class VariantStateActions
                 project_path = input.ProjectPath
             }, JsonOptions.Default));
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed after variant apply.", new
                 {
                     violation_count = project.DM_ViolationCount()

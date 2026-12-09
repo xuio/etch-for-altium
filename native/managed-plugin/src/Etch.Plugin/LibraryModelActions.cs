@@ -535,7 +535,7 @@ internal static partial class LibraryModelActions
         JsonFields.Only(parameters, "library.model_transform.board_export_probe params", "project_path", "path", "expected_sha256", "component", "body_unique_id", "expected_current_transform", "desired_transform", "component_placement", "board_path", "board_expected_sha256", "clear_existing_board", "outjob_path", "outjob_expected_sha256", "output_path", "ipc2581_output_directory", "artifact_path");
         JsonFields.Require(parameters, "expected_sha256", "board_path", "output_path", "outjob_path", "board_expected_sha256", "outjob_expected_sha256");
         var project = WorkspaceActions.ResolveProject(parameters);
-        if (project.DM_NeedsCompile() && !project.DM_Compile())
+        if (project.DM_NeedsCompile() && !WorkspaceActions.CompileLeased(project, client))
             throw new ApiException(422, "MA2_PROJECT_COMPILE_FAILED", project.DM_ProjectFullPath());
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
@@ -727,7 +727,7 @@ internal static partial class LibraryModelActions
             }
             EtchSelfWriteGuard.Note(boardPath);
             phase = "project-recompile-after-scratch-stage";
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "MA2_PROJECT_RECOMPILE_FAILED", project.DM_ProjectFullPath());
             if (File.Exists(output))
                 File.Delete(output);

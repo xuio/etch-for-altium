@@ -45,3 +45,43 @@ def test_project_and_pcb_reads_compile_leased():
 def test_compiled_source_helpers_compile_leased():
     assert_leased([("PinTerminalSources.cs", "HuntCompiled"), ("PinTerminalSources.cs", "ReadCompiled"),
                    ("DocumentCompareActions.cs", "Compile")])
+
+
+# COMPILEX3: write/apply actions that resolve a possibly hidden project compile inside their one action lease (the
+# lifecycle session's declared set) through the same helper, in place, so backup/journal order stays unchanged.
+WRITE_LEASED = "WorkspaceActions.CompileLeased(project, client)"
+
+
+def assert_write_leased(sites):
+    for file_name, signature, count in sites:
+        body = method(file_name, signature)
+        assert "project.DM_Compile()" not in body, (file_name, signature)
+        assert body.count(WRITE_LEASED) == count, (file_name, signature)
+
+
+def test_bom_and_outjob_writes_compile_leased():
+    assert_write_leased([("BomActions.cs", "Apply", 1), ("OutJobActions.cs", "CreateActiveBom", 1)])
+
+
+def test_variant_writes_compile_leased():
+    assert_write_leased([("VariantMirrorActions.cs", "Pull", 1), ("VariantStateActions.cs", "Apply", 1)])
+
+
+def test_design_writes_compile_leased():
+    assert_write_leased([("SwapOptimizerActions.cs", "Run", 1), ("SheetDrawingPlanActions.cs", "Apply", 1),
+                         ("LibraryModelActions.cs", "BoardExportProbe", 2)])
+
+
+def test_write_compile_keeps_journal_order():
+    # The variant journal is stamped "mutating" before the post-mutation compile; the compile stays after it.
+    body = method("VariantStateActions.cs", "Apply")
+    assert body.index('journal["status"] = "mutating"') < body.index(WRITE_LEASED)
+    bom = method("BomActions.cs", "Apply")
+    assert bom.index("Backup(p)") < bom.index(WRITE_LEASED) < bom.index('phase = "readback"')
+
+
+def test_already_leased_write_sites_are_left_alone():
+    # Plan/Apply hold SchematicSourcesLoaded (leased, loaded); SystemApply leases project, MbsDoc and children.
+    assert "new SchematicSourcesLoaded(client, project)" in method("PcbEcoActions.cs", "Plan")
+    assert "new SchematicSourcesLoaded(client, WorkspaceActions.ResolveProject(parameters))" in method("PcbEcoActions.cs", "Apply")
+    assert "AutomationModule.LeaseDocumentPaths(children)" in method("MultiBoardSystemActions.cs", "SystemState")

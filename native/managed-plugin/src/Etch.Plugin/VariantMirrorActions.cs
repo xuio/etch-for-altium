@@ -72,7 +72,7 @@ internal static class VariantMirrorActions
         var beforeProject = Hash(path);
         var beforeSources = sourcePaths.ToDictionary(source => source, Hash, StringComparer.OrdinalIgnoreCase);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project, client))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before project-variant pull.", new
             {
                 violation_count = project.DM_ViolationCount()
