@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **366**.
+Total actions: **378**.
 
 ## connectivity
 
@@ -107,6 +107,7 @@ Total actions: **366**.
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |
+| `library.make_from_board` | `canary-required` | yes | yes | Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an etch-chosen path; refuses an existing output unless overwrite is set; probe mode fingerprints and cancels every dialog. |
 | `library.model.normalize` | `available` | no | yes | Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed. |
 | `library.model_transform.apply` | `available` | yes | yes | Apply one previewed transform to the source PcbLib: stamped preview receipt on the exact source bytes, backup-first typed IPCB_Model write, safe-save/reopen readback and rollback. |
 | `library.model_transform.board_export_probe` | `canary-required` | no | yes | Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics. |
@@ -116,6 +117,7 @@ Total actions: **366**.
 | `library.package.compile` | `available` | yes | yes | Compile an exact LibPkg and require a fresh hashed IntLib output. |
 | `library.pad_mask.probe` | `available-diagnostic` | no | yes | Probe factory, ownership, cache and replication behavior for exact native pad mask-mode round trips without saving or mutating a library. |
 | `library.plan` | `available` | no | yes | Hash-bound desired-state PcbLib/SchLib mutation plan that preserves unowned components. |
+| `library.report` | `canary-required` | no | yes | Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog. |
 | `library.schema.apply` | `available` | yes | yes | Atomically publish a hash-bound library IR migration with rollback and target-schema readback. |
 | `library.schema.plan` | `available` | no | yes | Plan an explicit lossless versioned symbol/component/release IR migration. |
 | `library.template.apply` | `available` | yes | yes | Atomically publish a planned canonical Component IR manifest with stale-state guards, backup, rollback and readback. |
@@ -187,6 +189,7 @@ Total actions: **366**.
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
 | `pcb.advanced.inspect` | `available` | no | yes | Inspect native pad/via stacks and drills, rigid-flex/bending state, polygons, components and 3D bodies. Coordinates are absolute; the header reports board_origin_nm. |
+| `pcb.assembly_designators.apply` | `available` | yes | yes | Add a centred, body-fitted .Designator string on the assembly mechanical layer for all or selected components (object API); idempotent, refit option, save/reopen readback, rollback. |
 | `pcb.board_setup.inspect` | `available` | no | yes | Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers. |
 | `pcb.board_shape.apply` | `available` | yes | yes | Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards. |
 | `pcb.collision.check` | `available` | no | yes | Read-only native Component Clearance pair verdicts: conservative AABB candidates or declared designator pairs, dominant kind-24 rule + CheckBinaryScope, ActualCheck only when enabled and in scope (shared with pcb.geometry.distance); object records, contact points, fail-closed scope bound. |
@@ -196,6 +199,8 @@ Total actions: **366**.
 | `pcb.connectivity.apply` | `available` | yes | yes | Apply native PCB net and class edits with rollback and readback. |
 | `pcb.connectivity.inspect` | `available` | no | yes | Inspect native PCB nets, assignments, classes and component source links after an in-memory connectivity refresh (connectivity_state: refresh_error on failure, invalid before/after, modified flag, on_disk_file_unchanged = saved file only; observation-only, excluded from design-state hashes); nets carry track_length_mm (free copper track+arc length) and routed_length_mm, null with routed_length_reason where Altium reports 0 next to tracks; include_internal_units adds routed_length_internal). Coordinates are absolute; the header reports board_origin_nm. |
 | `pcb.connectivity.plan` | `available` | no | yes | Hash-bound plan for native PCB net and class edits. |
+| `pcb.constraints.clearance.apply` | `available` | yes | yes | Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving. |
+| `pcb.constraints.clearance.plan` | `available` | no | yes | Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only. |
 | `pcb.constraints.inspect` | `available` | no | yes | Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only. |
 | `pcb.construction.apply` | `available` | yes | yes | Apply durable rigid-flex mode, bending lines, pad/via stacks and polygon priorities through typed native PCB models with rollback/readback. |
 | `pcb.cutouts.apply` | `available` | yes | yes | Create or replace ownership-tagged native board-cutout regions with exact typed readback. |
@@ -216,6 +221,8 @@ Total actions: **366**.
 | `pcb.panel.apply` | `available` | yes | yes | Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership. |
 | `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |
 | `pcb.panel.plan` | `available` | no | yes | Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes. |
+| `pcb.primitives.apply` | `available` | yes | yes | Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional; layer matched by native identity, so renamed layers work) through the object API (coordinates get Altium default sizes unless given); key ledger refuses unproven keys; save/reopen readback, rollback. |
+| `pcb.primitives.inspect` | `available` | no | yes | List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only. |
 | `pcb.query` | `available` | no | yes | Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged. |
 | `pcb.reannotate.apply` | `available` | yes | yes | Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch. |
 | `pcb.reannotate.plan` | `available` | no | yes | Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the project's SchDocs by old designator. |
@@ -329,7 +336,7 @@ Total actions: **366**.
 | `pcb.stitching.apply` | `available` | yes | yes | Apply desired via-stitching groups through Altium's native stitching smart union and flood, with save/reopen readback. |
 | `pcb.stitching.inspect` | `available` | no | yes | Inspect native via-stitching groups: net, via count, step, via size and clearances. |
 | `pcb.stitching.plan` | `available` | no | yes | Compare desired via-stitching groups (one per net) with the native groups and list create, replace, delete or noop. |
-| `pcb.teardrops.apply` | `available` | yes | yes | Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership and exact save/reopen verification. |
+| `pcb.teardrops.apply` | `available` | yes | yes | Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing. |
 | `pcb.teardrops.inspect` | `available` | no | yes | Inspect ownership-scoped native copper-region teardrop topology with exact contours, net and layer. |
 | `pcb.unions.create` | `available` | yes | yes | Create one native simple union from named primitives through Altium's own union allocator, with save/reopen readback. |
 | `pcb.unions.inspect` | `available` | no | yes | Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns. |
@@ -349,8 +356,12 @@ Total actions: **366**.
 | `schematic.annotate.apply` | `available` | yes | yes | Write exactly the planned designators through the SCH object API, save, reopen, read every designator back and re-plan to empty; rollback from backups on any mismatch. |
 | `schematic.annotate.plan` | `available` | no | yes | Annotate schematics plan: old -> new designators for unannotated parts (or reset all / duplicates), processing order, locked designators kept, scope = listed SchDocs or a project's SchDocs. |
 | `schematic.apply` | `available` | yes | yes | Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket, compile mask, note) authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply. |
-| `schematic.block.apply` | `available` | yes | yes | Create or update native reusable/hierarchical block instances with rollback and close/reopen readback. |
+| `schematic.block.apply` | `available` | yes | yes | Create or update native reusable/hierarchical block instances with rollback and close/reopen readback; instances equal to the SchDoc are skipped and an all-equal apply returns unchanged without saving. |
+| `schematic.block.from_sheet` | `available` | no | yes | Create sheet symbol from sheet: read a child SchDoc's ports and return a block instance (entries on the 100 mil grid, outputs right) for schematic.block.plan/apply. |
 | `schematic.block.inspect` | `available` | no | yes | Inspect native reusable and hierarchical sheet symbols, entries and parameters. |
+| `schematic.block.plan` | `available` | no | yes | Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply. |
+| `schematic.block.sheet_from_symbol.apply` | `available` | yes | yes | Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged. |
+| `schematic.block.sheet_from_symbol.plan` | `available` | no | yes | Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict). |
 | `schematic.channels.apply` | `available` | yes | yes | Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback. |
 | `schematic.channels.inspect` | `available` | no | yes | Compile a multi-channel project and read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel). |
 | `schematic.channels.plan` | `available` | no | yes | Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the live project. |
@@ -452,6 +463,7 @@ Total actions: **366**.
 | `pcb.mechanical.validate` | `available` | no | yes | Validate native model coverage plus Altium component-clearance and height DRC; require multi-view editor review for alignment and enclosure intent.; collision authority from the pcb.drc kind-24 pass only. |
 | `pcb.testpoints.allocate` | `available` | yes | yes | Deterministically allocate exposed existing native pads/vias as testpoints for required nets. |
 | `pcb.testpoints.inspect` | `available` | no | yes | Inspect native fabrication/assembly testpoint flags, geometry, obstruction and rule coverage. |
+| `pcb.testpoints.release` | `available` | yes | yes | Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too. |
 | `pcb.testpoints.validate` | `available` | no | yes | Validate net coverage, physical access, minimum size and native fabrication testpoint rules. |
 | `workspace.messages` | `available` | no | yes | Return a filtered, paged snapshot of Altium's native Messages panel. |
 | `workspace.messages.clear` | `available` | yes | yes | Clear obsolete native Messages-panel entries with immediate count readback; job diagnostics preserve a bounded sample and artifact first. |

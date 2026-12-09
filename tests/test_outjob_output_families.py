@@ -362,3 +362,15 @@ def test_pdf3d_is_not_offered_and_a_run_holding_it_is_refused():
     text = _outjob([("PDF3D", "PDF3D", 1, (0, 1, 0)), ("ExportIDF", "Export IDF", 1, (0, 0, 1))])
     assert _check(blocked=[{"text": text, "medium": "PDF"}, {"text": text, "medium": "Folder Structure"}])["blocked"] == [
         [{"index": 1, "name": "PDF3D", "native_type": "PDF3D", "type": "pdf3d"}], []]
+
+
+def test_a_refused_run_creates_no_output_folder():
+    # outjob.run creates output_directory only after every refusal (kind, medium, not-runnable output).
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/OutJobActions.cs").read_text()
+    body = source[source.index("internal static object Run(IClient client"):]
+    body = body[:body.index("\n    internal static ", 10)] if "\n    internal static " in body[10:] else body
+    create = body.index("Directory.CreateDirectory(outputDirectory)")
+    for guard in ('"OUTPUT_KIND_INVALID"', '"OUTPUT_MEDIUM_NOT_DECLARED"', '"OUTJOB_OUTPUT_NOT_RUNNABLE"', '"OUTPUT_KIND_MISMATCH"'):
+        assert body.index(guard) < create, guard
+    assert create < body.index("Directory.EnumerateFiles(outputDirectory")

@@ -381,7 +381,7 @@ def test_doctor_fails_on_an_altium_older_than_26_12(store):
 
 
 def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
-    """The bundled list is the published serial-8 list, byte for byte, and verifies with config/update-signing-key.pub."""
+    """The bundled list is the published serial-9 list, byte for byte, and verifies with config/update-signing-key.pub."""
     from etch_for_altium import etch_update
     root = Path(__file__).resolve().parents[1]
     key_text = (root / etch_update.KEY_RESOURCE).read_text(encoding="utf-8")
@@ -390,8 +390,8 @@ def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
     data = (root / "config" / compat.LIST_ASSET).read_bytes()
     signature = (root / "config" / (compat.LIST_ASSET + ".sig")).read_bytes()
     doc = compat.verify_list(data, compat._signature_bytes(signature), etch_update.load_public_key(key_text))
-    assert doc["serial"] == 8
-    assert hashlib.sha256(data).hexdigest() == "b916a91af560035c49c6e4fdd9abf3ad21e919506432824279d47e7b179adc08"
+    assert doc["serial"] == 9
+    assert hashlib.sha256(data).hexdigest() == "d1149b9a264336f6bb48068818136d8028f1b487e760f379637b0518dfa884e6"
 
 
 # --------------------------------------------------------------------------- client and plugin agree (one answer)

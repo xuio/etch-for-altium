@@ -73,7 +73,7 @@ internal sealed class CamBitmapDialogDriver : IDisposable
         throw new ApiException(504, "CAM_DIALOG_NOT_FOUND", "No new process-owned CAMtastic dialog was observed.");
     }
 
-    private static CamWindowFingerprint Fingerprint(IntPtr window)
+    internal static CamWindowFingerprint Fingerprint(IntPtr window)
     {
         var controls = new List<CamControlFingerprint>();
         EnumerateChildren(window, "", controls);
@@ -99,7 +99,7 @@ internal sealed class CamBitmapDialogDriver : IDisposable
         className.Contains("Button", StringComparison.OrdinalIgnoreCase) || className.Contains("Btn", StringComparison.Ordinal)
             ? DialogPrivacy.PublicText(text) : text.Length == 0 ? "" : DialogPrivacy.Redacted;
 
-    private static List<OwnedWindow> OwnedTopLevelWindows()
+    internal static List<OwnedWindow> OwnedTopLevelWindows()
     {
         var result = new List<OwnedWindow>();
         _ = EnumWindows((window, parameter) =>
@@ -142,7 +142,7 @@ internal sealed class CamBitmapDialogDriver : IDisposable
         stop.Dispose();
     }
 
-    private sealed record OwnedWindow(IntPtr Handle, string Title, string Class, bool Visible, bool Enabled);
+    internal sealed record OwnedWindow(IntPtr Handle, string Title, string Class, bool Visible, bool Enabled);
     private delegate bool WindowCallback(IntPtr window, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, WindowCallback callback, IntPtr parameter);

@@ -130,11 +130,11 @@ internal static class PcbTuningActions
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_TUNING_ROLLED_BACK"); throw; }
     }
 
-    sealed record DrcSummary(int Total, Dictionary<string, int> Rules);
+    internal sealed record DrcSummary(int Total, Dictionary<string, int> Rules);
 
-    static DrcSummary DrcCounts(IClient client, string path, string tag)
+    internal static DrcSummary DrcCounts(IClient client, string path, string tag, string kind = "tuning")
     {
-        var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-tuning-drc-" + tag + ".html");
+        var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-" + kind + "-drc-" + tag + ".html");
         var result = JsonSerializer.SerializeToElement(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, report_path = report, collision_check = false }, JsonOptions.Default)), JsonOptions.Default);
         var rules = new Dictionary<string, int>(StringComparer.Ordinal);
         var total = 0;

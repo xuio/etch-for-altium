@@ -1,0 +1,124 @@
+"""CLI parity: every MCP tool, catalogue action and raw host tool has a CLI twin with the same parameters.
+
+Known gaps are listed below with a reason. The test fails on a NEW gap (a tool or param without a CLI spelling, a
+CLI command that is neither a catalogue verb nor CLI_ONLY) and on a STALE entry (a listed gap that is closed now:
+delete its line)."""
+from __future__ import annotations
+
+import json
+from unittest.mock import Mock
+
+import pytest
+
+import cli_mcp_parity_map as surface
+from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as catalog, mcp_server
+
+_SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
+_ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
+_SEARCH = "`etch actions` covers native actions only: no verbs, raw tools, kind or limit (needs `etch search`)"
+_DESCRIBE = "`etch describe` takes one action positional and always prints the notes (needs --verbose, verbs, tools)"
+_RELEASE = "`etch release plan/review` take --desired/--out spellings of the library IR flow"
+_POLICY = "reached through `etch call system.process_policy.inspect --params` (the params object)"
+
+KNOWN_GAPS: dict[tuple[str, str], str] = {
+    ("etch_apply", "approval_path"): _ROUTE, ("etch_apply", "attribution_ledger_path"): _ROUTE,
+    ("etch_apply", "desired_bundle_path"): _ROUTE, ("etch_apply", "plan_path"): _ROUTE,
+    ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
+    ("etch_check", "contract_path"): _ROUTE, ("etch_check", "design"): _ROUTE,
+    ("etch_check", "index_path"): _ROUTE, ("etch_check", "options"): _ROUTE, ("etch_check", "previous_report_path"): _ROUTE,
+    ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
+    ("etch_check", "verify_native"): _ROUTE,
+    ("etch_clean", "older_than_days"): _SPELLING,
+    ("etch_describe", "name"): _DESCRIBE, ("etch_describe", "verbose"): _DESCRIBE,
+    ("etch_design_review_queue", "render_result_paths"): _SPELLING,
+    ("etch_dialog", "action"): _SPELLING,
+    ("etch_eco", "deny_kinds"): _SPELLING,
+    ("etch_import", "desired_bundle_path"): _RELEASE,
+    ("etch_open", "compile"): "CLI has the inverse flag --no-compile",
+    ("etch_plan", "desired_bundle_path"): _RELEASE,
+    ("etch_review", "desired_bundle_path"): _RELEASE, ("etch_review", "output_directory"): _RELEASE,
+    ("etch_process_policy_inspect", "artifact_path"): _POLICY, ("etch_process_policy_inspect", "probe_action"): _POLICY,
+    ("etch_process_policy_inspect", "probe_process"): _POLICY,
+    ("etch_project_complete", "board"): _SPELLING,
+    ("etch_render", "library"): "CLI takes the library or document as one positional",
+    ("etch_search", "kind"): _SEARCH, ("etch_search", "limit"): _SEARCH, ("etch_search", "query"): _SEARCH,
+    ("etch_selection", "objects"): _SPELLING, ("etch_selection", "snapshot_id"): _SPELLING,
+    ("etch_sheets", "apply"): _SPELLING, ("etch_sheets", "book"): _SPELLING, ("etch_sheets", "mode"): _SPELLING,
+    ("etch_sheets", "pages"): _SPELLING,
+    ("etch_spatial", "query"): _SPELLING, ("etch_spatial", "snapshot"): _SPELLING, ("etch_spatial", "verbose"): _SPELLING,
+    ("etch_spice", "ports"): _SPELLING, ("etch_spice", "sheets"): _SPELLING,
+    ("etch_status", "cached_only"): "offline drift report only: `etch drift --cached-only`", ("etch_status", "input_path"): "the offline drift report is `etch drift`",
+    ("etch_status", "output_path"): "the offline drift report is `etch drift`",
+    ("etch_trace", "nets"): _SPELLING, ("etch_trace", "parts"): _SPELLING,
+    ("etch_view", "project"): _SPELLING, ("etch_view", "target"): _SPELLING,
+}
+
+_ADMIN = "installer / host administration run by the person, never an MCP route"
+_MCP_GAP = "MCP gap: not in the catalogue VERBS yet (INTERFACE-MAP sec 7)"
+#: CLI commands that are not catalogue verbs (MCP reaches them otherwise, or a reason why not).
+CLI_ONLY: dict[str, str] = {
+    "setup": _ADMIN, "uninstall": _ADMIN, "plugin package": _ADMIN, "mcp config": _ADMIN, "mcp install": _ADMIN,
+    "mcp uninstall": _ADMIN, "mcp access": _ADMIN, "skills install": _ADMIN, "skills uninstall": _ADMIN,
+    "completion": _ADMIN, "dev": _ADMIN, "update": _ADMIN,
+    "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
+    "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
+    "ibis-check": _MCP_GAP, "cam compare": _MCP_GAP, "reuse capture": _MCP_GAP, "reuse plan": _MCP_GAP,
+    "reuse apply": _MCP_GAP, "lint": _MCP_GAP, "adopt": _MCP_GAP, "evidence plan": _MCP_GAP,
+    "evidence build": _MCP_GAP, "evidence lock": _MCP_GAP, "evidence replay": _MCP_GAP, "evidence budget": _MCP_GAP,
+}
+
+
+def test_every_mcp_tool_and_param_has_a_cli_twin_or_a_listed_reason():
+    found = surface.gaps()
+    new = sorted(set(found) - set(KNOWN_GAPS))
+    stale = sorted(set(KNOWN_GAPS) - set(found))
+    assert not new, f"MCP params without a CLI spelling (add the flag, or list it with a reason): {new}"
+    assert not stale, f"closed gaps still listed in KNOWN_GAPS (delete them): {stale}"
+    assert all(param != "*" for _, param in found), "every MCP tool needs a CLI twin"
+
+
+def test_every_cli_command_is_a_catalogue_verb_or_cli_only():
+    verbs = set(catalog.VERBS)
+    # the private lab verbs (etch_lab, present only with the private overlay) are never public CLI surface
+    loose = sorted(path for path in surface.commands()
+                   if path.split()[0] not in ux.PRIVATE_COMMANDS
+                   and path not in verbs and not any(verb.startswith(path + " ") or path.startswith(verb + " ")
+                                                    for verb in verbs))
+    assert sorted(set(loose) - set(CLI_ONLY)) == [], "CLI commands missing from VERBS and CLI_ONLY"
+    assert sorted(set(CLI_ONLY) - set(loose)) == [], "stale CLI_ONLY entries"
+
+
+def test_every_raw_host_tool_is_an_etch_host_subcommand():
+    choices = set(next(action for action in surface.node("host")._actions if action.dest == "tool").choices)
+    assert choices == {name.removeprefix("etch_").replace("_", "-") for name in catalog.RAW_TOOLS}
+
+
+def test_every_catalogue_action_parses_through_etch_call_with_the_mcp_exec_flags():
+    exec_flags = surface.names(surface.node("call"))
+    for tool in ("etch_exec", "etch_exec_read"):
+        params = surface.tools()[tool]
+        assert {surface.NAME_MAP[tool].get(param, param) for param in params} <= exec_flags, tool
+    assert {"read_only", "idempotency_key", "fields", "compact"} <= exec_flags
+    for action in catalog._catalogue_rows():
+        etch_cli.build_parser().parse_args(["call", action, "--params", "{}"])
+
+
+def test_etch_host_runs_the_mcp_handler_with_the_tool_schema(monkeypatch, capsys):
+    bridge = Mock()
+    bridge.wait_idle.return_value = {"idle": True}
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
+    assert etch_cli.main(["host", "wait-idle", "--args", json.dumps({"timeout_ms": 500})]) == 0
+    assert json.loads(capsys.readouterr().out) == {"idle": True}
+    bridge.wait_idle.assert_called_once_with(timeout_ms=500, stable_ms=250)
+    with pytest.raises(ValueError, match="unknown bogus"):
+        mcp_server.McpServer(bridge).run_host_tool("etch_wait_idle", {"bogus": 1})
+    with pytest.raises(ValueError, match="missing job_id"):
+        mcp_server.McpServer(bridge).run_host_tool("etch_artifacts", {})
+
+
+def test_etch_call_read_only_refuses_a_writing_action_before_the_host(monkeypatch, capsys):
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: Mock())
+    writer = next(name for name in catalog._catalogue_rows()
+                  if (catalog.declaration("action", name) or {}).get("effect") == "write-design")
+    assert etch_cli.main(["call", writer, "--read-only", "--params", "{}"]) == 2
+    assert json.loads(capsys.readouterr().out)["exit_code"] == 2

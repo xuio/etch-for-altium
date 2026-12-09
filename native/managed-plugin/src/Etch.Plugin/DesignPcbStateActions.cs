@@ -100,6 +100,7 @@ internal static class DesignPcbStateActions
                 || address.StartsWith("pcb/polygon/", StringComparison.Ordinal)
                 || address == "pcb/polygon-manager/main"
                 || address.StartsWith("pcb/keepout/", StringComparison.Ordinal)
+                || address.StartsWith("pcb/dimension/", StringComparison.Ordinal)
                 || address == "pcb/document/main" || address.StartsWith("pcb/grid/", StringComparison.Ordinal)
                 || address.StartsWith("pcb/guide/", StringComparison.Ordinal) || address.StartsWith("pcb/layer-set/", StringComparison.Ordinal))).ToArray();
         if (unsupported.Length != 0)
@@ -176,6 +177,11 @@ internal static class DesignPcbStateActions
             .Select(operation => operation["address"]!.GetValue<string>()).Where(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         var keepoutResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "keepout" && resource["ownership"]?.GetValue<string>() == "managed")
             .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
+        var dimensionsAffected = operationAddresses.Any(address => address.StartsWith("pcb/dimension/", StringComparison.Ordinal));
+        var dimensionDeleteAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "delete")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(address => address.StartsWith("pcb/dimension/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var dimensionResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "dimension" && resource["ownership"]?.GetValue<string>() == "managed")
+            .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
         ValidateDifferentialPairs(differentialPairResources, desiredIndex);
         ValidateXSignals(xsignalResources, desiredIndex);
         ValidateClasses(classResources, desiredIndex);
@@ -186,6 +192,8 @@ internal static class DesignPcbStateActions
             ValidatePolygonManager(polygonManagerResource!, desiredIndex);
         if (keepoutsAffected)
             PcbKeepoutState.Validate(keepoutResources);
+        if (dimensionsAffected)
+            PcbDimensionState.Validate(dimensionResources);
         ValidateRules(ruleResources);
 
         var backup = journalPath + ".native.bak";
@@ -260,6 +268,8 @@ internal static class DesignPcbStateActions
                 }
                 if (keepoutsAffected)
                     PcbKeepoutState.Apply(board, server, keepoutResources, keepoutDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
+                if (dimensionsAffected)
+                    PcbDimensionState.Apply(board, server, dimensionResources, dimensionDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
             }
             finally { server.PostProcess(); }
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old

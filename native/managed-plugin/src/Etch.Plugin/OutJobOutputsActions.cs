@@ -174,6 +174,10 @@ internal static class OutJobOutputsActions
         var outjobBackup = exists ? path + "." + stamp + ".bak" : null;
         if (outjobBackup is not null) File.Copy(path, outjobBackup, false);
         AutomationModule.LeaseDocumentPaths([path]);
+        // Altium's native project save (after attaching the OutJob) opens the project's .Annotation sidecar;
+        // it is a job side effect, not an operator document, so the lifecycle may close it as job-owned.
+        var annotationPath = Path.ChangeExtension(projectPath, ".Annotation");
+        if (File.Exists(annotationPath)) AutomationModule.LeaseDocumentPaths([annotationPath]);
         try
         {
             object? created = null;
