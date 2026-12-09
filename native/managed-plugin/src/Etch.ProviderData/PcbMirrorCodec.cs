@@ -130,7 +130,8 @@ public static class PcbMirrorCodec
             var key = ComponentKey(component);
             if (string.IsNullOrWhiteSpace(key))
             {
-                AddBlocker(blockers, "COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component);
+                // SL1KEY2: only this component (and the rows it owns) is observe-only, not the board.
+                AddReviewed(reviewed, "pcb/component/unresolved", "COMPONENT_IDENTITY_UNAVAILABLE", UnkeyedComponentReview(component));
                 continue;
             }
             var address = priorComponent.GetValueOrDefault(key) ?? Mint("pcb/component/c-", key);
@@ -187,9 +188,12 @@ public static class PcbMirrorCodec
                     endpoints.Add(componentAddress + "/pad/" + Escape(pad));
             }
             var endpointKey = EndpointKey(endpoints);
-            if (endpointKey.Length == 0)
+            var unkeyedOwner = Items(net, "endpoints").Any(endpoint => (endpoint["pad"]?.GetValue<string>() ?? "").Length > 0 && (endpoint["component_key"]?.GetValue<string>() ?? "").Length == 0);
+            if (endpointKey.Length == 0 && !unkeyedOwner)
                 AddBlocker(blockers, "NET_ENDPOINT_MEMBERSHIP_EMPTY", Mint("pcb/net/unresolved-", name), "Net has no correlatable component-pad endpoints.", "identity", net);
             var address = endpointKey.Length > 0 && priorNet.TryGetValue(endpointKey, out var retained) ? retained : Mint("pcb/net/n-", endpointKey.Length > 0 ? endpointKey : "unresolved:" + name);
+            if (unkeyedOwner)
+                AddReviewed(reviewed, address, "NET_ENDPOINT_OWNER_UNKEYED", "Net has pads of a component without any key; those pads are left out of its endpoint membership (observe-only).");
             if (endpointKey.Length > 0 && (ambiguousPriorNetKeys.Contains(endpointKey) || !currentEndpointKeys.Add(endpointKey)))
             {
                 AddBlocker(blockers, "NET_IDENTITY_AMBIGUOUS", address, "Endpoint membership maps to more than one net identity.", "identity", net);
@@ -566,7 +570,10 @@ public static class PcbMirrorCodec
             var managedAddress = providerOwned ? address : null;
             // A board keepout written by the provider (durable UnionIndex) is managed, like an etch room or class: removing
             // it from the desired state deletes it. A footprint's own keepout always belongs to its component.
-            var keepoutOwnership = providerOwned && keepout["component_key"]?.GetValue<string>() is not { Length: > 0 } ? "managed" : "observe";
+            // An owner without any key (SL1KEY2) still owns the keepout: presence of component_key, not its value, decides.
+            var keepoutOwnership = providerOwned && !keepout.ContainsKey("component_key") ? "managed" : "observe";
+            if (keepout["component_key"]?.GetValue<string>() is { Length: 0 })
+                AddReviewed(reviewed, address, "KEEPOUT_OWNER_UNKEYED", "Keepout belongs to a component without any key; observe-only.");
             var keepoutResource = Resource(address, "keepout", keepoutOwnership, new JsonObject
             {
                 ["family"] = keepout["family"]?.DeepClone(),
@@ -598,7 +605,7 @@ public static class PcbMirrorCodec
                     $"Native dimension repeats an earlier dimension's identity; occurrence {occurrence} got its own stable address.");
             var componentKey = dimension["component_key"]?.GetValue<string>();
             // A dimension written by the provider (durable UnionIndex) is managed: removing it from the desired state deletes it.
-            var dimensionResource = Resource(address, "dimension", providerOwned && componentKey is not { Length: > 0 } ? "managed" : "observe", new JsonObject
+            var dimensionResource = Resource(address, "dimension", providerOwned && !dimension.ContainsKey("component_key") ? "managed" : "observe", new JsonObject
             {
                 ["kind"] = dimension["kind"]?.DeepClone(),
                 ["layer_name"] = dimension["layer_name"]?.DeepClone(),
@@ -612,6 +619,8 @@ public static class PcbMirrorCodec
             });
             if (componentKey is { Length: > 0 })
                 dimensionResource["altium"]!["component_key"] = componentKey;
+            else if (componentKey is { Length: 0 })
+                AddReviewed(reviewed, address, "DIMENSION_OWNER_UNKEYED", "Dimension belongs to a component without any key; observe-only.");
             resources.Add(dimensionResource);
         }
         // Free board text, fill and region (C04): same identity rules as dimensions, one UnionIndex namespace per family.
@@ -828,9 +837,23 @@ public static class PcbMirrorCodec
         var key = Text("correlation_key");
         if (key.Length > 0 || Text("source_unique_id").Length > 0 || Text("source_hierarchical_path").Length > 0 || Text("source_designator").Length > 0)
             return key;
-        if (Text("unique_id").Length > 0)
-            return "board-only:uid:" + Text("unique_id");
-        return Text("designator").Length > 0 ? "board-only:designator:" + Text("designator") : "";
+        return BoardOnlyKey(Text("unique_id"), Text("designator"));
+    }
+
+    /// <summary>Key of a component with no schematic link: its native board UniqueID, else its designator, else "" (no key).
+    /// Shared with the host (PcbMirrorActions.ComponentKey), so rows a board-only component owns (keepouts, dimensions,
+    /// pads, footprint copper) carry the component's own key (SL1KEY2). Twin: pcb_mirror._component_key.</summary>
+    public static string BoardOnlyKey(string? uniqueId, string? designator)
+        => !string.IsNullOrEmpty(uniqueId) ? "board-only:uid:" + uniqueId
+            : !string.IsNullOrEmpty(designator) ? "board-only:designator:" + designator : "";
+
+    /// <summary>Names a component that has no schematic link, board UniqueID or designator. Twin: pcb_mirror._unkeyed_component_review.</summary>
+    private static string UnkeyedComponentReview(JsonObject component)
+    {
+        var at = component["at_nm"] as JsonArray;
+        long Coord(int index) => at is { Count: > 1 } && at[index] is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0;
+        string Text(string name) => component[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        return $"Component without schematic link, board UniqueID or designator (at x={Coord(0)} y={Coord(1)} nm, side {Text("side")}, comment '{Text("comment")}') is observe-only, with the pads, keepouts and dimensions it owns.";
     }
 
     private static string Mint(string prefix, string seed) => prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed))).ToLowerInvariant()[..20];

@@ -164,6 +164,14 @@ def _component_key(component: dict[str, Any]) -> str:
     return "board-only:designator:" + component["designator"] if component.get("designator") else ""
 
 
+def _unkeyed_component_review(component: dict[str, Any]) -> str:
+    """Names a component that has no schematic link, board UniqueID or designator. Twin: PcbMirrorCodec.UnkeyedComponentReview."""
+    at = component.get("at_nm") or [0, 0]
+    return (f"Component without schematic link, board UniqueID or designator (at x={int(at[0])} y={int(at[1])} nm, "
+            f"side {component.get('side') or ''}, comment '{component.get('comment') or ''}') is observe-only, "
+            "with the pads, keepouts and dimensions it owns.")
+
+
 def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
                         mint_prefix: str) -> list[tuple[str, bool, int]]:
     """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
@@ -341,8 +349,8 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
     component_by_designator: dict[str, str] = {}
     for component in sorted(snapshot.get("components", []), key=_component_key):
         key = _component_key(component)
-        if not key:
-            blocker("COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component); continue
+        if not key:  # SL1KEY2: only this component (and the rows it owns) is observe-only, not the board
+            review("pcb/component/unresolved", "COMPONENT_IDENTITY_UNAVAILABLE", _unkeyed_component_review(component)); continue
         address = prior_component.get(key) or _mint("pcb/component/c-", key)
         board_only = key.startswith("board-only:")
         if key in component_addresses:
@@ -377,10 +385,13 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         endpoints = sorted({f"{component_addresses[e['component_key']]}/pad/{_escape(e['pad'])}"
                             for e in net.get("endpoints", []) if e.get("component_key") in component_addresses and e.get("pad")})
         key = _endpoint_key(endpoints)
-        if not key:
+        unkeyed_owner = any(e.get("pad") and not e.get("component_key") for e in net.get("endpoints", []))
+        if not key and not unkeyed_owner:
             blocker("NET_ENDPOINT_MEMBERSHIP_EMPTY", _mint("pcb/net/unresolved-", name), "Net has no correlatable component-pad endpoints.", "identity", net)
         address = prior_net.get(key) if key else None
         address = address or _mint("pcb/net/n-", key or f"unresolved:{name}")
+        if unkeyed_owner:
+            review(address, "NET_ENDPOINT_OWNER_UNKEYED", "Net has pads of a component without any key; those pads are left out of its endpoint membership (observe-only).")
         if key and (key in ambiguous_prior_net_keys or key in current_endpoint_keys):
             blocker("NET_IDENTITY_AMBIGUOUS", address, "Endpoint membership maps to more than one net identity.", "identity", net); continue
         if key:
@@ -655,7 +666,10 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
                    f"Native keepout repeats an earlier keepout's identity; occurrence {ordinal} got its own stable address.")
         # A provider-written board keepout is managed (removing it from the desired state deletes it); a footprint's own
         # keepout always belongs to its component.
-        ownership = "managed" if managed_address and not keepout.get("component_key") else "observe"
+        # An owner without any key (SL1KEY2) still owns the keepout: presence of component_key, not its value, decides.
+        ownership = "managed" if managed_address and "component_key" not in keepout else "observe"
+        if "component_key" in keepout and not keepout["component_key"]:
+            review(address, "KEEPOUT_OWNER_UNKEYED", "Keepout belongs to a component without any key; observe-only.")
         resource = _resource(address, "keepout", {
             "family": keepout.get("family"), "source_mode": keepout.get("source_mode"),
             "keepout_class": keepout.get("keepout_class"), "layer_id": keepout.get("layer_id"),
@@ -699,7 +713,9 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         })
         if dimension.get("component_key"):
             resource["altium"]["component_key"] = dimension["component_key"]
-        resource["ownership"] = "managed" if managed_address and not dimension.get("component_key") else "observe"
+        elif "component_key" in dimension:
+            review(address, "DIMENSION_OWNER_UNKEYED", "Dimension belongs to a component without any key; observe-only.")
+        resource["ownership"] = "managed" if managed_address and "component_key" not in dimension else "observe"
         resources.append(resource)
 
     # Free board text, fill and region (C04): same identity rules as dimensions, one namespace per family. A provider-

@@ -28,8 +28,11 @@ which always share one version number.
 
 - `etch pull` of a board with a board-only component (a logo, fiducial or mounting hole placed from a footprint
   library, with no schematic link) no longer reports a loss that makes the whole board observe-only. Such a component
-  is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`. Only a component
-  with no schematic link, no board UniqueID and no designator still raises `COMPONENT_IDENTITY_UNAVAILABLE`.
+  is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`; the keepouts,
+  dimensions, pads and footprint copper it owns carry the same key, so placement apply finds it. A component with no
+  schematic link, no board UniqueID and no designator is observe-only on its own: the loss report names it under
+  `reviewed_observe_only` (`COMPONENT_IDENTITY_UNAVAILABLE`, plus `KEEPOUT_OWNER_UNKEYED`, `DIMENSION_OWNER_UNKEYED`,
+  `NET_ENDPOINT_OWNER_UNKEYED` for the rows it owns) and the rest of the board stays plannable.
 
 ## 1.8.10 - 2026-12-09
 
