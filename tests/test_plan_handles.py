@@ -141,6 +141,11 @@ class PlanHandleCoreTests(unittest.TestCase):
 class PlanHandleWiringTests(unittest.TestCase):
     """Source order without Altium: these pin the wiring a live proof then exercises."""
 
+    def test_handle_folders_live_in_the_instance_work_root(self):
+        # An allowed root of every instance (a folder under the automation root itself is refused PATH_NOT_ALLOWED).
+        text = (PLUGIN / "PlanHandles.cs").read_text(encoding="utf-8")
+        self.assertIn('Root => Path.Combine(ServerConfig.DailyWorkRoot, "_plans");', text)
+
     def test_execute_routes_through_plan_handles(self):
         text = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
         self.assertIn("PlanHandles.Run(action, parameters, (inner, innerParameters) =>", text)

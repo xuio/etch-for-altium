@@ -3618,7 +3618,7 @@ Every IR plan action (`design.pcb.plan`, `design.outjob.plan`,
 `plan_summary` (operations per action and per type, blockers, plan hash,
 plan path) plus `next`. The full plan stays in its file. Without `plan_path`
 (and `approval_request_path` where the action has one) the plan files land in
-the handle folder `<automation root>\plans\<plan_id>\` beside `handle.json`,
+the handle folder `<instance work root>\_plans\<plan_id>\` beside `handle.json`,
 which records the plan parameters, the plan hash and the binding.
 
 - Apply by id: `design.*.apply` / `library.state.apply` with `plan_id` alone

@@ -10,7 +10,7 @@ namespace Etch.Plugin;
 
 /// <summary>
 /// Server-side plan handles around the IR plan/apply triads (<see cref="PlanHandleCore"/>). A plan call gets a handle
-/// folder (&lt;automation root&gt;\plans\&lt;plan_id&gt;) holding the full plan, the approval request and handle.json; the reply
+/// folder (&lt;instance work root&gt;\_plans\&lt;plan_id&gt;) holding the full plan, the approval request and handle.json; the reply
 /// gains <c>plan_id</c> and <c>plan_summary</c>. <c>apply plan_id=</c> and <c>plan.review/approve/reject plan_id=</c>
 /// resolve paths and the plan hash from the handle and default every sidecar into its folder. Explicit plan_path /
 /// expected_plan_hash calls are untouched (old shape). Apply-time preconditions are the inner action's, unchanged:
@@ -20,7 +20,8 @@ namespace Etch.Plugin;
 /// </summary>
 internal static class PlanHandles
 {
-    internal static string Root => EtchPaths.Sub("plans");
+    // Inside the instance work root: an allowed root of every instance, and one instance never sees another's plans.
+    internal static string Root => Path.Combine(ServerConfig.DailyWorkRoot, "_plans");
 
     static readonly (string Action, string Key, string File)[] LifecycleSidecars =
     [
