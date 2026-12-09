@@ -5,6 +5,8 @@ which always share one version number.
 
 ## Unreleased
 
+- `pcb.constraints.inspect` gains opt-in `open_schematic_manager` (needs `project_path`, Constraint Manager projects only): opens the schematic-side Constraint Manager with Altium's registered `ConstraintsManager2:OpenSchConstraintsManager`, reads every logical document's constraint manager again (`schematic_manager.readback`), closes the views it opened and fails with `READ_ONLY_INSPECTION_MUTATED_FILE` if any project-folder file changed. No dialog is admitted.
+
 ### Added
 
 - `pcb.constraints.rule.plan/apply` take `op: "create"`: adds a missing Constraint Manager rule of the given `kind` (for example `minimum-annular-ring`, `matched-lengths`, `max-min-length`) through Altium's public rule factory, with the same backup, save, Constraint Manager sync, fresh-open readback and stale-hash refusal as an edit. A repeated create with the same values is `unchanged`; an existing rule with other values is refused (`CONSTRAINT_RULE_EXISTS`), never replaced. Classic boards keep using `pcb.rules.apply`.

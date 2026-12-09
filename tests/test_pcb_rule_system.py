@@ -174,3 +174,30 @@ def test_board_scope_params_in_mcp():
     migrate = ACTIONS["project.constraint_manager.migrate"]
     assert migrate["params"]["scope"] == "value"
     assert migrate["params"]["path"] == "design-doc"
+
+
+def test_inspect_can_open_the_schematic_constraint_manager_opt_in():
+    # CMWRITE14: the schematic-side Constraint Manager (CstrSchDoc view) only exists while Altium's own command has
+    # opened it; inspect opens it on request, reads every logical document's manager again, closes it, hashes the folder.
+    inspect = _between(SOURCE, "internal static object Inspect(", "internal static object ProjectReadback(")
+    assert '"open_schematic_manager"' in inspect
+    assert 'JsonFields.Bool(parameters, "open_schematic_manager", false)' in inspect
+    assert '"SCHEMATIC_MANAGER_NEEDS_PROJECT"' in inspect
+    assert "schematic_manager" in inspect
+    opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "private static int? SafeCount(")
+    assert 'internal const string SchematicManagerOpenProcess = "ConstraintsManager2:OpenSchConstraintsManager";' in SOURCE
+    assert "NativeProcessPolicy.Dispatch(client, SchematicManagerOpenProcess" in opener
+    # No dialog is admitted: any dialog (Altium's 'Advanced' key error included) fails the action, nothing is pressed.
+    assert "ActionDialogPolicy.Start(InspectAction, []," in opener
+    assert "AdvancedKeyError" not in opener
+    assert '"PROJECT_NOT_CONSTRAINT_MANAGER"' in opener
+    assert "ProjectReadback(project)" in opener
+    assert "PcbBoardConstraintMigration.Files(folder)" in opener
+    assert '"READ_ONLY_INSPECTION_MUTATED_FILE"' in opener
+    for forbidden in ("DoSafeFileSave", "SetModified", "AddOrUpdate", "Remove", "SaveConstraintsXml", "StartTransaction"):
+        assert forbidden not in opener, forbidden
+
+
+def test_open_schematic_manager_param_in_mcp():
+    assert ACTIONS["pcb.constraints.inspect"]["params"]["open_schematic_manager"] == "value"
+    assert ACTIONS["pcb.constraints.inspect"]["effect"] == "read"

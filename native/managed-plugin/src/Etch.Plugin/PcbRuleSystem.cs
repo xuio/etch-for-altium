@@ -68,13 +68,16 @@ internal static class PcbRuleSystem
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data");
+        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data", "open_schematic_manager");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", InspectAction + " requires params.path (a PcbDoc)."));
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         var includeData = JsonFields.Bool(parameters, "include_data", false);
+        var openSchematic = JsonFields.Bool(parameters, "open_schematic_manager", false);
+        if (openSchematic && string.IsNullOrWhiteSpace(JsonFields.String(parameters, "project_path")))
+            throw new ApiException(400, "SCHEMATIC_MANAGER_NEEDS_PROJECT", InspectAction + " open_schematic_manager requires params.project_path (a Constraint Manager project).");
         AutomationModule.LeaseDocumentPaths([path]);
         var sha = Sha256(path);
         var document = IClientHelper.GetDocumentByPath(client, path);
@@ -86,6 +89,7 @@ internal static class PcbRuleSystem
         var raw = (RT_PCB.IPCB_BoardEx)(object)board;
         var data = raw.GetState_ConstraintManagerData() ?? "";
         object? project = null;
+        object? schematicManager = null;
         string? projectSystem = null;
         var projectPath = JsonFields.String(parameters, "project_path");
         if (!string.IsNullOrWhiteSpace(projectPath))
@@ -93,6 +97,8 @@ internal static class PcbRuleSystem
             var loaded = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
             projectSystem = ProjectRuleSystem(loaded);
             project = ProjectReadback(loaded);
+            if (openSchematic)
+                schematicManager = SchematicManagerOpen(client, loaded, projectPath);
         }
         var after = IClientHelper.GetDocumentByPath(client, path);
         if (Sha256(path) != sha)
@@ -116,6 +122,7 @@ internal static class PcbRuleSystem
             },
             classic_rule_count = PcbRuleActions.Rules(board).Count(),
             project,
+            schematic_manager = schematicManager,
             document_modified_before = modifiedBefore,
             document_modified_after = after?.GetModified(),
             authority = "IPCB_BoardEx.GetState_UseConstraintManager/GetState_ConstraintManagerData, IProjectProperties.DM_ConstraintManagerFlow and IDocument.DM_GetSchConstraintsManager; read-only"
@@ -155,6 +162,99 @@ internal static class PcbRuleSystem
             documents,
             constraints = manager
         };
+    }
+
+    internal const string SchematicManagerOpenProcess = "ConstraintsManager2:OpenSchConstraintsManager";
+
+    /// <summary>Opt-in for pcb.constraints.inspect: IDocument.DM_GetSchConstraintsManager returns null until the
+    /// schematic-side Constraint Manager view (ConstraintsManager2 editor kind CstrSCH, "*.CstrSchDoc") is open. This
+    /// opens it with Altium's own registered command on the project's first sheet, reads every logical document's
+    /// manager again, closes the views it opened and checks that no file in the project folder changed. No dialog is
+    /// admitted: any dialog fails the action and is closed without pressing anything.</summary>
+    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath)
+    {
+        if (ProjectRuleSystem(project) != ConstraintManager)
+            throw new ApiException(409, "PROJECT_NOT_CONSTRAINT_MANAGER",
+                "open_schematic_manager needs a Constraint Manager project; a classic project has no schematic constraint document.", new { project_path = projectPath });
+        var sheet = Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .FirstOrDefault(document => document is not null && string.Equals(document.DM_DocumentKind(), "SCH", StringComparison.OrdinalIgnoreCase))
+            ?? throw new ApiException(422, "SCHDOC_NOT_IN_PROJECT", projectPath);
+        var sheetPath = Path.GetFullPath(sheet.DM_FullPath());
+        var folder = Path.GetDirectoryName(Path.GetFullPath(projectPath))!;
+        var filesBefore = PcbBoardConstraintMigration.Files(folder);
+        var viewsBefore = SchematicConstraintViews(client).Select(ViewKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        AutomationModule.LeaseDocumentPaths([sheetPath]);
+        var sheetDocument = IClientHelper.GetDocumentByPath(client, sheetPath) ?? IClientHelper.OpenDocument(client, "SCH", sheetPath)
+            ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", sheetPath);
+        var phase = "open";
+        string? kindAfterOpen = null;
+        object? readback = null;
+        var opened = new List<object>();
+        var left = new List<string>();
+        try
+        {
+            using var policy = ActionDialogPolicy.Start(InspectAction, [], TimeSpan.FromSeconds(120));
+            ForegroundLease.ShowDocument(client, sheetDocument);
+            var openParameters = "";
+            NativeProcessPolicy.Dispatch(client, SchematicManagerOpenProcess, ref openParameters, IClientHelper.GetCurrentView(client));
+            PcbBoardConstraintMigration.Pump(1500, policy);
+            kindAfterOpen = PcbBoardConstraintMigration.CurrentKind(client);
+            var views = SchematicConstraintViews(client).Where(view => !viewsBefore.Contains(ViewKey(view))).ToList();
+            foreach (var view in views)
+                opened.Add(new { kind = view.GetKind(), file_name = view.GetFileName(), modified = view.GetModified() });
+            phase = "read";
+            readback = ProjectReadback(project);
+            phase = "close";
+            foreach (var view in views)
+            {
+                if (view.GetModified())
+                    throw new ApiException(422, "SCHEMATIC_CONSTRAINT_VIEW_MODIFIED", view.GetFileName() ?? "");
+                IClientHelper.CloseDocument(client, view);
+                PcbBoardConstraintMigration.Pump(1000, policy);
+            }
+            left = SchematicConstraintViews(client).Where(view => !viewsBefore.Contains(ViewKey(view))).Select(ViewKey).ToList();
+        }
+        catch (ApiException ex)
+        {
+            throw new ApiException(ex.HttpStatus, ex.Code, ex.Message, new { phase, kind_after_open = kindAfterOpen, opened, details = ex.Details }, ex);
+        }
+        var filesAfter = PcbBoardConstraintMigration.Files(folder);
+        var changed = filesBefore.Keys.Union(filesAfter.Keys, StringComparer.OrdinalIgnoreCase)
+            .Where(name => !filesBefore.TryGetValue(name, out var a) || !filesAfter.TryGetValue(name, out var b) || a != b)
+            .OrderBy(name => name, StringComparer.Ordinal).ToArray();
+        if (changed.Length != 0)
+            throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", projectPath, new { files_changed = changed, opened });
+        return new
+        {
+            process = SchematicManagerOpenProcess,
+            sheet = sheetPath,
+            kind_after_open = kindAfterOpen,
+            opened_views = opened,
+            views_left_open = left,
+            readback,
+            files_hashed = filesBefore.Count,
+            files_changed = Array.Empty<string>(),
+            authority = "ConstraintsManager2:OpenSchConstraintsManager (registered command) then IDocument.DM_GetSchConstraintsManager; read-only, no dialog admitted"
+        };
+    }
+
+    private static string ViewKey(IServerDocument view) => (view.GetKind() ?? "") + "|" + (view.GetFileName() ?? "");
+
+    /// <summary>Open schematic-side Constraint Manager documents (ConstraintsManager2 kind CstrSCH, "*.CstrSchDoc").</summary>
+    private static List<IServerDocument> SchematicConstraintViews(IClient client)
+    {
+        var views = new List<IServerDocument>();
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            if (module is null) continue;
+            for (var index = 0; index < module.GetDocumentCount(); index++)
+                if (module.GetDocuments(index) is { } document && ((document.GetKind() ?? "").StartsWith("Cstr", StringComparison.OrdinalIgnoreCase)
+                    || (document.GetFileName() ?? "").EndsWith(".CstrSchDoc", StringComparison.OrdinalIgnoreCase)))
+                    views.Add(document);
+        }
+        return views;
     }
 
     private static int? SafeCount(Func<int> read)

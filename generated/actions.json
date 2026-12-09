@@ -2549,6 +2549,7 @@
       "mutating": false,
       "params": {
         "include_data": "value",
+        "open_schematic_manager": "value",
         "path": "design-doc",
         "project_path": "design-doc"
       }

@@ -140,7 +140,13 @@ def pcb_constraints_clearance_plan(
 
 
 # pcb.constraints.inspect  effect=read
-def pcb_constraints_inspect(*, path: str, include_data: bool = False, project_path: str = ...) -> dict[str, Any]:
+def pcb_constraints_inspect(
+    *,
+    path: str,
+    include_data: bool = False,
+    open_schematic_manager: bool = False,
+    project_path: str = ...,
+) -> dict[str, Any]:
     """Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's..."""
 
 
