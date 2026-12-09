@@ -5,12 +5,6 @@ which always share one version number.
 
 ## Unreleased
 
-- `design.variant.apply` keeps the project's current variant (it used to make the last managed variant current,
-  so `design.variant.delete` then refused that variant with VARIANT_CURRENT_DELETE_DENIED). The current variant
-  and the WasSelected flags are restored after the writes; the receipt quotes `current_variant_before` /
-  `current_variant_after`; a changed current variant after reopen rolls back with VARIANT_CURRENT_NOT_RESTORED.
-- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
-
 ### Added
 
 - `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
@@ -59,6 +53,27 @@ which always share one version number.
   `etch_api.session.reset()` / `info()` in scripts. CLI twin: `etch run SCRIPT --session NAME` (files under the
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
+### Changed
+
+- Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
+- Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
+  to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
+  `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
+  at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
+- `design.annotation_swap`: swaps that start on the PCB (routes typed-pad-net, native-pin-pairs and
+  selection-command) now need `schematic_update_method` "pin"; any other method is refused with the blocker
+  `SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH`. The native-normalize route keeps "net-label". With "pin", the
+  sheet readback accepts a changed schematic pin only as the exact exchange of a declared swap pair; every
+  other sheet change is still refused with `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`.
+- Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
+  still accepts 1..200. The tool description and `etch run --help` give both numbers.
+- The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process
+  callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
+  option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
+  `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
+- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
+  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
+
 ### Fixed
 
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
@@ -84,28 +99,6 @@ which always share one version number.
   by `etch_api.help`); an unknown name is `UNKNOWN_FIELD` naming the valid fields. Safety keys are still lifted from
   the full reply.
 
-### Changed
-
-- Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
-- Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
-  to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
-  `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
-  at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
-- `design.annotation_swap`: swaps that start on the PCB (routes typed-pad-net, native-pin-pairs and
-  selection-command) now need `schematic_update_method` "pin"; any other method is refused with the blocker
-  `SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH`. The native-normalize route keeps "net-label". With "pin", the
-  sheet readback accepts a changed schematic pin only as the exact exchange of a declared swap pair; every
-  other sheet change is still refused with `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`.
-- Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
-  still accepts 1..200. The tool description and `etch run --help` give both numbers.
-- The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process
-  callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
-  option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
-  `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
-- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
-  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
-
-### Fixed
 
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
@@ -286,6 +279,13 @@ which always share one version number.
   place (backup and journal order unchanged): `bom.apply`, `outjob.activebom.create`, `design.variant.pull`,
   `design.variant.apply`, `design.swap_optimizer.run`, `schematic.sheet_plan.apply` and
   `library.model_transform.board_export_probe` (COMPILE-UNLEASED).
+
+
+
+- `design.variant.apply` keeps the project's current variant (it used to make the last managed variant current,
+  so `design.variant.delete` then refused that variant with VARIANT_CURRENT_DELETE_DENIED). The current variant
+  and the WasSelected flags are restored after the writes; the receipt quotes `current_variant_before` /
+  `current_variant_after`; a changed current variant after reopen rolls back with VARIANT_CURRENT_NOT_RESTORED.
 
 ## 1.8.10 - 2026-12-09
 
