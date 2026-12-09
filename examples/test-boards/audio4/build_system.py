@@ -80,11 +80,18 @@ class System:
         # The child projects must not be open: creating the multi-board project reloads them.
         for child in (self.audio_prj, self.supply_prj):
             self.call("multiboard", "workspace.close_project", {"project_path": child})
-        self.call("multiboard", "multiboard.project.create", {
-            "project_path": prj, "child_projects": [self.audio_prj, self.supply_prj],
-            "system_path": self.system_dir + "\\Audio4System.MbsDoc", "import_children": True,
-            "assembly_path": self.system_dir + "\\Audio4System.MbaDoc",
-            "assembly_pcb_paths": [self.audio_pcb, self.supply_pcb]})
+        try:
+            self.call("multiboard", "multiboard.project.create", {
+                "project_path": prj, "child_projects": [self.audio_prj, self.supply_prj],
+                "system_path": self.system_dir + "\\Audio4System.MbsDoc", "import_children": True,
+                "assembly_path": self.system_dir + "\\Audio4System.MbaDoc",
+                "assembly_pcb_paths": [self.audio_pcb, self.supply_pcb]})
+        except Exception:
+            # The create reloads the children; when it is refused (e.g. multi-board writes off) they stay closed,
+            # and the later stages (Draftsman export) need the audio project open again.
+            for child in (self.audio_prj, self.supply_prj):
+                self.call("multiboard", "workspace.open_project", {"project_path": child})
+            raise
         self.call("multiboard", "multiboard.inspect", {"path": prj})
         self.call("multiboard", "multiboard.assembly.inspect", {"path": self.system_dir + "\\Audio4System.MbaDoc"})
         self.call("multiboard", "multiboard.assembly.validate", {"path": self.system_dir + "\\Audio4System.MbaDoc"})
