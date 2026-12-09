@@ -3,16 +3,36 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `design.draftsman.drawing.plan/apply`: new item kinds `component-view` (`designator`) and the annotations
+  `center-mark`, `datum-feature` (`label`) and `surface-finish` (`label` = first requirement), all through public
+  Draftsman constructors. Annotations are placed by page-point anchors and read back by their anchor, so an applied
+  spec plans nothing; `size_mm` is refused for them. Live on Altium 26.12.2.9: plan, apply and an empty second plan
+  for a drawing with component-view, assembly-view, center-mark, datum-feature, surface-finish and note; its PDF shows
+  the assembly view with the board and the three annotations. Known gap: a component-view applies and converges but
+  is empty in the PDF.
+- The planner refuses `realistic-view` and `projection-view` with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (Altium reports an
+  error for a placed realistic view after the save; a projection view's projection is not computed, so the drawing
+  does not save) and `linear-dimension` with `DRAFTSMAN_ITEM_KIND_UNSUPPORTED` (between free sheet points Altium
+  cannot render or export it; it needs view snap points, which this route does not offer). Existing items of these
+  kinds are still read back.
+
+### Changed
+
+- `design.draftsman.drawing.export` refreshes a drawing it opened from its bound board before it writes the PDF (in
+  memory: the drawing is closed unsaved and its bytes must stay unchanged), so board views are no longer exported
+  empty. This needs the drawing's project open (`workspace.open_project`); otherwise the export answers 409
+  `DRAFTSMAN_BOARD_PROJECT_NOT_OPEN`. A drawing with a linear dimension between free sheet points is refused before
+  anything is written (422 `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION`, with the item ids); any other failure is 422
+  `DRAFTSMAN_EXPORT_FAILED` with the phase and the top of the stack, and no PDF is kept.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added
 
-- `design.draftsman.drawing.plan/apply`: new item kinds `realistic-view` (top/bottom), `projection-view` (top, bottom,
-  left, right, front, back and the four ISO sides), `component-view` (`designator`), and the annotations
-  `linear-dimension` (`start_mm`, `end_mm`, `at_mm` = dimension-line point), `center-mark`, `datum-feature` (`label`)
-  and `surface-finish` (`label` = first requirement), all through public Draftsman constructors. Annotations are
-  placed by page-point anchors and read back by their anchor, so an applied spec plans nothing; `size_mm` is refused
-  for them.
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
   clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many

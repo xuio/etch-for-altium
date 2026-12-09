@@ -1753,16 +1753,21 @@ widen what a request may do.
 
   `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
-  fabrication-view, realistic-view, projection-view, component-view, bom, note,
-  drill-table, drill-view, layer-stack-legend, linear-dimension, center-mark,
-  datum-feature or surface-finish, and optional `side`, `at_mm`, `size_mm`; for a
-  note `lines` and `width_mm` (Altium numbers note lines itself); for a
-  component-view the required `designator`; for a linear-dimension the required
-  page points `start_mm` and `end_mm`; for a datum-feature its `label` and for a
-  surface-finish its first requirement as `label`). The annotation kinds
-  (linear-dimension, center-mark, datum-feature, surface-finish) are placed by
-  page-point anchors: `at_mm` is the target anchor, for a linear dimension the
-  dimension-line reference point; Altium sizes them, so `size_mm` is refused.
+  fabrication-view, component-view, bom, note, drill-table, drill-view,
+  layer-stack-legend, center-mark, datum-feature or surface-finish, and optional
+  `side`, `at_mm`, `size_mm`; for a note `lines` and `width_mm` (Altium numbers
+  note lines itself); for a component-view the required `designator`; for a
+  datum-feature its `label` and for a surface-finish its first requirement as
+  `label`). The annotation kinds (center-mark, datum-feature, surface-finish) are
+  placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
+  so `size_mm` is refused. The planner refuses realistic-view and projection-view
+  (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
+  an error after the save, a projection view's projection is not computed so the
+  drawing does not save) and linear-dimension (`DRAFTSMAN_ITEM_KIND_UNSUPPORTED`:
+  between free sheet points Altium cannot render or export it); existing items of
+  these kinds are still read back. Live on 26.12.2.9: plan, apply and an empty
+  second plan for assembly-view, component-view, note, center-mark,
+  datum-feature and surface-finish.
   Section, detail and region views, callouts, radial/diametral/angular
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
@@ -1790,12 +1795,20 @@ widen what a request may do.
   `design.draftsman.drawing.export` writes every sheet of a saved drawing to one
   PDF through the typed `IDrawingDocumentActions.ExportDocumentToPdfSilent` (no
   dialog, no OutJob); the drawing bytes must stay unchanged and a document or
-  bound PCB the export opened is closed again. The route compiles only when the
+  bound PCB the export opened is closed again. A drawing the export opened is
+  first refreshed from its board (`UpdateBoard`, in memory; closed unsaved), so
+  the drawing's project must be open (else 409 `DRAFTSMAN_BOARD_PROJECT_NOT_OPEN`);
+  without the refresh, board views are exported empty. A linear dimension
+  between free sheet points is refused before anything is written (422
+  `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION`); any other failure is 422
+  `DRAFTSMAN_EXPORT_FAILED` with `phase`, `exception` and the top of the stack
+  (`at`), and no PDF is kept. The route compiles only when the
   Draftsman extension assembly is found (next to the reference System folder,
   else the installed Altium's extension); otherwise the actions answer 501
   `DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD`. Known gaps (Altium 26.12): a new
-  fabrication view shows the board outline only (no layer is selected), and the
-  drill table's Plated column shows Altium's untranslated Yes/No literals.
+  fabrication view shows the board outline only (no layer is selected), the
+  drill table's Plated column shows Altium's untranslated Yes/No literals, and a
+  component-view converges but is empty in the exported PDF.
 
   The legacy `draftsman.inspect`, `draftsman.initialize`, `draftsman.apply` and
   `draftsman.export_pdf` actions remain seed-only/canary surfaces and are not
