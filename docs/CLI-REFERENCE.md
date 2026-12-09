@@ -565,7 +565,9 @@ session-0 launches are rejected.
 `etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes]` finds verbs, native actions and raw
 host tools: the same rows as MCP `etch_search`. `etch describe <name> [--verbose]` takes any of those names or a direct
 tool (`etch_open`); with `--json` it prints exactly the `etch_describe` reply (`--verbose` adds the error codes and
-source notes). Both share one implementation with the MCP tools, and `tests/test_cli_mcp_parity.py` checks that every
+source notes). `etch describe <name> --schema` (MCP `etch_describe sections=["schema"]`, the same JSON) prints only
+the typed JSON Schemas: `{name, kind, schema: {$schema, params, result}}`; `result` is null for names whose reply is
+not catalogued yet (see docs/MANAGED-API.md, "Typed action schemas"). Both share one implementation with the MCP tools, and `tests/test_cli_mcp_parity.py` checks that every
 MCP tool, catalogue action and raw host tool has a CLI twin with the same parameter names (both directions; known
 differences are listed there with a reason).
 

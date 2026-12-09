@@ -17,7 +17,7 @@ TWINS = {
 #: MCP param -> CLI flag where the spelling differs by design.
 NAME_MAP = {
     "etch_exec": {"name": "action", "verbose": "compact"}, "etch_exec_read": {"name": "action", "verbose": "compact"},
-    "etch_call": {"verbose": "compact"},
+    "etch_call": {"verbose": "compact"}, "etch_describe": {"sections": "schema"},   # --schema = sections=["schema"]
 }
 
 

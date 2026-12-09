@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- Typed JSON Schemas per action: `generated/action-schemas.json` has a param schema for every managed action (from
+  the handler-source params) and result schemas for `etch_ask`, `etch_summary`, `pcb.query` and `sch.query`;
+  `etch describe <name> --schema` and MCP `etch_describe sections=["schema"]` return them (same JSON). One example
+  per action plus recorded replies are checked by a contract test; `scripts/generate_action_schemas.py --check` runs in CI.
 - `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
 - `etch describe` takes any verb, action, raw host tool or direct tool name and `--verbose`.
 - `etch status --input/--output/--cached-only` gives the offline drift report, like MCP `etch_status input_path`.
