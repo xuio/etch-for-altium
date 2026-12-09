@@ -3,6 +3,15 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Changed
+
+- `design.draftsman.drawing.plan/apply` offers `linear-dimension` again: apply snaps
+  each end to the closest board-view point (outline vertex, pad or hole centre) within
+  0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
+  same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
+
 ## 1.8.8 - 2026-12-09
 
 ### Added
