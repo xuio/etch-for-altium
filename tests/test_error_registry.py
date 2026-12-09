@@ -88,6 +88,54 @@ def test_mcp_reply_and_cli_error_carry_the_same_annotation(monkeypatch):
     assert human[-1].endswith("etch describe board.inspect") and not any("retryable" in line for line in human)
 
 
+def test_cli_coded_error_carries_the_hint(monkeypatch, capsys):
+    """A FIELD_REQUIRED from `etch call` prints the same fix-the-call hint the MCP reply carries (--json and text)."""
+    import io
+    import json
+
+    from etch_for_altium import etch_cli, etch_cli_ux
+    job = {"id": "j1", "action": "pcb.layers.set", "status": "failed",
+           "error": {"code": "FIELD_REQUIRED", "message": "layer"}}
+    etch_cli._print_capped(dict(job), True)
+    printed = json.loads(capsys.readouterr().out)
+    assert printed["hint"] == "params.layer is required: describe pcb.layers.set lists the params"
+    assert printed["error"]["next"]["cli"] == "etch describe pcb.layers.set"
+    stream = io.StringIO()
+    monkeypatch.setenv("ETCH_ERRORS", "json")
+    etch_cli_ux.emit_error(dict(job), indent=None, stream=stream)
+    assert json.loads(stream.getvalue())["hint"] == printed["hint"]
+    human = etch_cli_ux.error_lines(json.loads(stream.getvalue()), stream=io.StringIO())
+    assert "hint: params.layer is required: describe pcb.layers.set lists the params" in human
+
+
+def test_mcp_and_cli_hints_come_from_one_function(monkeypatch, capsys):
+    """Parity (H115): etch_exec, the MCP capped reply, `etch call` and the CLI error envelope give the same hint."""
+    import io
+    import json
+
+    from etch_for_altium import etch_cli, etch_cli_ux, mcp_server
+    assert not hasattr(mcp_server, "_ERROR_HINTS") and not hasattr(mcp_server, "_error_hint")   # no second table
+    cases = [{"code": "FIELD_REQUIRED", "message": "net"}, {"code": "UNKNOWN_FIELD", "message": "nets"},
+             {"code": "NATIVE_STATE_STALE", "message": "p", "details": {"actual": "abc123def4567890"}},
+             {"code": "RULES_FILE_EXTENSION_INVALID", "message": "r.json"}]
+    monkeypatch.setenv("ETCH_ERRORS", "json")
+    for error in cases:
+        job = {"id": "j", "action": "pcb.nets.read", "status": "failed", "error": dict(error)}
+        expected = etch_errors.hint(error, name="pcb.nets.read")
+        assert expected and "abc123def4567890" not in expected
+        shaped = mcp_server._shape_job(dict(job), {"verbose": False, "fields": [], "name": "pcb.nets.read"})
+        capped = json.loads(mcp_server.capped_reply(dict(job))[0])
+        etch_cli._print_capped(dict(job), True)
+        called = json.loads(capsys.readouterr().out)
+        stream = io.StringIO()
+        etch_cli_ux.emit_error(dict(job), indent=None, stream=stream)
+        envelope = json.loads(stream.getvalue())
+        assert shaped["hint"] == capped["hint"] == called["hint"] == envelope["hint"] == expected, error["code"]
+        assert capped == called == envelope, error["code"]
+    unhinted = {"error": {"code": "ARGUMENT_INVALID", "message": "bad"}}
+    assert "hint" not in etch_errors.annotate(unhinted) and etch_errors.annotate({**unhinted, "hint": "own"})["hint"] == "own"
+
+
 def test_success_next_hints_follow_pull_plan_review():
     assert etch_errors.with_next({"status": "ok"}, "pull")["next"] == {"mcp": "etch_plan", "cli": "etch release plan"}
     assert etch_errors.with_next({"plan_hash": "x"}, "release plan")["next"]["mcp"] == "etch_review"

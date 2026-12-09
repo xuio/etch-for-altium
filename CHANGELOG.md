@@ -151,6 +151,11 @@ which always share one version number.
   derived: the board's current layer when the set includes it, else the set's first layer.
 - A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
   `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
+- CLI error output now carries the same `hint` as the MCP reply: `etch call`, `etch host` and the CLI error envelope
+  (text and `--json`) show the fix-the-call hint for coded errors such as `FIELD_REQUIRED`, `UNKNOWN_FIELD`,
+  `INVALID_FIELD_TYPE`, `*_EXTENSION_INVALID` and stale-hash refusals. One shared function (`etch_errors.hint`) feeds
+  both surfaces; the hint names the describe call neutrally (`describe <action>`), the `next` field keeps the exact
+  MCP and CLI twins. MCP capped replies now carry the hint too, not only compact `etch_exec` replies.
 
 ### Changed
 
