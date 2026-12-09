@@ -89,6 +89,8 @@ def documents(job: dict[str, Any]) -> set[str]:
 
 # Repo scripts that build the demo boards from repo data only; their documents count as fixtures.
 DEMO_BUILDERS = ("scripts/build_demo_board.py", "scripts/build_mixsig_board.py")
+# Etch-built test boards named one by one (never a directory), stem -> reason.
+TEST_BOARDS = {"etchaudio4": "etch-built 4-channel room test board (test-board programme H89), no owner data"}
 
 
 class Allowlist(NamedTuple):
@@ -121,7 +123,8 @@ def demo_documents(root: Path = ROOT) -> tuple[set[str], set[str]]:
 
 def allowlist(root: Path = ROOT) -> Allowlist:
     anchors, sheets = demo_documents(root)
-    return Allowlist(frozenset(fixture_documents(root) | anchors), frozenset(sheets), frozenset(anchors))
+    return Allowlist(frozenset(fixture_documents(root) | anchors | set(TEST_BOARDS)), frozenset(sheets),
+                     frozenset(anchors))
 
 
 def fixture_project(job: dict[str, Any], allow: Allowlist | set[str]) -> bool:

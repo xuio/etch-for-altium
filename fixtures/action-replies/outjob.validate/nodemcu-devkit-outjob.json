@@ -1,0 +1,639 @@
+{
+ "_recording": {
+  "action": "outjob.validate",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "path": "nodemcu\\NODEMCU_ESP12.OutJob"
+  },
+  "fixture": "open-source/nodemcu-devkit + OutJob built by outjob.outputs.apply (gerber, nc-drill, pick-place, bom, step)",
+  "etch_version": "etch 1.8.10",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "arrays_capped_at": 5,
+   "capped_arrays": 1
+  }
+ },
+ "reply": {
+  "process_id": 27224,
+  "id": "8e5a3eeb43b44fefb3a989b9848e29ab",
+  "action": "outjob.validate",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:38:56.7518902+00:00",
+  "completedUtc": "2026-12-09T18:38:57.5724132+00:00",
+  "result": {
+   "schema": "org.etch.outjob-validation",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.OutJob",
+   "outjob_sha256": "05b26b7e1e1efe2f78e1d120a0f4b1fe3317afdc9f074328ca3ef8c94cd36515",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "project_member": true,
+   "model_project_paths": [
+    "nodemcu\\NODEMCU_ESP12.PrjPCB"
+   ],
+   "project_binding_valid": true,
+   "global_codes": [],
+   "project_pcb_documents": [
+    "nodemcu\\NODEMCU_ESP12.PcbDoc"
+   ],
+   "release_ready": true,
+   "editor_clean": true,
+   "error_count": 0,
+   "release_error_count": 0,
+   "stale_output_paths": [],
+   "ui_indicator_policy": {
+    "connector_color_semantics": "native compatibility indicator",
+    "red_connection_requires_investigation": true,
+    "authoritative_fields": [
+     "project_binding_valid",
+     "outputs[].native_compatibility",
+     "outputs[].codes",
+     "outputs[].source_binding.status",
+     "outputs[].container_bindings[].status"
+    ]
+   },
+   "outputs": [
+    {
+     "index": 0,
+     "view_name": "Gerber Files",
+     "generator_name": "Gerber",
+     "output_category": "eOutput_Fabrication",
+     "document_path": "[PCB Document]",
+     "resolved_source": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "source_binding": {
+      "token": "[PCB Document]",
+      "kind": "pcb-document",
+      "resolved_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+      "exists": true,
+      "project_member": true,
+      "native_missing_files": false,
+      "status": "bound",
+      "code": null
+     },
+     "source_binding_valid": true,
+     "missing_files": false,
+     "bom_mode": null,
+     "bom_batch_mode": null,
+     "bom_template": null,
+     "bom_template_resolved": null,
+     "bom_template_exists": false,
+     "native_default_bom": false,
+     "native_csv_bom": false,
+     "native_compatibility": {
+      "supports_project_as_data_source": false,
+      "project_configuration": false,
+      "first_valid_document_returned": true,
+      "first_valid_document_runtime_type": "Altium.WorkspaceManager.DataModel.SourceDocumentAdapter",
+      "current_output_generator_returned": false,
+      "current_output_generator_runtime_type": null,
+      "page_options": {
+       "paper_kind": "Letter",
+       "paper_kind_supported": true,
+       "canonical_paper_kind": "Letter",
+       "paper_width": 1000,
+       "paper_length": 1000,
+       "orientation": "2",
+       "print_kind": "ePrintKind_GrayScale",
+       "print_scale": 1,
+       "print_scale_mode": "ePrintExtents"
+      },
+      "authority": "side-effect-free typed IWSM_Outputer source and page-options readback; no preprocessing, generation or pixel inference"
+     },
+     "enabled_media": [
+      "Folder Structure"
+     ],
+     "container_bindings": [
+      {
+       "medium": "Print Job",
+       "medium_kind": "hard-copy",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "PDF",
+       "medium_kind": "pdf",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "Folder Structure",
+       "medium_kind": "folder",
+       "enabled": true,
+       "compatible": true,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "bound",
+       "code": null
+      },
+      {
+       "medium": "Video",
+       "medium_kind": "multimedia",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      }
+     ],
+     "enabled_binding_count": 1,
+     "bound_binding_count": 1,
+     "all_enabled_bindings_bound": true,
+     "incompatible_media": [],
+     "ui_indicator": {
+      "connector_color_semantics": "native compatibility indicator; never waive a red connection without a matching native-state transition",
+      "semantic_status_source": "native_compatibility, source_binding.status, container_bindings[].status and codes"
+     },
+     "status": "ok",
+     "codes": []
+    },
+    {
+     "index": 1,
+     "view_name": "NC Drill Files",
+     "generator_name": "NC Drill",
+     "output_category": "eOutput_Fabrication",
+     "document_path": "[PCB Document]",
+     "resolved_source": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "source_binding": {
+      "token": "[PCB Document]",
+      "kind": "pcb-document",
+      "resolved_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+      "exists": true,
+      "project_member": true,
+      "native_missing_files": false,
+      "status": "bound",
+      "code": null
+     },
+     "source_binding_valid": true,
+     "missing_files": false,
+     "bom_mode": null,
+     "bom_batch_mode": null,
+     "bom_template": null,
+     "bom_template_resolved": null,
+     "bom_template_exists": false,
+     "native_default_bom": false,
+     "native_csv_bom": false,
+     "native_compatibility": {
+      "supports_project_as_data_source": false,
+      "project_configuration": false,
+      "first_valid_document_returned": true,
+      "first_valid_document_runtime_type": "Altium.WorkspaceManager.DataModel.SourceDocumentAdapter",
+      "current_output_generator_returned": false,
+      "current_output_generator_runtime_type": null,
+      "page_options": {
+       "paper_kind": "Letter",
+       "paper_kind_supported": true,
+       "canonical_paper_kind": "Letter",
+       "paper_width": 1000,
+       "paper_length": 1000,
+       "orientation": "2",
+       "print_kind": "ePrintKind_GrayScale",
+       "print_scale": 1,
+       "print_scale_mode": "ePrintExtents"
+      },
+      "authority": "side-effect-free typed IWSM_Outputer source and page-options readback; no preprocessing, generation or pixel inference"
+     },
+     "enabled_media": [
+      "Folder Structure"
+     ],
+     "container_bindings": [
+      {
+       "medium": "Print Job",
+       "medium_kind": "hard-copy",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "PDF",
+       "medium_kind": "pdf",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "Folder Structure",
+       "medium_kind": "folder",
+       "enabled": true,
+       "compatible": true,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "bound",
+       "code": null
+      },
+      {
+       "medium": "Video",
+       "medium_kind": "multimedia",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      }
+     ],
+     "enabled_binding_count": 1,
+     "bound_binding_count": 1,
+     "all_enabled_bindings_bound": true,
+     "incompatible_media": [],
+     "ui_indicator": {
+      "connector_color_semantics": "native compatibility indicator; never waive a red connection without a matching native-state transition",
+      "semantic_status_source": "native_compatibility, source_binding.status, container_bindings[].status and codes"
+     },
+     "status": "ok",
+     "codes": []
+    },
+    {
+     "index": 2,
+     "view_name": "Generates pick and place files",
+     "generator_name": "Pick Place",
+     "output_category": "eOutput_Assembly",
+     "document_path": "[PCB Document]",
+     "resolved_source": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "source_binding": {
+      "token": "[PCB Document]",
+      "kind": "pcb-document",
+      "resolved_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+      "exists": true,
+      "project_member": true,
+      "native_missing_files": false,
+      "status": "bound",
+      "code": null
+     },
+     "source_binding_valid": true,
+     "missing_files": false,
+     "bom_mode": null,
+     "bom_batch_mode": null,
+     "bom_template": null,
+     "bom_template_resolved": null,
+     "bom_template_exists": false,
+     "native_default_bom": false,
+     "native_csv_bom": false,
+     "native_compatibility": {
+      "supports_project_as_data_source": false,
+      "project_configuration": false,
+      "first_valid_document_returned": true,
+      "first_valid_document_runtime_type": "Altium.WorkspaceManager.DataModel.SourceDocumentAdapter",
+      "current_output_generator_returned": false,
+      "current_output_generator_runtime_type": null,
+      "page_options": {
+       "paper_kind": "Letter",
+       "paper_kind_supported": true,
+       "canonical_paper_kind": "Letter",
+       "paper_width": 1000,
+       "paper_length": 1000,
+       "orientation": "2",
+       "print_kind": "ePrintKind_GrayScale",
+       "print_scale": 1,
+       "print_scale_mode": "ePrintExtents"
+      },
+      "authority": "side-effect-free typed IWSM_Outputer source and page-options readback; no preprocessing, generation or pixel inference"
+     },
+     "enabled_media": [
+      "Folder Structure"
+     ],
+     "container_bindings": [
+      {
+       "medium": "Print Job",
+       "medium_kind": "hard-copy",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "PDF",
+       "medium_kind": "pdf",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "Folder Structure",
+       "medium_kind": "folder",
+       "enabled": true,
+       "compatible": true,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "bound",
+       "code": null
+      },
+      {
+       "medium": "Video",
+       "medium_kind": "multimedia",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      }
+     ],
+     "enabled_binding_count": 1,
+     "bound_binding_count": 1,
+     "all_enabled_bindings_bound": true,
+     "incompatible_media": [],
+     "ui_indicator": {
+      "connector_color_semantics": "native compatibility indicator; never waive a red connection without a matching native-state transition",
+      "semantic_status_source": "native_compatibility, source_binding.status, container_bindings[].status and codes"
+     },
+     "status": "ok",
+     "codes": []
+    },
+    {
+     "index": 3,
+     "view_name": "Simple BOM",
+     "generator_name": "SimpleBOM",
+     "output_category": "eOutput_Report",
+     "document_path": "[Project]",
+     "resolved_source": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "source_binding": {
+      "token": "[Project]",
+      "kind": "project",
+      "resolved_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "exists": true,
+      "project_member": true,
+      "native_missing_files": false,
+      "status": "bound",
+      "code": null
+     },
+     "source_binding_valid": true,
+     "missing_files": false,
+     "bom_mode": null,
+     "bom_batch_mode": null,
+     "bom_template": null,
+     "bom_template_resolved": null,
+     "bom_template_exists": false,
+     "native_default_bom": false,
+     "native_csv_bom": false,
+     "native_compatibility": {
+      "supports_project_as_data_source": true,
+      "project_configuration": false,
+      "first_valid_document_returned": true,
+      "first_valid_document_runtime_type": "Altium.WorkspaceManager.DataModel.SourceDocumentAdapter",
+      "current_output_generator_returned": false,
+      "current_output_generator_runtime_type": null,
+      "page_options": {
+       "paper_kind": "Letter",
+       "paper_kind_supported": true,
+       "canonical_paper_kind": "Letter",
+       "paper_width": 1000,
+       "paper_length": 1000,
+       "orientation": "2",
+       "print_kind": "ePrintKind_GrayScale",
+       "print_scale": 1,
+       "print_scale_mode": "ePrintExtents"
+      },
+      "authority": "side-effect-free typed IWSM_Outputer source and page-options readback; no preprocessing, generation or pixel inference"
+     },
+     "enabled_media": [
+      "Folder Structure"
+     ],
+     "container_bindings": [
+      {
+       "medium": "Print Job",
+       "medium_kind": "hard-copy",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "PDF",
+       "medium_kind": "pdf",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "Folder Structure",
+       "medium_kind": "folder",
+       "enabled": true,
+       "compatible": true,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "bound",
+       "code": null
+      },
+      {
+       "medium": "Video",
+       "medium_kind": "multimedia",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      }
+     ],
+     "enabled_binding_count": 1,
+     "bound_binding_count": 1,
+     "all_enabled_bindings_bound": true,
+     "incompatible_media": [],
+     "ui_indicator": {
+      "connector_color_semantics": "native compatibility indicator; never waive a red connection without a matching native-state transition",
+      "semantic_status_source": "native_compatibility, source_binding.status, container_bindings[].status and codes"
+     },
+     "status": "ok",
+     "codes": []
+    },
+    {
+     "index": 4,
+     "view_name": "Export STEP",
+     "generator_name": "ExportSTEP",
+     "output_category": "eOutput_Export",
+     "document_path": "[PCB Document]",
+     "resolved_source": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "source_binding": {
+      "token": "[PCB Document]",
+      "kind": "pcb-document",
+      "resolved_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+      "exists": true,
+      "project_member": true,
+      "native_missing_files": false,
+      "status": "bound",
+      "code": null
+     },
+     "source_binding_valid": true,
+     "missing_files": false,
+     "bom_mode": null,
+     "bom_batch_mode": null,
+     "bom_template": null,
+     "bom_template_resolved": null,
+     "bom_template_exists": false,
+     "native_default_bom": false,
+     "native_csv_bom": false,
+     "native_compatibility": {
+      "supports_project_as_data_source": false,
+      "project_configuration": false,
+      "first_valid_document_returned": true,
+      "first_valid_document_runtime_type": "Altium.WorkspaceManager.DataModel.SourceDocumentAdapter",
+      "current_output_generator_returned": false,
+      "current_output_generator_runtime_type": null,
+      "page_options": {
+       "paper_kind": "Letter",
+       "paper_kind_supported": true,
+       "canonical_paper_kind": "Letter",
+       "paper_width": 1000,
+       "paper_length": 1000,
+       "orientation": "2",
+       "print_kind": "ePrintKind_GrayScale",
+       "print_scale": 1,
+       "print_scale_mode": "ePrintExtents"
+      },
+      "authority": "side-effect-free typed IWSM_Outputer source and page-options readback; no preprocessing, generation or pixel inference"
+     },
+     "enabled_media": [
+      "Folder Structure"
+     ],
+     "container_bindings": [
+      {
+       "medium": "Print Job",
+       "medium_kind": "hard-copy",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "PDF",
+       "medium_kind": "pdf",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      },
+      {
+       "medium": "Folder Structure",
+       "medium_kind": "folder",
+       "enabled": true,
+       "compatible": true,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "bound",
+       "code": null
+      },
+      {
+       "medium": "Video",
+       "medium_kind": "multimedia",
+       "enabled": false,
+       "compatible": false,
+       "page_compatible": true,
+       "source_resolved": true,
+       "configuration_valid": true,
+       "status": "disabled",
+       "code": null
+      }
+     ],
+     "enabled_binding_count": 1,
+     "bound_binding_count": 1,
+     "all_enabled_bindings_bound": true,
+     "incompatible_media": [],
+     "ui_indicator": {
+      "connector_color_semantics": "native compatibility indicator; never waive a red connection without a matching native-state transition",
+      "semantic_status_source": "native_compatibility, source_binding.status, container_bindings[].status and codes"
+     },
+     "status": "ok",
+     "codes": []
+    }
+   ],
+   "authority": "typed project membership and IWSM_OutputJob.ProjectPath binding, exact source-token resolution and project membership, native IWSM_Outputer preprocessing, IsMissingFiles, per-medium CanEnableForOutputMedium and persisted output paths",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:8a2949dd99311f92b4de58479413d01bc58e013ba48869410b383703dae99f48",
+      "fingerprint_at_open": "docn=3;doc=8d6ba5d3c4d17ac3;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=194fe33a4d715b95",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 14531,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "outjob.validate is an old name, removed in the next minor release: use outjob.check",
+    "replacement": "outjob.check",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=outjob.check",
+     "cli": "etch call outjob.check"
+    }
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 424.049,
+   "lifecycle_initial_census": 1.408,
+   "queue_wait": 50.891,
+   "dispatch_preflight": 14.47,
+   "native_action": 372.162,
+   "main_thread_total": 818.377,
+   "messages_after_and_diff": 0.117,
+   "lifecycle_finish_receipt": 2.219,
+   "lifecycle_finish": 430.77,
+   "lifecycle_finish_census_before_close": 4.438,
+   "messages_before": 0.136,
+   "action_total": 818.377
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
