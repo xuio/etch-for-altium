@@ -1812,7 +1812,14 @@ widen what a request may do.
   serial native update scope, saves, closes, reopens, compiles, re-pulls, and
   requires an empty second plan. A first-setter fault restores the project file
   byte-for-byte and re-publishes the restored observed bundle. Source SchDocs
-  are never mutated.
+  are never mutated. Apply keeps the project's current variant: it records the
+  current variant (`null` = [No Variations]) and every variant's WasSelected
+  flag before the writes and restores them afterwards (also on a failure); a
+  variant the apply created ends unselected. After reopen the current variant
+  must be the recorded one, else the apply rolls back with 422
+  `VARIANT_CURRENT_NOT_RESTORED`; the receipt quotes `current_variant_before`
+  and `current_variant_after` (unique IDs). So an applied variant that was not
+  current stays deletable with `design.variant.delete`.
 
   To build the desired bundle, pull the project (`design.variant.pull`) and run
   `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
