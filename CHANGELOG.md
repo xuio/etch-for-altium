@@ -171,7 +171,7 @@ which always share one version number.
   written to the etch state folder, the output is the error `RESULT_TOO_LARGE` and the exit code is 1.
 - The inline reply cap now covers every CLI verb: the JSON a verb prints (`--json`, or any output on a pipe) over
   32 KiB becomes the same spill shape as the MCP reply (`result_file`, `result_inline: false`, a `summary` with list
-  counts and the first rows, the paging hint for `etch result`). `etch --inline <verb>` or `ETCH_REPLY_INLINE=1`
+  counts and the first rows, the paging hint for `etch result`). the global `--inline` flag or `ETCH_REPLY_INLINE=1`
   prints it in full. A job result over 16 MiB now carries `summary.bytes` and the same hint. Migration: a script that
   pipes a large reply (`etch export --json | jq .components`) gets the spill shape; add `--inline`, read
   `result_file.local_path`, or page it with `etch result`.
