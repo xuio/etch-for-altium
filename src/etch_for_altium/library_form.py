@@ -210,6 +210,10 @@ ENUMS: dict[tuple[str | None, str], dict[int, str]] = {
     ("sch", "justification"): {0: "Bottom Left", 1: "Bottom Center", 2: "Bottom Right", 3: "Center Left",
                                4: "Center", 5: "Center Right", 6: "Top Left", 7: "Top Center", 8: "Top Right"},
 }
+#: Pin IEEE symbol fields: Altium's glyph number per pin edge, written with the IEEE symbol names.
+PIN_IEEE_FIELDS = ("symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge")
+for _field in PIN_IEEE_FIELDS:
+    ENUMS[("pin", _field)] = ENUMS[("ieee-symbol", "symbol")]
 #: Other spellings accepted on input (compared without case, spaces or punctuation).
 ENUM_SYNONYMS: dict[str, dict[str, int]] = {
     "electrical": {"bidirectional": 1, "hiz": 5},
@@ -518,6 +522,11 @@ def expand_primitive(primitive: dict, lib: str, where: str = "primitive") -> dic
     for key, value in DEFAULTS.get((lib, str(kind)), {}).items():
         if key not in p and _SKIP_DEFAULT_WHEN.get(key) not in p:
             p[key] = deepcopy(value)
+    if lib == "SchLib" and kind == "pin":
+        # A pin IEEE symbol is carried only when set: "No Symbol" (0) is the same as leaving the field out.
+        for key in PIN_IEEE_FIELDS:
+            if p.get(key) == 0:
+                p.pop(key)
     return p
 
 

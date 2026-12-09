@@ -1651,6 +1651,7 @@ internal static class LibraryStateActions
         return i;
     }
 
+    internal static readonly string[] PinIeeeFields = ["symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge"];
     private static JsonObject? SchPrimitive(JsonObject c, JsonObject s, string kind)
     {
         if (kind is not ("pin" or "rectangle" or "line" or "arc" or "elliptical-arc" or "ellipse" or "polygon" or "polyline" or "text" or "label" or "parameter" or "designator" or "ieee-symbol"))
@@ -1667,6 +1668,10 @@ internal static class LibraryStateActions
             case "pin":
                 foreach (var name in new[] { "name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width", "designator_margin_internal" })
                     Set(i, name, s, name);
+                // Pin IEEE symbols are carried only when set (not 0 = No Symbol), so pins without them hash as before.
+                foreach (var name in PinIeeeFields)
+                    if (s[name] is JsonValue glyph && glyph.GetValue<int>() != 0)
+                        i[name] = glyph.GetValue<int>();
                 break;
             case "rectangle":
             case "text":

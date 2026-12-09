@@ -1189,7 +1189,13 @@ internal static class LibraryActions
         ["swap_id_pin"] = pin.GetState_SwapIdPin(),
         ["swap_id_part_pin"] = pin.GetState_SwapIdPartPin(),
         ["swap_id_pair"] = pin.GetState_SwapIdPair(),
-        ["symbol_line_width"] = (int)SCH.ISch_PinHelper.GetState_Symbol_LineWidth(pin)
+        ["symbol_line_width"] = (int)SCH.ISch_PinHelper.GetState_Symbol_LineWidth(pin),
+        // Pin IEEE symbols (Altium's TIeeeSymbol number per pin edge: inside the body, on the body edge, outside the
+        // body, on the outer pin end), e.g. 1 = Dot, 3 = Clock.
+        ["symbol_inner"] = (int)SCH.ISch_PinHelper.GetState_Symbol_Inner(pin),
+        ["symbol_inner_edge"] = (int)SCH.ISch_PinHelper.GetState_Symbol_InnerEdge(pin),
+        ["symbol_outer"] = (int)SCH.ISch_PinHelper.GetState_Symbol_Outer(pin),
+        ["symbol_outer_edge"] = (int)SCH.ISch_PinHelper.GetState_Symbol_OuterEdge(pin)
     };
 
     private static JsonObject CodecSchRectangle(SCH.ISch_Rectangle rectangle, string kind) => new()

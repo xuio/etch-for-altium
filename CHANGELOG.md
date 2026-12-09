@@ -3,6 +3,17 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- Library desired state (`library.refresh`, `library.plan`/`library.apply`) and
+  the SchLib writer now carry a pin's IEEE symbols (`symbol_inner`,
+  `symbol_inner_edge`, `symbol_outer`, `symbol_outer_edge`: dot, clock,
+  active-low and the other Altium pin symbols). Before, the read left them
+  out, so applying a library recreated such pins without them. The fields
+  are left out when a pin has none, so existing bundles hash as before.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added
