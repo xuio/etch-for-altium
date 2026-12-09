@@ -16,7 +16,9 @@ early return gets ``required_unless`` = the guard condition(s) instead, unless t
 helper requires it too. A field read with a throw at the first level of a base-level ``if (C) { ... }`` block gets
 ``required_if`` = C (several blocks: joined by `` || ``), when no open early return or earlier returning block
 precedes that block; C is rewritten to the readable forms (``field is "a" or "b"``, ``field``) where the
-source allows it (string-array ``Contains``, ``local == "x"`` on a lowercased local, ``TryGetProperty``, a Bool local as ``field is true``). Checks inside other branches (nested blocks, deeper helpers) are not reported
+source allows it (string-array ``Contains``, ``local == "x"`` on a lowercased local, ``TryGetProperty``, a Bool local as ``field is true``). Helpers at any followed depth count when every call on the way is unconditional; a
+continuation line of a base-level statement (an initializer argument) is unconditional; a getter ``(JsonElement x,
+string name)`` that hands ``name`` to a throwing read throws too. Checks inside other branches are not reported
 as required. Limits: a line-based reading of C#, not a compiler; ``if`` blocks with braces around a
 return, switch arms and loops are not followed as guards.
 
@@ -125,6 +127,8 @@ class Source:
         self.returns: dict[str, set[str | None]] = {}  # getter name -> param types of its overloads taking a JsonElement
         self.public: set[tuple[str, str, str]] = set()  # public methods: never followed for error codes
         self.owner_of: dict[tuple[str, str, str], set[str]] = {}
+        self.throwing: set[str] = set()  # getters (JsonElement x, string name) that hand ``name`` to a throwing read
+        passing: dict[str, list[bool]] = {}
         # Handlers may live in subfolders (e.g. OptionalRe/); build output is skipped.
         for path in sorted(root.rglob("*.cs")):
             if {"bin", "obj"} & set(path.relative_to(root).parts[:-1]):
@@ -141,6 +145,9 @@ class Source:
                 for owner in owners:
                     self.methods.setdefault((owner, match.group("name")), []).append(entry)
                 self.by_name.setdefault(match.group("name"), []).append(entry)
+                taker = re.fullmatch(r'\s*(?:this\s+)?JsonElement\??\s+(\w+)\s*,\s*string\s+(\w+)\s*', match.group("sig"))
+                if taker:
+                    passing.setdefault(match.group("name"), []).append(_hands_on(entry[2], taker.group(1), taker.group(2)))
                 if re.match(r'\s*(?:this\s+)?JsonElement\??\s', match.group("sig")):
                     self.returns.setdefault(match.group("name"), set()).add(cs_type(match.group("ret")))
             for found in STRING_SET.finditer(text):
@@ -151,10 +158,20 @@ class Source:
             for const in CONST.finditer(text):
                 self.constants.setdefault(const.group("name"), json.loads(const.group("value")))
 
+        # a getter counts as throwing only when every (JsonElement, string) overload of that name throws
+        self.throwing = {name for name, hands in passing.items() if all(hands) and not name.startswith("Require")}
+
     def resolve(self, cls: str | None, name: str, current: str) -> list[tuple[str, str, str]]:
         if cls:
             return self.methods.get((cls, name), [])
         return self.methods.get((current, name), []) or self.by_name.get(name, [])[:1]
+
+
+def _hands_on(body: str, var: str, name: str) -> bool:
+    """True when a getter body fails on a missing field: it hands its name argument to a ``Require*`` read or
+    ends in ``: throw new ApiException(.., "..REQUIRED", ..)`` (ProjectOptionsActions.Path)."""
+    return bool(re.search(rf'\bRequire\w*\(\s*{var}\s*,\s*{name}\s*\)', body)
+                or re.search(rf'TryGetProperty\(\s*{name}\b[^;]*:\s*throw\s+new\s+ApiException\(\s*\d{{3}}\s*,\s*"[A-Z_]*REQUIRED"', body))
 
 
 def _base_indent(body: str) -> int:
@@ -166,10 +183,25 @@ def _base_indent(body: str) -> int:
 
 
 def _unconditional(body: str, position: int) -> bool:
-    """True when the statement at ``position`` sits at the body's base indentation (not inside an if/loop block)."""
+    """True when the statement at ``position`` sits at the body's base indentation (not inside an if/loop block),
+    or is a continuation line of a base-level statement that is not a control statement and has no lambda,
+    ``?``, ``&&`` or ``||`` before the read (``Call(new { a = Required(p, "a"), ... })``)."""
     start = body.rfind("\n", 0, position) + 1
     line = body[start:]
-    return len(line) - len(line.lstrip()) <= _base_indent(body)
+    base = _base_indent(body)
+    if len(line) - len(line.lstrip()) <= base:
+        return True
+    while start > 0:
+        start = body.rfind("\n", 0, start - 1) + 1
+        line = body[start:body.find("\n", start)]
+        if line.strip() not in ("", "{") and len(line) - len(line.lstrip()) <= base:   # a "{" opens an initializer
+            break
+    else:
+        return False
+    head = line.strip()
+    segment = body[start:position]
+    return (not re.match(r'(?:if|else|for|foreach|while|do|switch|try|catch|finally|using|lock|return|case)\b|[{}]', head)
+            and not re.search(r';|=>|\?|&&|\|\|', segment))
 
 
 def _json_vars(signature: str) -> list[str]:
@@ -228,7 +260,7 @@ def _scope(source: Source, cls: str, name: str, limit: int = 4) -> list[tuple[tu
     return result
 
 
-def _reads(body: str, variables: list[str]) -> list[dict[str, object]]:
+def _reads(body: str, variables: list[str], throwing: "set[str] | frozenset[str]" = frozenset()) -> list[dict[str, object]]:
     """Field reads in one method body. ``throws`` = the read fails the call when the field is missing."""
     reads: list[dict[str, object]] = []
     for var in variables:
@@ -240,7 +272,7 @@ def _reads(body: str, variables: list[str]) -> list[dict[str, object]]:
             if fn in NON_GETTERS:
                 continue
             no_fallback = re.match(r'\s*\)', rest) is not None
-            throws = (fn.startswith("Require") or fn in {"Int", "Long"} and no_fallback
+            throws = (fn.startswith("Require") or fn in {"Int", "Long"} and no_fallback or fn in throwing and no_fallback
                       or re.match(r'\s*\)(?:\?\.\w+\(\))*\s*\?\?\s*throw', rest) is not None      # x ?? throw, x?.M() ?? throw
                       or re.match(r'\s*\)\s*is\s*\{[^{};]*\}\s*(\w+)\s*\?\s*\1\s*:\s*throw', rest) is not None)  # is {..} v ? v : throw
             local = re.search(rf'var\s+(\w+)\s*=\s*(?:\w+\.)?{re.escape(fn)}\(\s*{var}\s*,\s*"{field}"[^;()]*\);', body)
@@ -533,6 +565,9 @@ class Follow:
         return codes, problems
 
 
+_SCOPE_LIMIT = 4  # _scope's default limit; a conditional helper reports limit + 1
+
+
 def describe(source: Source, cls: str, method: str, follow: Follow | None = None) -> dict[str, object]:  # noqa: C901
     scope = _scope(source, cls, method)
     if not scope:
@@ -541,9 +576,9 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
     fields: dict[str, dict[str, object]] = {}
     errors: dict[str, int] = {}
     for (_, signature, body), depth, owner, inherited in scope:
-        # Required flags only from the handler and its direct helpers: deeper helpers usually
-        # serve one branch (e.g. a Draftsman path) and would mark optional fields required.
-        strict = depth <= 1
+        # Required flags from the handler, its direct helpers and deeper helpers reached through unconditional
+        # calls only (_scope reports a helper behind a conditional block as limit + 1).
+        strict = depth <= 1 or depth <= _SCOPE_LIMIT  # deeper: only when every hop is unconditional
         variables = _json_vars(signature) or ["parameters"]
         for var in variables:
             for only in re.finditer(rf'JsonFields\.Only\(\s*{var}\s*,\s*(?:\$?"[^"]*"|[^,]+)\s*((?:,\s*"[a-z0-9_]+"\s*)*)\)', body):
@@ -562,7 +597,7 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
                     row["type"] = kind
         if "JsonFields.Require(" in body:
             errors.setdefault("FIELD_REQUIRED", 400)
-        for read in _reads(body, variables):
+        for read in _reads(body, variables, source.throwing):
             field, fn, rest, position = str(read["field"]), str(read["fn"]), str(read["rest"]), int(read["pos"])
             row = fields.setdefault(field, {})
             kind = _type(fn, source) if fn != "Require" else None
@@ -588,10 +623,11 @@ def describe(source: Source, cls: str, method: str, follow: Follow | None = None
                     # makes the field optional, not conditionally required (design.pcb.pull select).
                     pass
                 elif open_guards:
-                    row.setdefault("required_unless", " || ".join(dict.fromkeys(open_guards)))
+                    if depth <= 1:   # deeper helpers: only plain requirements (their guards are rarely readable)
+                        row.setdefault("required_unless", " || ".join(dict.fromkeys(open_guards)))
                 else:
                     row["required"] = True
-            elif strict and read["throws"]:
+            elif strict and depth <= 1 and read["throws"]:
                 condition = _block_condition(source, signature, body, variables, field, position, inherited, owner)
                 if condition and field not in (part.strip() for part in condition.split("&&")):  # "if k given, k" says nothing
                     conditions = row.setdefault("required_if", [])

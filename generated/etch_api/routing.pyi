@@ -130,6 +130,7 @@ def pcb_routing_fanout_apply(
     expected_sha256: str,
     id: str,
     managed_prefix: str,
+    path: str,
     allow_drc_delta: bool = False,
     allow_other_copper_changes: bool = False,
     bga_direction: Any = ...,
@@ -141,7 +142,6 @@ def pcb_routing_fanout_apply(
     no_blind_vias: Any = ...,
     outer_two_rows: Any = ...,
     pads_without_nets: Any = ...,
-    path: str = ...,
     style: str = ...,
     via_placement: Any = ...,
 ) -> dict[str, Any]:
@@ -204,11 +204,11 @@ def pcb_routing_process_apply(
     id: str,
     managed_prefix: str,
     operation: str,
+    path: str,
     allow_drc_delta: bool = False,
     allow_other_copper_changes: bool = False,
     component: str = ...,
     nets: list[Any] = ...,
-    path: str = ...,
     route_id: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:

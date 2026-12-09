@@ -38,12 +38,12 @@ def schematic_project_refresh(
 # schematic.refresh  effect=write-host
 def schematic_refresh(
     *,
+    path: str,
     artifact_path: str = ...,
     bundle_path: str = ...,
     capture: bool = True,
     capture_directory: str = ...,
     force_refresh: bool = False,
-    path: str = ...,
     require_complete: bool = False,
 ) -> dict[str, Any]:
     """Export a lossless SchDoc observe bundle with fail-closed loss report and observe ownership."""

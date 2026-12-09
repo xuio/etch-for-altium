@@ -8,6 +8,9 @@ from typing import Any, Literal
 # library.converge  effect=write-design, restricted
 def library_converge(
     *,
+    desired_bundle_path: str,
+    path: str,
+    plan_path: str,
     allow_delete: bool = False,
     approval_output_path: str = ...,
     approval_path: str = ...,
@@ -17,10 +20,7 @@ def library_converge(
     artifact_path: str = ...,
     asset_directory: str = ...,
     attribution_ledger_path: str = ...,
-    desired_bundle_path: str = ...,
     layer_profile: Any = ...,
-    path: str = ...,
-    plan_path: str = ...,
     prior_state_path: str = ...,
     receipt_path: str = ...,
     require_layer_profile: bool = False,
@@ -165,6 +165,7 @@ def library_state_lock_inspect(*, path: str, artifact_path: str = ...) -> dict[s
 def library_state_plan(
     *,
     desired_bundle_path: str,
+    path: str,
     allow_delete: bool = False,
     approval_output_path: str = ...,
     approvals: Any = ...,
@@ -172,7 +173,6 @@ def library_state_plan(
     artifact_path: str = ...,
     asset_directory: str = ...,
     layer_profile: Any = ...,
-    path: str = ...,
     plan_path: str = ...,
     prior_state_path: str = ...,
     require_layer_profile: bool = False,
