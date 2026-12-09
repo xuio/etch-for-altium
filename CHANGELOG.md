@@ -217,6 +217,8 @@ which always share one version number.
 - `multiboard.erc.check` on Altium's Mini PC multi-board example returns status `errors`: the example's child
   projects use net names that do not match across boards (for example the DDR4 data nets). These are findings in the
   example, not a fault of the action.
+- `multiboard.erc.check` can leave Altium's modified flag set on the system document (`modified_flag_restored: false`
+  in the reply). The file on disk is unchanged; close the document without saving.
 
 ## 1.8.7 - 2026-12-09
 
