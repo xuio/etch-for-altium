@@ -356,6 +356,7 @@ internal static class ManagedActions
         "pcb.enclosure.plan" => EnclosureActions.PlanAction(client, parameters),
         "pcb.enclosure.apply" => EnclosureActions.Apply(client, parameters),
         "pcb.mcad.export_step" => McadActions.ExportStep(client, parameters),
+        "multiboard.assembly.export" => MbaExportActions.Export(client, parameters),
         "pcb.routing.constraints.apply" => PcbRuleActions.Apply(client, parameters),
         "pcb.mechanical.validate" => PcbAdvancedActions.ValidateMechanical(client, parameters),
         "pcb.eco.plan" => PcbEcoStateActions.Plan(client, parameters),

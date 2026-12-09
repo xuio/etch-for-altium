@@ -501,6 +501,9 @@ ACTIONS: dict[str, dict] = {
     'multiboard.assembly.initialize': _d('write-design', {
         "empty_template_path": "design-doc", "mba_paths": "design-doc", "path": "design-doc", "pcb_paths": "design-doc",
     }),
+    'multiboard.assembly.export': _d('read', {
+        "format": "value", "output_path": "output-path", "overwrite": "value", "path": "design-doc",
+    }),
     'multiboard.assembly.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'multiboard.assembly.mating_candidates': _d('read', {
         "part_ids": "handle", "path": "design-doc", "ray_radius": "value",
