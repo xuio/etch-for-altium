@@ -101,6 +101,7 @@ internal static class DesignPcbStateActions
                 || address == "pcb/polygon-manager/main"
                 || address.StartsWith("pcb/keepout/", StringComparison.Ordinal)
                 || address.StartsWith("pcb/dimension/", StringComparison.Ordinal)
+                || PcbFreePrimitiveState.IsAddress(address)
                 || address == "pcb/document/main" || address.StartsWith("pcb/grid/", StringComparison.Ordinal)
                 || address.StartsWith("pcb/guide/", StringComparison.Ordinal) || address.StartsWith("pcb/layer-set/", StringComparison.Ordinal))).ToArray();
         if (unsupported.Length != 0)
