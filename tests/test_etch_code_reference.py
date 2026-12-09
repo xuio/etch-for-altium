@@ -23,6 +23,7 @@ HINTS = {
     "board.thing.plan": {"params": {"ref": {"type": "string", "required": True}, "secret": {"type": "string"}},
                          "closed": False},
     "board.thing.apply": {"params": {"plan_id": {"type": "string", "required": True}}},
+    "edit.loose": {"derived": "x"},
     "edit.move_part": {"params": {"x": {"type": "number", "required": True}}},
 }
 
@@ -110,3 +111,89 @@ def test_default_run_ships_the_catalogue_reference(monkeypatch):
                                call_host=lambda n, p: {}, command=FAKE)
     assert out["ok"], out.get("error")
     assert set(sent["reference"]) == set(etch_code.surface()[1]) and out["result"] == len(sent["reference"])
+
+
+def test_search_is_local_ranked_and_bounded():
+    script = ("result = [etch_api.search('thing'), etch_api.search('plan thing'), etch_api.search('thing', family='edit'),"
+              " etch_api.search('', limit=2), len(etch_api.search('', limit=10**6)), etch_api.search('zzzz')]")
+    out, calls = run(script, max_calls=1)
+    assert out["ok"], out.get("error")
+    every, plan, none_in_edit, first_two, capped, nothing = out["result"]
+    assert calls == [] and out["calls"] == 0                       # pure local lookup, no host call
+    assert {r["name"] for r in every} == {"board.board_read_thing", "board.board_thing_plan", "board.board_thing_apply"}
+    assert plan[0] == {"name": "board.board_thing_plan", "summary": "Plan a thing change.", "kind": "plan"}
+    assert none_in_edit == [] and len(first_two) == 2 and capped <= etch_code.SEARCH_LIMIT_MAX and nothing == []
+    assert all(set(r) == {"name", "summary", "kind"} for r in every)
+
+
+def test_search_and_help_do_not_count_against_the_call_cap():
+    out, calls = run("etch_api.search('thing'); etch_api.help('board.board_read_thing')\n"
+                     "result = etch_api.board.board_read_thing(x=1)", max_calls=1)
+    assert out["ok"], out.get("error")
+    assert out["result"] == {"echo": {"x": 1}} and len(calls) == 1
+
+
+def test_help_gives_the_full_generated_doc_by_any_name():
+    script = ("h = etch_api.help\nresult = [h('board.board_read_thing'), h('board.read_thing'),"
+              " h(etch_api.board.board_read_thing), h('edit.move_part'), h('nope.thing')]")
+    out, _ = run(script)
+    assert out["ok"], out.get("error")
+    by_path, by_action, by_fn, write, unknown = out["result"]
+    assert by_path == by_action == by_fn
+    assert "board.board_read_thing(*, x: 'int'" in by_path and "Read one thing. Long tail." in by_path
+    assert "callable here" in by_path and "refused in code mode" in write
+    assert unknown.startswith("unknown etch action 'nope.thing'") and "etch_api.search" in unknown
+    assert all(len(text) <= etch_code.HELP_CHARS_MAX for text in out["result"])
+
+
+def test_search_detail_levels_and_argument_names():
+    script = ("s = etch_api.search\nresult = [s('thing', detail='name'), s('plan_id'), s('thing plan', detail='full'),"
+              " len(s('')), len(s('', limit=50))]")
+    out, _ = run(script)
+    assert out["ok"], out.get("error")
+    names, by_arg, full, default_n, fifty = out["result"]
+    assert all(set(r) == {"name", "kind"} for r in names) and len(names) == 3
+    assert [r["name"] for r in by_arg] == ["board.board_thing_apply"]          # matched on a parameter name
+    assert set(full[0]) == {"name", "summary", "kind", "signature", "returns"} and full[0]["name"] == "board.board_thing_plan"
+    assert default_n == etch_code.SEARCH_LIMIT_DEFAULT == 5 and fifty == 5   # 5 actions in the fixture
+
+
+def test_return_format_comes_from_the_result_schemas():
+    from etch_for_altium import etch_schemas
+    ref = etch_code.reference()
+    with_schema = [a for a in etch_schemas.RESULTS if a in ref]
+    assert with_schema and all(ref[a]["returns"].startswith("{") for a in with_schema)
+    assert "paging" in ref["pcb.query"]["returns"]
+    assert all(e["returns"] == etch_code.NO_RESULT_SCHEMA for a, e in ref.items() if a not in etch_schemas.RESULTS)
+
+
+def test_unknown_function_suggests_the_closest_names():
+    out, _ = run("etch_api.board.board_read_thng(x=1)")
+    assert out["error"]["type"] == "AttributeError"
+    assert "board_read_thing" in out["error"]["message"] and "etch_api.search" in out["error"]["message"]
+
+
+def test_bad_arguments_get_the_expected_signature():
+    from etch_for_altium.etch_code import CodeCallRefused
+    surface_map, effects, ref = _fixture()
+
+    def host(name, params):
+        raise CodeCallRefused("UNKNOWN_FIELD", "unknown field 'xx'")
+    out = etch_code.run_script("etch_api.board.board_read_thing(xx=1)", call_host=host, surface_map=surface_map,
+                               effects=effects, reference=ref, command=FAKE)
+    msg = out["error"]["message"]
+    assert out["error"]["code"] == "UNKNOWN_FIELD" and "unknown field 'xx'" in msg
+    assert "expected board.board_read_thing(*, x: 'int'" in msg and "did you mean: x" in msg
+
+
+@__import__("pytest").mark.skipif(
+    not (__import__("os").environ.get("ETCH_PYODIDE_DIR") and (__import__("os").environ.get("ETCH_DENO")
+                                                                or __import__("shutil").which("deno"))),
+    reason="needs Deno + ETCH_PYODIDE_DIR (optional runtime)")
+def test_real_pyodide_full_catalogue_search_and_help():
+    script = ("import inspect\nhits = etch_api.search('selection')\nf = etch_api.workspace.altium_selection_get\n"
+              "result = [hits[0]['name'], str(inspect.signature(f)), etch_api.help(f)[:200]]")
+    out = etch_code.run_script(script, call_host=lambda n, p: {}, max_calls=1)
+    assert out["ok"], out.get("error")
+    assert out["result"][0] == "workspace.altium_selection_get" and "page_size: 'int' = 200" in out["result"][1]
+    assert out["calls"] == 0 and "kind=read" in out["result"][2]

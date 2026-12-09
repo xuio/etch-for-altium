@@ -22,11 +22,14 @@ class EtchCallError(Exception):
         self.data = data
 
 
+_ARG_CODES = frozenset({"UNKNOWN_FIELD", "FIELD_REQUIRED", "INVALID_PARAMS", "INVALID_FIELD_TYPE"})
+
+
 def _call(action, params):
     reply = _json.loads(_host(_json.dumps({"name": action, "params": params}, default=str)))
     if reply.get("ok"):
         return reply.get("result")
-    raise EtchCallError(reply.get("code", "ERROR"), reply.get("message", ""), reply.get("data"))
+    raise _error_of(reply, action, params)
 
 
 class _Deferred:
@@ -37,8 +40,18 @@ class _Deferred:
         self.action, self.params = action, params
 
 
-def _error_of(reply):
-    return EtchCallError(reply.get("code", "ERROR"), reply.get("message", ""), reply.get("data"))
+def _error_of(reply, action=None, params=None):
+    """The script-side error of a failed call; a bad-argument code also names the expected signature and the closest
+    known parameter names of each unknown keyword."""
+    code, message = reply.get("code", "ERROR"), reply.get("message", "")
+    entry = _REF.get(action) if action else None
+    if code in _ARG_CODES and entry:
+        import difflib
+        known = [p[0] for p in entry.get("params", [])]
+        close = sorted({m for k in (params or {}) if k not in known for m in difflib.get_close_matches(k, known, 3, 0.5)})
+        message = (f"{message} | expected {entry['family']}.{entry['name']}{_signature(entry)}"
+                   + (f" | did you mean: {', '.join(close)}" if close else ""))
+    return EtchCallError(code, message, reply.get("data"))
 
 
 def gather(*calls, return_exceptions=False):
@@ -55,11 +68,11 @@ def gather(*calls, return_exceptions=False):
     if not reply.get("ok"):
         raise _error_of(reply)
     out, first = [], None
-    for item in reply.get("results", []):
+    for call, item in zip(calls, reply.get("results", [])):
         if item.get("ok"):
             out.append(item.get("result"))
         else:
-            err = _error_of(item)
+            err = _error_of(item, call.action, call.params)
             out.append(err)
             first = first or err
     if first is not None and not return_exceptions:
@@ -98,11 +111,101 @@ def _proxy(action, fn):
     call.defer = lambda **params: _Deferred(action, params)
     call.__name__ = fn
     call.__qualname__ = fn
+    call.__etch_action__ = action
     entry = _REF.get(action)
     call.__doc__ = _doc_of(action, fn, entry)
     if entry:
         call.__signature__ = _signature(entry)
     return call
+
+
+_DISC = _msg.get("discovery") or {}
+_LIMIT_DEFAULT = int(_DISC.get("limit_default", 5))
+_LIMIT_MAX = int(_DISC.get("limit_max", 50))
+_HELP_CHARS = int(_DISC.get("help_chars", 4000))
+_PATHS = {}   # "<family>.<fn>" -> action, filled below
+
+
+def _row(path, action, detail):
+    entry = _REF.get(action) or {}
+    row = {"name": path, "kind": entry.get("kind") or "unknown"}
+    if detail in ("desc", "full"):
+        row["summary"] = entry.get("summary") or ""
+    if detail == "full":
+        family, fn = path.split(".", 1)
+        row["signature"] = f"{path}{_signature(entry)}" if entry else f"{path}(**params)"
+        row["returns"] = entry.get("returns") or _DISC.get("no_returns", "dict")
+    return row
+
+
+def search(query="", family=None, limit=None, detail="desc"):
+    """Find etch actions by words in their name, summary, description or parameter names (all words must match;
+    name hits rank first). Pure local lookup: no host call, does not count against max_calls.
+    detail: "name" -> {name, kind}; "desc" (default) -> + summary; "full" -> + signature, returns.
+    Returns at most ``limit`` rows (default 5, max 50); ``name`` is what etch_api.help() and etch_api.<name> take."""
+    if detail not in ("name", "desc", "full"):
+        raise ValueError("detail must be 'name', 'desc' or 'full'")
+    limit = _LIMIT_DEFAULT if limit is None else max(0, min(int(limit), _LIMIT_MAX))
+    terms = str(query or "").lower().split()
+    scored = []
+    for path, action in _PATHS.items():
+        if family is not None and path.split(".", 1)[0] != family:
+            continue
+        entry = _REF.get(action) or {}
+        name = f"{path} {action}".lower()
+        text = " ".join([entry.get("doc") or "", " ".join(p[0] for p in entry.get("params", []))]).lower()
+        score = 0
+        for term in terms:
+            if term in name:
+                score += 3
+            elif term in text:
+                score += 1
+            else:
+                score = -1
+                break
+        if score >= 0:
+            scored.append((-score, path, action))
+    return [_row(path, action, detail) for _, path, action in sorted(scored)[:limit]]
+
+
+def _closest(name, n=3):
+    import difflib
+    pool = list(_PATHS) + list(_PATHS.values())
+    picks = difflib.get_close_matches(name, pool, n, 0.4)
+    if len(picks) < n:   # also try the bare function name
+        tail = {p.split(".", 1)[1]: p for p in _PATHS}
+        picks += [tail[m] for m in difflib.get_close_matches(name.split(".")[-1], list(tail), n, 0.5)
+                  if tail[m] not in picks]
+    return picks[:n]
+
+
+def help(name):  # noqa: A001 (etch_api.help, not the builtin)
+    """The full generated doc of one action: signature, kind, code-mode access, return format, description.
+    ``name`` = "<family>.<fn>" (as search() returns), the catalogue action name, or the function itself."""
+    if callable(name) and getattr(name, "__etch_action__", None):
+        name = name.__etch_action__
+    name = str(name)
+    action = _PATHS.get(name) or (name if name in _REF or name in _PATHS.values() else None)
+    if action is None:
+        text = (f"unknown etch action {name!r}; closest: {', '.join(_closest(name)) or 'none'}. "
+                "Use etch_api.search('words') to find one.")
+    else:
+        path = next(p for p, a in _PATHS.items() if a == action)
+        entry = _REF.get(action)
+        text = _doc_of(action, path.split(".", 1)[1], entry)
+        if entry:
+            text = text.replace("\n\n", f"\nreturns: {entry.get('returns') or _DISC.get('no_returns', 'dict')}\n\n", 1)
+    return text if len(text) <= _HELP_CHARS else text[:_HELP_CHARS - 3] + "..."
+
+
+def _family_getattr(family):
+    def __getattr__(attr):
+        if attr.startswith("__"):
+            raise AttributeError(attr)
+        close = _closest(f"{family}.{attr}")
+        raise AttributeError(f"etch_api.{family} has no function {attr!r}; closest: "
+                             f"{', '.join(close) or 'none'}. Use etch_api.search('words') or etch_api.help(name).")
+    return __getattr__
 
 
 for _name in [n for n in _sys.modules if n == "etch_api" or n.startswith("etch_api.")]:
@@ -111,11 +214,15 @@ _root = _types.ModuleType("etch_api")
 _root.__path__ = []
 _root.EtchCallError = EtchCallError
 _root.gather = gather
+_root.search = search
+_root.help = help
 _sys.modules["etch_api"] = _root
 for _family, _fns in sorted(_msg.get("surface", {}).items()):
     _mod = _types.ModuleType("etch_api." + _family)
     for _fn, _action in _fns.items():
         setattr(_mod, _fn, _proxy(_action, _fn))
+        _PATHS[f"{_family}.{_fn}"] = _action
+    _mod.__getattr__ = _family_getattr(_family)
     setattr(_root, _family, _mod)
     _sys.modules["etch_api." + _family] = _mod
 

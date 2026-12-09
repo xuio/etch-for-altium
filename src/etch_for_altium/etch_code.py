@@ -231,6 +231,44 @@ def _default_reference() -> dict[str, dict[str, Any]]:
     return _REFERENCE_CACHE["ref"]
 
 
+#: etch_api.search: default and largest result count; etch_api.help: longest text (chars).
+SEARCH_LIMIT_DEFAULT = 5
+SEARCH_LIMIT_MAX = 50
+HELP_CHARS_MAX = 4000
+#: The return line of an action without a result schema (etch_schemas.RESULTS covers a growing read set).
+NO_RESULT_SCHEMA = "dict (no result schema yet: inspect the reply keys)"
+RETURNS_CHARS = 700
+
+
+def _shape(schema: Any, depth: int = 0) -> str:
+    """A compact one-line rendering of a JSON Schema: {key: type, key?: a|b, rows: [..]} (? = optional)."""
+    if not isinstance(schema, dict):
+        return "any"
+    if "const" in schema:
+        return json.dumps(schema["const"])
+    if isinstance(schema.get("enum"), list):
+        return "|".join(json.dumps(v) for v in schema["enum"])
+    for key in ("oneOf", "anyOf"):
+        if isinstance(schema.get(key), list):
+            return " or ".join(_shape(s, depth) for s in schema[key])
+    kind = schema.get("type")
+    if kind == "array":
+        return f"[{_shape(schema.get('items'), depth + 1)}]" if schema.get("items") else "list"
+    props = schema.get("properties")
+    if (kind == "object" or props) and isinstance(props, dict) and depth < 2:
+        required = set(schema.get("required") or [])
+        return "{" + ", ".join(f"{k}{'' if k in required else '?'}: {_shape(v, depth + 1)}"
+                               for k, v in props.items()) + "}"
+    return str(kind or "any") if not isinstance(kind, list) else "|".join(map(str, kind))
+
+
+def _returns(action: str, results: dict[str, Any]) -> str:
+    if action not in results:
+        return NO_RESULT_SCHEMA
+    text = _shape(results[action])
+    return text if len(text) <= RETURNS_CHARS else text[:RETURNS_CHARS - 3] + "..."
+
+
 #: Longest full doc an action ships into the sandbox (help(name)); the catalogue description, cut at a word.
 REFERENCE_DOC_CHARS = 1500
 
@@ -254,6 +292,7 @@ def reference(rows: list[dict[str, Any]] | None = None, hints: dict[str, dict[st
         rows = etch_actions.catalogue() if rows is None else rows
         hints = etch_actions.params() if hints is None else hints
     legacy = legacy_names() if legacy is None else legacy
+    from .etch_schemas import RESULTS
     out: dict[str, dict[str, Any]] = {}
     for row in rows:
         action = str(row["action"])
@@ -279,12 +318,14 @@ def reference(rows: list[dict[str, Any]] | None = None, hints: dict[str, dict[st
         effect = str(row.get("effect") or "")
         out[action] = {"family": module_name(str(row["family"])), "name": function_name(action), "effect": effect,
                        "kind": _kind(action, effect), "summary": _doc(text).replace("\\\\", "\\"), "doc": text,
-                       "params": params, "open": is_open}
+                       "params": params, "open": is_open, "returns": _returns(action, RESULTS)}
     return out
 
 
 def _run_message(*, prelude: str, script: str, surface: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
-    return {"op": "run", "prelude": prelude, "script": script, "surface": surface, "reference": reference}
+    return {"op": "run", "prelude": prelude, "script": script, "surface": surface, "reference": reference,
+            "discovery": {"limit_default": SEARCH_LIMIT_DEFAULT, "limit_max": SEARCH_LIMIT_MAX,
+                          "help_chars": HELP_CHARS_MAX, "no_returns": NO_RESULT_SCHEMA}}
 
 
 def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
