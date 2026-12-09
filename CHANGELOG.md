@@ -3,7 +3,7 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.7 - 2026-12-09
 
 ### Added
 
@@ -176,6 +176,30 @@ which always share one version number.
   `overlay_absent`, `legacy`) instead of one number. A call of a legacy alias still works and its reply starts
   `warnings` with `ACTION_DEPRECATED` (`replacement`, `removal`, `next`), on MCP and `etch call` alike (the CLI also
   prints it on stderr); describe shows `deprecated: {replacement, then, removal: "next minor"}`.
+
+### Known issues
+
+- `outjob.apply` `output_path`: on some OutJobs Altium does not save a new container output folder (the saved
+  OutJob keeps Altium's own folder); the apply then fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the
+  original. Use `outjob.run` `output_directory` for a per-run folder.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
+- `etch_cancel` stops a job only while its host job is still queued; a running job is refused with
+  `JOB_NOT_CANCELLABLE`.
+- `multiboard.assembly.export` writes a 3D PDF only through Altium's 'Export File' save dialog, so `format: pdf3d`
+  is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND`. Use STEP or Parasolid.
 
 ## 1.8.6 - 2026-12-09
 
