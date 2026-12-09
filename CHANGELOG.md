@@ -24,6 +24,14 @@ which always share one version number.
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
 
+### Fixed
+
+- Read actions that load a project hidden no longer compile it with a bare `DM_Compile` on unloaded, unleased
+  sheets (vacuous compiled graph, `UNEXPECTED_DOCUMENT_OPENED`): `bom.inspect`, `bom.validate`, `project.review`,
+  `design.cross_probe.inspect`, `design.swap_optimizer.probe`, `project.documents.compare`, the upgrade gate, the
+  xSignal-class read of PCB inspection, multi-board child connectors and the compiled pin-terminal reads now use the
+  shared leased, guarded compile (`load_mode` loaded), as `project.compile.explain` does since COMPILE-EXPLAIN-DIVERGE.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

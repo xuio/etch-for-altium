@@ -323,17 +323,8 @@ internal static class ProjectSnapshotActions
 
     /// <summary>Full compile through the guarded project.compile route (sheets leased and loaded, compile-transient
     /// edits verified and cleared), never a bare DM_Compile on a hidden project.</summary>
-    private static bool GuardedFullCompile(IClient client, EDP.IProject project)
-    {
-        var compiled = JsonSerializer.SerializeToElement(WorkspaceActions.Compile(client,
-            JsonSerializer.SerializeToElement(new
-            {
-                project_path = project.DM_ProjectFullPath(),
-                load_mode = "loaded"
-            }, JsonOptions.Default),
-            includeDiagnostics: false), JsonOptions.Default);
-        return compiled.GetProperty("success").GetBoolean();
-    }
+    private static bool GuardedFullCompile(IClient client, EDP.IProject project) =>
+        WorkspaceActions.CompileLeased(project, client);
 
     private static JsonElement State(JsonElement root) => root.TryGetProperty("state", out var state) ? state : root;
     private static void RequireSchema(JsonElement state)

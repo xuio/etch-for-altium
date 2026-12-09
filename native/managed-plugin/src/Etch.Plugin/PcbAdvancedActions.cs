@@ -444,7 +444,7 @@ internal static class PcbAdvancedActions
         if (project.DM_NeedsCompile())
         {
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before xSignal inspection.");
         }
         var flattened = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "");

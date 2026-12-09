@@ -89,6 +89,6 @@ def test_compile_incremental_uses_the_guarded_compile_and_leases_its_documents()
     assert "project.DM_Compile()" not in body and body.count("GuardedFullCompile(client, project)") == 2
     assert "AutomationModule.LeaseDocumentPaths(" in body and '"full-native-sources-not-loaded"' in body
     helper = source[source.index("private static bool GuardedFullCompile("):]
-    assert "WorkspaceActions.Compile(client," in helper[:800] and 'load_mode = "loaded"' in helper[:800]
+    assert "WorkspaceActions.CompileLeased(project, client)" in helper[:300]  # COMPILEX2: shared guarded helper
     explain = (PLUGIN / "CompileExplainActions.cs").read_text(encoding="utf-8")
     assert '"full-native-sources-not-loaded" =>' in explain

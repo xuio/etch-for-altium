@@ -1188,6 +1188,27 @@ internal static class WorkspaceActions
         };
     }
 
+    /// <summary>COMPILE-UNLEASED (COMPILEX2): the one shared full compile for actions that resolve a project which may
+    /// be hidden (ResolveProject loads it hidden, sheets unloaded). Leases the project and its logical documents and runs
+    /// the guarded project.compile route (load_mode loaded: SCH sources loaded, compile-transient edits verified), never a
+    /// bare DM_Compile on a hidden project (vacuous graph, UNEXPECTED_DOCUMENT_OPENED).</summary>
+    internal static bool CompileLeased(IProject project, IClient? client = null)
+    {
+        client ??= DXP.GlobalVars.Client ?? throw new ApiException(503, "CLIENT_UNAVAILABLE", "Altium client is not available.");
+        var projectPath = project.DM_ProjectFullPath();
+        AutomationModule.LeaseDocumentPaths(Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Where(document => document is not null && !document.DM_IsVirtualDocument())
+            .Select(document => document!.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            .Append(projectPath)
+            .ToArray());
+        var compiled = JsonSerializer.SerializeToElement(Compile(client,
+            JsonSerializer.SerializeToElement(new { project_path = projectPath, load_mode = "loaded" }, JsonOptions.Default),
+            includeDiagnostics: false), JsonOptions.Default);
+        return compiled.GetProperty("success").GetBoolean();
+    }
+
     internal static object InspectHarnesses(JsonElement parameters)
     {
         JsonFields.Only(parameters, "harness.inspect params", "project_path");

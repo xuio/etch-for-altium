@@ -381,7 +381,7 @@ internal static partial class MultiBoardActions
     private static string[] ChildConnectors(string childPath)
     {
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = childPath }, JsonOptions.Default));
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", childPath);
         var flattened = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", childPath);
         var names = new SortedSet<string>(StringComparer.Ordinal);

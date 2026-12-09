@@ -540,6 +540,10 @@ widen what a request may do.
   and records changed/removed documents, the reason for document-local versus
   full compilation, dependency scope, and optional full-compile semantic
   equivalence.
+  The `skipped` and `native-document-incremental` modes are live only on a
+  project the user already has open in Altium: etch closes the sheets it opened
+  after every action, so each call on a project that is not open loads it fresh
+  and compiles in full (mode `full-native-sources-not-loaded`).
 - `design.state.inspect` / `design.state.diff` / `design.state.plan` /
   `design.state.apply`: version 2.1 desired-state orchestration over selectable
   project, schematic-connectivity, PCB geometry/placement,
@@ -2342,6 +2346,10 @@ widen what a request may do.
   snapshot, invokes Altium `DM_CompileProjectOrDocument` for changed documents,
   falls back to a full native compile for structural/project-only changes, and
   can require an incremental-versus-full semantic-hash equivalence proof.
+  The `skipped` and `native-document-incremental` modes are live only on a
+  project the user already has open in Altium: etch closes the sheets it opened
+  after every action, so each call on a project that is not open loads it fresh
+  and compiles in full (mode `full-native-sources-not-loaded`).
 - `vcs.inspect/initialize/stage/commit/update/revert/push`: use Altium's loaded
   VersionControl server, Git provider and typed VCS project/file-list APIs.
   These actions do not execute Git themselves (only the `git_refs` readback of

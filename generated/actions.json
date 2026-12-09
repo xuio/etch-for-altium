@@ -4386,7 +4386,7 @@
     },
     {
       "action": "project.compile.explain",
-      "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state.",
+      "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
       "effect": "read",
       "family": "project",
       "maturity": "available",
@@ -4419,7 +4419,7 @@
     },
     {
       "action": "project.compile_incremental",
-      "description": "Compile changed native documents and prove equivalence against an optional full Altium compile.",
+      "description": "Compile changed native documents and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
       "effect": "read",
       "family": "project",
       "maturity": "available",
