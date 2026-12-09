@@ -91,3 +91,85 @@ def test_patch_new_address_is_a_create_and_stale_base_is_refused():
         sparse.merge_patch(observed, unbound)
     assert error.value.code == "PATCH_BINDING_MISSING"
     assert sparse.is_patch(patch) and not sparse.is_patch(observed)
+
+
+def _pulled(tmp_path):
+    """A pull on disk: the library file and the bundle `etch pull` wrote beside it."""
+    library = tmp_path / "lib.PcbLib"
+    library.write_bytes(b"native-v1")
+    bundle_path = tmp_path / "lib.observed.json"
+    bundle_path.write_text(json.dumps(_observed(), indent=2) + "\n", encoding="utf-8")
+    return library, bundle_path
+
+
+def test_pull_select_and_only_leave_the_pulled_bundle_byte_identical(tmp_path):
+    library, bundle_path = _pulled(tmp_path)
+    before = bundle_path.read_bytes()
+    assert sparse.pull_extras(bundle_path, library, None, None) == {}       # plain pull: no extra keys, no reads
+    only = tmp_path / "edit" / "r1.patch.json"
+    value = sparse.pull_extras(bundle_path, library, ["footprint.r1"], only)
+    assert bundle_path.read_bytes() == before
+    assert [row["address"] for row in value["selected"]["resources"]] == ["footprint.r1"]
+    assert value["patch_addresses"] == ["footprint.r1"] and value["patch_file"] == str(only)
+    patch = json.loads(only.read_text(encoding="utf-8"))
+    assert patch[sparse.PATCH_KEY]["base"] == "../lib.observed.json"
+    with pytest.raises(sparse.SparseError) as error:
+        sparse.pull_extras(bundle_path, library, None, only)
+    assert error.value.code == "ARGUMENT_INVALID"
+
+
+def test_resolve_patch_merges_onto_its_base_and_refuses_a_stale_one(tmp_path):
+    from etch_for_altium import etch_daily
+    from etch_for_altium.library_state import load
+    library, bundle_path = _pulled(tmp_path)
+    only = tmp_path / "r1.patch.json"
+    sparse.pull_extras(bundle_path, library, ["footprint.r1"], only)
+    edited = json.loads(only.read_text(encoding="utf-8"))
+    edited["resources"][0]["spec"]["width_pm"] = 150
+    only.write_text(json.dumps(edited), encoding="utf-8")
+    assert isinstance(sparse.SparseError("X", "y"), etch_daily.InputError)   # CLI/MCP envelopes carry the code
+    merged, addresses = sparse.resolve_patch(only, load(only), library)
+    assert addresses == ["footprint.r1"]
+    rows = {row["address"]: row for row in merged["resources"]}
+    assert set(rows) == {"footprint.r1", "footprint.r2", "footprint.c1"} and rows["footprint.r1"]["spec"]["width_pm"] == 150
+    assert rows["footprint.r1"]["spec"]["primitives"][1]["unique_id"] == "ABCDEFGHABBBBBBBBBBBBBBB"
+    library.write_bytes(b"native-v2")                                          # library saved since the pull
+    with pytest.raises(sparse.SparseError) as error:
+        sparse.resolve_patch(only, load(only), library)
+    assert error.value.code == "PATCH_BASE_STALE"
+    bundle_path.unlink()
+    with pytest.raises(sparse.SparseError) as error:
+        sparse.resolve_patch(only, load(only), library)
+    assert error.value.code == "PATCH_BASE_NOT_FOUND"
+
+
+def test_patch_plan_touching_an_unnamed_resource_is_refused():
+    sparse.refuse_violations({"operations": [{"address": "footprint.r2", "action": "delete"}]}, None)   # not a patch
+    sparse.refuse_violations({"operations": [{"address": "footprint.r2", "action": "no-op"}]}, ["footprint.r1"])
+    with pytest.raises(sparse.SparseError) as error:
+        sparse.refuse_violations({"operations": [{"address": "footprint.r2", "action": "delete"}]}, ["footprint.r1"])
+    assert error.value.code == "PATCH_SCOPE_VIOLATION"
+
+
+def test_apply_of_a_patch_plans_first_and_refuses_a_plan_beyond_the_patch(monkeypatch):
+    """Fail-before: the one-job converge applied a patch without a separate plan, so nothing could refuse it."""
+    from etch_for_altium import etch_ops
+
+    class Bridge:
+        def converge_library_state(self, *args, **kwargs):
+            raise AssertionError("a patch must never take the one-job converge path")
+
+        def plan_library_state(self, *args, **kwargs):
+            return {"operations": [{"address": "footprint.r1", "action": "update"},
+                                   {"address": "footprint.r2", "action": "delete"}]}
+
+    def prepare(*args, **kwargs):
+        prepared = etch_ops.PreparedLibrary()
+        prepared.library, prepared.desired = "C:\\work\\lib.PcbLib", "C:\\work\\r1.patch.json"
+        prepared.notes["patch"] = ["footprint.r1"]
+        return prepared
+
+    monkeypatch.setattr(etch_ops, "prepare_library", prepare)
+    with pytest.raises(sparse.SparseError) as error:
+        etch_ops.apply_library(Bridge(), "C:\\work\\lib.PcbLib", "C:\\work\\r1.patch.json", log=lambda line: None)
+    assert error.value.code == "PATCH_SCOPE_VIOLATION" and "footprint.r2 (delete)" in str(error.value)

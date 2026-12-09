@@ -7,6 +7,13 @@ which always share one version number.
 
 ### Added
 
+- Sparse library edits: `etch pull <lib> --select ADDR|NAME|GLOB` (repeatable; MCP `etch_pull`
+  `select`) lists just the named resources of the pulled bundle, with unique ids shortened to an
+  unambiguous prefix; `--only FILE` (MCP `only`) writes them as a patch file bound to the pull
+  (bundle hash + library sha256). `etch apply` / `etch_apply` with a patch file merges it onto its base:
+  unnamed resources plan as no-op, never delete; it always plans before it applies and refuses a stale
+  base (`PATCH_BASE_STALE`, `PATCH_BASE_NOT_FOUND`) or a plan that touches an unnamed resource
+  (`PATCH_SCOPE_VIOLATION`). The plain pull and its bundle bytes are unchanged.
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
   (length per layer, counts, hash). Editor-only changes (a split track or arc,

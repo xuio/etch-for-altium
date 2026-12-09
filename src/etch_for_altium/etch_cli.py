@@ -639,6 +639,8 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
     prepared = _prepare_library(args, waiter, options, restamp=not (args.no_restamp or args.release))
     try:
         value = waiter.plan_library_state(prepared.library, prepared.desired, **{**options, **prepared.extra})
+        from . import library_sparse
+        library_sparse.refuse_violations(value, prepared.notes.get("patch"))
         summary = etch_daily.summarize_plan(value)
         etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=args.release,
                                                      specs=etch_daily.desired_specs(args.desired)))
@@ -1669,7 +1671,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
     pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
-    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs")
+    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "
+                      "Local library: a resource address, name or glob (repeatable); the reply lists just those resources")
+    pull.add_argument("--only", type=Path, metavar="FILE", help="Local library with --select: write the selected resources as a patch "
+                      "file bound to this pull; edit it and pass it to `etch apply` (resources it does not name stay as they are)")
     pull.add_argument("--members", action="store_true", help="Scoped copper pull: include normalized members, not only summaries")
     pull.add_argument("--grid-nm", type=int, default=10, help="Scoped copper pull: coordinate rounding grid in nm")
     pull.add_argument("--full", action="store_true",
@@ -2715,6 +2720,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
             bundle_local = Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json")
             local_kind = _pull_kind(str(local))
+            if args.only and local_kind != "library":
+                raise etch_daily.InputError("ARGUMENT_INVALID", "--only writes a library patch file; pull a .PcbLib/.SchLib")
             if local_kind == "sheet":
                 value = etch_daily.pull_sheet(stager, local, bundle_local)
             elif local_kind != "library":
@@ -2722,6 +2729,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                             "pass the host path with --bundle <host bundle path>")
             else:
                 value = etch_daily.pull_library(stager, local, bundle_local)
+                from . import library_sparse
+                value = {**value, **library_sparse.pull_extras(bundle_local, local, args.select, args.only)}
         elif args.command == "pull":
             if not args.bundle:
                 raise etch_daily.InputError("BUNDLE_REQUIRED", "etch pull of a host path needs --bundle <host bundle path>")

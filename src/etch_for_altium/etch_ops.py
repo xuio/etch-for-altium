@@ -1892,6 +1892,12 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
             source = local_desired
             # load() returns a short-form bundle in the full form; the host only ever sees that form.
             document = library_state.load(local_desired)
+            from . import library_sparse
+            if library_sparse.is_patch(document) or library_sparse.PATCH_KEY in json.loads(
+                    local_desired.read_text(encoding="utf-8-sig")):
+                # A patch names only some resources: the rest come from its base pull, so they plan as no-op.
+                document, prepared.notes["patch"] = library_sparse.resolve_patch(local_desired, document, local_library)
+                log(f"patch {local_desired.name}: {len(prepared.notes['patch'])} named resource(s) over its base pull")
             reformed = etch_daily._is_library_bundle(document) and \
                 json.loads(local_desired.read_text(encoding="utf-8-sig")) != document
             root = etch_daily.find_asset_root(document, local_desired, local_library, assets)
@@ -1946,6 +1952,10 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
                 target = Path(desired)
                 sibling = target.with_name(target.stem + ".restamped" + target.suffix)
                 document = library_state.load(target)
+                from . import library_sparse
+                if library_sparse.is_patch(document) or library_sparse.PATCH_KEY in json.loads(
+                        target.read_text(encoding="utf-8-sig")):
+                    document, prepared.notes["patch"] = library_sparse.resolve_patch(target, document, local_library)
                 if etch_daily._is_library_bundle(document):
                     # Same host: the short form is expanded and its model paths point at the local asset folder.
                     root = etch_daily.find_asset_root(document, target, None, assets)
@@ -2019,7 +2029,7 @@ def apply_library(bridge: ManagedBridge, library: str, desired: str, *, options:
     prepared = prepare_library(waiter, library, desired, options, restamp=not (no_restamp or release),
                                overwrite_host=overwrite_host, assets=assets, log=log)
     try:
-        if not (dry_run or strict or detach):
+        if not (dry_run or strict or detach or "patch" in prepared.notes):
             # One job: library.converge plans, approves exactly the electrical risks it finds and
             # applies; its result carries the plan library.state.plan would have returned. A plan
             # with conflicts or protected deletions falls back to the separate plan job below.
@@ -2034,6 +2044,8 @@ def apply_library(bridge: ManagedBridge, library: str, desired: str, *, options:
         planning = {key: value for key, value in {**options, **prepared.extra}.items() if key in PLAN_OPTION_KEYS}
         planning.pop("plan_path", None)
         plan = waiter.plan_library_state(prepared.library, prepared.desired, **planning)
+        from . import library_sparse
+        library_sparse.refuse_violations(plan, prepared.notes.get("patch"))
         summary = etch_daily.summarize_plan(plan)
         if on_plan is not None:
             on_plan(summary, strict)

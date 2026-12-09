@@ -10,18 +10,21 @@ Short ids: inside a selection, every ``unique_id`` becomes its shortest unambigu
 """
 from __future__ import annotations
 
+import json
+import os
 from copy import deepcopy
 from fnmatch import fnmatchcase
+from pathlib import Path
 from typing import Any, Iterable
+
+from .etch_daily import InputError
 
 PATCH_KEY = "patch"
 SHORT_ID_MIN = 8
 
 
-class SparseError(ValueError):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code = code
+class SparseError(InputError):
+    """A refused sparse pull/patch input (an ``etch_daily.InputError``: the CLI/MCP envelopes carry ``code``)."""
 
 
 def _matches(resource: dict, selector: str) -> bool:
@@ -159,3 +162,65 @@ def patch_violations(plan: dict, addresses: Iterable[str]) -> list[dict]:
     return [{"address": op.get("address"), "action": op.get("action")} for op in plan.get("operations") or []
             if op.get("address") not in named and op.get("address") != "library.layer_profile"
             and op.get("action") not in {"no-op", "preserve"}]
+
+
+def _relative(path: Path, start: Path) -> str:
+    try:
+        return os.path.relpath(path.resolve(), start.resolve())
+    except ValueError:      # another drive on Windows
+        return str(path.resolve())
+
+
+def pull_extras(bundle_path: Path, library_path: Path | None, selectors: Iterable[str] | None,
+                only: Path | None) -> dict:
+    """``pull --select`` / ``--only`` reply keys; reads the bundle ``pull`` just wrote and never rewrites it."""
+    from . import etch_daily, library_state
+    picked = [item for item in (selectors or []) if item]
+    if only is not None and not picked:
+        raise SparseError("ARGUMENT_INVALID", "--only FILE (MCP only) needs --select (MCP select) to name the resources")
+    if not picked:
+        return {}
+    bundle = library_state.load(bundle_path)
+    value: dict = {"selected": select(bundle, picked)}
+    if only is not None:
+        only = Path(only).expanduser()
+        library_sha = etch_daily.sha256_file(library_path) if library_path is not None and library_path.is_file() else None
+        document = patch_document(bundle, picked, base=_relative(Path(bundle_path), only.parent),
+                                  base_hash=library_state.content_hash(bundle), library_sha256=library_sha)
+        only.parent.mkdir(parents=True, exist_ok=True)
+        only.write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        value["patch_file"] = str(only)
+        value["patch_addresses"] = document[PATCH_KEY]["addresses"]
+    return value
+
+
+def resolve_patch(desired_path: Path, document: dict, library_path: Path | None) -> tuple[dict, list[str]]:
+    """A loaded patch file -> (full desired bundle merged onto its base, the patch addresses)."""
+    from . import etch_daily, library_state
+    if not is_patch(document):       # the full-form loader may drop unknown keys: take the binding from the file
+        raw = json.loads(Path(desired_path).read_text(encoding="utf-8-sig"))
+        document = {**document, PATCH_KEY: raw[PATCH_KEY]}
+    binding = document[PATCH_KEY]
+    base_path = Path(str(binding.get("base") or "")).expanduser()
+    if not binding.get("base"):
+        raise SparseError("PATCH_BINDING_MISSING", "patch has no base bundle path; write it with `etch pull --only`")
+    if not base_path.is_absolute():
+        base_path = Path(desired_path).parent / base_path
+    if not base_path.is_file():
+        raise SparseError("PATCH_BASE_NOT_FOUND", f"patch base bundle {base_path} not found; pull again with --only")
+    base = library_state.load(base_path)
+    library_sha = etch_daily.sha256_file(library_path) if library_path is not None and library_path.is_file() else None
+    merged = merge_patch(base, document, base_hash=library_state.content_hash(base), library_sha256=library_sha)
+    addresses = [item["address"] for item in document.get("resources") or [] if isinstance(item, dict)]
+    return merged, addresses
+
+
+def refuse_violations(plan: dict, addresses: Iterable[str] | None) -> None:
+    """Fail closed: a patch plan that touches an unnamed resource is never applied."""
+    if addresses is None:
+        return
+    rows = patch_violations(plan, addresses)
+    if rows:
+        shown = ", ".join(f"{row['address']} ({row['action']})" for row in rows[:5])
+        raise SparseError("PATCH_SCOPE_VIOLATION", f"the plan for this patch changes {len(rows)} resource(s) it does not "
+                          f"name: {shown}; the base is stale, pull again with --only")

@@ -79,6 +79,8 @@ DAILY_TOOLS = [
      "inputSchema": _schema({
          "library": {"description": "Daily: local .PcbLib/.SchLib working copy"},
          "bundle": {"description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
+         "only": {"description": "Daily, with select (resource addresses, names or globs): write those resources as a "
+                                 "patch file bound to this pull; etch_apply desired=<it> changes only them"},
          "overwrite_host": {},
          "path": {}, "bundle_path": {}, "options": {"type": "object"},
          "background": {}, "no_recycle": {},
@@ -508,7 +510,7 @@ HYBRID_TOOLS = [
      "inputSchema": _schema({"input_path": {}, "cached_only": {}})},
     {"name": "etch_pull", "description": "Observe a local PcbLib/SchLib on the host; write <stem>.observed.json + assets "
                                          "beside it, ready to edit as desired for etch_apply (`etch pull`).",
-     "inputSchema": _schema({"library": {}, "bundle": {}, "overwrite_host": {}}, ["library"])},
+     "inputSchema": _schema({"library": {}, "bundle": {}, "overwrite_host": {}, "select": {}, "only": {}}, ["library"])},
     {"name": "etch_apply", "description": "Converge a local PcbLib/SchLib to a desired bundle and write it back (`etch apply`). "
                                           "dry_run plans only; exit_code 3 = blocked. Release paths are refused.",
      "inputSchema": _schema({"library": {}, "desired": {}, "dry_run": {}, "require_risk_approval": {},
@@ -907,7 +909,10 @@ def _daily_pull(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, A
     local = Path(library).expanduser()
     bundle = _local(arguments.get("bundle")) or local.with_name(local.stem + ".observed.json")
     stager = _stager(bridge, log, overwrite_host=bool(arguments.get("overwrite_host")))
-    return {**etch_daily.pull_library(stager, local, bundle), "exit_code": 0}
+    from . import library_sparse
+    value = etch_daily.pull_library(stager, local, bundle)
+    only = _local(arguments.get("only"))
+    return {**value, **library_sparse.pull_extras(bundle, local, _strings(arguments.get("select")), only), "exit_code": 0}
 
 
 def _daily_fetch(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
