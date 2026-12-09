@@ -107,6 +107,9 @@ which always share one version number.
 
 ### Fixed
 
+- `bom.diff`: `before_sha256` and `after_sha256` are now the SHA-256 of the file bytes, so they match `bom.export`'s
+  `sha256` for the same file. The canonical-content hashes moved to `before_content_sha256` and `after_content_sha256`
+  (diff schema version 2.1.0).
 - `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
   hash stays unchanged.
 - `pcb.teardrops.apply` repours the affected polygons, only those on the layers the teardrops touch (`repour`:
