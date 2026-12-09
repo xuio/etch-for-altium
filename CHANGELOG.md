@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `etch_code` REPL sessions: optional `session` argument (default `"default"`); variables, defs, imports and read
+  data are kept between runs of one MCP server and cleared on every non-read etch job, on a workspace fingerprint
+  change, after 30 min idle, LRU above 8 sessions, or above 8 MB; the reply's `session` block says why.
+  `etch_api.session.reset()` / `info()` in scripts. `etch run` stays stateless for now.
+- `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
+  holds no replies (an empty log directory no longer deletes the committed fixtures).
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
   detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
   signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count

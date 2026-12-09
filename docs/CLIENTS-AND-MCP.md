@@ -449,7 +449,7 @@ through `etch_exec` / `etch call`. Load the stub of the names you need, not the 
 
 ### Code mode
 
-The default profile `hybrid+code` lists one tool in addition to every hybrid tool: `etch_code {script, max_calls?}` (CLI twin:
+The default profile `hybrid+code` lists one tool in addition to every hybrid tool: `etch_code {script, max_calls?, session?}` (CLI twin:
 `etch run <script|-> [--max-calls N] [--json]`). The script is Python run in Pyodide on Deno with no network, file,
 process or environment access; `etch_api` is pre-bound (no import needed) and
 `etch_api.<family>.<function>(**params)` (the names of the typed stubs, canonical param names accepted) runs one
@@ -481,8 +481,19 @@ at a Pyodide 0.28 dist folder (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.was
 
 Start-up: the first run makes a Pyodide memory snapshot (about 2 s once, 21 MB in `~/.cache/etch/code-sandbox/`,
 taken before any user code); every runner then starts from it. The MCP server also keeps one pre-started,
-never-used runner after its first `etch_code` call. Runners stay one-use, so no state carries from one run to the
-next. `ETCH_CODE_SNAPSHOT=0` turns the snapshot off. The envelope's `runner` says `warm` or `cold`.
+never-used runner after its first `etch_code` call. Runners stay one-use. `ETCH_CODE_SNAPSHOT=0` turns the snapshot
+off. The envelope's `runner` says `warm` or `cold`.
+
+REPL sessions: over MCP every `etch_code` run is a step of a session (`session`, default `"default"`). The MCP
+server process keeps the variables, top-level `def`/`class`/`import` statements and read data of the run
+(pickled inside the sandbox, opaque to the host) and restores them into the next run's fresh runner. Names that
+cannot be pickled are listed in `session.skipped`; `result` is never kept. The state is cleared on every etch job
+whose declared effect is not `read` (any route of this server), when the `workspace.inspect` fingerprint of the open
+projects and documents changed, after 30 min idle, by LRU above 8 sessions, and not kept above 8 MB. The envelope's
+`session` block ({name, run, kept, skipped, bytes, cleared, note}) says when and why the state was cleared
+(`write`, `fingerprint`, `idle`, `evicted`, `reset`, `too_large`). In a script, `etch_api.session.reset()` clears it
+now and `etch_api.session.info()` returns the block plus the limits. Limit: a write by another client that keeps
+the workspace counts unchanged is not seen. `etch run` is stateless for now (its `--session` twin is planned).
 
 ## Agent skills
 
