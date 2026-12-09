@@ -202,6 +202,15 @@ which always share one version number.
 - `pcb.drill_pairs.apply` on boards with renamed outer layers: the kept top-to-bottom platform pair is found by layer id,
   and a pair spec naming "Top Layer"/"Bottom Layer" matches the board's own layer names on readback. Stack layer kinds
   (signal/plane/other) now come from the layer id instead of an interface type test that always answers yes.
+- `design.pcb.pull`: a board with two identical keepouts (same shape and layer, no native UniqueID, e.g. inside one
+  footprint) no longer fails with "An item with the same key has already been added". Each later occurrence gets a
+  deterministic, stable address (same in any input order and on every re-pull of an unchanged board), is reported as
+  `KEEPOUT_DUPLICATE_DISAMBIGUATED` in `reviewed_observe_only`, and is never dropped. A copied etch-written keepout
+  keeps one managed address; the copy is observed. The keepout writer uses the same joint address rule as the pull.
+- `design.pcb.pull`: identical dimensions, guides and polygons (same row hash, no native UniqueID to tell them
+  apart) get the same shared address rule as keepouts (one helper, C# `PcbMirrorCodec.DistinctAddresses` + Python twin,
+  same canonical order in both): later occurrences are reported as `DIMENSION_`/`GUIDE_`/`POLYGON_DUPLICATE_DISAMBIGUATED`.
+  The dimension writer uses the joint rule too.
 
 ### Changed
 
