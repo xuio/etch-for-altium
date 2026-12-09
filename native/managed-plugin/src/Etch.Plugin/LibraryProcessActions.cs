@@ -71,7 +71,7 @@ internal static class LibraryProcessActions
         var allow = new ActionDialogPolicy.Allow(isSch ? SchReportAlias : PcbReportAlias, ReportDialogClass, ReportDialogTitle, "TXPBitBtn", "OK",
             Activation: ActionDialogPolicy.ControlActivation.UiaInvoke,
             Prepare: new("report-settings", window => prepared = PrepareReportDialog(window, output!, style)));
-        // H88 operator grant (library.report only): Altium's closing OK-only "Information" box is answered OK only
+        // Approved exception (library.report only): Altium's closing OK-only "Information" box is answered OK only
         // after etch has verified the chosen report file exists (non-empty, written by this run) and the source
         // library bytes are unchanged. The message text is painted (not exposed), so it is pinned by its audited
         // structure + content fingerprint. A failed check fails the action.
