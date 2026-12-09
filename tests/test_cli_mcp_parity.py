@@ -12,7 +12,7 @@ from unittest.mock import Mock
 import pytest
 
 import cli_mcp_parity_map as surface
-from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as catalog, mcp_server
+from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as catalog, etch_mcp_cli_schema as cli_schema, mcp_server
 
 _SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
 _ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
@@ -267,3 +267,74 @@ def test_mcp_apply_takes_the_cli_release_no_restamp_and_full_flags(monkeypatch):
     mcp_server._daily_apply(Mock(), {"library": "a.PcbLib", "desired": "d.json", "release": True, "no_restamp": True,
                                      "full": True, "options": {"x": 1}}, lambda line: None)
     assert (seen["release"], seen["no_restamp"], seen["full"], seen["options"]) == (True, True, True, {"x": 1})
+
+
+def _literal_properties():
+    """(tool, param, literal value node) of every daily/hybrid tool literal in mcp_server's source."""
+    import ast
+    import inspect
+    tree, seen = ast.parse(inspect.getsource(mcp_server)), set()
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.List) and \
+                stmt.targets[0].id in ("DAILY_TOOLS", "HYBRID_TOOLS") and stmt.targets[0].id not in seen:
+            seen.add(stmt.targets[0].id)
+            for tool in stmt.value.elts:
+                fields = dict(zip([key.value for key in tool.keys], tool.values))
+                call = fields.get("inputSchema")
+                if isinstance(call, ast.Call) and call.args and isinstance(call.args[0], ast.Dict):
+                    for key, value in zip(call.args[0].keys, call.args[0].values):
+                        yield fields["name"].value, key.value, value
+    assert seen == {"DAILY_TOOLS", "HYBRID_TOOLS"}
+
+
+def _cli_action(tool: str, param: str):
+    path = surface.twin(tool)
+    if path is None or param in cli_schema.MCP_SHAPE.get(tool, {}):
+        return None
+    return next((a for a in cli_schema.actions(surface.node(path)) if cli_schema.matches(param, cli_schema.spellings(a))), None)
+
+
+def test_daily_and_hybrid_param_types_have_one_source_the_cli_argparse():
+    """A CLI-backed param of a direct tool carries no hand type (type/items/enum come from argparse); a hand type
+    there would be dead and drift from the CLI (PARITY3)."""
+    import ast
+    typed = []
+    for tool, param, value in _literal_properties():
+        if _cli_action(tool, param) is None:
+            continue
+        keys = set(getattr(mcp_server, value.id)) if isinstance(value, ast.Name) else \
+            {k.value for k in value.keys if isinstance(k, ast.Constant)} if isinstance(value, ast.Dict) else {"type"}
+        if keys & set(cli_schema._TYPE_KEYS):
+            typed.append((tool, param))
+    assert not typed, "hand-typed CLI-backed params (drop the type; argparse is the source)"
+    for profile in (mcp_server.HYBRID_TOOLS, mcp_server.DAILY_TOOLS):
+        for tool in profile:
+            for param, spec in tool["inputSchema"].get("properties", {}).items():
+                action = _cli_action(tool["name"], param)
+                if action is not None:
+                    assert {k: v for k, v in spec.items() if k in cli_schema._TYPE_KEYS} == cli_schema.derive(action)
+
+
+def test_every_mcp_shape_exception_is_real():
+    """An MCP_SHAPE entry names a CLI-backed direct-tool param whose MCP shape really differs from the CLI value."""
+    served = {(tool["name"], param): spec for profile in (mcp_server.HYBRID_TOOLS, mcp_server.DAILY_TOOLS)
+              for tool in profile for param, spec in tool["inputSchema"].get("properties", {}).items()}
+    for tool, listed in cli_schema.MCP_SHAPE.items():
+        for param in listed:
+            spec = served[(tool, param)]
+            action = next(a for a in cli_schema.actions(surface.node(surface.twin(tool)))
+                          if cli_schema.matches(param, cli_schema.spellings(a)))
+            assert {k: v for k, v in spec.items() if k in cli_schema._TYPE_KEYS} != cli_schema.derive(action), (tool, param)
+
+
+def test_derive_maps_argparse_actions_to_json_schema_types():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--only", action="append", choices=("a", "b"))
+    parser.add_argument("inputs", nargs="+")
+    parser.add_argument("--mode", choices=("x", "y"))
+    assert [cli_schema.derive(a) for a in cli_schema.actions(parser)[1:]] == [
+        {"type": "boolean"}, {"type": "integer"}, {"type": "array", "items": {"enum": ["a", "b"]}},
+        {"type": "array", "items": {"type": "string"}}, {"enum": ["x", "y"]}]
