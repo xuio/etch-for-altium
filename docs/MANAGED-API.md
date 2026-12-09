@@ -4932,6 +4932,13 @@ rectangle) when it has none. The apply receipt returns this list as `applied[].f
 `former_members` is an empty plan (`already_merged`) once every listed member is on `into`. Without the list,
 or when a member is on another net or gone, the re-plan fails with `NET_NOT_FOUND`.
 
+`assign-copper-nets` gives each free island of copper the net of the netted copper it touches (copper touching two
+nets is a `conflict` and stays without a net). It assigns tracks, vias and pads. Free shapes (arcs, fills) still
+conduct in the flood, but their assignments go to `unsupported_free_shape` (`{id, family, net}`) instead of
+`assignments`, and `assigned_count` counts only `assignments`. While `unsupported_free_shape` is not empty the apply
+refuses the job with `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` (409, first 16 rows in the details) before it takes a
+backup or writes. Give such a shape its net another way, or limit the job with `nets`.
+
 `pcb.convert` names each source by exactly one of `unique_id`, `guid` or `fingerprint`
 (`CONVERT_SOURCE_IDENTITY`, `CONVERT_SOURCE_GUID_INVALID`, `CONVERT_SOURCE_FINGERPRINT_INVALID`). On AD26, free
 vias have no unique id, and their guid changes on every open (a guid from `pcb.query` no longer resolves on the

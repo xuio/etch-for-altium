@@ -1120,6 +1120,7 @@ static int Run(string[] args)
                 //   | {"op": "convert-replan", "applied_geometry"?, "replacement_object_id", "matches"}
                 //   | {"op": "via-mask", "mode", "expansion_nm"?, "tenting_top", "tenting_bottom", "from_hole_edge"?}
                 //   | {"op": "no-change", "kind", "already_applied"?, "assignment_count"?, "net_count"?}
+                //   | {"op": "assign-supported", "family"}
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 string? S(string k)=>raw[k]?.GetValue<string>();
                 JsonObject output;
@@ -1133,6 +1134,7 @@ static int Run(string[] args)
                         "convert-replan"=>new JsonObject{{"decision",NetEditRulesCore.ConvertReplanDecision(S("applied_geometry"),raw["replacement_object_id"]!.GetValue<int>(),raw["matches"]!.GetValue<int>()).ToString()}},
                         "via-mask"=>NetEditRulesCore.ParseViaMask(S("mode"),raw["expansion_nm"]?.GetValue<long>(),raw["tenting_top"]?.GetValue<bool>(),raw["tenting_bottom"]?.GetValue<bool>(),raw["from_hole_edge"]?.GetValue<bool>()) is var m?new JsonObject{{"mode",m.Mode},{"expansion_nm",m.ExpansionNm},{"tenting_top",m.TentingTop},{"tenting_bottom",m.TentingBottom},{"from_hole_edge",m.FromHoleEdge}}:new JsonObject(),
                         "shape-match"=>NetEditRulesCore.ShapeGeometry(S("id")!) is { } g?new JsonObject{{"family",g.Family},{"layer",g.Layer},{"matches",NetEditRulesCore.ShapeMatches(g,S("family")!,raw["layer"]!.GetValue<int>(),raw["x1"]!.GetValue<long>(),raw["y1"]!.GetValue<long>(),raw["x2"]!.GetValue<long>(),raw["y2"]!.GetValue<long>())}}:new JsonObject{{"geometry",false}},
+                        "assign-supported"=>new JsonObject{{"supported",NetEditRulesCore.AssignSupported(S("family")!)}},
                         "no-change"=>new JsonObject{{"no_change",NetEditRulesCore.NoChange(S("kind")!,raw["already_applied"]?.GetValue<bool>()??false,raw["assignment_count"]?.GetValue<int>(),raw["net_count"]?.GetValue<int>())}},
                         var op=>throw new ArgumentException("unknown op "+op)
                     };

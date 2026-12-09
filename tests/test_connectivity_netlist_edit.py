@@ -260,3 +260,21 @@ def test_geometry_keyed_shape_is_read_back_by_geometry(tmp_path: Path) -> None:
     assert match("OJMHAVSS") == {"geometry": False}
     assert "ShapesAt(objects, key, 4)" in SOURCE and "shape.Count == 1" in SOURCE
 
+
+
+def test_assign_copper_nets_assigns_tracks_vias_and_pads_only(tmp_path: Path) -> None:
+    # Live NETEDIT5: a netted outline arc was gone after save/reopen, so free shapes (arcs, fills) are not assigned.
+    def supported(family):
+        return rules(tmp_path, {"op": "assign-supported", "family": family})["supported"]
+    assert [supported(f) for f in ("track", "via", "pad")] == [True, True, True]
+    assert [supported(f) for f in ("arc", "fill", "region", "")] == [False, False, False, False]
+
+
+def test_apply_refuses_free_shape_assignments_before_any_write() -> None:
+    conn = (ROOT / "native/managed-plugin/src/Etch.Plugin/ConnectivityActions.cs").read_text(encoding="utf-8")
+    assert "unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family))" in conn
+    assert "assignments = assignable," in conn and "assigned_count = assignable.Length," in conn
+    apply = conn[conn.index("internal static object Apply("):]
+    assert apply.index("RefuseFreeShapeAssignments(plannedEffects);") < apply.index('status = "unchanged"') < apply.index("var backup = Backup(path);")
+    refuse = conn[conn.index("private static void RefuseFreeShapeAssignments("):conn.index("private static bool NoChangeEffect(")]
+    assert '"ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED"' in refuse and '"unsupported_free_shape", "assignments"' in refuse

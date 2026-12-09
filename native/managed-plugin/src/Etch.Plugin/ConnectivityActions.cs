@@ -289,6 +289,25 @@ internal static class ConnectivityActions
         => objects.Where(v => (AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) switch { "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill", _ => null }) is { } family
             && PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r && ProviderData.NetEditRulesCore.ShapeMatches(key, family, v.Internal_GetState_Layer(), r.X1, r.Y1, r.X2, r.Y2, tolerance)).ToList();
 
+    /// <summary>assign-copper-nets on free shapes (arcs, fills) is not offered: refuse before any backup or write when the
+    /// plan lists one (<c>unsupported_free_shape</c>, or an assignment row of such a family).</summary>
+    private static void RefuseFreeShapeAssignments(JsonElement[] effects)
+    {
+        foreach (var effect in effects)
+        {
+            if (effect.ValueKind != JsonValueKind.Object || !effect.TryGetProperty("kind", out var k) || k.GetString() != "assign-copper-nets")
+                continue;
+            var rows = new[] { "unsupported_free_shape", "assignments" }
+                .SelectMany(name => effect.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : Enumerable.Empty<JsonElement>())
+                .Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.TryGetProperty("family", out var f) ? f.GetString() ?? "" : ""))
+                .Select(v => new { id = v.GetProperty("id").GetString(), family = v.TryGetProperty("family", out var f) ? f.GetString() : null, net = v.TryGetProperty("net", out var n) ? n.GetString() : null })
+                .ToArray();
+            if (rows.Length > 0)
+                throw new ApiException(409, "ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED",
+                    "assign-copper-nets does not assign free shapes (arcs, fills) yet; the plan lists them as unsupported_free_shape. Give the shape a net another way, or limit the job with nets so no free shape is assigned.",
+                    new { unsupported_free_shape = rows.Take(16).ToArray(), count = rows.Length });
+        }
+    }
     private static bool NoChangeEffect(string kind, JsonElement effect) => effect.ValueKind == JsonValueKind.Object
         && ProviderData.NetEditRulesCore.NoChange(kind, effect.TryGetProperty("already_applied", out _),
             effect.TryGetProperty("assignments", out var a) && a.ValueKind == JsonValueKind.Array ? a.GetArrayLength() : null,
@@ -319,6 +338,7 @@ internal static class ConnectivityActions
         // nothing is written and the file keeps its hash (live NETEDIT4: a 0-assignment apply rewrote the file).
         var plannedOps = parameters.GetProperty("operations").EnumerateArray().ToArray();
         var plannedEffects = wrapper.GetProperty("plan").GetProperty("effects").EnumerateArray().ToArray();
+        RefuseFreeShapeAssignments(plannedEffects);
         if (plannedOps.Length > 0 && plannedOps.Select((op, i) => NoChangeEffect(RequiredString(op, "kind"), plannedEffects[i])).All(v => v))
             return new
             {
@@ -1130,11 +1150,15 @@ internal static class ConnectivityActions
         {
             var byId = new Dictionary<string, List<PCB.IPCB_Primitive>>(StringComparer.Ordinal);
             var result = ProviderData.CopperNetFloodCore.Flood(CopperShapes(objects, byId), only);
+            var rows = result.Assignments.Select(v => new { id = v.Id, family = RoomActions.Family(byId[v.Id][0]), net = v.Net }).ToArray();
+            // Free shapes (arcs, fills) are not assigned: the plan lists them and the apply refuses the job while any is listed.
+            var assignable = rows.Where(v => ProviderData.NetEditRulesCore.AssignSupported(v.family)).ToArray();
             return new
             {
                 kind,
-                assigned_count = result.Assignments.Count,
-                assignments = result.Assignments.Select(v => new { id = v.Id, family = RoomActions.Family(byId[v.Id][0]), net = v.Net }).ToArray(),
+                assigned_count = assignable.Length,
+                assignments = assignable,
+                unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family)).ToArray(),
                 conflicts = result.Conflicts.Select(v => new { ids = v.Ids.Take(16).ToArray(), id_count = v.Ids.Length, nets = v.Nets }).ToArray(),
                 free_unreached = result.FreeUnreached
             };

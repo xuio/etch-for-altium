@@ -115,6 +115,11 @@ public static class NetEditRulesCore
     public static bool NoChange(string kind, bool alreadyApplied, int? assignmentCount, int? netCount)
         => alreadyApplied || (kind == "assign-copper-nets" && assignmentCount == 0) || (kind == "remove-empty-nets" && netCount == 0);
 
+    /// <summary>Copper families assign-copper-nets may give a net: tracks, vias and pads. Free shapes (arcs, fills) still
+    /// conduct in the flood, but the plan lists their assignments as <c>unsupported_free_shape</c> and the apply refuses the
+    /// job (<c>ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED</c>): live NETEDIT5, a netted outline arc was gone after save/reopen.</summary>
+    public static bool AssignSupported(string family) => family is "track" or "via" or "pad";
+
     /// <summary>Geometry of a free-copper shape id from the assign-copper-nets plan (<c>family@layer:x1,y1,x2,y2</c>, optional
     /// <c>#n</c> suffix); null for a unique-id key. Readback uses it when the key is gone after save/reopen (live NETEDIT5: a
     /// free arc keyed by geometry at plan time did not resolve after reopen).</summary>

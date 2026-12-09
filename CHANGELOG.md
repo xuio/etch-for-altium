@@ -24,6 +24,9 @@ which always share one version number.
   it back as `via_mask` and restores it, so a via round trip no longer opens a tented via.
 - `pcb.connectivity.apply` and `pcb.convert.apply` write nothing when no operation changes the board (for example
   `assign-copper-nets` where every island is a conflict): `status: "unchanged"`, same file hash, no backup.
+- `assign-copper-nets` gives nets to tracks, vias and pads only. Arcs and fills still carry the flood, but the plan
+  lists their assignments under `unsupported_free_shape`, and the apply refuses such a job with
+  `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` before it writes anything.
 
 ## 1.8.6 - 2026-12-09
 
