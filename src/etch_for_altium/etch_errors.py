@@ -49,6 +49,7 @@ CODES: dict[str, Entry] = {
     "EXEC_TIMEOUT": (True, "job", ""),
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
     "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
+    "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION": (False, None, _STATE),
     "ETCH_PAUSED": (True, "wait", ""),
     "HOST_SLOT_OCCUPIED": (True, "wait", ""),
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),

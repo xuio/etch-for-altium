@@ -25,6 +25,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | Code | Retryable | Next |
 |---|---|---|
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait_idle` |
