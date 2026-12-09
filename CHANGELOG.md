@@ -17,6 +17,10 @@ which always share one version number.
   Each gate has its own unique id, so the plan target, the PCB pad map and the native writer used to see only
   one gate. Gates are joined by component designator (the gate suffix of the part id is stripped: U11A and U11B
   are U11, U1AA is part 27 of U1); the same key maps a gate without a PCB link to its PCB component.
+- `design.pin_swap_option.set` accepts the same candidate targets as `design.pcb.apply` (`IsCandidateOrDaily`):
+  the anchored canaries root or the instance's own work root, never a release root or a path through a reparse
+  point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
+  could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
 
 ## 1.8.7 - 2026-12-09
 

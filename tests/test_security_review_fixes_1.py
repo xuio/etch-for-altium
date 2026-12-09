@@ -222,7 +222,8 @@ def test_no_plugin_candidate_check_matches_a_folder_name_anywhere():
     assert hits == []
     assert 'EtchPaths.HasRootSegment(Path.GetFullPath(path), "canaries")' in _read(PLUGIN / "ProjectConvergenceActions.cs")
     assert 'if (!EtchPaths.HasRootSegment(full, "canaries"))' in _read(PLUGIN / "ProjectOptionsActions.cs")
-    assert _read(PLUGIN / "SwapOptimizerActions.cs").count('EtchPaths.HasRootSegment(pcbPath, "canaries")') == 2
+    # design.swap_optimizer.run keeps the anchored canaries rule; design.pin_swap_option.set takes the candidate-target rule.
+    assert _read(PLUGIN / "SwapOptimizerActions.cs").count('EtchPaths.HasRootSegment(pcbPath, "canaries")') == 1
 
 
 @needs_cli

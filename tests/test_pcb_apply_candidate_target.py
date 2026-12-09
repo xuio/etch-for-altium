@@ -164,3 +164,25 @@ def test_project_options_canary_is_a_candidate_and_other_roots_take_the_sealed_r
     assert 'if (!EtchPaths.HasRootSegment(full, "canaries"))' in source
     # A canary reached through a junction fails the no-follow half of IsCandidateOrDaily -> sealed approval required.
     assert _reparse(canary, links=(r"C:\Etch\canaries\instances",))
+
+
+def test_pin_swap_option_set_takes_the_design_pcb_candidate_rule():
+    # PINSWAP13 ruling: readout AND setter share design.pcb.apply's candidate-target predicate (per-instance work root).
+    source = (PLUGIN / "SwapOptimizerActions.cs").read_text(encoding="utf-8")
+    start = source.index("internal static object PinSwapOption(")
+    body = source[start:source.index("if (readOnly)\n", start)]
+    assert "if (!ServerConfig.IsCandidateOrDaily(pcbPath))" in body
+    assert 'HasRootSegment(pcbPath, "canaries")' not in body
+    assert body.index("config.RequireAllowedPath(") < body.index("IsCandidateOrDaily(pcbPath)")
+    assert '"PIN_SWAP_OPTION_CANDIDATE_ONLY"' in body
+
+
+@needs_cli
+def test_pin_swap_option_set_accepts_instance_canaries_and_refuses_release_roots():
+    daily = r"C:\Etch\instances\par3\work"
+    assert _candidate(daily + r"\canaries\pinswap\mb12\board.PcbDoc", daily=daily)
+    assert _candidate(r"C:\Etch\canaries\pinswap12\board.PcbDoc", daily=daily)
+    assert not _candidate(r"C:\Etch\release\mb\board.PcbDoc", daily=daily, release=(r"C:\Etch\release",))
+    assert not _candidate(daily + r"\rel\board.PcbDoc", daily=daily, release=(daily + r"\rel",))
+    assert not _candidate(r"C:\Etch\examples\Mini PC\board.PcbDoc", daily=daily)   # an original outside every candidate root
+    assert not _candidate(r"C:\Etch\instances\par4\work\canaries\board.PcbDoc", daily=daily)   # another instance

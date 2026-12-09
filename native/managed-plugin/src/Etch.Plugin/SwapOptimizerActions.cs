@@ -158,9 +158,9 @@ internal static partial class SwapOptimizerActions
         var config = ServerConfig.Load();
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));
         var readOnly = JsonFields.Bool(parameters, "preference_dialog_probe", false);
-        // The option readout writes nothing, so it takes any candidate target (canaries or the daily work root);
-        // the setter stays restricted to the anchored canaries folder.
-        if (readOnly ? !ServerConfig.IsCandidateOrDaily(pcbPath) : !EtchPaths.HasRootSegment(pcbPath, "canaries"))   // anchored at a work root, not any folder named canaries
+        // Readout and setter take the design.pcb.apply candidate-target rule (ServerConfig.IsCandidateOrDaily): the
+        // anchored canaries root or this instance's own work root, never a release root, no reparse segment on the way.
+        if (!ServerConfig.IsCandidateOrDaily(pcbPath))
             throw new ApiException(403, "PIN_SWAP_OPTION_CANDIDATE_ONLY", "The native option setter is restricted to disposable candidate documents.");
         if (readOnly)
         {
