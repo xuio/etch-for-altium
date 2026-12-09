@@ -2710,6 +2710,8 @@
       "mutating": false,
       "params": {
         "first": "value",
+        "full": "value",
+        "method": "value",
         "path": "design-doc",
         "rule_check": "value",
         "second": "value"
@@ -3684,6 +3686,7 @@
       "maturity": "available",
       "mutating": false,
       "params": {
+        "full": "value",
         "generators": "value",
         "managed_prefix": "value",
         "path": "design-doc"

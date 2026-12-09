@@ -671,7 +671,7 @@ ACTIONS: dict[str, dict] = {
         "output_kind": "value", "output_medium": "value", "project_path": "design-doc",
         "variant_name": "value",
     }),
-    'pcb.geometry.distance': _d('read', {
+    'pcb.geometry.distance': _d('read', {"full": "value", "method": "value", 
         "first": "value", "path": "design-doc", "rule_check": "value", "second": "value",
     }),
     'pcb.grids.apply': _d('write-design', {
