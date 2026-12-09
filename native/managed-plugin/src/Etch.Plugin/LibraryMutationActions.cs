@@ -1597,6 +1597,9 @@ internal static class LibraryMutationActions
     /// <summary>Full-stack (pad_mode 2) inner-layer geometry and per-layer offsets from the hole, written in the
     /// pre-registration phase after the rounded-corner stack write. Inner layers not listed in stack_layers take
     /// the mid summary; the converge's reopen and second plan prove the result.</summary>
+    private static int MidSummary(JsonElement item, string axis) => Int(item, $"mid_{axis}_size_internal", Int(item, $"{axis}_size_internal"));
+    private static string MidShape(JsonElement item) => JsonFields.String(item, "mid_shape", JsonFields.String(item, "shape")) ?? "rectangular";
+
     private static void WritePadStack(PCB.IPCB_Pad pad, JsonElement item)
     {
         var top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
@@ -1616,12 +1619,27 @@ internal static class LibraryMutationActions
                 var id = name.StartsWith("MidLayer", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(8), out var index) ? mid1 + index - 1 : -1;
                 if (id < mid1 || id > mid30 || !entries.TryAdd(id, entry))
                     throw new ApiException(400, "PAD_STACK_LAYER_INVALID", "stack_layers lists inner layers (MidLayer1..30) once each.", new { layer = RequiredString(entry, "layer") });
+                // Altium reports a full-stack pad's mid summary from MidLayer1 (GetState_MidXSize/MidShape), so
+                // MidLayer1 IS the mid_* summary: a different MidLayer1 row could never read back as written.
+                if (id == mid1 && (Int(entry, "x_size_internal", MidSummary(item, "x")) != MidSummary(item, "x") || Int(entry, "y_size_internal", MidSummary(item, "y")) != MidSummary(item, "y") ||
+                    Shape(JsonFields.String(entry, "shape", MidShape(item))) != Shape(MidShape(item))))
+                    throw new ApiException(400, "PAD_STACK_MID_LAYER1_IS_SUMMARY", "In a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row.", new { layer = RequiredString(entry, "layer") });
             }
         }
         var tx = Int(item, "offset_x_internal", 0);
         var ty = Int(item, "offset_y_internal", 0);
         var mx = Int(item, "mid_offset_x_internal", tx);
         var my = Int(item, "mid_offset_y_internal", ty);
+        var bx = Int(item, "bottom_offset_x_internal", tx);
+        var by = Int(item, "bottom_offset_y_internal", ty);
+        // Altium keeps pad offsets per bucket, not per layer (seen live): a simple pad (mode 0) has ONE offset for
+        // all layers, and every inner layer of a full stack shares the mid offset. Refuse what cannot persist.
+        var mode = item.TryGetProperty("pad_mode", out _) ? JsonFields.Int(item, "pad_mode") : 0;
+        if (mode == 0 && (mx != tx || my != ty || bx != tx || by != ty))
+            throw new ApiException(400, "PAD_OFFSET_SHARED_IN_SIMPLE_MODE", "A simple pad (pad_mode 0) has one offset for all layers: use pad_mode 1 or 2 for different mid/bottom offsets.", new { tx, ty, mx, my, bx, by });
+        foreach (var entry in entries.Values)
+            if (Int(entry, "offset_x_internal", mx) != mx || Int(entry, "offset_y_internal", my) != my)
+                throw new ApiException(400, "PAD_STACK_LAYER_OFFSET_UNSUPPORTED", "Inner layers of a full stack share the mid offset (mid_offset_x_internal/mid_offset_y_internal); a per-layer offset does not persist.", new { layer = RequiredString(entry, "layer") });
         var raw = (RT_PCB.IPCB_Pad2)pad;
         pad.BeginModify();
         try
@@ -1629,9 +1647,9 @@ internal static class LibraryMutationActions
             if (full)
             {
                 raw.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_ExternalStack"));
-                var midX = Int(item, "mid_x_size_internal", Int(item, "x_size_internal"));
-                var midY = Int(item, "mid_y_size_internal", Int(item, "y_size_internal"));
-                var midShape = JsonFields.String(item, "mid_shape", JsonFields.String(item, "shape"));
+                var midX = MidSummary(item, "x");
+                var midY = MidSummary(item, "y");
+                var midShape = MidShape(item);
                 for (var id = mid1; id <= mid30; id++)
                 {
                     var layer = new Basic.TV7_Layer { ID = unchecked((uint)id) };
@@ -1645,12 +1663,11 @@ internal static class LibraryMutationActions
             pad.SetState_YPadOffsetOnLayer(top, ty);
             for (var id = mid1; id <= mid30; id++)
             {
-                var listed = entries.TryGetValue(id, out var entry);
-                pad.SetState_XPadOffsetOnLayer(id, listed ? Int(entry, "offset_x_internal", mx) : mx);
-                pad.SetState_YPadOffsetOnLayer(id, listed ? Int(entry, "offset_y_internal", my) : my);
+                pad.SetState_XPadOffsetOnLayer(id, mx);
+                pad.SetState_YPadOffsetOnLayer(id, my);
             }
-            pad.SetState_XPadOffsetOnLayer(bottom, Int(item, "bottom_offset_x_internal", tx));
-            pad.SetState_YPadOffsetOnLayer(bottom, Int(item, "bottom_offset_y_internal", ty));
+            pad.SetState_XPadOffsetOnLayer(bottom, bx);
+            pad.SetState_YPadOffsetOnLayer(bottom, by);
             if (full)
             {
                 raw.InvalidateSizeShape();
