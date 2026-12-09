@@ -14,6 +14,17 @@ which always share one version number.
   receipt holds the script hash, the entry and a diff of the open documents.
   Hidden from a default MCP search; refused in read-only access; the user's
   step in restricted access.
+  The open-document pull covers only the script project and the optional
+  `target_project_path`. Other open projects are only counted
+  (`other_open_projects`): never listed, hashed or named. A targeted
+  document outside the allowed roots refuses with
+  `SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS`.
+
+### Fixed
+
+- Generic approval channel: a supplied `approval_path` that is not a string
+  now refuses with 409 `APPROVAL_INPUT_INVALID`, as documented (was 400
+  `FIELD_REQUIRED`).
 
 ## 1.8.7 - 2026-12-09
 
