@@ -2428,7 +2428,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+        if args.command in {"dialog", "call", "run", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
