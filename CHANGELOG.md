@@ -5,6 +5,7 @@ which always share one version number.
 
 ## Unreleased
 
+- design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 ### Fixed
 
 - `design.pcb.pull`: a board with two identical keepouts (same shape and layer, no native UniqueID, e.g. inside one

@@ -113,6 +113,12 @@ def _canonical_seed(value: Any) -> str:
     return json.dumps(value)
 
 
+def _rule_seed(rule: dict) -> str:
+    """Rule mint seed as the plugin builds it (C# twin: native_kind JSON text, "" when absent, then ":" and the name)."""
+    kind = rule.get("native_kind")
+    return ("" if kind is None else _canonical_seed(kind)) + ":" + (rule.get("name") or "")
+
+
 def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
                         mint_prefix: str) -> list[tuple[str, bool, int]]:
     """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
@@ -450,7 +456,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         for component_address in class_resource["spec"]["member_addresses"]:
             component_rooms[component_address].append(address)
         bound_rule_addresses = sorted(
-            _mint("pcb/rule/", f"{rule.get('native_kind')}:{rule.get('name', '')}")
+            _mint("pcb/rule/", _rule_seed(rule))
             for rule in snapshot.get("rules", [])
             if _references_room(rule.get("scope1"), name) or _references_room(rule.get("scope2"), name)
         )
@@ -486,7 +492,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         resource["spec"]["room_address"] = room_addresses[0] if len(room_addresses) == 1 else None
 
     for rule in sorted(snapshot.get("rules", []), key=lambda r: r.get("name", "").lower()):
-        name = rule.get("name", ""); address = _mint("pcb/rule/", f"{rule.get('native_kind')}:{name}")
+        name = rule.get("name", ""); address = _mint("pcb/rule/", _rule_seed(rule))
         constraints = deepcopy(rule.get("constraints") or {})
         if allowed := DURABLE_RULE_FIELDS.get(rule.get("rule_kind")):
             constraints = {key: value for key, value in constraints.items() if key in allowed}
@@ -502,7 +508,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         row_name, row_unique_id = row.get("name", ""), row.get("unique_id", "")
         row_managed = row_unique_id.removeprefix("etch:") if row_unique_id.startswith("etch:pcb/polygon/") else None
         return (row_managed or (prior_polygon.get(row_name) if polygon_name_counts[row_name.lower()] == 1 else None)
-                or _mint("pcb/polygon/", row.get("semantic_key") or _canonical_seed(row))), False
+                or _mint("pcb/polygon/", row["semantic_key"] if row.get("semantic_key") is not None else _canonical_seed(row))), False
 
     # Two polygons with the same name, layer, net and outline (or a copied etch polygon) share a semantic address.
     polygon_rows = list(snapshot.get("polygons", []))

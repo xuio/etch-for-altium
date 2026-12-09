@@ -154,3 +154,26 @@ def test_seed_unchanged_for_plain_ascii_rows():
     assert len(corpus) > 30
     for row in corpus:
         assert _canonical_seed(row) == json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+
+
+# SEEDESC2 F2/F3: rule mint and empty polygon semantic_key follow the plugin (reference twin).
+def _rule(name: str, native_kind) -> dict:
+    row = {"name": name, "rule_kind": "eRule_Clearance", "priority": 1, "enabled": True, "scope1": "All", "scope2": "All",
+           "constraints": {}, "native_storage": {}}
+    return row if native_kind is None else {**row, "native_kind": native_kind}
+
+
+def test_twins_agree_on_rule_and_empty_semantic_key_addresses(tmp_path: Path) -> None:
+    rows: dict = {family: [] for family in FAMILIES}
+    rows["polygons"] = [{**_polygon(0), "semantic_key": ""}, {**_polygon(4_000_000), "semantic_key": ""}]
+    rows["rules"] = [_rule("INT KIND", 0), _rule("STR KIND", "eRule_Clearance"), _rule("NO KIND", None)]
+    py_root, cs_root = _pull("python", tmp_path, "py", rows), _pull("dotnet", tmp_path, "cs", rows)
+    assert _addresses(py_root) == _addresses(cs_root)
+    py_rules, cs_rules = _rule_addresses(py_root), _rule_addresses(cs_root)
+    assert len(cs_rules) == 3 and py_rules == cs_rules
+
+
+def _rule_addresses(root: Path) -> list[str]:
+    collections = read_collections(root / "manifest.json", root)
+    return sorted(row["address"] for rows in collections.values() for row in rows
+                  if isinstance(row, dict) and str(row.get("address", "")).startswith("pcb/rule/"))
