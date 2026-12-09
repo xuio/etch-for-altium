@@ -238,6 +238,7 @@ def pcb_routing_topology_apply(
     drc: bool = False,
     drc_allowed_new: int = 0,
     reconnect: list[Any] = ...,
+    remove_unique_ids: list[Any] = ...,
     repour: str = "none",
     routes: list[Any] = ...,
 ) -> dict[str, Any]:

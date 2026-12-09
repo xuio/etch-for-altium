@@ -608,7 +608,9 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = 
     removed vias overlap, on every layer for a through via), none, or all (whole board, the old behaviour). drc: the
     native DRC runs before and after each write; a write that adds DRC rows is rolled back byte-exactly and refused
     (ROUTING_DRC_REGRESSION / VIA_FENCE_DRC_REGRESSION). The grid and the fence are two writes: if the fence is
-    refused after the grid went in, the grid stays (it passed its own gate) and the apply fails as partial."""
+    refused after the grid went in, the grid write is compensated (its created vias removed by their unique ids, the
+    same pours repoured) and checked against the pre-apply board (DRC count + touched-scope IR hash); the apply fails
+    either way, as "undone" or, when the check fails, as PARTIAL_APPLY with the remove hint (_compensate)."""
     mode = _repour_mode(repour)
     guard = {"repour": mode, "drc": bool(drc)}
     if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
@@ -622,7 +624,11 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = 
     out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"],
                            "guard": guard}
     routed = False
-    if plan_value["changes"]["create"] or plan_value["changes"]["delete"]:
+    fence = plan_value.get("fence") or {}
+    fence_pending = any(row.get("op") != "noop" for row in fence.get("changes") or [])
+    grid_pending = bool(plan_value["changes"]["create"] or plan_value["changes"]["delete"])
+    pre_geometry = _copper(bridge, path) if grid_pending and fence_pending else None   # compensation baseline
+    if grid_pending:
         applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
                                                                      "routes": plan_value["routes"], "reconnect": [], **guard}))
         out.update({"backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
@@ -630,22 +636,91 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = 
                     **_guard_receipt(applied)})
         sha = applied.get("output_sha256") or _hash_of(bridge, path)
         routed = True
-    fence = plan_value.get("fence") or {}
-    if any(row.get("op") != "noop" for row in fence.get("changes") or []):
+    if fence_pending:
         try:
             fenced = _result(bridge.call("pcb.via_fence.apply", {"path": path, "expected_sha256": sha, "managed_prefix": fence["managed_prefix"],
                                                                  "generators": fence["generators"], **guard}))
         except Exception as exc:
             if not routed:
                 raise
-            raise StitchError(f"partial apply: the grid ({plan_value['managed_prefix']}) is applied and passed its DRC gate "
-                              f"(backup {out.get('backup')}), the fence write was refused and rolled back to the grid state: {exc}. "
-                              f"Fix the fence spec and apply a new plan, or remove the grid (etch pcb stitch remove)") from exc
+            raise _compensate(bridge, plan_value, applied, sha, pre_geometry, guard, exc) from exc
         out["fence"] = {"status": fenced.get("status"), "backup": fenced.get("backup"),
                         "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
                         **_guard_receipt(fenced)}
     out["output_sha256"] = _hash_of(bridge, path)
     return out
+
+
+def _copper(bridge: Any, path: str) -> dict[str, Any]:
+    from .etch_spatial import GEOMETRY_INCLUDE
+    return _result(bridge.call("pcb.copper.inspect", {"path": path, "include": GEOMETRY_INCLUDE, "limit": 200000}))
+
+
+SCOPE_KINDS = ("vias", "pads", "tracks", "arcs", "fills", "regions", "polygons")
+
+
+def scope_layers(geometry: dict[str, Any], repour: dict[str, Any] | None) -> set[str]:
+    """Copper layers of the pours a guarded write repoured (receipt names looked up in the geometry; all: every pour)."""
+    repour = repour or {}
+    names = {row.get("name") if isinstance(row, dict) else row for row in repour.get("repoured") or []}
+    return {p.get("layer") for p in geometry.get("polygons") or [] if repour.get("mode") == "all" or p.get("name") in names} - {None}
+
+
+def scope_hash(geometry: dict[str, Any], layers: set[str]) -> str:
+    """IR hash of the touched scope: every via plus the copper rows on `layers`, without native unique ids (a repour
+    regenerates pour pieces under new ids)."""
+    rows = []
+    for kind in SCOPE_KINDS:
+        for row in geometry.get(kind) or []:
+            on = {row.get("layer")} | set(row.get("layers") or [])
+            if kind == "vias" or on & layers:
+                rows.append(json.dumps([kind, {k: v for k, v in row.items() if k not in ("unique_id", "native_id")}], sort_keys=True, separators=(",", ":")))
+    return hashlib.sha256("\n".join(sorted(rows)).encode()).hexdigest()
+
+
+def _compensate(bridge: Any, plan_value: dict[str, Any], applied: dict[str, Any], sha: str, pre: dict[str, Any] | None,
+                guard: dict[str, Any], refusal: Exception) -> StitchError:
+    """The fence write was refused after the grid write went in (the fence rollback left the grid state, `sha`). Undo
+    the grid: remove exactly the vias it created, by the unique ids its create rows recorded, through the same guarded
+    write (repour of the touched pours, DRC gate), then compare DRC count and touched-scope IR hash with the pre-apply
+    board. Returns the error to raise: undone, or PARTIAL_APPLY with the remove hint."""
+    path, prefix = plan_value["source"]["path"], plan_value["managed_prefix"]
+    rows = applied.get("changes") or []
+    ids = [row.get("unique_id") for row in rows if row.get("op") == "create"]
+    detail: dict[str, Any] = {"fence_refusal": str(refusal), "grid_backup": applied.get("backup"), "removed_unique_ids": ids}
+
+    def partial(reason: str) -> StitchError:
+        error = StitchError(f"PARTIAL_APPLY: the fence write was refused ({refusal}) after the grid ({prefix}) went in, and the "
+                            f"grid could not be undone: {reason}. The board has the grid without the fence (grid backup "
+                            f"{applied.get('backup')}); remove it with: etch pcb stitch remove {path} --net {plan_value['spec']['net']} --prefix {prefix}")
+        error.detail = {"status": "partial_apply", "reason": reason, **detail}  # type: ignore[attr-defined]
+        return error
+
+    if pre is None:
+        return partial("no pre-apply geometry was read")
+    if any(row.get("op") in ("replace", "delete", "migrate") for row in rows):
+        return partial("the grid write also replaced or deleted existing vias, which a removal cannot restore")
+    if not ids or not all(ids):
+        return partial("the grid write did not report the unique ids of the vias it created")
+    try:
+        undone = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": prefix, "routes": [],
+                                                                    "reconnect": [], "remove_unique_ids": ids, **guard}))
+    except Exception as error:   # the native write rolled itself back: the board is still at the grid state
+        return partial(f"the removal write was refused: {error}")
+    post = _copper(bridge, path)
+    layers = scope_layers(pre, applied.get("repour")) | scope_layers(post, undone.get("repour"))
+    before, after = scope_hash(pre, layers), scope_hash(post, layers)
+    drc_before, drc_after = (applied.get("drc") or {}).get("before"), (undone.get("drc") or {}).get("after")
+    detail.update({"scope_layers": sorted(layers), "scope_sha256": {"pre_apply": before, "after_undo": after},
+                   "drc": {"pre_apply": drc_before, "after_undo": drc_after} if guard.get("drc") else "off", **{"undo_" + k: v for k, v in _guard_receipt(undone).items()}})
+    mismatch = [name for name, bad in (("touched-scope IR hash", before != after), ("DRC count", guard.get("drc") and drc_before != drc_after)) if bad]
+    if mismatch:
+        return partial(f"after removing the {len(ids)} grid vias the {' and '.join(mismatch)} differ from the pre-apply board")
+    error = StitchError(f"the fence write was refused ({refusal}); the grid write was undone ({len(ids)} vias removed by unique id, "
+                        f"touched pours repoured): touched-scope IR hash{' and DRC count ' + str(drc_after) if guard.get('drc') else ''} "
+                        f"equal the pre-apply board. Nothing is applied; fix the fence spec and plan again")
+    error.detail = {"status": "undone", **detail}  # type: ignore[attr-defined]
+    return error
 
 
 def removal_spec(net: str, prefix: str, via: dict[str, Any] | None = None) -> dict[str, Any]:

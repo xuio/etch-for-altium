@@ -838,7 +838,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.fanout.apply': _d('write-design', {"allow_drc_delta": "value", "allow_other_copper_changes": "value", "components": "value", "expected_sha256": "handle", "id": "value", "managed_prefix": "value", "nets": "value", "path": "design-doc", "style": "value", "direction": "value", "bga_direction": "value", "via_placement": "value", "pads_without_nets": "value", "outer_two_rows": "value", "escape_routes": "value", "diff_pairs_first": "value", "no_blind_vias": "value"}),
     'pcb.routing.topology.apply': _d('write-design', {
         "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc",
-        "reconnect": "value", "repour": "value", "routes": "value",
+        "reconnect": "value", "remove_unique_ids": "value", "repour": "value", "routes": "value",
     }),
     'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "components": "value", "include": "value", "include_pours": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
     'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "include_pours": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),

@@ -3848,6 +3848,7 @@
         "managed_prefix": "value",
         "path": "design-doc",
         "reconnect": "value",
+        "remove_unique_ids": "value",
         "repour": "value",
         "routes": "value"
       }
