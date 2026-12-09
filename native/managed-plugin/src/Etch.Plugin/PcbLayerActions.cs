@@ -64,7 +64,7 @@ internal static class PcbLayerActions
         var changes = Plan(context.Board, layers, layerSpecs, pairSpecs, removeSpecs);
         var summary = changes.GroupBy(c => (string)c["action"]!).ToDictionary(g => g.Key, g => g.Count());
         if (dryRun || changes.Count == 0)
-            return new { status = dryRun ? "planned" : "unchanged", path = context.Path, sha256 = inputSha, summary, changes, authority = Authority };
+            return new { status = changes.Count == 0 ? "unchanged" : "planned", path = context.Path, sha256 = inputSha, change_count = changes.Count, summary, changes, authority = Authority };
         var backup = PcbTopologyActions.Backup(context.Path);
         try
         {
@@ -151,8 +151,30 @@ internal static class PcbLayerActions
             if (clash.Length > 0)
                 throw new ApiException(409, "MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR", top.Identity + " / " + bottom.Identity, new { pairs = clash, hint = "remove the other pair first (remove_pairs)" });
         }
+        RefuseUnpairedSidedKinds(layers, changes, pairs);
         return changes;
     }
+
+    /// <summary>A Top/Bottom kind (mlAssemblyTop, ml3DBodyBottom, ...) persists only on a layer in a component layer pair:
+    /// AD26 drops it on save/reopen otherwise. Refused at plan time unless the layer is paired after this spec
+    /// (existing pair not removed here, or a pair this spec adds).</summary>
+    static void RefuseUnpairedSidedKinds(Layer[] layers, List<JsonObject> changes, Pair[] pairs)
+    {
+        string Action(JsonObject c) => (string)c["action"]!;
+        var removed = changes.Where(c => Action(c) == "remove_pair").Select(c => (Find(layers, (string)c["top"]!).Id, Find(layers, (string)c["bottom"]!).Id)).ToArray();
+        var added = changes.Where(c => Action(c) == "add_pair").SelectMany(c => new[] { Find(layers, (string)c["top"]!).Id, Find(layers, (string)c["bottom"]!).Id }).ToHashSet();
+        bool Paired(uint id) => added.Contains(id) || pairs.Any(p => (p.Top == id || p.Bottom == id) && !removed.Any(r => SamePair(p, r.Item1, r.Item2)));
+        foreach (var change in changes.Where(c => Action(c) == "update_layer"))
+        {
+            if (change["diff"]?["kind"]?["to"]?.GetValue<string>() is not string kind || !IsSidedKind(kind))
+                continue;
+            var layer = Find(layers, (string)change["layer"]!);
+            if (!Paired(layer.Id))
+                throw new ApiException(409, "MECHANICAL_LAYER_KIND_NEEDS_PAIR", layer.Identity + " " + kind, new { layer = layer.Identity, kind, hint = "a Top/Bottom layer kind needs the layer in a component layer pair: add the pair in the same spec (pairs) or use a kind without a side" });
+        }
+    }
+
+    internal static bool IsSidedKind(string kind) => kind.EndsWith("Top", StringComparison.Ordinal) || kind.EndsWith("Bottom", StringComparison.Ordinal);
 
     static void Write(PCB.IPCB_Board board, Layer[] layers, LayerSpec[] layerSpecs, PairSpec[] pairSpecs, PairSpec[] removeSpecs)
     {
@@ -275,7 +297,15 @@ internal static class PcbLayerActions
             try
             {
                 var found = get();
-                if (found is PCB.IPCB_MechanicalLayer mechanical && Identity(PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)mechanical).ID, PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)mechanical).N) == "Mechanical " + n)
+                // Kind check by Altium's own layer id (0x0102nnnn = Mechanical n), not a .NET type test (AltiumCast).
+                PCB.IPCB_MechanicalLayer? mechanical = null;
+                string? identity = null;
+                if (found is not null && AltiumCast.TryTyped(() =>
+                    {
+                        mechanical = (PCB.IPCB_MechanicalLayer)found;
+                        var id = PCB.IPCB_LayerObjectHelper.V7_LayerID((PCB.IPCB_LayerObject)mechanical);
+                        identity = Identity(id.ID, id.N);
+                    }) && identity == "Mechanical " + n)
                     return mechanical;
                 attempts.Add(route + ": " + (found is null ? "null" : "not Mechanical " + n));
             }

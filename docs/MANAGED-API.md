@@ -4978,12 +4978,13 @@ call. A Mechanical N above 16 that the board has never had comes back as a plain
 mechanical interface: refused with `MECHANICAL_LAYER_NOT_CREATABLE` (add it in the Layer Stack Manager first).
 `dry_run: true` returns the plan (`changes: []` when converged); a converged spec applied returns `status: unchanged`.
 A Top/Bottom layer kind (for example `mlAssemblyTop`, `mlComponentOutlineBottom`) persists only on a layer that is in a
-component layer pair (live, AD26): give the pair in the same call, otherwise the save/reopen readback refuses and rolls
-back. Setting an assembly kind may rename the layer to Altium's default (`Top Assembly`). Writes use the object API
+component layer pair (live, AD26): give the pair in the same call; a kind change to a Top/Bottom kind on a layer that
+is not paired after the call is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`, nothing written). A converged
+spec plans `status: "unchanged"` with `change_count: 0`. Setting an assembly kind may rename the layer to Altium's default (`Top Assembly`). Writes use the object API
 (`SetState_MechLayerEnabled`, `SetState_LayerName`, `IPCB_MechanicalLayerHelper.SetState_Kind`,
 `IPCB_MechanicalLayerPairs.AddPair/RemovePair/SetState_LayerPairKind`) inside PreProcess/PostProcess, then save,
 close, reopen and re-plan (`MECHANICAL_LAYERS_READBACK_MISMATCH` + rollback inside `PCB_MECHANICAL_LAYERS_ROLLED_BACK`
-if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CREATABLE`, `MECHANICAL_LAYER_UNREADABLE`, `MECHANICAL_PAIR_SAME_LAYER`, `MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR`
+if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CREATABLE`, `MECHANICAL_LAYER_KIND_NEEDS_PAIR`, `MECHANICAL_LAYER_UNREADABLE`, `MECHANICAL_PAIR_SAME_LAYER`, `MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR`
 (remove the other pair first), `MECHANICAL_PAIR_ADD_FAILED`, `MECHANICAL_LAYERS_NOTHING_REQUESTED`. Layer sets (view
 configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
 given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /

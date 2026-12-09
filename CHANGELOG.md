@@ -10,7 +10,9 @@ which always share one version number.
   component layer pairs (add, remove, pair kind) as desired state through the object API. `dry_run` plans, an
   applied state re-plans empty; hash guard, save/reopen readback and rollback. Layers are addressed by their native
   identity (`Mechanical N`, from the V7 layer id) or their current name; a disabled layer is reached through the layer
-  stack. A Mechanical N above 16 the board has never had is refused (`MECHANICAL_LAYER_NOT_CREATABLE`). Layer sets stay in
+  stack. A Mechanical N above 16 the board has never had is refused (`MECHANICAL_LAYER_NOT_CREATABLE`). A Top/Bottom layer kind on a layer
+  that would stay unpaired is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`); a converged plan reports
+  `unchanged` with `change_count` 0. Layer sets stay in
   `design.pcb` (layer-set resources).
 
 - `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,

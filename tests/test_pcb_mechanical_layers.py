@@ -49,3 +49,36 @@ def test_kind_names_are_build_time_constants() -> None:
 def test_pair_conflicts_are_refused_not_rewired() -> None:
     assert SOURCE.count('"MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR"') == 2
     assert '"MECHANICAL_PAIR_SAME_LAYER"' in SOURCE
+
+
+def _plan() -> str:
+    return SOURCE[SOURCE.index("static List<JsonObject> Plan("):SOURCE.index("static void Write(")]
+
+
+def test_converged_plan_reports_unchanged_with_a_change_count() -> None:
+    apply = SOURCE[SOURCE.index("internal static object Apply("):SOURCE.index("static List<JsonObject> Plan(")]
+    assert 'status = changes.Count == 0 ? "unchanged" : "planned"' in apply
+    assert "change_count = changes.Count" in apply
+
+
+def test_sided_kinds_on_unpaired_layers_are_refused_at_plan_time() -> None:
+    plan = _plan()
+    assert plan.index("RefuseUnpairedSidedKinds(layers, changes, pairs);") < plan.index("return changes;")
+    refuse = plan[plan.index("static void RefuseUnpairedSidedKinds("):]
+    assert '"MECHANICAL_LAYER_KIND_NEEDS_PAIR"' in refuse
+    # A pair added by the same spec counts; a pair removed by the same spec does not.
+    assert 'Action(c) == "add_pair"' in refuse and 'Action(c) == "remove_pair"' in refuse
+    assert '["diff"]?["kind"]?["to"]' in refuse  # only a kind change is refused, never an already-converged layer
+    kinds = SOURCE[SOURCE.index("static readonly string[] LayerKinds"):].split("];", 1)[0]
+    import re
+    names = re.findall(r'"(ml\w+)"', kinds)
+    sided = {n for n in names if n.endswith(("Top", "Bottom"))}
+    assert {"mlAssemblyTop", "mlAssemblyBottom", "ml3DBodyTop", "mlCourtyardBottom"} <= sided
+    assert not sided & {"mlUndefined", "mlAssemblyNotes", "mlBoard", "mlDimensions", "mlFabNotes", "mlVCut", "mlRouteToolPath"}
+    assert 'kind.EndsWith("Top", StringComparison.Ordinal) || kind.EndsWith("Bottom", StringComparison.Ordinal)' in SOURCE
+
+
+def test_layer_resolve_checks_the_kind_by_layer_id_not_a_type_test() -> None:
+    resolve = SOURCE[SOURCE.index("static (PCB.IPCB_MechanicalLayer? Layer, string Route, List<string> Attempts) Resolve("):SOURCE.index("internal static string Identity(")]
+    assert "is PCB.I" not in resolve and "as PCB.I" not in resolve
+    assert "AltiumCast.TryTyped(" in resolve and 'identity == "Mechanical " + n' in resolve
