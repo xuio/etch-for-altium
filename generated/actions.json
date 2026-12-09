@@ -3139,21 +3139,6 @@
       }
     },
     {
-      "action": "pcb.primitives.inspect",
-      "description": "List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only.",
-      "effect": "read",
-      "family": "pcb",
-      "maturity": "available",
-      "mutating": false,
-      "params": {
-        "full": "value",
-        "kinds": "value",
-        "layer": "value",
-        "owned_only": "value",
-        "path": "design-doc"
-      }
-    },
-    {
       "action": "pcb.query",
       "description": "Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
       "effect": "read",

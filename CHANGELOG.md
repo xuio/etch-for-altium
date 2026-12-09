@@ -3,6 +3,16 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `pcb.primitives.inspect` lists board dimensions on request (`kinds: ["dimension"]`): one compact row per dimension
+  with kind, layer, reference points, the measured value in the dimension's unit (angles in degrees; leader and
+  center dimensions measure nothing), the displayed text, unit, unit style, lock and whether etch owns it;
+  `full=true` returns the `design.pcb` dimension snapshot. The default kind list is unchanged. Dimensions are still
+  written through `design.pcb` plan/apply.
+
 ## 1.8.6 - 2026-12-09
 
 ### Added

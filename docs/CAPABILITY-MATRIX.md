@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **377**.
+Total actions: **376**.
 
 ## connectivity
 
@@ -221,7 +221,6 @@ Total actions: **377**.
 | `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |
 | `pcb.panel.plan` | `available` | no | yes | Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes. |
 | `pcb.primitives.apply` | `available` | yes | yes | Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional; layer matched by native identity, so renamed layers work) through the object API (coordinates get Altium default sizes unless given); key ledger refuses unproven keys; save/reopen readback, rollback. |
-| `pcb.primitives.inspect` | `available` | no | yes | List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only. |
 | `pcb.query` | `available` | no | yes | Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged. |
 | `pcb.reannotate.apply` | `available` | yes | yes | Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch. |
 | `pcb.reannotate.plan` | `available` | no | yes | Positional PCB re-annotation plan (top then bottom, processing order, start index) with the back-annotation to the project's SchDocs by old designator. |

@@ -8,7 +8,7 @@ namespace Etch.Plugin;
 /// <summary>
 /// Free PCB primitives and assembly designators through the public object API.
 /// <c>pcb.primitives.inspect</c> lists free (not component, polygon, dimension or coordinate owned) text, fills, regions
-/// and coordinates. <c>pcb.primitives.apply</c> places keyed text, fills and regions (the key owns the object through the native
+/// and coordinates, and on request (kinds=["dimension"]) the board's dimensions (measured value, references, style). <c>pcb.primitives.apply</c> places keyed text, fills and regions (the key owns the object through the native
 /// UnionIndex, prefix "primitives") and removes keyed or listed ones (coordinates too); a re-run with the same geometry
 /// changes nothing. Coordinates are built with their child tracks/text (SetState_XSizeYSize) and then moved (MoveToXY):
 /// a bare coordinate with only the location setters is dropped on save, or reopens at [0, 0] (live 12-08/12-09).
@@ -27,6 +27,8 @@ internal static class PcbPrimitiveActions
     const string AssemblyAuthority = "IPCB_MechanicalLayerHelper.GetState_Kind (Assembly Top/Bottom), PCBObjectFactory(eTextObject) + IPCB_GroupHelper.AddPCBObject on the component, IPCB_PrimitiveHelper.BoundingRectangle centring, safe-save and close/reopen readback";
     const string DesignatorString = ".Designator";
     static readonly string[] Kinds = ["text", "fill", "region", "coordinate"];
+    // Inspect also lists board dimensions on request (kinds=["dimension"]); the default list stays the four placeable kinds.
+    static readonly string[] InspectKinds = [.. Kinds, "dimension"];
 
     sealed record PlaceSpec(string Key, string Kind, string Family, int Index, string Layer, JsonElement Props, bool Keepout);
 
@@ -39,8 +41,8 @@ internal static class PcbPrimitiveActions
         var layer = JsonFields.String(parameters, "layer");
         var kinds = StringList(parameters, "kinds") ?? Kinds;
         foreach (var kind in kinds)
-            if (!Kinds.Contains(kind))
-                throw new ApiException(400, "PRIMITIVE_KIND_INVALID", kind, new { allowed = Kinds });
+            if (!InspectKinds.Contains(kind))
+                throw new ApiException(400, "PRIMITIVE_KIND_INVALID", kind, new { allowed = InspectKinds });
         var ownedOnly = JsonFields.Bool(parameters, "owned_only", false);
         var full = JsonFields.Bool(parameters, "full", false);
         var rows = new List<object>();
@@ -65,6 +67,19 @@ internal static class PcbPrimitiveActions
                 continue;
             rows.Add(full ? RoomActions.PrimitiveDetail(context.Board, value) : Compact(context.Board, value, kind, name, owned ? ledger.GetValueOrDefault(value.GetState_UnionIndex())?.Key ?? "" : null));
         }
+        // Board dimensions (opt-in kind "dimension"; footprint-owned ones are skipped). Read only: dimensions are written through the
+        // design.pcb desired state (resource type "dimension"), whose provider UnionIndex namespace marks them owned here too.
+        if (kinds.Contains("dimension"))
+            foreach (var value in PcbTopologyActions.Objects(context.Board).Where(value => PcbDimensionState.IsDimension(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null))
+            {
+                var name = RoomActions.LayerName(context.Board, value);
+                if (layer is not null && !RenderLayerResolver.SameLayerName(layer, name) && !(layerTarget is { } target && RoomActions.OnLayer(value, target)))
+                    continue;
+                var owned = ProviderData.PcbMirrorCodec.IsDimensionOwnershipIndex(value.GetState_UnionIndex());
+                if (ownedOnly && !owned)
+                    continue;
+                rows.Add(full ? PcbDimensionState.Snapshot(context.Board, value) : PcbDimensionState.Compact(value, name, owned));
+            }
         return guard.Seal(new
         {
             path = context.Path,
