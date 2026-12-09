@@ -49,9 +49,9 @@ def vcs_refs_apply(
 # vcs.refs.plan  effect=read
 def vcs_refs_plan(
     *,
+    operation: str,
     message: str = ...,
     name: str = ...,
-    operation: str = ...,
     project_path: str = ...,
     remote: str = ...,
     start_point: str = ...,

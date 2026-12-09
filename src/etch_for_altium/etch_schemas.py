@@ -37,6 +37,15 @@ def _field(spec: dict[str, Any]) -> dict[str, Any]:
         out["enum"] = list(spec["enum"])
     if "default" in spec:
         out["default"] = spec["default"]
+    # Nested fields of an object param (or of an array's items) read by a validator: listed and their required ones
+    # required, but other keys stay allowed (the plugin does not refuse them).
+    if spec.get("properties"):
+        out["properties"] = {name: _field(nested) for name, nested in spec["properties"].items()}
+        required = [name for name, nested in spec["properties"].items() if nested.get("required") is True]
+        if required:
+            out["required"] = required
+    if spec.get("items"):
+        out["items"] = _field(spec["items"])
     if spec.get("required_unless"):
         out["description"] = f"required unless {spec['required_unless']}"
     if spec.get("required_if"):

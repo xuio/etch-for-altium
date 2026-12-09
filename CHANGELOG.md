@@ -88,6 +88,11 @@ which always share one version number.
 
 ### Fixed
 
+- Generated action schemas now mark a param required when the action hands it to a core in a request object that
+  refuses its absence (`vcs.refs.plan` operation), and list the fields an object param must carry when the action
+  validates it (the `plan` of `pcb.room.verify`, `pcb.room.apply` and `pcb.cutouts.apply`: `plan_hash`, `operations`
+  and the `instance_id`, `family`, `address` and `properties` of each operation). Other keys in such an object stay
+  allowed. The action schema examples carry these fields.
 - Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
   project) with the type, required-ness and conditions the old name had; the old name stays listed as a
   deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.
