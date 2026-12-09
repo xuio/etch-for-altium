@@ -1531,7 +1531,7 @@ internal static class LibraryMutationActions
         var actualSolderMode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
         var actualSolderExpansion = primitive2.GetState_SolderMaskExpansion();
         var actualPasteEnabled = primitive2.GetState_PasteMaskEnabled();
-        if ((expectedPasteEnabled.HasValue && expectedPasteEnabled != actualPasteEnabled) || (expectedPasteMode.HasValue && expectedPasteMode != actualPasteMode) || (expectedPasteExpansion.HasValue && expectedPasteExpansion != actualPasteExpansion) ||
+        if ((expectedPasteEnabled.HasValue && expectedPasteEnabled != actualPasteEnabled) || (expectedPasteMode.HasValue && expectedPasteMode != actualPasteMode) || (expectedPasteExpansion.HasValue && !item.TryGetProperty("paste_mask_percent", out _) && expectedPasteExpansion != actualPasteExpansion) ||
            (expectedSolderMode.HasValue && expectedSolderMode != actualSolderMode) || (expectedSolderExpansion.HasValue && expectedSolderExpansion != actualSolderExpansion))
             throw new ApiException(422, "PCBLIB_PROPERTY_WRITE_MISMATCH", "Mask expansion setter did not survive immediate typed readback.",
                 new
@@ -1549,6 +1549,67 @@ internal static class LibraryMutationActions
                     actual_solder_mode = (int)actualSolderMode,
                     expected_solder_expansion = expectedSolderExpansion,
                     actual_solder_expansion = actualSolderExpansion
+                });
+        WriteMaskDetail(primitive, item);
+    }
+
+    /// <summary>Mask detail beyond the shared expansions, written after registration (the pad cache is
+    /// published then) and read back at once: paste sized by percent (any primitive, IPCB_Primitive2) and
+    /// a separate bottom solder mask expansion (pads, kept in V7_PadCache). An absent field means off, so a
+    /// seeded copy never keeps a seed's percent or bottom value.</summary>
+    private static void WriteMaskDetail(PCB.IPCB_Primitive primitive, JsonElement item)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)primitive;
+        var pad = AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject");
+        double? percent = item.TryGetProperty("paste_mask_percent", out _) ? Finite(item, "paste_mask_percent") : null;
+        int? bottom = pad is not null && item.TryGetProperty("solder_mask_bottom_expansion_internal", out _) ? JsonFields.Int(item, "solder_mask_bottom_expansion_internal") : null;
+        var percentDiffers = primitive2.GetState_PasteMaskUsePercent() != percent.HasValue || (percent.HasValue && Math.Abs(primitive2.GetState_PasteMaskPercent() - percent.Value) >= 0.000001);
+        var bottomDiffers = false;
+        if (pad is not null)
+        {
+            var current = PCB.IPCB_PadHelper.GetState_Cache(pad);
+            bottomDiffers = current.UseSeparateExpansions != bottom.HasValue || (bottom.HasValue && current.SolderMaskBottomExpansion != bottom.Value);
+        }
+        if (!percentDiffers && !bottomDiffers)
+            return;
+        primitive.BeginModify();
+        try
+        {
+            if (bottomDiffers)
+            {
+                var cache = PCB.IPCB_PadHelper.GetState_Cache(pad!);
+                cache.UseSeparateExpansions = bottom.HasValue;
+                if (bottom.HasValue)
+                    cache.SolderMaskBottomExpansion = bottom.Value;
+                PCB.IPCB_PadHelper.SetState_Cache(pad!, cache);
+            }
+            if (percentDiffers)
+            {
+                primitive2.SetState_PasteMaskUsePercent(percent.HasValue);
+                if (percent.HasValue)
+                    primitive2.SetState_PasteMaskPercent(percent.Value);
+                // The percent switch rebuilds UsePaste (seen live on a MultiLayer pad): restore the owned flag.
+                if (item.TryGetProperty("paste_mask_enabled", out _) && primitive2.GetState_PasteMaskEnabled() != JsonFields.Bool(item, "paste_mask_enabled", true))
+                    primitive2.SetState_PasteMaskEnabled(JsonFields.Bool(item, "paste_mask_enabled", true));
+            }
+        }
+        finally { primitive.EndModify(); }
+        var actualUsePercent = primitive2.GetState_PasteMaskUsePercent();
+        var actualPercent = primitive2.GetState_PasteMaskPercent();
+        var actualCache = pad is null ? (PCB.V7_PadCache?)null : PCB.IPCB_PadHelper.GetState_Cache(pad);
+        if (actualUsePercent != percent.HasValue || (percent.HasValue && Math.Abs(actualPercent - percent.Value) >= 0.000001) ||
+            (actualCache is { } c && (c.UseSeparateExpansions != bottom.HasValue || (bottom.HasValue && c.SolderMaskBottomExpansion != bottom.Value))))
+            throw new ApiException(422, "PCBLIB_PROPERTY_WRITE_MISMATCH", "Paste percent or bottom solder mask setter did not survive immediate typed readback.",
+                new
+                {
+                    kind = RequiredString(item, "kind"),
+                    unique_id = JsonFields.String(item, "unique_id"),
+                    expected_paste_percent = percent,
+                    actual_paste_use_percent = actualUsePercent,
+                    actual_paste_percent = actualPercent,
+                    expected_solder_mask_bottom_expansion = bottom,
+                    actual_separate_expansions = actualCache?.UseSeparateExpansions,
+                    actual_solder_mask_bottom_expansion = actualCache?.SolderMaskBottomExpansion
                 });
     }
 
@@ -1760,9 +1821,11 @@ internal static class LibraryMutationActions
         foreach (var name in new[] { "keepout", "locked", "enabled", "paste_mask_enabled", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom" })
             if (item.TryGetProperty(name, out _))
                 JsonFields.Bool(item, name, false);
-        foreach (var name in new[] { "union_index", "paste_mask_expansion_internal", "solder_mask_expansion_internal" })
+        foreach (var name in new[] { "union_index", "paste_mask_expansion_internal", "solder_mask_expansion_internal", "solder_mask_bottom_expansion_internal" })
             if (item.TryGetProperty(name, out _))
                 JsonFields.Int(item, name);
+        if (item.TryGetProperty("paste_mask_percent", out _))
+            Finite(item, "paste_mask_percent");
         if (item.TryGetProperty("paste_mask_expansion_mode", out _))
             MaskExpansionMode(JsonFields.String(item, "paste_mask_expansion_mode"));
         if (item.TryGetProperty("solder_mask_expansion_mode", out _))
@@ -1954,10 +2017,10 @@ internal static class LibraryMutationActions
 
     private static string[] PrimitiveFields(string kind)
     {
-        string[] common = ["kind", "unique_id", "layer", "keepout", "locked", "enabled", "union_index", "paste_mask_enabled", "paste_mask_expansion_mode", "paste_mask_expansion_internal", "solder_mask_expansion_mode", "solder_mask_expansion_internal", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom"];
+        string[] common = ["kind", "unique_id", "layer", "keepout", "locked", "enabled", "union_index", "paste_mask_enabled", "paste_mask_expansion_mode", "paste_mask_expansion_internal", "paste_mask_percent", "solder_mask_expansion_mode", "solder_mask_expansion_internal", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom"];
         string[] specific = kind switch
         {
-            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge", "offset_x_internal", "offset_y_internal", "mid_offset_x_internal", "mid_offset_y_internal", "bottom_offset_x_internal", "bottom_offset_y_internal", "stack_layers", "custom_shapes"],
+            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge", "solder_mask_bottom_expansion_internal", "offset_x_internal", "offset_y_internal", "mid_offset_x_internal", "mid_offset_y_internal", "bottom_offset_x_internal", "bottom_offset_y_internal", "stack_layers", "custom_shapes"],
             "via" => ["x_internal", "y_internal", "size_internal", "hole_size_internal", "mode", "low_layer_id", "high_layer_id", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "solder_mask_expansion_from_hole_edge"],
             "track" => ["x1_internal", "y1_internal", "x2_internal", "y2_internal", "width_internal"],
             "arc" => ["center_x_internal", "center_y_internal", "radius_internal", "width_internal", "start_udeg", "start_deg", "end_udeg", "end_deg"],
@@ -2049,13 +2112,21 @@ internal static class LibraryMutationActions
                 return false;
         if (expected.TryGetProperty("union_index", out _) && JsonFields.Int(expected, "union_index") != common.GetProperty("union_index").GetInt32())
             return false;
-        if (expected.TryGetProperty("paste_mask_expansion_internal", out _) && JsonFields.Int(expected, "paste_mask_expansion_internal") != common.GetProperty("paste_mask_expansion_internal").GetInt32())
+        // With paste sized by percent Altium derives the expansion from the percent (live): not an owned value then.
+        if (!expected.TryGetProperty("paste_mask_percent", out _) && expected.TryGetProperty("paste_mask_expansion_internal", out _) && JsonFields.Int(expected, "paste_mask_expansion_internal") != common.GetProperty("paste_mask_expansion_internal").GetInt32())
             return false;
         if (expected.TryGetProperty("solder_mask_expansion_internal", out _) && JsonFields.Int(expected, "solder_mask_expansion_internal") != common.GetProperty("solder_mask_expansion_internal").GetInt32())
             return false;
         if (expected.TryGetProperty("paste_mask_expansion_mode", out _) && (int)MaskExpansionMode(JsonFields.String(expected, "paste_mask_expansion_mode")) != common.GetProperty("paste_mask_expansion_mode").GetInt32())
             return false;
         if (expected.TryGetProperty("solder_mask_expansion_mode", out _) && (int)MaskExpansionMode(JsonFields.String(expected, "solder_mask_expansion_mode")) != common.GetProperty("solder_mask_expansion_mode").GetInt32())
+            return false;
+        // Absent paste_mask_percent / solder_mask_bottom_expansion_internal = off (never a silent loss).
+        if (common.TryGetProperty("paste_mask_use_percent", out var usePercent) && (usePercent.GetBoolean() != expected.TryGetProperty("paste_mask_percent", out _) ||
+            (usePercent.GetBoolean() && Math.Abs(Finite(expected, "paste_mask_percent") - common.GetProperty("paste_mask_percent").GetDouble()) >= 0.000001)))
+            return false;
+        if (kind == "pad" && specific.TryGetProperty("solder_mask_separate_expansions", out var separate) && (separate.GetBoolean() != expected.TryGetProperty("solder_mask_bottom_expansion_internal", out _) ||
+            (separate.GetBoolean() && JsonFields.Int(expected, "solder_mask_bottom_expansion_internal") != specific.GetProperty("solder_mask_bottom_expansion_internal").GetInt32())))
             return false;
         switch (kind)
         {

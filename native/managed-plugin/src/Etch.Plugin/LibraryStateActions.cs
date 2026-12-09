@@ -23,7 +23,7 @@ internal static class LibraryStateActions
     private const string Version = "1.0.0";
     // Bump only when native->bundle observation semantics change. Mutation,
     // review and transport changes must not invalidate a proven observation.
-    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v2-angle-v1-schsave-v1-stable-id-v1-padstack-v1";
+    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v2-angle-v1-schsave-v1-stable-id-v1-padstack-v1-masks-v1";
     private sealed record Observation(JsonObject? Bundle, string NativeSha256, bool CacheHit, long ElapsedMs, string CachePath, string ContentHash, int ResourceCount, JsonObject LossReport, int StepExtractCount = 0, int StepCacheHits = 0, long BytesHashed = 0, int ComponentsExported = 0, int ComponentsReused = 0, int ComponentsRemoved = 0, bool Incremental = false);
     private sealed record Approval(string Address, string Risk, string? BeforeHash, string? AfterHash);
     private sealed record PlanSidecars(string? SummaryPath, string? ApprovalPath);
@@ -1504,6 +1504,12 @@ internal static class LibraryStateActions
     private static JsonObject Common(JsonObject common, string kind)
     {
         var item = new JsonObject { { "kind", kind }, { "unique_id", common["unique_id"]?.GetValue<string>() ?? StableId(common) }, { "layer", Layer(common["layer_name"]!.GetValue<string>()) }, { "keepout", common["is_keepout"]!.GetValue<bool>() }, { "locked", common["locked"]!.GetValue<bool>() }, { "enabled", common["enabled"]!.GetValue<bool>() }, { "union_index", common["union_index"]!.GetValue<int>() }, { "paste_mask_enabled", common["paste_mask_enabled"]!.GetValue<bool>() }, { "paste_mask_expansion_mode", MaskMode(common["paste_mask_expansion_mode_name"]!.GetValue<string>()) }, { "paste_mask_expansion_internal", common["paste_mask_expansion_internal"]!.GetValue<int>() }, { "solder_mask_expansion_mode", MaskMode(common["solder_mask_expansion_mode_name"]!.GetValue<string>()) }, { "solder_mask_expansion_internal", common["solder_mask_expansion_internal"]!.GetValue<int>() }, { "tenting_top", common["tenting_top"]!.GetValue<bool>() }, { "tenting_bottom", common["tenting_bottom"]!.GetValue<bool>() }, { "testpoint_top", common["testpoint_top"]!.GetValue<bool>() }, { "testpoint_bottom", common["testpoint_bottom"]!.GetValue<bool>() }, { "assembly_testpoint_top", common["assembly_testpoint_top"]!.GetValue<bool>() }, { "assembly_testpoint_bottom", common["assembly_testpoint_bottom"]!.GetValue<bool>() } };
+        if (common["paste_mask_percent"] is { } pastePercent)
+        {
+            // Altium derives the paste expansion from the percent: the percent is the owned value.
+            item["paste_mask_percent"] = RoundTrip(pastePercent);
+            item.Remove("paste_mask_expansion_internal");
+        }
         return item;
     }
     private static JsonObject Pad(JsonObject c, JsonObject s, int ox, int oy, List<JsonObject> blockers)
@@ -1522,6 +1528,8 @@ internal static class LibraryStateActions
         item["hole_rotation_deg"] = RoundTrip(s["hole_rotation_deg"]!);
         Set(item, "plated", s, "plated");
         Set(item, "solder_mask_expansion_from_hole_edge", s, "solder_mask_expansion_from_hole_edge");
+        if (s.ContainsKey("solder_mask_bottom_expansion_internal"))
+            Set(item, "solder_mask_bottom_expansion_internal", s, "solder_mask_bottom_expansion_internal");
         foreach (var name in PadOffsetFields)
             if (s.ContainsKey(name))
                 Set(item, name, s, name);

@@ -528,6 +528,8 @@ internal static class LibraryActions
                     paste_mask_expansion_mode = (int)PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2),
                     paste_mask_expansion_mode_name = ((PCB.TMaskExpansionMode)PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2)).ToString(),
                     paste_mask_enabled = primitive2.GetState_PasteMaskEnabled(),
+                    paste_mask_use_percent = primitive2.GetState_PasteMaskUsePercent(),
+                    paste_mask_percent = primitive2.GetState_PasteMaskPercent(),
                     solder_mask_expansion_internal = value.GetState_SolderMaskExpansion(),
                     solder_mask_expansion_mm = NativeUnits.CoordToMillimeters(value.GetState_SolderMaskExpansion()),
                     solder_mask_expansion_mode = (int)PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2),
@@ -612,6 +614,8 @@ internal static class LibraryActions
         hole_negative_tolerance_internal = pad.GetState_HoleNegativeTolerance(),
         jumper_id = pad.GetState_JumperID(),
         solder_mask_expansion_from_hole_edge = pad.GetState_SolderMaskExpansionFromHoleEdge(),
+        solder_mask_separate_expansions = PCB.IPCB_PadHelper.GetState_Cache(pad).UseSeparateExpansions,
+        solder_mask_bottom_expansion_internal = PCB.IPCB_PadHelper.GetState_Cache(pad).SolderMaskBottomExpansion,
         custom_shapes = PadCustomShapes(pad)
     };
     private static object Via(PCB.IPCB_Via via) => new
@@ -1517,7 +1521,7 @@ internal static class LibraryActions
         var solder = value.GetState_SolderMaskExpansion();
         var pasteMode = PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2);
         var solderMode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
-        return new JsonObject
+        var row = new JsonObject
         {
             ["unique_id"] = value.GetState_UniqueId(),
             ["layer_name"] = ((PCB.TV6_Layer)layer).ToString(),
@@ -1537,6 +1541,10 @@ internal static class LibraryActions
             ["assembly_testpoint_top"] = value.GetState_IsAssyTestPoint_Top(),
             ["assembly_testpoint_bottom"] = value.GetState_IsAssyTestPoint_Bottom()
         };
+        // Paste sized by percent instead of by expansion: emitted only when on (existing hashes unchanged).
+        if (primitive2.GetState_PasteMaskUsePercent())
+            row["paste_mask_percent"] = AsDouble(primitive2.GetState_PasteMaskPercent());
+        return row;
     }
 
     private static JsonObject CodecSpecific(PCB.IPCB_Primitive value)
@@ -1646,7 +1654,18 @@ internal static class LibraryActions
         if (PadCustomShapes(pad) is { } customShapes)
             row["custom_shapes"] = customShapes;
         CodecPadStack(pad, row);
+        CodecPadMasks(pad, row);
         return row;
+    }
+
+    /// <summary>Pad mask detail beyond the shared expansion, emitted only when not default so existing
+    /// observations keep their hashes: the bottom solder mask expansion when top and bottom are separate.
+    /// Altium keeps it in the pad cache (V7_PadCache), not on the pad primitive.</summary>
+    private static void CodecPadMasks(PCB.IPCB_Pad pad, JsonObject row)
+    {
+        var cache = PCB.IPCB_PadHelper.GetState_Cache(pad);
+        if (cache.UseSeparateExpansions)
+            row["solder_mask_bottom_expansion_internal"] = cache.SolderMaskBottomExpansion;
     }
 
     /// <summary>Pad-stack detail beyond the top/mid/bottom summary, emitted only when not default so
