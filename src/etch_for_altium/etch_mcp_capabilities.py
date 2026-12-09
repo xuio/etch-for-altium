@@ -263,6 +263,7 @@ ACTIONS: dict[str, dict] = {
     'design.snippet.place.plan': _d('read', {"at_mm": "value", "designators": "value", "path": "design-doc", "snippet": "design-doc"}),
     'design.snippet.place.apply': _d('write-design', {
         "at_mm": "value", "designators": "value", "expected_sha256": "handle", "path": "design-doc", "snippet": "design-doc",
+        "fault_after": "test-only",
     }),
     'design.state.apply': _d('write-design', {
         "plan_id": "handle", "strict": "value",

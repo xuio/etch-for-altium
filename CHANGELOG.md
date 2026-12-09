@@ -3,6 +3,17 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+- `design.snippet.place.plan` / `.apply` are available (no longer experimental):
+  SchDoc and PcbDoc placement are proven on a live host. A failed apply also
+  removes the copies it had added to the open document before the file is
+  restored. `.apply` takes a test-only `fault_after` (number of copied objects)
+  to prove that rollback.
+- `design.snippet.create.apply` shows the source document through the
+  foreground lease before it focuses the view, and its result has a `focus`
+  field (`current`, `set` or `retried`).
+
 ## 1.8.9 - 2026-12-09
 
 ### Added
@@ -56,17 +67,12 @@ which always share one version number.
   PcbDoc sources: Altium's writer refuses them (`CanCreateSnippet` false), so
   the plan carries a warning and the apply fails closed with
   `SNIPPET_CREATE_UNSUPPORTED` and leaves no file.
-  `design.snippet.place.plan` / `.apply` copy the snippet's objects natively
-  into a SchDoc/PcbDoc at `at_mm` (hash-bound, backup, save/reopen readback,
-  byte-exact rollback; `designators=keep|reset`, reset schematic-only; PCB nets
-  rebound by name). SchDoc and PcbDoc placement are proven on a live host.
-  A failed apply also removes the copies it
-  had added to the open document before the file is restored. A snippet etch
-  opens for a plan, readback or apply is closed again even when the step
-  fails, and a snippet the caller had open stays open.
-  `design.snippet.create.apply` shows the source document through the
-  foreground lease before it focuses the view, and its result has a `focus`
-  field (`current`, `set` or `retried`).
+  `design.snippet.place.plan` / `.apply` (experimental, not yet proven on a
+  live host) copy the snippet's objects natively into a SchDoc/PcbDoc at
+  `at_mm` (hash-bound, backup, save/reopen readback, byte-exact rollback;
+  `designators=keep|reset`, reset schematic-only; PCB nets rebound by name).
+  A snippet etch opens for a plan, readback or apply is closed again even when
+  the step fails, and a snippet the caller had open stays open.
   CLI: `etch call design.snippet.<verb> --params '{...}'`.
 - `system.script.plan` / `system.script.apply` (experimental): run one
   DelphiScript, VBScript or JScript entry procedure inside Altium. A script

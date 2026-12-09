@@ -18,7 +18,7 @@ ACTIONS = {
     "design.snippet.place.plan": ("PlacePlan", "read", "false", "available",
                                   ["path", "snippet", "at_mm", "designators"]),
     "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available",
-                                   ["path", "snippet", "at_mm", "designators", "expected_sha256"]),
+                                   ["path", "snippet", "at_mm", "designators", "expected_sha256", "fault_after"]),
 }
 
 
@@ -102,7 +102,7 @@ def test_rollback_removes_in_memory_copies_before_restore():
     # The server keeps a project document loaded after its client close: byte restore alone left the copies of failed
     # applies in memory and the next apply saved them (three "U?" owners for one U1, live on par6).
     apply = _body("PlaceApply")
-    assert "CopySch(request, added)" in apply and "CopyPcb(request, added)" in apply
+    assert "CopySch(request, added, faultAfter)" in apply and "CopyPcb(request, added, faultAfter)" in apply
     assert apply.index("unplaced = Unplace(request, added, countBefore);") < apply.index("File.Copy(backup, request.Path, true);")
     assert "copies_removed = unplaced" in apply
     unplace = _body("Unplace")
@@ -127,3 +127,18 @@ def test_create_focus_shows_document_through_foreground_lease():
     assert "ForegroundLease.ShowDocument(client, document);" in focus
     assert "SetCurrentView" not in focus
     assert focus.index("ForegroundLease.ShowDocument") < focus.index("document.Focus();")
+
+
+def test_fault_after_is_test_only_and_fails_inside_the_copy_loops():
+    # Live rollback proof needs a failure after a partial copy; the injected error must reach the rollback catch.
+    apply = _body("PlaceApply")
+    assert '"fault_after");' in apply and 'JsonFields.Int(parameters, "fault_after", 0)' in apply
+    assert apply.index("CopyPcb(request, added, faultAfter)") < apply.index("catch (Exception error)")
+    for name in ("CopySch", "CopyPcb"):
+        body = _body(name)
+        assert body.index("copied++;") < body.index("FaultAfter(copied, faultAfter);")
+    fault = _body("FaultAfter")
+    assert "faultAfter > 0 && copied == faultAfter" in fault and "SNIPPET_PLACE_FAULT_INJECTED" in fault
+    actions = json.loads((ROOT / "generated/actions.json").read_text())["actions"]
+    entry = next(item for item in actions if item["action"] == "design.snippet.place.apply")
+    assert entry["params"]["fault_after"] == "test-only"
