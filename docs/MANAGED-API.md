@@ -3987,8 +3987,16 @@ start_layer (Top Layer), stop_layer (Bottom Layer)}` plus, for a fence,
 vias at `offset_nm` beside each segment of the along-net copper, `pitch_nm` apart; a shield
 spaces them evenly on the region outline grown by `offset_nm`; sites closer than 0.75
 pitch to an earlier site merge. Each site is checked before apply: outside the board,
-too close to the board outline, or a clearance conflict with other copper (Altium's
-clearance check on a detached probe via) skips it with the reason. The vias carry the
+too close to the board outline, a clearance conflict with other copper (Altium's
+clearance check on a detached probe via), a hole-to-hole or solder-mask-sliver conflict
+with a via or pad of any net (Altium's rules, `hole_to_hole` / `mask_sliver`), a conflict
+with a site of an earlier generator of the same plan (same-net sites closer than 0.75 of
+the smaller pitch merge into the earlier one: `merged <id>`), or no same-net copper at the
+site (a via needs same-net pour copper, a region/fill, an internal plane of the net, or
+same-net copper on at least two of its layers; a multi-layer pad counts as all layers:
+`no_net_contact` / `dead_end <kinds>`, which would be Net Antennae violations; pour the
+polygons first) skips it with the reason.
+Vias owned under `managed_prefix` are no obstacle for the plan that regenerates them. The vias carry the
 generator id and the SHA-256 of its parameters under `managed_prefix`, so a re-plan
 regenerates the same set and an applied plan re-plans empty. `strict: true` fails the
 apply with `FENCE_SITES_SKIPPED` when any site was skipped. `full: true` on the plan adds

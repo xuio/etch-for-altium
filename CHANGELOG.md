@@ -12,7 +12,8 @@ which always share one version number.
   copper is skipped and counted. Hash-bound, with save/close/reopen readback, optional DRC delta and a no-op re-plan.
 - `pcb.via_fence.plan` / `pcb.via_fence.apply`: the one action for via fences (along a net's copper, one or both sides)
   and via shields (around a region outline). Generators record their parameters, so a re-plan regenerates the same
-  vias; every site is clearance-checked before apply and skipped sites are reported (`strict` fails on any).
+  vias; every site is checked before apply (copper clearance, hole-to-hole, solder-mask sliver, sites of the other
+  generators of the plan, same-net copper contact) and skipped sites are reported (`strict` fails on any).
   `pcb.via_fence.plan` with `full: true` lists the sites.
 - `pcb.pads.unused.plan` / `pcb.pads.unused.apply`: remove or restore unused inner-layer pad shapes of vias and
   through-hole pads through the pad stack, scoped by object kind and nets.

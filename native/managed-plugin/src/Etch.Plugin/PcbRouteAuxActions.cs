@@ -535,16 +535,25 @@ internal static partial class PcbRoutingPathActions
                     var outlineGap = OutlineGap(board, probe, used);
                     if (edges.Any(edge => RoutingGeometry.Distance(edge, at.X, at.Y, at.X, at.Y) < outlineGap + spec.DiameterNm / 2.0)) { Skip("board_outline", at); continue; }
                     var box = Box(probe);
+                    // Net Antennae: a via must not dead-end on one track/pad. It needs same-net pour copper (polygon pour, region,
+                    // fill) or an internal plane, or same-net copper on at least two of its layers (a multi-layer pad counts as all).
+                    var piece = new RoutingGeometry.Piece(at.X, at.Y, at.X, at.Y, spec.DiameterNm / 2.0);
+                    var touching = mates.Where(m => Overlaps(box, m.Copper.Box, (long)TouchNm) && PiecesGap([piece], m.Pieces) <= TouchNm).ToArray();
+                    var touched = touching.Select(m => m.AllLayers ? "*" : m.Copper.Layer ?? "*").Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                    var poured = touching.Any(m => m.Copper.Primitive.GetState_InPolygon() || m.Copper.Kind is "region" or "fill");
+                    if (!plane && !poured && !touched.Contains("*") && touched.Length < 2)
+                    {
+                        Skip(touched.Length == 0 ? "no_net_contact" : "dead_end " + string.Join("+", touching.Select(m => m.Copper.Kind).Distinct().Order(StringComparer.Ordinal)), at);
+                        continue;
+                    }
                     var hit = solids.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && Hits(board, probe, solid, clearance, "PCB_VIA_FENCE_MUTATED"));
                     if (hit is not null) { Skip("clearance " + hit.Copper.Label, at); continue; }
-                    var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
                     if (drill is not null) { Skip("hole_to_hole " + drill.Copper.Label, at); continue; }
-                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null);
                     if (mask is not null) { Skip("mask_sliver " + mask.Copper.Label, at); continue; }
                     if (SiteConflict(board, probe, spec, at, accepted, clearance, holeToHole, sliver) is { } conflict) { Skip(conflict, at); continue; }
                     // A via with no same-net copper (pour, track, pad, plane) on its layers is a Net Antennae violation.
-                    var piece = new RoutingGeometry.Piece(at.X, at.Y, at.X, at.Y, spec.DiameterNm / 2.0);
-                    if (!plane && !mates.Any(m => Overlaps(box, m.Copper.Box, (long)TouchNm) && PiecesGap([piece], m.Pieces) <= TouchNm)) { Skip("no_net_contact", at); continue; }
                     accepted.Add((at.X, at.Y, spec, probe));
                     sites.Add(((long)Math.Round(at.X), (long)Math.Round(at.Y)));
                 }
@@ -608,7 +617,7 @@ internal static partial class PcbRoutingPathActions
             path,
             sha256 = guard.HashBefore,
             changes = plans.Select(plan => FenceRow(plan, JsonFields.Bool(parameters, "full", false))).Concat(stale.Select(StaleRow)).ToArray(),
-            authority = "deterministic generator sites; Altium clearance rule check per detached via probe (dominant Clearance + board-outline rules)"
+            authority = "deterministic generator sites; Altium Clearance, HoleToHoleClearance and MinimumSolderMaskSliver checks per detached via probe, board-outline rule, same-net contact on two layers"
         });
     }
 
