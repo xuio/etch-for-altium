@@ -153,6 +153,17 @@ def _rule_seed(rule: dict) -> str:
     return ("" if kind is None else _canonical_seed(kind)) + ":" + (rule.get("name") or "")
 
 
+def _component_key(component: dict[str, Any]) -> str:
+    """Source correlation key; a board-only component (no schematic link at all) is keyed by its native board UniqueID,
+    else its designator (SL1KEY1). Empty = no key can be made (loss). Twin: PcbMirrorCodec.ComponentKey."""
+    key = component.get("correlation_key") or ""
+    if key or any(component.get(f) for f in ("source_unique_id", "source_hierarchical_path", "source_designator")):
+        return key
+    if component.get("unique_id"):
+        return "board-only:uid:" + component["unique_id"]
+    return "board-only:designator:" + component["designator"] if component.get("designator") else ""
+
+
 def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
                         mint_prefix: str) -> list[tuple[str, bool, int]]:
     """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
@@ -328,21 +339,24 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
                                    {"identity": "case-insensitive native layer-set name", "delete": "native-api-unavailable"}))
     component_addresses: dict[str, str] = {}
     component_by_designator: dict[str, str] = {}
-    for component in sorted(snapshot.get("components", []), key=lambda r: r.get("correlation_key", "")):
-        key = component.get("correlation_key", "")
+    for component in sorted(snapshot.get("components", []), key=_component_key):
+        key = _component_key(component)
         if not key:
             blocker("COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component); continue
         address = prior_component.get(key) or _mint("pcb/component/c-", key)
+        board_only = key.startswith("board-only:")
         if key in component_addresses:
             blocker("COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component); continue
         component_addresses[key] = address
         source_link = {field: component.get(field) for field in (
             "correlation_key", "source_unique_id", "source_hierarchical_path", "source_designator", "source_library", "source_reference")}
+        source_link["correlation_key"] = key
         component_resource = _resource(address, "component", {
             "library_address": component.get("library_address") or "observe:unknown", "designator": component.get("designator"),
             "comment": component.get("comment"), "side": component.get("side"), "at_nm": deepcopy(component.get("at_nm")),
             "rotation_udeg": int(component.get("rotation_udeg") or 0) % 360_000_000, "locked": component.get("locked"), "source_link": source_link,
-        }, "IPCB_Component", {"identity": "source correlation; volatile native UniqueID excluded"})
+        }, "IPCB_Component", {"identity": "board-only: native board UniqueID, else designator (no schematic link)" if board_only
+                              else "source correlation; volatile native UniqueID excluded"})
         component_resource["ignore_changes"] = ["/spec/room_address", "/spec/room_addresses"]
         resources.append(component_resource)
         designator = component.get("designator", "")
@@ -350,6 +364,8 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             blocker("COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component)
         elif designator:
             component_by_designator[designator] = address
+        if board_only:
+            review(address, "COMPONENT_BOARD_ONLY", "Component has no schematic link; keyed by its native board UniqueID (else designator).")
         review(address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.")
 
     net_addresses: dict[str, str] = {}

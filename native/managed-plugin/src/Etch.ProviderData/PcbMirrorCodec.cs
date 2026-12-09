@@ -125,15 +125,16 @@ public static class PcbMirrorCodec
             ["cutouts"] = new JsonArray()
         }, "IPCB_BoardOutline", new JsonObject()));
 
-        foreach (var component in Items(snapshot, "components").OrderBy(item => item["correlation_key"]?.GetValue<string>(), StringComparer.Ordinal))
+        foreach (var component in Items(snapshot, "components").OrderBy(ComponentKey, StringComparer.Ordinal))
         {
-            var key = component["correlation_key"]?.GetValue<string>() ?? "";
+            var key = ComponentKey(component);
             if (string.IsNullOrWhiteSpace(key))
             {
                 AddBlocker(blockers, "COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component);
                 continue;
             }
             var address = priorComponent.GetValueOrDefault(key) ?? Mint("pcb/component/c-", key);
+            var boardOnly = key.StartsWith("board-only:", StringComparison.Ordinal);
             if (!componentAddresses.TryAdd(key, address))
             {
                 AddBlocker(blockers, "COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component);
@@ -158,12 +159,15 @@ public static class PcbMirrorCodec
                 ["rotation_udeg"] = component["rotation_udeg"]?.DeepClone(),
                 ["locked"] = component["locked"]?.DeepClone(),
                 ["source_link"] = sourceLink
-            }, "IPCB_Component", new JsonObject { ["identity"] = "source correlation; volatile native UniqueID excluded" });
+            }, "IPCB_Component", new JsonObject { ["identity"] = boardOnly ? "board-only: native board UniqueID, else designator (no schematic link)"
+                : "source correlation; volatile native UniqueID excluded" });
             componentResource["ignore_changes"] = new JsonArray("/spec/room_address", "/spec/room_addresses");
             resources.Add(componentResource);
             var designator = component["designator"]?.GetValue<string>() ?? "";
             if (designator.Length > 0 && !componentByDesignator.TryAdd(designator, address))
                 AddBlocker(blockers, "COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component);
+            if (boardOnly)
+                AddReviewed(reviewed, address, "COMPONENT_BOARD_ONLY", "Component has no schematic link; keyed by its native board UniqueID (else designator).");
             AddReviewed(reviewed, address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.");
         }
 
@@ -816,6 +820,19 @@ public static class PcbMirrorCodec
         }
     }
     private static readonly System.Text.Json.JsonSerializerOptions SeedOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
+    /// <summary>Source correlation key; a board-only component (no schematic link at all) is keyed by its native board
+    /// UniqueID, else its designator (SL1KEY1). Empty = no key can be made (loss). Twin: pcb_mirror._component_key.</summary>
+    private static string ComponentKey(JsonObject component)
+    {
+        string Text(string name) => component[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        var key = Text("correlation_key");
+        if (key.Length > 0 || Text("source_unique_id").Length > 0 || Text("source_hierarchical_path").Length > 0 || Text("source_designator").Length > 0)
+            return key;
+        if (Text("unique_id").Length > 0)
+            return "board-only:uid:" + Text("unique_id");
+        return Text("designator").Length > 0 ? "board-only:designator:" + Text("designator") : "";
+    }
+
     private static string Mint(string prefix, string seed) => prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed))).ToLowerInvariant()[..20];
     public static int KeepoutOwnershipIndex(string address)
     {

@@ -24,6 +24,13 @@ which always share one version number.
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
 
+### Fixed
+
+- `etch pull` of a board with a board-only component (a logo, fiducial or mounting hole placed from a footprint
+  library, with no schematic link) no longer reports a loss that makes the whole board observe-only. Such a component
+  is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`. Only a component
+  with no schematic link, no board UniqueID and no designator still raises `COMPONENT_IDENTITY_UNAVAILABLE`.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
