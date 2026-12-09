@@ -330,7 +330,7 @@ internal static partial class AnnotationSwapActions
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
-            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
+            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new

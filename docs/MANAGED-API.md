@@ -3446,6 +3446,14 @@ connectivity difference without a schematic-side action still refuses with
 connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
 proven by a live apply.
 
+The swap's Update Schematics runs Altium's `NormalizePinSwaps` on the created
+change set before it executes (raw pin net-membership edits are refused by
+Altium on wire-connected pins). Any change left that is not a SwapPin,
+ChangePinName or ChangeSubPartID change refuses with
+`NATIVE_SWAP_NORMALIZATION_FAILED` (every leftover row listed) and nothing is
+executed, the same guard as the plan-time preflight. The typed public ECO route
+cannot normalize and refuses with `NATIVE_SWAP_NORMALIZATION_UNAVAILABLE`.
+
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source
 and part identities, all four native pin/part/pair swap identifiers, project

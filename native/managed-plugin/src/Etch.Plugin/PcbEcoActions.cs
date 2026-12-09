@@ -134,7 +134,7 @@ internal static partial class PcbEcoActions
     /// and each Difference.CreateECO implementation remain the sole semantic
     /// authority; Etch only selects every advertised source-side action.
     /// </summary>
-    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath, IReadOnlySet<string>? keptDifferenceIds = null, IReadOnlySet<string>? preexistingTargetOnlyIds = null)
+    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath, IReadOnlySet<string>? keptDifferenceIds = null, IReadOnlySet<string>? preexistingTargetOnlyIds = null, bool normalizePinSwaps = false)
     {
         var target = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).FirstOrDefault(value => value is not null && Path.GetFullPath(value.DM_FullPath()).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(409, "PCBDOC_NOT_IN_PROJECT", pcbPath);
         var source = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "Compile did not expose a flattened schematic document for native synchronization.");
@@ -188,7 +188,7 @@ internal static partial class PcbEcoActions
         if (actionCount == 0)
             return new(count, 0, described, reportPath);
         AutomationModule.ReportActivity("native-update-schematics", "Creating and executing Altium's complete source-side ECO set", 0, actionCount);
-        _ = ExecuteSelected(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
+        _ = ExecuteSelected(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"), normalizePinSwaps);
         Application.DoEvents();
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
@@ -1046,10 +1046,14 @@ internal static partial class PcbEcoActions
 
     /// <summary>The selected-difference ECO execution: the overlay route by default, or the typed public
     /// <see cref="IDifference.DoEcoAction"/> route when <see cref="PublicRoutes.EcoDifferences"/> is selected.</summary>
-    internal static NativeEcoExecutionResult ExecuteSelected(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision) =>
+    /// <remarks>normalizePinSwaps (swap apply only): the overlay runs Altium's NormalizePinSwaps on the created change set
+    /// and refuses any leftover modification that is not a native pin/part swap; the typed route cannot normalize and refuses.</remarks>
+    internal static NativeEcoExecutionResult ExecuteSelected(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision, bool normalizePinSwaps = false) =>
         PublicRoutes.Use(PublicRoutes.EcoDifferences)
-            ? ExecuteSelectedDifferencesTyped(differences, expectedActionCount, decision)
-            : ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, expectedActionCount, decision);
+            ? normalizePinSwaps
+                ? throw new ApiException(422, "NATIVE_SWAP_NORMALIZATION_UNAVAILABLE", "The typed public ECO route cannot normalize pin swaps; the swap's Update Schematics needs the overlay route.", new { expected_action_count = expectedActionCount, route = "typed" })
+                : ExecuteSelectedDifferencesTyped(differences, expectedActionCount, decision)
+            : ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, expectedActionCount, decision, normalizePinSwaps);
 
     /// <summary>Each selected difference performs its own ECO through the public <c>IDifference.DoEcoAction</c>: every
     /// one is validated first (nothing runs if one is refused), then performed in Altium's order. Altium owns each
@@ -1084,5 +1088,5 @@ internal static partial class PcbEcoActions
 
 internal interface IEcoRe
 {
-    PcbEcoActions.NativeEcoExecutionResult ExecuteSelectedDifferences(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision);
+    PcbEcoActions.NativeEcoExecutionResult ExecuteSelectedDifferences(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision, bool normalizePinSwaps);
 }

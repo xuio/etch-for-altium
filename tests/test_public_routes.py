@@ -71,3 +71,18 @@ def test_eco_execution_keeps_the_overlay_route_unless_selected() -> None:
     assert typed.index("DoEcoAction(validate)") < typed.index("DoEcoAction(perform)")
     for source in (eco, _read("PcbEcoStateActions.cs")):
         assert 'ReOverlay.Require(o => o.Eco, "eco.execute")' not in source.replace(selector, "")
+
+
+def test_swap_schematic_sync_requests_native_pin_swap_normalization() -> None:
+    """PINSWAP24: only the swap apply's Update Schematics asks the overlay to NormalizePinSwaps before execution;
+    the typed public route cannot normalize and refuses instead of executing raw membership changes."""
+    eco = _read("PcbEcoActions.cs")
+    assert "bool normalizePinSwaps);" in eco[eco.index("internal interface IEcoRe"):]
+    selector = eco[eco.index("internal static NativeEcoExecutionResult ExecuteSelected("):eco.index("internal static NativeEcoExecutionResult ExecuteSelectedDifferencesTyped(")]
+    assert "bool normalizePinSwaps = false" in selector and "decision, normalizePinSwaps)" in selector
+    assert '"NATIVE_SWAP_NORMALIZATION_UNAVAILABLE"' in selector
+    to_schematic = eco[eco.index("internal static NativeSyncApplyResult ApplyCompiledAllToSchematic("):]
+    assert "bool normalizePinSwaps = false" in to_schematic.split("\n", 1)[0]
+    assert 'AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"), normalizePinSwaps)' in to_schematic
+    swap = _read("AnnotationSwapActions.cs")
+    assert "keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)" in swap
