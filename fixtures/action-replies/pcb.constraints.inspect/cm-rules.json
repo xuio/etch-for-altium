@@ -1,0 +1,64 @@
+{
+ "_recording": {
+  "action": "pcb.constraints.inspect",
+  "args": {
+   "path": "cm\\Board.PcbDoc",
+   "open_schematic_manager": false
+  },
+  "fixture": "etch/cm-rules (classic RulesClassic migrated to Constraint Manager, project + board)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "edbf4de8a74b446c8bc094225c7399ea",
+  "action": "pcb.constraints.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:55:06.0690004+00:00",
+  "completedUtc": "2026-12-09T16:55:09.1180913+00:00",
+  "result": {
+   "schema": "org.etch.pcb-constraints-inspect",
+   "version": "1.0.0",
+   "path": "cm\\Board.PcbDoc",
+   "sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+   "rule_system": "constraint_manager",
+   "board_migration_pending": false,
+   "board_constraint_data": {
+    "length": 2807,
+    "sha256": "82b6cd57d01bfc64d72e1e06a8f5a13084f4f1269a35b8bad68d61b9dedaf2d4",
+    "data": null,
+    "truncated": false
+   },
+   "classic_rule_count": 36,
+   "project": null,
+   "schematic_manager": null,
+   "document_modified_before": null,
+   "document_modified_after": false,
+   "authority": "IPCB_BoardEx.GetState_UseConstraintManager/GetState_ConstraintManagerData, IProjectProperties.DM_ConstraintManagerFlow and IDocument.DM_GetSchConstraintsManager; read-only"
+  },
+  "resultBytes": 734,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 485.031,
+   "lifecycle_initial_census": 2.68,
+   "queue_wait": 60.676,
+   "dispatch_preflight": 18.386,
+   "native_action": 2533.493,
+   "main_thread_total": 3047.364,
+   "messages_after_and_diff": 0.238,
+   "lifecycle_finish_receipt": 1.891,
+   "lifecycle_finish": 494.566,
+   "lifecycle_finish_census_before_close": 7.582,
+   "messages_before": 0.22,
+   "action_total": 3047.364
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

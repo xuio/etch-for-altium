@@ -1,0 +1,105 @@
+{
+ "_recording": {
+  "action": "altium.selection.validate",
+  "args": {
+   "snapshot_id": "c51a662e86cb43ba851a94728d0dbace"
+  },
+  "fixture": "open-source/nodemcu-devkit + live selection U1 (design.show)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "467b184377ec4e9ab7ae3a82866dabda",
+  "action": "altium.selection.validate",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:55:04.0934815+00:00",
+  "completedUtc": "2026-12-09T16:55:05.6563881+00:00",
+  "result": {
+   "schema": "org.etch.selection-validation",
+   "version": "1.0.0",
+   "snapshot_id": "c51a662e86cb43ba851a94728d0dbace",
+   "status": "fresh",
+   "total": 1,
+   "objects": [
+    {
+     "index": 0,
+     "kind": "component",
+     "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+     "identity": "unique_id",
+     "status": "unchanged",
+     "document_sha256_changed": false,
+     "expected_fingerprint": "d6f126b1e92ec807e807aee9b2e9c53a3c125cdf3f7e88c819991da8ae30c833",
+     "actual_fingerprint": "d6f126b1e92ec807e807aee9b2e9c53a3c125cdf3f7e88c819991da8ae30c833",
+     "changed_fields": [],
+     "current": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "VVJHNLKR",
+      "designator": "U1",
+      "physical_designator": "U1",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       68.83399999999999,
+       77.3956669,
+       87.63,
+       101.77771872
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "VVJHNLKR",
+       "guid": "{3E75D862-9A02-411E-96FA-13A28A20633A}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "d6f126b1e92ec807e807aee9b2e9c53a3c125cdf3f7e88c819991da8ae30c833"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "read_only_unchanged": true
+    }
+   ],
+   "read_only": true
+  },
+  "resultBytes": 1264,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "altium.selection.validate is an old name, removed in the next minor release: use altium.selection.check",
+    "replacement": "altium.selection.check",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=altium.selection.check",
+     "cli": "etch call altium.selection.check"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.561,
+   "lifecycle_initial_census": 2.323,
+   "queue_wait": 40.71,
+   "dispatch_preflight": 17.7,
+   "native_action": 1528.668,
+   "main_thread_total": 1560.617,
+   "messages_after_and_diff": 0.209,
+   "lifecycle_finish_receipt": 2.423,
+   "lifecycle_finish": 13.705,
+   "lifecycle_finish_census_before_close": 7.646,
+   "messages_before": 0.33,
+   "action_total": 1560.617
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
