@@ -1056,6 +1056,16 @@ static int Run(string[] args)
                 };
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "copper-net-flood":
+            {
+                // CopperNetFloodCore (pure); input {"shapes": [{id, kind, layer, multi, net, x1, y1, x2, y2, hw, rect}], "only": [nets]?}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var shapes=raw["shapes"]!.AsArray().Select(v=>new CopperNetFloodCore.Shape(v!["id"]!.GetValue<string>(),v["kind"]!.GetValue<string>(),v["layer"]!.GetValue<int>(),v["multi"]?.GetValue<bool>()??false,v["net"]?.GetValue<string>(),v["x1"]!.GetValue<double>(),v["y1"]!.GetValue<double>(),v["x2"]!.GetValue<double>(),v["y2"]!.GetValue<double>(),v["hw"]?.GetValue<double>()??0,v["rect"]?.GetValue<bool>()??false)).ToArray();
+                var only=raw["only"]?.AsArray().Select(v=>v!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var result=CopperNetFloodCore.Flood(shapes,only);
+                var output=new JsonObject{{"assignments",new JsonArray(result.Assignments.Select(v=>(JsonNode)new JsonArray(v.Id,v.Net)).ToArray())},{"conflicts",new JsonArray(result.Conflicts.Select(v=>(JsonNode)new JsonObject{{"ids",new JsonArray(v.Ids.Select(i=>(JsonNode)i).ToArray())},{"nets",new JsonArray(v.Nets.Select(i=>(JsonNode)i).ToArray())}}).ToArray())},{"free_unreached",result.FreeUnreached}};
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "pad-copper-contact":
             {
                 // PadCopperContactCore (pure); input {"op": "track"|"via"|"rects"|"layers"|"summary", ...}
