@@ -123,7 +123,7 @@ internal static class VariantStateActions
         {
             journal["status"] = "mutating";
             Stamp(journalPath, journal);
-            ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter));
+            var currentBefore = ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter)).UniqueId;
             projectDocument.SetModified(true);
             projectDocument.DoSafeFileSave("");
             CloseProject(input.ProjectPath);
@@ -131,8 +131,15 @@ internal static class VariantStateActions
             {
                 project_path = input.ProjectPath
             }, JsonOptions.Default));
+            var currentAfter = IProjectHelper.DM_CurrentProjectVariant(project)?.DM_UniqueId();
+            if (!string.Equals(currentBefore, currentAfter, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "VARIANT_CURRENT_NOT_RESTORED", "The project's current variant after save/reopen is not the one before the apply.", new
+                {
+                    current_variant_before = currentBefore,
+                    current_variant_after = currentAfter
+                });
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed after variant apply.", new
                 {
                     violation_count = project.DM_ViolationCount()
@@ -167,6 +174,8 @@ internal static class VariantStateActions
                 ["native_sha256_after"] = nativeAfter,
                 ["second_plan_hash"] = second["content_hash"]?.DeepClone(),
                 ["second_plan_empty"] = true,
+                ["current_variant_before"] = currentBefore,
+                ["current_variant_after"] = currentAfter,
                 ["source_document_churn"] = new JsonArray(),
                 ["setter_count"] = setters,
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
@@ -246,19 +255,45 @@ internal static class VariantStateActions
         }
     }
 
-    private static void ApplyResources(IProject project, Dictionary<string, JsonObject> desired, JsonObject[] operations, Action setter)
+    private sealed record CurrentVariantRestore(IProjectVariant? Current, (IProjectVariant Variant, bool WasSelected)[] Flags)
+    {
+        public string? UniqueId => Current?.DM_UniqueId();
+    }
+
+    // The apply keeps the user's current variant (VARIANT-APPLY-SETS-CURRENT): the writes below may select a
+    // managed variant, so the current one ([No Variations] = null) and every WasSelected flag are recorded
+    // first and restored in a finally block. The setter fault hook is not called here, so a fault never
+    // skips the restore.
+    private static CurrentVariantRestore ApplyResources(IProject project, Dictionary<string, JsonObject> desired, JsonObject[] operations, Action setter)
     {
         var nativeProject = (Rt.IProject)(object)project;
+        var recorded = new CurrentVariantRestore(
+            IProjectHelper.DM_CurrentProjectVariant(project),
+            Enumerable.Range(0, project.DM_ProjectVariantCount()).Select(index => IProjectHelper.DM_ProjectVariants(project, index)).OfType<IProjectVariant>()
+                .Select(variant => (variant, ((Rt.IProjectVariant)(object)variant).DM_WasSelected())).ToArray());
         nativeProject.DM_BeginUpdate();
         try
         {
-            ApplyResourcesCore(project, desired, operations, setter);
+            try { ApplyResourcesCore(project, desired, operations, setter); }
+            finally { RestoreCurrentVariant(project, recorded); }
             nativeProject.DM_ProjectStructureChanged();
             setter();
             nativeProject.DM_ProjectVariantChanged();
             setter();
         }
         finally { nativeProject.DM_EndUpdate(); }
+        return recorded;
+    }
+
+    private static void RestoreCurrentVariant(IProject project, CurrentVariantRestore recorded)
+    {
+        // A variant this apply created was never selected by the user: its flag ends false.
+        foreach (var variant in Enumerable.Range(0, project.DM_ProjectVariantCount()).Select(index => IProjectHelper.DM_ProjectVariants(project, index)).OfType<IProjectVariant>())
+        {
+            var match = recorded.Flags.FirstOrDefault(pair => ReferenceEquals(pair.Variant, variant) || string.Equals(pair.Variant.DM_UniqueId(), variant.DM_UniqueId(), StringComparison.OrdinalIgnoreCase));
+            ((Rt.IProjectVariant)(object)variant).DM_SetWasSelected(match.Variant is not null && match.WasSelected);
+        }
+        IProjectHelper.DM_SetCurrentProjectVariant(project, recorded.Current!);
     }
 
     private static void ApplyResourcesCore(IProject project, Dictionary<string, JsonObject> desired, JsonObject[] operations, Action setter)

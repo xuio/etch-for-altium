@@ -108,7 +108,7 @@ def sch_query(*, expression: str, path: str, limit: int = 200) -> dict[str, Any]
 # schematic.annotate.apply  effect=write-design
 def schematic_annotate_apply(
     *,
-    expected_plan_hash: str = ...,
+    expected_plan_hash: str,
     mode: str = ...,
     order: str = ...,
     paths: list[Any] = ...,
@@ -237,27 +237,17 @@ def schematic_block_sync_plan(
 
 
 # schematic.channels.apply  effect=write-design
-def schematic_channels_apply(
-    *,
-    desired: dict[str, Any] = ...,
-    expected_plan_hash: str = ...,
-    project_path: str = ...,
-) -> dict[str, Any]:
+def schematic_channels_apply(*, desired: dict[str, Any], expected_plan_hash: str, project_path: str) -> dict[str, Any]:
     """Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second..."""
 
 
 # schematic.channels.inspect  effect=read
-def schematic_channels_inspect(*, artifact_path: str = ..., project_path: str = ...) -> dict[str, Any]:
+def schematic_channels_inspect(*, project_path: str, artifact_path: str = ...) -> dict[str, Any]:
     """Compile a multi-channel project; read back its Repeat() sheet symbols, channel naming options and compiled channels..."""
 
 
 # schematic.channels.plan  effect=read
-def schematic_channels_plan(
-    *,
-    artifact_path: str = ...,
-    desired: dict[str, Any] = ...,
-    project_path: str = ...,
-) -> dict[str, Any]:
+def schematic_channels_plan(*, desired: dict[str, Any], project_path: str, artifact_path: str = ...) -> dict[str, Any]:
     """Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the..."""
 
 

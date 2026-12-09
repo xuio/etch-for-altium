@@ -631,14 +631,19 @@ CODE_TOOLS = [
                                          "Keep output small: filter in code, print etch_api.summarize(obj), fields=[...] on big reads. "
                                          "REPL: variables, defs and imports are kept for the next run of the same `session` "
                                          "(default \"default\"); cleared on any etch write, a workspace change, 30 min idle; "
-                                         "reply.session.cleared says why; etch_api.session.reset()/info(). "
+                                         "reply.session.cleared says why; etch_api.session.reset()/info(); fingerprint \"off\" skips the workspace read. "
+                                         "Saved snippets: etch_api.skills.save(name, code, doc)/run/load/list/delete (search() family \"skills\"). "
                                          "Caps: max_calls (default 64, max 200), 120 s, 64 KB output; reply: ok, result, stdout, "
                                          "error, calls, trace, session.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
                                                            "description": "etch calls allowed (default 64)"},
                              "session": {"type": "string", "maxLength": 64,
                                          "description": "REPL session name (default \"default\"): variables, defs "
-                                                        "and imports are kept for the next run of the same session"}},
+                                                        "and imports are kept for the next run of the same session"},
+                             "fingerprint": {"type": "string", "enum": ["workspace", "off"],
+                                             "description": "session reset on a workspace change: \"workspace\" "
+                                                            "(default) reads workspace.inspect before the run; "
+                                                            "\"off\" never reads it (writes and idle still clear)"}},
                             ["script"])},
 ]
 
@@ -2365,7 +2370,10 @@ class McpServer:
 
     def _job_submitted(self, action: str, _params: dict[str, Any]) -> None:
         """ManagedBridge.before_submit: a job whose declared effect is not "read" (or that has no declaration) may
-        change the design, so every etch_code session drops its kept state (the next run says cleared: write)."""
+        change the design, so every etch_code session drops its kept state (the next run says cleared: write), and
+        so do the `etch run --session` files (this hook replaces the one configured_bridge set)."""
+        from . import etch_code
+        etch_code.clear_sessions_on_write(action)
         if self._code_sessions is None:
             return
         decl = etch_mcp_catalog.declaration("action", action)
@@ -2406,7 +2414,9 @@ class McpServer:
                                         max_calls=etch_code.DEFAULT_MAX_CALLS if arguments.get("max_calls") is None
                                         else arguments["max_calls"], pool=self._code_pool,
                                         sessions=self._code_sessions, session=arguments.get("session"),
-                                        fingerprint=self._code_fingerprint)
+                                        fingerprint=self._code_fingerprint,
+                                        fingerprint_mode=arguments.get("fingerprint") or "workspace",
+                                        skills=etch_code.CodeSkills(etch_code.skills_dir()))
         return _text_result(envelope, failed=not envelope.get("ok"))
 
     def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:

@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 
 # altium.settings.apply  effect=write-host, restricted
-def altium_settings_apply(*, allow_other_altium: bool = False, changes: list[Any] = ...) -> dict[str, Any]:
+def altium_settings_apply(*, changes: list[Any], allow_other_altium: bool = False) -> dict[str, Any]:
     """Change reviewed Altium preferences through their public setters; each change names its expected current value, is..."""
 
 
@@ -36,7 +36,7 @@ def change_set_apply(*, expected_plan_hash: str, change_set: dict[str, Any] = ..
 
 
 # change_set.plan  effect=read
-def change_set_plan(*, change_set: dict[str, Any] = ...) -> dict[str, Any]:
+def change_set_plan(*, change_set: dict[str, Any]) -> dict[str, Any]:
     """Plan an atomic dependency-ordered multi-document transaction against exact native hashes."""
 
 
@@ -68,7 +68,7 @@ def settings_inspect(*, keys: list[str] = ..., sections: list[str] = ...) -> dic
 
 
 # settings.plan  effect=read
-def settings_plan(*, changes: list[Any] = ...) -> dict[str, Any]:
+def settings_plan(*, changes: list[Any]) -> dict[str, Any]:
     """Hash-bound plan of {section, key, to} preference changes against the current values (from, to, risk, tier, effect..."""
 
 
@@ -166,7 +166,7 @@ def system_servers(*, names: list[Any] = ...) -> dict[str, Any]:
 
 
 # system.upgrade_gate.accept_canary  effect=approve, restricted
-def system_upgrade_gate_accept_canary(*, receipt: dict[str, Any] = ...) -> dict[str, Any]:
+def system_upgrade_gate_accept_canary(*, receipt: dict[str, Any]) -> dict[str, Any]:
     """Record a behavioral canary receipt produced on the installed Altium modules; with a fresh build stamp it authorizes..."""
 
 

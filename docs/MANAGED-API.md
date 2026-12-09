@@ -111,13 +111,14 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   | `result_preserved` / `action_result` | the action's own result (receipt, journal, verification), unchanged |
   | `result_spilled` | `true` when the result was over the in-memory job limit; `action_result` is then the job result file reference |
   | `evidence_paths` | `{field, path}` of every `*_path` result field (top level and one level down) naming a receipt, journal, backup, rollback, ledger, approval, manifest or verification file |
-  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256` |
+  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256`; every file a named journal backs up (`resources[]`) is listed too, the ones the params did not declare with `source: journal` and `change` by SHA-256 against the backup (`unknown` without both hashes) |
   | `rollback` | `automatic: false` (etch rolls back only inside an action, before it returns), `journal_available`, `journals`, `next_step` |
 
   If these details cannot be built, the error still carries `action_outcome: committed_unverified` with
   `result_preserved: false` and `result_preservation_error`. Read-only actions keep the plain error. Check the
-  `declared_files` in Altium; undo with the action's own rollback and the named journal, or revert through version
-  control.
+  `declared_files` in Altium; to undo, close the documents and restore the named journal's backups (each
+  `resources[]` entry: copy `backup` over `path`, then check the copy against its `sha256`), or revert through
+  version control. There is no rollback action to call.
 - Every accepted job is atomically journaled before execution, again at native
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
@@ -1829,7 +1830,26 @@ widen what a request may do.
   serial native update scope, saves, closes, reopens, compiles, re-pulls, and
   requires an empty second plan. A first-setter fault restores the project file
   byte-for-byte and re-publishes the restored observed bundle. Source SchDocs
-  are never mutated.
+  are never mutated. Apply keeps the project's current variant: it records the
+  current variant (`null` = [No Variations]) and every variant's WasSelected
+  flag before the writes and restores them afterwards (also on a failure); a
+  variant the apply created ends unselected. After reopen the current variant
+  must be the recorded one, else the apply rolls back with 422
+  `VARIANT_CURRENT_NOT_RESTORED`; the receipt quotes `current_variant_before`
+  and `current_variant_after` (unique IDs). So an applied variant that was not
+  current stays deletable with `design.variant.delete`.
+
+  To build the desired bundle, pull the project (`design.variant.pull`) and run
+  `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
+  --output <new dir>`. The edit names the variant (`variant`, the semantic name),
+  optional variant `parameters`, `not_fitted` and `fitted` designator lists and
+  `parameter_variations` (designator -> parameter map). A missing variant is
+  created with a unique ID derived from its name (or `unique_id`) and the
+  internal label `Variant` (or `internal_name`). Only the named variant and
+  variations become `ownership: managed`; every other row stays as observed. An
+  unknown or ambiguous designator, an observe-only pull and a non-empty output
+  directory are refused. The output is what a pull after apply reads back, so a
+  repeat plan is empty.
 
   The approval ledger only reproduces the approved plan; it is no approval on
   its own. Apply needs a sealed, single-use approval of that exact plan, made
@@ -1946,6 +1966,10 @@ widen what a request may do.
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
   drawing does not save); existing items of these kinds are still read back.
+  section-view, detail-view and region-view are refused with the same code: Altium's
+  public API offers no constructor that binds them to the board. A new
+  fabrication-view starts on the top layer, as Altium's own placement does, so it
+  draws the top copper and not only the board outline.
   A linear-dimension (`start_mm`, `end_mm`, optional `at_mm` for the text) is
   snapped to board geometry: apply anchors each end to the closest point snap of a
   board view on the same sheet (outline vertex, pad or hole centre) within 0.5 mm,
@@ -3477,9 +3501,21 @@ direction. `keep-unrelated` (PCB-origin routes only, else
 `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
 that existed before the swap and do not change connectivity. Update
 Schematics skips exactly their stable difference IDs and the post-sync check
-accepts only those IDs. A difference without a reported impact counts as
+accepts only those IDs. A difference without a schematic-side action whose
+stable ID the preflight already held as target-only (a board-only pad such as a
+mounting hole on GND) is not part of the update and does not refuse it; any other
+connectivity difference without a schematic-side action still refuses with
+`NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED`. A difference without a reported impact counts as
 connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
 proven by a live apply.
+
+The swap's Update Schematics runs Altium's `NormalizePinSwaps` on the created
+change set before it executes (raw pin net-membership edits are refused by
+Altium on wire-connected pins). Any change left that is not a SwapPin,
+ChangePinName or ChangeSubPartID change refuses with
+`NATIVE_SWAP_NORMALIZATION_FAILED` (every leftover row listed) and nothing is
+executed, the same guard as the plan-time preflight. The typed public ECO route
+cannot normalize and refuses with `NATIVE_SWAP_NORMALIZATION_UNAVAILABLE`.
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source

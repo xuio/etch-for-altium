@@ -1119,13 +1119,13 @@ static int Run(string[] args)
             case "post-job-outcome":
             {
                 // Input: {action, check_details, action_result, result_spilled, starts:[{path,existed,length,last_write_utc}],
-                // nows:[{path,exists,length,last_write_utc,sha256}], mutating, action_returned}.
+                // nows:[{path,exists,length,last_write_utc,sha256}], mutating, action_returned, journal:{resources:[{path,existed,sha256}]}}.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var starts=(raw["starts"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileAtStart(item["path"]!.GetValue<string>(),item["existed"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default)).ToArray();
                 var nows=(raw["nows"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileNow(item["path"]!.GetValue<string>(),item["exists"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default,item["sha256"]?.GetValue<string>())).ToArray();
                 var applies=PostJobOutcomeCore.Applies(raw["mutating"]?.GetValue<bool?>(),raw["action_returned"]?.GetValue<bool>()??false);
                 var result=raw["action_result"];
-                Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows):null}}.ToJsonString());return 0;
+                Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows,PostJobOutcomeCore.JournalFiles(raw["journal"])):null}}.ToJsonString());return 0;
             }
             case "host-pin-resolve":
             {
@@ -1700,6 +1700,17 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "project-variant-snapshot":
+            {
+                // Altium-free projection of a design.variant.pull native snapshot; prints the loss blockers.
+                var projection = VariantMirrorCodec.Project(ProviderDocuments.Read(Required(options, "snapshot")));
+                var loss = projection.BundleInput["loss_report"]!.AsObject();
+                if (options.ContainsKey("output"))
+                    _ = DesignMerkle.BuildBundle(projection.BundleInput, Required(options, "output"));
+                Console.WriteLine(new JsonObject { ["status"] = "projected", ["complete"] = loss["complete"]?.DeepClone(),
+                    ["blockers"] = loss["blockers"]?.DeepClone(), ["resources"] = projection.BundleInput["collections"]?["resources"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
             case "project-mba-snapshot":
             {
                 var snapshot = ProviderDocuments.Read(Required(options, "snapshot"));
@@ -1729,6 +1740,15 @@ static int Run(string[] args)
                 var result = DesignMerkle.DiffBundles(Required(options, "before-manifest"), Required(options, "before-objects"), Required(options, "after-manifest"), Required(options, "after-objects"));
                 if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
                 Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "plan-variants":
+            {
+                // Altium-free project-variants plan (the same core design.variant.plan and the post-apply convergence check use).
+                var plan = VariantPlanCore.Build(Required(options, "desired-manifest"), Required(options, "desired-objects"),
+                    Required(options, "observed-manifest"), Required(options, "observed-objects"));
+                Console.WriteLine(new JsonObject { ["status"] = "planned", ["operations"] = plan["operations"]?.DeepClone(),
+                    ["blockers"] = plan["blockers"]?.DeepClone() }.ToJsonString());
                 return 0;
             }
             case "approve-variant-plan":
@@ -1851,6 +1871,24 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return result["identical"]!.GetValue<bool>() && result["eligible"]!.GetValue<bool>() ? 0 : 3;
             }
+            case "annotation-link-sibling":
+            {
+                // The plugin's LinkState multipart check: --uid <schematic UID> --part uid=designator,part_id,max_part_count ...
+                // --pcb <schematic-key UID>=<PCB designator> ...
+                var parts = (options.TryGetValue("part", out var partValues) ? partValues : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    var fields = split < 0 ? [] : value[(split + 1)..].Split(',');
+                    return fields.Length == 3 ? new AnnotationLinkCore.SchematicPart(value[..split], fields[0], int.Parse(fields[1]), int.Parse(fields[2])) : throw new ArgumentException("--part must be uid=designator,part_id,max_part_count");
+                }).ToArray();
+                var pcb = (options.TryGetValue("pcb", out var pcbRows) ? pcbRows : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    return split < 0 ? throw new ArgumentException("--pcb must be uid=designator") : (Uid: value[..split], Designator: value[(split + 1)..]);
+                }).ToDictionary(row => row.Uid, row => row.Designator, StringComparer.OrdinalIgnoreCase);
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["linked"] = AnnotationLinkCore.LinkedThroughSibling(Required(options, "uid"), parts, pcb) }.ToJsonString());
+                return 0;
+            }
             case "annotation-link-keys":
             {
                 // The plugin's PCB-to-schematic UID mapping: --pcb <PCB source UID> ... --schematic <schematic UID> ...
@@ -1859,6 +1897,23 @@ static int Run(string[] args)
                 foreach (var pair in keys.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     body[pair.Key] = pair.Value;
                 Console.WriteLine(new JsonObject { ["status"] = "ok", ["keys"] = body }.ToJsonString());
+                return 0;
+            }
+            case "annotation-link-target":
+            {
+                // The plugin's CompiledNetTopology target test: --target <schematic UID> --pin <compiled pin part UID> ... --schematic <schematic UID> ...
+                var pins = (options.TryGetValue("pin", out var pinValues) ? pinValues : []).ToArray();
+                var flags = AnnotationLinkCore.TargetPins(pins, Required(options, "target"), options.TryGetValue("schematic", out var schematicUids) ? schematicUids : []);
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["target"] = new JsonArray(flags.Select(flag => (JsonNode?)flag).ToArray()) }.ToJsonString());
+                return 0;
+            }
+            case "reverse-sync-blocking":
+            {
+                // The plugin's Update Schematics refusal under keep-unrelated: --row id,unsupported,connectivity ... --preflight id,valid_update_source ...
+                static bool Flag(string value) => value.Trim() == "1";
+                var rows = (options.TryGetValue("row", out var rowValues) ? rowValues : []).Select(value => value.Split(',')).Select(parts => new ReverseSyncKeepCore.Row(parts[0], Flag(parts[1]), Flag(parts[2]))).ToArray();
+                var preexisting = ReverseSyncKeepCore.PreexistingTargetOnly((options.TryGetValue("preflight", out var preflightValues) ? preflightValues : []).Select(value => value.Split(',')).Select(parts => (parts[0], Flag(parts[1]))));
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["blocking"] = new JsonArray(ReverseSyncKeepCore.Blocking(rows, preexisting).Select(index => (JsonNode?)index).ToArray()) }.ToJsonString());
                 return 0;
             }
             case "annotation-link-verify":

@@ -90,7 +90,9 @@ def test_sync_preflight_policy_is_plan_bound_and_scoped():
     assert '"SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED"' in SWAP
     # Missing impact data counts as connectivity (conservative): such a difference still refuses.
     assert ")?.Any(value => string.Equals(value?.GetValue<string>(), \"connectivity\", StringComparison.OrdinalIgnoreCase)) != false;" in SWAP
-    assert "ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds)" in SWAP
+    assert "ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)" in SWAP
+    # Board-only differences the preflight already held (no schematic action) do not refuse Update Schematics.
+    assert 'syncPreflight == "keep-unrelated" ? PreexistingTargetOnlyIds(preflightArtifact)' in SWAP
     assert "UnrelatedSourceDifferenceIds(syncArtifact, keptDifferenceIds)" in SWAP
 
 
@@ -98,6 +100,7 @@ def test_update_schematics_skips_kept_differences():
     body = _body(ECO, "internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(", "private static object SyncCheckCore(")
     assert "IReadOnlySet<string>? keptDifferenceIds = null" in body
     assert "foreach (var index in unsupported.Concat(kept))" in body
+    assert "ReverseSyncKeepCore.Blocking(" in body and "preexistingTargetOnlyIds);" in body
     assert "var expectedActionCount = count - unsupported.Length - kept.Length;" in body
 
 
@@ -185,7 +188,7 @@ def test_rollback_failure_keeps_apply_code_and_details():
 def test_fixture_health_maps_target_uids_to_pcb_like_the_plan():
     health = _body(SWAP, "private static JsonObject SwapFixtureHealth(", "private static JsonArray PcbDifferentialPairEvidence(")
     assert "var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid))" in health
-    assert 'pcbUids.Contains(StableUid(value["owner_source_unique_id"]' in health
+    assert 'pcbUids.Contains(PcbKey(context.Mirror, value["owner_source_unique_id"]' in health
     assert 'uids.Contains(StableUid(value["owner_source_unique_id"]' not in health
     assert "target_pad_rows" in health and "pcb_target_uids" in health
 
@@ -193,7 +196,7 @@ def test_fixture_health_maps_target_uids_to_pcb_like_the_plan():
 def test_swap_metadata_keys_pins_by_schematic_uid():
     body = _body(SWAP, "private static JsonArray ConfigurePcbSwapMetadata(", "return changes;")
     assert 'schematicUidByPcb[PcbUid(context.Mirror, Required(operation, "source_unique_id"))]' in body
-    assert "var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];" in body
+    assert "var uid = schematicUidByPcb[PcbKey(context.Mirror, component.GetState_SourceUniqueId())];" in body
     assert body.index("PCB_SWAP_TARGET_PINS_MISSING") < body.index("foreach (var pad in pads)")
 
 

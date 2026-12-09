@@ -1,10 +1,12 @@
 """Source assertions for the router census and pcb.routing.process.apply (Altium router commands as process
-calls on a native selection; no keyboard or mouse input)."""
+calls on a native selection; no keyboard or mouse input), and the reusable hands-off input session (CanvasInput,
+not wired to any action)."""
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
 SOURCE = (PLUGIN / "PcbInteractiveRouteActions.cs").read_text()
 POLICY = (PLUGIN / "NativeProcessPolicy.cs").read_text()
+INPUT = (PLUGIN / "CanvasInput.cs").read_text()
 
 
 def _body(start: str, end: str) -> str:
@@ -59,6 +61,30 @@ def test_interactive_router_is_not_reachable():
     routers = POLICY[POLICY.index("GovernedRouterProcesses = new("):POLICY.index("private static readonly HashSet<string> ExcludedActions")]
     assert "AdvancedRoute" not in routers and "Autoroute" not in routers
     assert '"PCB:AdvancedRoute", "PCB:AdvancedDiffPairRoute", "PCB:AdvancedMultiRoute"' in POLICY[POLICY.index("InteractiveProcesses = new("):]
+
+
+def test_hands_off_notice_and_real_input_guard():
+    assert "etch is controlling the Altium editor. Do not use the mouse or keyboard until this notice closes." in INPUT
+    assert "0x08000000 | 0x00000008 | 0x00000080" in INPUT and "ShowWithoutActivation => true" in INPUT   # no-activate, topmost, tool window
+    assert 'Abort("stop-button")' in INPUT
+    # low-level hooks: events without the injected flag are real user input -> abort
+    assert "SetWindowsHookEx(14, _mouseProc" in INPUT and "SetWindowsHookEx(13, _keyboardProc" in INPUT
+    assert "(data.Flags & 0x3) == 0" in INPUT and 'Abort("real-mouse-input")' in INPUT
+    assert "(data.Flags & 0x12) == 0" in INPUT and 'Abort("real-keyboard-input")' in INPUT
+    # one desktop, one cursor: SystemInput holds the cross-instance foreground lease; cursor and foreground restored
+    assert "if (transport == CanvasTransport.SystemInput)\n            ForegroundLease.Acquire();" in INPUT
+    assert "_ = SetCursorPos(_cursorBefore.X, _cursorBefore.Y);" in INPUT and "SetForegroundWindow(_foregroundBefore)" in INPUT
+    # SystemInput is serialised: the session has no transport of its own beyond these two
+    assert "internal enum CanvasTransport" in INPUT
+    # window messages go to the process-owned canvas child, never a screen point of another process
+    assert "ChildWindowFromPointEx(handle, point" in INPUT and "WindowFromPoint(" not in INPUT
+
+
+def test_hands_off_session_is_not_wired_to_any_action():
+    # Owner H96: no interactive-router automation; CanvasInput stays a standalone piece no action constructs.
+    for path in PLUGIN.glob("*.cs"):
+        if path.name != "CanvasInput.cs":
+            assert "new CanvasInput(" not in path.read_text(encoding="utf-8", errors="replace"), path.name
 
 
 def test_drc_delta_ignores_altium_violation_numbering():

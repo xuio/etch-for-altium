@@ -48,3 +48,24 @@ def test_param_drift_report_is_current_and_deterministic() -> None:
     report = (ROOT / "docs/param-drift.txt").read_text(encoding="utf-8")
     assert "\tproject.compile_diagnostics\tmax_diagnostics" not in report
     assert "unmarked-required\tpcb.routing.paths.check\tprimitives" not in report
+
+
+def test_param_drift_check_fails_on_unexplained_and_stale_rows(monkeypatch, capsys) -> None:
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("param_drift_under_test", ROOT / "scripts/param_drift.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    real = module.rows()
+    assert module.main(["--check"]) == 0
+    monkeypatch.setattr(module, "rows", lambda: real + [("unmarked-required", "demo.action", "demo_field")])
+    monkeypatch.setattr(module, "render", lambda found: (ROOT / "docs/param-drift.txt").read_text(encoding="utf-8"))
+    assert module.main(["--check"]) == 1
+    assert "unexplained param drift row" in capsys.readouterr().err
+    monkeypatch.setattr(module, "rows", lambda: [row for row in real if row[1] != "library.inspect"])
+    assert module.main(["--check"]) == 1
+    assert "stale EXPLAINED entry" in capsys.readouterr().err
+
+
+def test_every_drift_row_carries_a_reason() -> None:
+    rows = [line for line in (ROOT / "docs/param-drift.txt").read_text(encoding="utf-8").splitlines() if not line.startswith("#")]
+    assert rows and all("\texplained: " in line for line in rows)

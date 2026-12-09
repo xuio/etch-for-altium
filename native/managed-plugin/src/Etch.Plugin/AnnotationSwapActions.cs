@@ -142,6 +142,8 @@ internal static partial class AnnotationSwapActions
         // carry no connectivity impact stay as they are. Update Schematics skips exactly these stable IDs and the
         // post-sync check accepts only them; a connectivity difference still refuses.
         var keptDifferenceIds = syncPreflight == "keep-unrelated" ? UnrelatedSourceDifferenceIds(preflightArtifact, null) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // keep-unrelated: board-only differences the preflight already held (no schematic action) are not the swap's.
+        var preexistingTargetOnlyIds = syncPreflight == "keep-unrelated" ? PreexistingTargetOnlyIds(preflightArtifact) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var preflightDifferences = (pcbOriginRoute ? preflightSummary.SourceActionable : preflightSummary.Total) - keptDifferenceIds.Count;
         if (preflightDifferences != 0)
             throw new ApiException(409, "ANNOTATION_SWAP_PREFLIGHT_SYNC_DIRTY", "Native state must be clean in the declared transaction's update direction before annotation/swap apply.", new
@@ -328,7 +330,7 @@ internal static partial class AnnotationSwapActions
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
-            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
+            var syncApply = pcbOriginRoute ? NormalizingSchematicSync(afterContext.Project, () => PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
@@ -398,7 +400,7 @@ internal static partial class AnnotationSwapActions
                 if (IClientHelper.OpenDocument(client, "SCH", path) is null)
                     throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
             }
-            var sheetReadback = SheetReadback(preApplySheets, ReadSheets(client, preApplySheets.Keys, false), operations.All(op => JsonFields.String(op, "kind") == "swap"));
+            var sheetReadback = SheetReadback(preApplySheets, ReadSheets(client, preApplySheets.Keys, false), operations.All(op => JsonFields.String(op, "kind") == "swap"), updateMethod == "pin" ? DeclaredPinPairs(operations) : null);
             journal["sheet_readback"] = sheetReadback.DeepClone();
             Write(journalPath, journal);
             if (physicalRequested)
@@ -844,8 +846,11 @@ internal static partial class AnnotationSwapActions
         var consumedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasSwap = operations.Any(op => op.ValueKind == JsonValueKind.Object && JsonFields.String(op, "kind") == "swap");
         var commandRegistry = hasSwap ? SwapOptimizerActions.PinSwapperRegistry(client) : new JsonArray();
-        if (hasSwap && updateMethod != "net-label")
+        if (hasSwap && updateMethod is not ("net-label" or "pin"))
             blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_INVALID", updateMethod ?? "missing"));
+        // Swaps whose Update Schematics runs with PinSwapBy_Pin (PCB-origin routes) change schematic pins: method "pin".
+        else if (hasSwap && (updateMethod == "pin") != PinUpdateRoute(operations))
+            blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH", updateMethod + " for route " + SwapExecutionRoute(operations).Route + "; PCB-origin routes (typed-pad-net, native-pin-pairs, selection-command) use \"pin\", native-normalize uses \"net-label\""));
         if (!hasSwap && updateMethod is not null)
             blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_WITHOUT_SWAP", updateMethod));
         var pcbFlags = context.Mirror["pcb_component_swap_settings"]!.AsArray().OfType<JsonObject>().ToArray();
@@ -1699,7 +1704,7 @@ internal static partial class AnnotationSwapActions
         {
             foreach (var component in components)
             {
-                var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];
+                var uid = schematicUidByPcb[PcbKey(context.Mirror, component.GetState_SourceUniqueId())];
                 var pins = ComponentParts(context.Mirror["parts"]!.AsArray().OfType<JsonObject>().ToArray(), uid).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
                 if (pins.Length == 0)
                     throw new ApiException(422, "PCB_SWAP_TARGET_PINS_MISSING", $"{uid}: the compiled schematic part has no pins to map onto the PCB pads.");
@@ -1950,11 +1955,47 @@ internal static partial class AnnotationSwapActions
         return new JsonObject { { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitive_unique_ids", new JsonArray(NativePinPairIds(pair).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "primitives", primitives } };
     }
 
+    /// <summary>PINSWAP25: the swap's Update Schematics normalizes pin swaps; Altium only emits SwapPin rows with
+    /// PinSwapBy_Pin on, so the sync runs inside SwapOptionScope (set, sync, restore both, read back). The options
+    /// are not marked modified: the persisted values stay the net-label method set by ConfigureSwapUpdateMethod.</summary>
+    private static T NormalizingSchematicSync<T>(IProject project, Func<T> sync)
+    {
+        try
+        {
+            return SwapOptionScope.WithPinSwapByPin(
+                () => new SwapOptionScope.PinSwapOptions(project.DM_GetPinSwapBy_Pin(), project.DM_GetPinSwapBy_Netlabel()),
+                value => { project.DM_SetPinSwapBy_Pin(value.ByPin); project.DM_SetPinSwapBy_Netlabel(value.ByNetlabel); },
+                _ => sync());
+        }
+        catch (SwapOptionScope.SetMismatchException error)
+        {
+            throw new ApiException(422, "NATIVE_SWAP_OPTION_SET_FAILED", error.Message, new { before = new { by_pin = error.Before.ByPin, by_netlabel = error.Before.ByNetlabel }, during = new { by_pin = error.During.ByPin, by_netlabel = error.During.ByNetlabel } }, error);
+        }
+        catch (SwapOptionScope.RestoreMismatchException error)
+        {
+            throw new ApiException(500, "NATIVE_SWAP_OPTION_RESTORE_FAILED", error.Message, new { before = new { by_pin = error.Before.ByPin, by_netlabel = error.Before.ByNetlabel }, after = error.After is { } after ? new { by_pin = after.ByPin, by_netlabel = after.ByNetlabel } : null, sync_error = error.InnerException?.Message }, error);
+        }
+    }
+
+    private static bool PinUpdateRoute(JsonElement[] operations) => SwapExecutionRoute(operations).Route is "typed-pad-net" or "native-pin-pairs" or "selection-command";
+
+    /// <summary>Declared pin pairs of the plan's swaps (schematic source component, part, pin numbers): the only
+    /// schematic pins the "pin" update method may change.</summary>
+    private static PinSwapSheetCheck.DeclaredPair[] DeclaredPinPairs(JsonElement[] operations) =>
+        operations.Where(op => JsonFields.String(op, "kind") == "swap").SelectMany(op => Array(op, "pin_pairs").Select(pair =>
+        {
+            var left = pair.GetProperty("left");
+            var right = pair.GetProperty("right");
+            if (left.GetProperty("part_id").GetInt32() != right.GetProperty("part_id").GetInt32())
+                throw new ApiException(422, "SCHEMATIC_PIN_SWAP_CROSS_PART", "The pin update method checks pin swaps within one part.");
+            return new PinSwapSheetCheck.DeclaredPair(Required(op, "source_unique_id"), left.GetProperty("part_id").GetInt32(), left.GetProperty("pin").GetString()!, right.GetProperty("pin").GetString()!);
+        })).ToArray();
+
     private static void ConfigureSwapUpdateMethod(IProject project, string? updateMethod, JsonElement[] operations)
     {
         if (!operations.Any(value => Required(value, "kind") == "swap"))
             return;
-        if (updateMethod != "net-label")
+        if (updateMethod is not ("net-label" or "pin"))
             throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_INVALID", updateMethod ?? "missing");
         if (project.DM_GetPinSwapBy_Netlabel() && project.DM_GetPinSwapBy_Pin() == false)
             return;
@@ -1991,6 +2032,7 @@ internal static partial class AnnotationSwapActions
     {
         var schematic = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var issues = new List<string>();
+        var partRows = context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Select(part => new AnnotationLinkCore.SchematicPart(part["source_unique_id"]?.GetValue<string>() ?? "", part["designator"]?.GetValue<string>() ?? "", part["part_id"]?.GetValue<int>() ?? 0, part["max_part_count"]?.GetValue<int>() ?? 1)).ToArray();
         foreach (var group in context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Where(part => part["source_unique_id"]!.GetValue<string>().Length > 0).GroupBy(part => part["source_unique_id"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
             var names = group.Select(part => part["designator"]!.GetValue<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -2010,9 +2052,8 @@ internal static partial class AnnotationSwapActions
         foreach (var uid in schematic.Keys.Except(pcb.Keys, StringComparer.OrdinalIgnoreCase))
         {
             // A multi-part component links through one part's UID; its other parts are linked when exactly
-            // one sibling part (same designator) carries the PCB link with that designator.
-            var physical = PcbUid(context.Mirror, uid);
-            if (!physical.Equals(uid, StringComparison.OrdinalIgnoreCase) && pcb.TryGetValue(physical, out var linkedDesignator) && linkedDesignator.Equals(schematic[uid], StringComparison.OrdinalIgnoreCase))
+            // one sibling gate (same component designator) carries the PCB link with that component designator.
+            if (AnnotationLinkCore.LinkedThroughSibling(uid, partRows, pcb))
                 continue;
             issues.Add($"schematic UID {uid} has no PCB link");
         }
@@ -2379,7 +2420,7 @@ internal static partial class AnnotationSwapActions
         var ownerRows = context.Mirror["pcb_pad_owner_readback"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "pad" && padIds.Contains(value["pad_unique_id"]?.GetValue<string>() ?? "")).ToArray();
         // PCB pads carry the PCB component's source unique id, which can differ from the schematic one: map it the same way the plan does.
         var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var targetRows = ownerRows.Where(value => pcbUids.Contains(StableUid(value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
+        var targetRows = ownerRows.Where(value => pcbUids.Contains(PcbKey(context.Mirror, value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
         var groupField = pairMode ? "pair_swap_id" : "pin_swap_id";
         var links = LinkState(context);
         var linksResolved = links.Issues.Length == 0;
@@ -2387,7 +2428,7 @@ internal static partial class AnnotationSwapActions
         var expectedGroups = selectedPins.Select(value => value.Pin[groupField]?.GetValue<string>() ?? "").Where(value => value.Length > 0).ToHashSet(StringComparer.Ordinal);
         var pcbGroupsAdvertised = pairMode ? targetRows.Length == endpointKeys.Count : targetRows.Length == endpointKeys.Count && targetRows.All(value => expectedGroups.Contains(value["swap_id_pad"]?.GetValue<string>() ?? ""));
         var padMappingComplete = targetRows.Length == endpointKeys.Count && targetRows.All(row => { var name = row["pad_name"]?.GetValue<string>() ?? ""; var pin = selectedPins.SingleOrDefault(value => value.Pin["number"]!.GetValue<string>().Equals(name, StringComparison.OrdinalIgnoreCase)); return pin.Pin is not null && row["owner_part_id"]?.GetValue<int>() == PcbOwnerPartId(pin.Pin["part_id"]!.GetValue<int>()); });
-        var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+        var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, context.Mirror, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         var nativePairObjects = PcbDifferentialPairEvidence(context.PcbPath, plan);
         var nativePairObjectsComplete = !pairMode || nativePairObjects.Count == plan["differential_pair_contracts"]!.AsArray().Count * 2;
         var labelsPresent = selectedPins.Length == endpointKeys.Count && selectedPins.All(value => CompiledNetHasExplicitLabel(context.Flattened, value.Pin["net"]?.GetValue<string>() ?? ""));
@@ -2438,7 +2479,10 @@ internal static partial class AnnotationSwapActions
         return new JsonArray(rows.OfType<JsonObject>().OrderBy(value => value["positive_net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value.DeepClone()).ToArray());
     }
 
-    private static JsonObject CompiledNetTopology(IDocument flattened, string sourceUniqueId, JsonObject targetPin)
+    /// <summary>Compiled net of one target pin: the flattened document names each pin's part by its sheet-symbol path
+    /// ("SHEET\COMP") while the plan target is the schematic UID ("COMP"), so the target is matched through
+    /// <see cref="AnnotationLinkCore.TargetPins"/> (exact UID, else a leaf unique on the net; a repeated channel matches none).</summary>
+    private static JsonObject CompiledNetTopology(IDocument flattened, JsonObject mirror, string sourceUniqueId, JsonObject targetPin)
     {
         var netName = targetPin["net"]?.GetValue<string>() ?? "";
         var endpoints = new JsonArray();
@@ -2451,19 +2495,26 @@ internal static partial class AnnotationSwapActions
                 found = net;
                 break;
             }
+        var pins = new List<INetItem>();
         if (found is not null)
             for (var index = 0; index < found.DM_PinCount(); index++)
                 if (found.Internal_DM_Pins(index) is INetItem pin)
-                {
-                    var component = StableUid(pin.DM_PartUniqueId() ?? "");
-                    var number = pin.DM_PinNumber() ?? "";
-                    var isTarget = component.Equals(StableUid(sourceUniqueId), StringComparison.OrdinalIgnoreCase) && pin.DM_PartID() == targetPin["part_id"]!.GetValue<int>() && number.Equals(targetPin["number"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
-                    if (isTarget)
-                        targetCount++;
-                    else if (component.Length > 0)
-                        remoteComponents.Add(component);
-                    endpoints.Add(new JsonObject { { "component_source_unique_id", component }, { "designator", pin.DM_FullLogicalPartDesignator() ?? pin.DM_FullPhysicalPartDesignator() ?? "" }, { "part_id", pin.DM_PartID() }, { "pin", number }, { "target", isTarget } });
-                }
+                    pins.Add(pin);
+        var components = pins.Select(pin => StableUid(pin.DM_PartUniqueId() ?? "")).ToArray();
+        var schematicUids = mirror["parts"]?.AsArray().OfType<JsonObject>().Select(part => part["source_unique_id"]?.GetValue<string>() ?? "") ?? [];
+        var targetComponent = AnnotationLinkCore.TargetPins(components, sourceUniqueId, schematicUids);
+        for (var index = 0; index < pins.Count; index++)
+        {
+            var pin = pins[index];
+            var component = components[index];
+            var number = pin.DM_PinNumber() ?? "";
+            var isTarget = targetComponent[index] && pin.DM_PartID() == targetPin["part_id"]!.GetValue<int>() && number.Equals(targetPin["number"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+            if (isTarget)
+                targetCount++;
+            else if (component.Length > 0)
+                remoteComponents.Add(component);
+            endpoints.Add(new JsonObject { { "component_source_unique_id", component }, { "designator", pin.DM_FullLogicalPartDesignator() ?? pin.DM_FullPhysicalPartDesignator() ?? "" }, { "part_id", pin.DM_PartID() }, { "pin", number }, { "target", isTarget } });
+        }
         return new JsonObject { { "net", netName }, { "pin_count", found?.DM_PinCount() ?? 0 }, { "label_count", found?.DM_NetLabelCount() ?? 0 }, { "target_pin_count", targetCount }, { "remote_component_count", remoteComponents.Count }, { "endpoints", endpoints } };
     }
 
@@ -2657,15 +2708,7 @@ internal static partial class AnnotationSwapActions
     /// <summary>Component designator of one gate: the full physical designator carries the gate suffix on
     /// multipart parts (U11A, U11B, U1AA = part 27), so the suffix that matches the part id is stripped;
     /// a designator without that suffix (all gates named U2) is returned unchanged.</summary>
-    internal static string ComponentDesignator(string full, int partId, int maxPartCount)
-    {
-        if (maxPartCount < 2 || partId < 1 || full.Length == 0)
-            return full;
-        var suffix = "";
-        for (var n = partId; n > 0; n = (n - 1) / 26)
-            suffix = (char)('A' + (n - 1) % 26) + suffix;
-        return full.Length > suffix.Length && full.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? full[..^suffix.Length] : full;
-    }
+    internal static string ComponentDesignator(string full, int partId, int maxPartCount) => AnnotationLinkCore.ComponentDesignator(full, partId, maxPartCount);
 
     private static IPart[] ComponentNativeParts(IPart[] parts, string uid)
     {
@@ -2852,6 +2895,12 @@ internal static partial class AnnotationSwapActions
         var rows = ProviderDocuments.Read(artifactPath)["advisory"]?["native_differences"] as JsonArray ?? throw new ApiException(500, "SYNC_ARTIFACT_INVALID", "Native synchronization artifact omitted advisory.native_differences.", new { artifact_path = artifactPath });
         return rows.OfType<JsonObject>().Where(row => row["valid_update_source"]?.GetValue<bool>() == true && !HasConnectivityImpact(row))
             .Select(row => row["difference_id"]?.GetValue<string>() ?? "").Where(value => value.Length > 0 && (within is null || within.Contains(value))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static HashSet<string> PreexistingTargetOnlyIds(string artifactPath)
+    {
+        var rows = ProviderDocuments.Read(artifactPath)["advisory"]?["native_differences"] as JsonArray ?? throw new ApiException(500, "SYNC_ARTIFACT_INVALID", "Native synchronization artifact omitted advisory.native_differences.", new { artifact_path = artifactPath });
+        return ReverseSyncKeepCore.PreexistingTargetOnly(rows.OfType<JsonObject>().Select(row => (row["difference_id"]?.GetValue<string>() ?? "", row["valid_update_source"]?.GetValue<bool>() == true)));
     }
 
     internal static bool HasConnectivityImpact(JsonObject row) => (row["impact"]?["domains"] as JsonArray)?.Any(value => string.Equals(value?.GetValue<string>(), "connectivity", StringComparison.OrdinalIgnoreCase)) != false;

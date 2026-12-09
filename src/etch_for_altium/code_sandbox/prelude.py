@@ -173,13 +173,45 @@ def search(query="", family=None, limit=None, detail="desc"):
                 break
         if score >= 0:
             scored.append((-score, path, action))
-    return [_row(path, action, detail) for _, path, action in sorted(scored)[:limit]]
+    if family in (None, "skills"):
+        for skill, doc in _SKILLS.items():
+            score = _score(terms, f"skills.{skill}".lower(), doc.lower())
+            if score >= 0:
+                scored.append((-score, f"skills.{skill}", None))
+    return [_row(path, action, detail) if action else _skill_row(path, detail)
+            for _, path, action in sorted(scored)[:limit]]
+
+
+def _score(terms, name, text):
+    score = 0
+    for term in terms:
+        if term in name:
+            score += 3
+        elif term in text:
+            score += 1
+        else:
+            return -1
+    return score
+
+
+def _skill_row(path, detail):
+    row = {"name": path, "kind": "skill"}
+    if detail in ("desc", "full"):
+        row["summary"] = _SKILLS.get(path.split(".", 1)[1], "")
+    if detail == "full":
+        row["signature"] = f"etch_api.skills.run({path.split('.', 1)[1]!r})"
+        row["returns"] = "the skill's `result`"
+    return row
 
 
 def _closest(name, n=3):
     import difflib
-    pool = list(_PATHS) + list(_PATHS.values())
-    picks = difflib.get_close_matches(name, pool, n, 0.4)
+    back = {action: path for path, action in _PATHS.items()}
+    picks = []   # a catalogue action name that matches is told as its stub path (the only callable spelling)
+    for m in difflib.get_close_matches(name, list(_PATHS) + list(back), 2 * n, 0.4):
+        path = m if m in _PATHS else back[m]
+        if path not in picks:
+            picks.append(path)
     if len(picks) < n:   # also try the bare function name
         tail = {p.split(".", 1)[1]: p for p in _PATHS}
         picks += [tail[m] for m in difflib.get_close_matches(name.split(".")[-1], list(tail), n, 0.5)
@@ -193,6 +225,12 @@ def help(name):  # noqa: A001 (etch_api.help, not the builtin)
     if callable(name) and getattr(name, "__etch_action__", None):
         name = name.__etch_action__
     name = str(name)
+    skill = name.split(".", 1)[1] if name.startswith("skills.") else None
+    if skill in _SKILLS:
+        text = (f"skills.{skill} (saved skill): {_SKILLS[skill]}\n"
+                f"Run: etch_api.skills.run({skill!r}) -> the skill's `result` (inside this script: same call cap, "
+                f"read-only rule and timeout). Code: etch_api.skills.load({skill!r})['code'].")
+        return text if len(text) <= _HELP_CHARS else text[:_HELP_CHARS - 3] + "..."
     action = _PATHS.get(name) or (name if name in _REF or name in _PATHS.values() else None)
     if action is None:
         text = (f"unknown etch action {name!r}; closest: {', '.join(_closest(name)) or 'none'}. "
@@ -339,6 +377,57 @@ class _Session:
         return dict(_session["info"])
 
 
+_SKILLS = {}   # saved skill name -> doc line (the host's store, sent with each run; updated by save/delete)
+
+
+def _skill_call(op, **params):
+    reply = _json.loads(_host(_json.dumps({"name": "etch.skills." + op, "params": params}, default=str)))
+    if reply.get("ok"):
+        return reply.get("result")
+    raise _error_of(reply)
+
+
+def _skill_save(name, code, doc=""):
+    """Save ``code`` as skill ``name`` with a one-line ``doc`` (host store; replaces a skill of that name).
+    Only stores it: nothing runs. Name: a Python identifier (max 64); code max 16 KB; doc max 200 chars."""
+    out = _skill_call("save", name=name, code=code, doc=doc)
+    _SKILLS[out["name"]] = out["doc"]
+    return out
+
+
+def _skill_load(name):
+    """{name, doc, code} of a saved skill."""
+    return _skill_call("load", name=name)
+
+
+def _skill_run(name, **values):
+    """Run a saved skill inside this script (same call cap, read-only rule and timeout) in a fresh namespace with
+    etch_api and ``values`` bound; returns the skill's ``result``."""
+    code = _skill_call("run", name=name)["code"]
+    ns = {"__name__": "__skill__", "etch_api": _root, **values}
+    exec(compile(code, f"<skill {name}>", "exec"), ns)
+    return ns.get("result")
+
+
+def _skill_list():
+    """[{name, doc, bytes}] of the saved skills."""
+    return _skill_call("list")
+
+
+def _skill_delete(name):
+    """Delete a saved skill: {name, deleted}."""
+    out = _skill_call("delete", name=name)
+    _SKILLS.pop(name, None)
+    return out
+
+
+_skills_mod = _types.ModuleType("etch_api.skills")
+for _n, _f in (("save", _skill_save), ("load", _skill_load), ("run", _skill_run), ("list", _skill_list),
+               ("delete", _skill_delete)):
+    _f.__name__ = _f.__qualname__ = _n
+    setattr(_skills_mod, _n, _f)
+_root.skills = _skills_mod
+_sys.modules["etch_api.skills"] = _skills_mod
 _root.session = _Session()
 _root.gather = gather
 _root.summarize = summarize
@@ -354,7 +443,7 @@ for _family, _fns in sorted(_msg.get("surface", {}).items()):
     setattr(_root, _family, _mod)
     _sys.modules["etch_api." + _family] = _mod
 
-def _run(script, state=None):
+def _run(script, state=None, skills=None):
     _out = _io.StringIO()
     _saved = (_sys.stdout, _sys.stderr)
     _sys.stdout = _sys.stderr = _out
@@ -363,6 +452,9 @@ def _run(script, state=None):
     _ns["etch_api"] = _root   # pre-bound; `import etch_api` still works
     _sys.modules["__main__"] = _main
     _error = None
+    _SKILLS.clear()
+    if isinstance(skills, str):
+        _SKILLS.update(_json.loads(skills))
     _keep = isinstance(state, str)                 # JS null arrives as pyodide jsnull, not None: stateless
     _state = _json.loads(state) if _keep else {}
     _session.update(info=_state.get("info") or {}, reset=False, ns=_ns, defs=_state.get("defs") or [])
