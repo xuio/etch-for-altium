@@ -54,7 +54,7 @@ class System:
         self.audio_dir, self.supply_dir = w + "\\EtchAudio4", s + "\\EtchDemoUsbLdo"
         self.audio_prj, self.audio_pcb = self.audio_dir + "\\EtchAudio4.PrjPcb", self.audio_dir + "\\EtchAudio4.PcbDoc"
         self.supply_prj, self.supply_pcb = self.supply_dir + "\\EtchDemoUsbLdo.PrjPcb", self.supply_dir + "\\EtchDemoUsbLdo.PcbDoc"
-        self.system_dir = w + "\\Audio4System"
+        self.system_dir = w + "\\" + args.system_folder
 
     def sha(self, path):
         return self.stager.remote_sha256(path)
@@ -77,6 +77,9 @@ class System:
     # ------------------------------------------------------------------ stages
     def multiboard(self):
         prj = self.system_dir + "\\Audio4System.PrjMbd"
+        # The child projects must not be open: creating the multi-board project reloads them.
+        for child in (self.audio_prj, self.supply_prj):
+            self.call("multiboard", "workspace.close_project", {"project_path": child})
         self.call("multiboard", "multiboard.project.create", {
             "project_path": prj, "child_projects": [self.audio_prj, self.supply_prj],
             "system_path": self.system_dir + "\\Audio4System.MbsDoc", "import_children": True,
@@ -104,12 +107,13 @@ class System:
         params = {"path": self.audio_dir + "\\EtchAudio4Panel.PcbDoc", "project_path": self.audio_prj, "panel": {
             "source_path": self.audio_pcb, "columns": 2, "rows": 2, "rails": {"width_nm": 5000000, "sides": ["bottom", "top"]},
             "fiducials": {"count": 3}, "tooling_holes": {"count": 4}, "gap_nm": 2000000, "rail_gap_nm": 2000000}}
-        self.call("panel", "pcb.panel.plan", params)
-        panel_sha = self.sha(params["path"])
-        extra = {"expected_project_sha256": self.sha(self.audio_prj)}
-        if panel_sha:
-            extra["expected_sha256"] = panel_sha
-        self.call("panel", "pcb.panel.apply", {**params, **extra})
+        if not self.sha(params["path"]):
+            # pcb.panel.apply binds to an existing panel document: start it as an empty board (the layout replaces the outline).
+            self.call("panel", "pcb.initialize", {"output_path": params["path"],
+                                                  "vertices_nm": [[0, 0], [10000000, 0], [10000000, 10000000], [0, 10000000], [0, 0]]})
+        plan = self.call("panel", "pcb.panel.plan", params)
+        self.call("panel", "pcb.panel.apply", {**params, "expected_sha256": plan["sha256"],
+                                               "expected_project_sha256": plan["project_sha256"]})
 
     def drawings(self):
         build = self.audio_dir + "\\.build"
@@ -118,7 +122,7 @@ class System:
             base = {"path": path, "desired": spec, "project_path": self.audio_prj, "pcb_path": self.audio_pcb}
             plan = self.call("drawings", "design.draftsman.drawing.plan", base)
             run = time.strftime("%Y%m%d%H%M%S")
-            self.call("drawings", "design.draftsman.drawing.apply", {**base, "expected_plan_hash": plan["plan_hash"],
+            self.call("drawings", "design.draftsman.drawing.apply", {**base, "expected_plan_hash": plan.get("plan_hash") or plan["content_hash"],
                                                                      "journal_path": f"{build}\\{name}-{run}-journal.json",
                                                                      "receipt_path": f"{build}\\{name}-{run}-receipt.json"})
             self.call("drawings", "design.draftsman.drawing.export", {"path": path, "pdf_path": f"{build}\\{name}.pdf"})
@@ -130,6 +134,7 @@ def main(argv=None) -> int:
     parser.add_argument("--work", required=True, help="host folder that build.py built the audio board in")
     parser.add_argument("--supply-work", required=True, help="host folder that build_demo_board.py built the supply board in")
     parser.add_argument("--state", default="audio4-system.json")
+    parser.add_argument("--system-folder", default="Audio4System", help="folder (under --work) for the multi-board project")
     parser.add_argument("--only", action="append", choices=STAGES)
     args = parser.parse_args(argv)
     system = System(args)
