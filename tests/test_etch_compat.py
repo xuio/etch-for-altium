@@ -114,6 +114,9 @@ def test_revoke_removes_only_my_manual_records_for_the_running_build(store):
     assert [(r["kind"], r["by"], r["altium_version"]) for r in left] == [
         ("manual", "bob", "26.12.2.9"), ("manual", "alice", "27.1.0.4"), ("selftest", "alice", "26.12.2.9")]
     assert compat.revoke_manual(BUILD, by="alice") == []
+    compat.append_record("manual", ["pcb", "library"], "alice", "r", None, build=BUILD)
+    assert compat.revoke_manual(BUILD, by="alice", families=["pcb"]) == []
+    assert len(compat.revoke_manual(BUILD, by="alice", families=["library", "pcb"])) == 1
 
 
 def test_local_mode_path_sits_beside_the_plugin_canary_receipt(tmp_path, monkeypatch):
@@ -257,19 +260,50 @@ def test_qualify_manual_records_and_revoke_removes_after_confirmation(store, mon
     monkeypatch.setattr(compat, "user_name", lambda: "alice")
     out = []
     bridge = Bridge(_summary())
-    assert compat.run_cli(_args(family=["pcb"], reason="checked"), bridge, emit=out.append, ask=input) == 0
+    assert compat.run_cli(_args(family=["pcb"], reason="checked"), bridge, emit=out.append) == 0
     record = out[-1]["recorded"]
     assert (record["kind"], record["families"], record["by"], record["reason"]) == ("manual", ["pcb"], "alice", "checked")
     assert record["modules_sha256"] == MODULES and record["altium_version"] == "26.12.2.9"
     with pytest.raises(CompatError, match="unknown family"):
-        compat.run_cli(_args(family=["nope"], reason="r"), bridge, emit=out.append, ask=input)
+        compat.run_cli(_args(family=["nope"], reason="r"), bridge, emit=out.append)
     with pytest.raises(CompatError, match="--manual"):
-        compat.run_cli(_args(manual=False, all=True, reason="r"), bridge, emit=out.append, ask=input)
-    with pytest.raises(CompatError) as caught:
-        compat.run_cli(_args(revoke=True), bridge, emit=out.append, ask=lambda text: "n")
-    assert caught.value.code == "ALTIUM_QUALIFICATION_KEPT" and len(compat.load_records()) == 1
-    compat.run_cli(_args(revoke=True), bridge, emit=out.append, ask=lambda text: "y")
-    assert out[-1] == {"revoked": 1, "altium_version": "26.12.2.9"} and compat.load_records() == []
+        compat.run_cli(_args(manual=False, all=True, reason="r"), bridge, emit=out.append)
+    with pytest.raises(CompatError, match="--family <family>"):
+        compat.run_cli(_args(revoke=True), bridge, emit=out.append)
+    compat.run_cli(_args(revoke=True, all=True), bridge, emit=out.append)
+    assert out[-1]["dry_run"] is True and out[-1]["revoked"] == 0 and len(out[-1]["remove"]) == 1
+    assert len(compat.load_records()) == 1
+    compat.run_cli(_args(revoke=True, all=True, yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and out[-1]["altium_version"] == "26.12.2.9" and compat.load_records() == []
+
+
+def test_revoke_family_scope_dry_run_lists_exactly_what_goes(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    for families in (["pcb"], ["test"], ["pcb", "library"], ["*"]):
+        compat.append_record("manual", families, "alice", "r", None, build=BUILD)
+    bridge, out = Bridge(_summary()), []
+    compat.run_cli(_args(revoke=True, family=["pcb"]), bridge, emit=out.append)
+    dry = out[-1]
+    assert dry["dry_run"] is True and dry["revoked"] == 0 and dry["families"] == ["pcb"]
+    assert [r["families"] for r in dry["remove"]] == [["pcb"]]
+    assert [r["families"] for r in dry["keep"]] == [["test"], ["library", "pcb"], ["*"]]
+    assert len(compat.load_records()) == 4
+    compat.run_cli(_args(revoke=True, family=["pcb"], yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and out[-1]["remove"] == dry["remove"]
+    assert [r["families"] for r in compat.load_records()] == [["test"], ["library", "pcb"], ["*"]]
+    with pytest.raises(CompatError, match="not both"):
+        compat.run_cli(_args(revoke=True, family=["pcb"], all=True, yes=True), bridge, emit=out.append)
+
+
+def test_revoke_family_scope_reaches_the_plugin_with_its_own_op(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    monkeypatch.setattr(compat, "plugin_holds_records", lambda path=None: True)
+    compat.append_record("manual", ["pcb"], "alice", "r", None, build=BUILD)
+    sent = []
+    bridge = Bridge(_summary())
+    bridge.altium_compat_record = lambda body: sent.append(body) or {"status": "revoked"}
+    compat.run_cli(_args(revoke=True, family=["pcb"], yes=True), bridge, emit=[].append)
+    assert sent == [{"op": "revoke-manual-families", "record": {"families": ["pcb"], "by": "alice"}}]
 
 
 def test_status_lists_every_family(store, monkeypatch):
@@ -284,7 +318,7 @@ def test_status_lists_every_family(store, monkeypatch):
 def test_qualify_fails_clearly_when_the_plugin_is_not_reachable(store):
     down = Bridge(ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": "refused"}}))
     with pytest.raises(ManagedBridgeError):
-        compat.run_cli(_args(all=True, reason="r"), down, emit=print, ask=input)
+        compat.run_cli(_args(all=True, reason="r"), down, emit=print)
     assert not store.exists()
 
 

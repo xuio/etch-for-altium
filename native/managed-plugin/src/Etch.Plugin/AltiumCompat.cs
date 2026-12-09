@@ -247,7 +247,8 @@ internal static class AltiumCompat
     /// The plugin fills in the running build itself. op "append": kind manual (reason required), selftest, or maintainer
     /// (only with the signed list: the plugin verifies its Ed25519 signature with the update key it ships, refuses a lower
     /// serial and takes the families from the entries for this etch version and exactly this Altium build).
-    /// op "revoke-manual": removes the manual records of "by" for the running build.</summary>
+    /// op "revoke-manual": removes the manual records of "by" for the running build. op "revoke-manual-families": only
+    /// those whose families are ALL in record.families (a wildcard record or one covering other families stays).</summary>
     internal static object AcceptRecord(JsonElement body, ActionCapability[] catalogue)
     {
         JsonFields.Only(body, "altium-compat record request", "op", "record", "list", "bindings");
@@ -274,8 +275,24 @@ internal static class AltiumCompat
                     Save(keep);
                 return new { status = "revoked", removed, path = RecordsPath };
             }
+            if (op == "revoke-manual-families")
+            {
+                var scope = record.TryGetProperty("families", out _) ? JsonFields.Strings(record, "families").Select(f => f.Trim()).Where(f => f.Length > 0).ToHashSet(StringComparer.Ordinal) : [];
+                if (scope.Count == 0 || scope.Contains("*"))
+                    throw new ApiException(400, "FIELD_REQUIRED", "record.families (named families; op revoke-manual removes every family)");
+                bool InScope(JsonNode? r)
+                {
+                    var covered = (r?["families"] as JsonArray)?.Select(f => (string?)f ?? "").ToArray() ?? [];
+                    return covered.Length > 0 && !covered.Contains("*") && covered.All(scope.Contains);
+                }
+                var keep = existing.Where(r => !((string?)r?["kind"] == "manual" && (string?)r?["by"] == by && AltiumCompatCore.Applies(r, snapshot.AltiumVersion, snapshot.Modules) && InScope(r))).ToArray();
+                var removed = existing.Count - keep.Length;
+                if (removed > 0)
+                    Save(keep);
+                return new { status = "revoked", removed, families = scope.Order(StringComparer.Ordinal).ToArray(), path = RecordsPath };
+            }
             if (op != "append")
-                throw new ApiException(400, "INVALID_REQUEST", "op must be append or revoke-manual.");
+                throw new ApiException(400, "INVALID_REQUEST", "op must be append, revoke-manual or revoke-manual-families.");
             var kind = JsonFields.String(record, "kind") ?? "";
             if (Array.IndexOf(AltiumCompatCore.Kinds, kind) < 0)
                 throw new ApiException(400, "ALTIUM_QUALIFICATION_KIND", "kind must be maintainer, selftest or manual.");

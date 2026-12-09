@@ -14,6 +14,25 @@ VERSION = "2.0.0"
 LEAF_CAPACITY = 32
 
 
+class InvalidUnicodeError(ValueError):
+    """Text the C# content store refuses: .NET Normalize(FormC) throws on U+FFFE (C# is the reference)."""
+    code = "INVALID_UNICODE_CODE_POINTS"
+
+
+def _nfc(value: str) -> str:
+    """NFC like C# Normalize(NormalizationForm.FormC), including its refusal of U+FFFE.
+
+    Measured on .NET 10 (ICU): U+FFFE and lone surrogates throw; U+FFFF, U+FDD0 and supplementary noncharacters
+    normalize, so they stay accepted here. Lone surrogates (also a split pair, which a Python str can hold) are
+    refused with the same error instead of a bare UnicodeEncodeError from the UTF-8 encode.
+    """
+    if any("\ud800" <= char <= "\udfff" for char in value):
+        raise InvalidUnicodeError("INVALID_UNICODE_CODE_POINTS: String contains invalid Unicode code points (lone surrogate).")
+    if "\ufffe" in value:
+        raise InvalidUnicodeError("INVALID_UNICODE_CODE_POINTS: String contains invalid Unicode code points (U+FFFE).")
+    return unicodedata.normalize("NFC", value)
+
+
 def _normalize(value: Any, *, root: bool = False) -> Any:
     if value is None or isinstance(value, bool):
         return value
@@ -24,7 +43,7 @@ def _normalize(value: Any, *, root: bool = False) -> Any:
     if isinstance(value, float):
         raise ValueError("IR v2 forbids floating-point JSON numbers")
     if isinstance(value, str):
-        return unicodedata.normalize("NFC", value)
+        return _nfc(value)
     if isinstance(value, list):
         return [_normalize(item) for item in value]
     if isinstance(value, dict):
@@ -32,7 +51,7 @@ def _normalize(value: Any, *, root: bool = False) -> Any:
         for raw_key, item in value.items():
             if not isinstance(raw_key, str):
                 raise ValueError("JSON object keys must be strings")
-            key = unicodedata.normalize("NFC", raw_key)
+            key = _nfc(raw_key)
             if key in normalized:
                 raise ValueError("Unicode key normalization collision")
             if root and key == "content_hash":
@@ -164,7 +183,7 @@ def build_collection(resources: Iterable[dict[str, Any]], store: ObjectStore) ->
     entries = []
     addresses: set[str] = set()
     for resource in resources:
-        address = unicodedata.normalize("NFC", str(resource.get("address") or ""))
+        address = _nfc(str(resource.get("address") or ""))
         if not address:
             raise ValueError("every Merkle resource requires a nonempty address")
         if address in addresses:
@@ -240,7 +259,7 @@ def build_bundle(source: dict[str, Any], output: Path) -> dict[str, Any]:
         "schema": "org.etch.design-manifest",
         "version": VERSION,
         "document_kind": kind,
-        "document_id": unicodedata.normalize("NFC", str(source["document_id"])),
+        "document_id": _nfc(str(source["document_id"])),
         "native": source["native"],
         "policy_hash": source["policy_hash"],
         "roots": {"board": board_ref, "assets": assets_ref, "loss": loss_ref},

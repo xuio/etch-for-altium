@@ -80,6 +80,23 @@ which always share one version number.
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 - design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.
 - Design content store (Python twin): object bytes now equal the plugin's for escaped text (controls, DEL and C1, non-BMP as uppercase surrogate pairs, unassigned and private-use code points, U+2028/2029, U+FEFF, non-ASCII spaces); keys sort in UTF-16 order like the plugin. Bundles holding such text get the plugin's object hashes.
+- Tests always run the checkout's own code: `tests/conftest.py` puts `src` and `tests` first on `sys.path` and on
+  `PYTHONPATH`, so CLI subprocess tests no longer import an installed etch and pass on stale code
+  (`tests/test_src_first.py`).
+- Content store: lone surrogates in IR text are refused with `INVALID_UNICODE_CODE_POINTS` (InvalidUnicodeError),
+  like U+FFFE, instead of a bare UnicodeEncodeError.
+- `etch_compat.run_cli` drops its unused `ask` parameter.
+
+- Python content store (`design_merkle`) refuses text containing U+FFFE with `INVALID_UNICODE_CODE_POINTS`,
+  like the C# store (whose NFC step throws "invalid Unicode code points"; both accept U+FFFF), instead of
+  writing objects C# cannot write.
+- `multiboard.system.plan`: a failing module-outline read now leaves the
+  overlap check with unlisted modules "not checked" (warning with the reason)
+  instead of failing the plan.
+
+- Tests: the `etch trace` / `etch spice` CLI subprocess tests import etch from
+  the checkout (`PYTHONPATH=src`), so they pass without an installed package.
+
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
@@ -115,6 +132,13 @@ which always share one version number.
   addresses are unchanged; plain printable-ASCII rows keep their address in both.
 
 ### Changed
+
+- `etch upgrade qualify --manual --revoke` names its scope: `--family F`
+  (repeatable; removes only your records whose families are all named, never a
+  wildcard record) or `--all`. Without `--yes` it is a dry run that lists exactly
+  the records it would remove and keep; the interactive prompt is gone. A scoped
+  revoke reaches the plugin as op `revoke-manual-families` (older plugins refuse
+  it instead of removing every family).
 
 - `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
   is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
