@@ -67,13 +67,41 @@ def gather(*calls, return_exceptions=False):
     return out
 
 
+_REF = _msg.get("reference") or {}   # action -> generated entry (etch_code.reference); empty = no reference
+_ANY = "dict[str, Any]"
+
+
+def _signature(entry):
+    import inspect
+    P = inspect.Parameter
+    params = [P(name, P.KEYWORD_ONLY, annotation=ann,
+                default=P.empty if required else (Ellipsis if default is None else default))
+              for name, ann, required, default in entry.get("params", [])]
+    if entry.get("open", True):
+        params.append(P("params" if not params else "extra", P.VAR_KEYWORD, annotation="Any"))
+    return inspect.Signature(params, return_annotation=_ANY)
+
+
+def _doc_of(action, fn, entry):
+    if not entry:
+        return f"etch action {action} (proxied; the host checks parameters and access)."
+    code_mode = ("callable here" if entry.get("kind") in ("read", "plan")
+                 else "refused in code mode (read-only): use the etch tool/CLI")
+    return (f"{entry.get('family')}.{fn}{_signature(entry)}\n"
+            f"action {action}  effect={entry.get('effect')}  kind={entry.get('kind')} ({code_mode})\n\n"
+            f"{entry.get('doc') or entry.get('summary') or ''}")
+
+
 def _proxy(action, fn):
     def call(**params):
         return _call(action, params)
     call.defer = lambda **params: _Deferred(action, params)
     call.__name__ = fn
     call.__qualname__ = fn
-    call.__doc__ = f"etch action {action} (proxied; the host checks parameters and access)."
+    entry = _REF.get(action)
+    call.__doc__ = _doc_of(action, fn, entry)
+    if entry:
+        call.__signature__ = _signature(entry)
     return call
 
 

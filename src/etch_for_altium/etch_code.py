@@ -221,8 +221,75 @@ def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"code": code, "message": message, **extra}
 
 
+_REFERENCE_CACHE: dict[str, Any] = {}
+
+
+def _default_reference() -> dict[str, dict[str, Any]]:
+    """reference() of the installed catalogue, built once per process (the catalogue does not change while it runs)."""
+    if "ref" not in _REFERENCE_CACHE:
+        _REFERENCE_CACHE["ref"] = reference()
+    return _REFERENCE_CACHE["ref"]
+
+
+#: Longest full doc an action ships into the sandbox (help(name)); the catalogue description, cut at a word.
+REFERENCE_DOC_CHARS = 1500
+
+
+def _kind(action: str, effect: str) -> str:
+    """read | plan (a read that prepares an apply) | apply | write. Code mode calls only read and plan."""
+    if effect in READ_EFFECTS:
+        return "plan" if action.endswith((".plan", "_plan")) else "read"
+    return "apply" if action.endswith((".apply", "_apply")) else "write"
+
+
+def reference(rows: list[dict[str, Any]] | None = None, hints: dict[str, dict[str, Any]] | None = None,
+              legacy: frozenset[str] | None = None) -> dict[str, dict[str, Any]]:
+    """action -> generated reference entry {family, name, effect, kind, summary, doc, params, open} for every action of
+    ``surface()``; params = [[name, annotation, required, default]] in stub order (etch_stubs rules: same types, enums
+    as Literal, test-only params left out; default None = ``...``), open = extra keywords allowed or fields unknown.
+    Generated from the catalogue and the handler-derived hints on every call, never hand-written."""
+    from .etch_stubs import SKIPPED_ROLES, _annotation, _doc, function_name, legacy_names, module_name
+    if rows is None or hints is None:
+        from . import etch_actions
+        rows = etch_actions.catalogue() if rows is None else rows
+        hints = etch_actions.params() if hints is None else hints
+    legacy = legacy_names() if legacy is None else legacy
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        action = str(row["action"])
+        if action in legacy:
+            continue
+        roles = row.get("params") or {}
+        hint = hints.get(action) or {}
+        fields = hint.get("params")
+        params: list[list[Any]] = []
+        is_open = True
+        if isinstance(fields, dict):
+            kept = [(name, spec) for name, spec in fields.items() if roles.get(name) not in SKIPPED_ROLES]
+            for want in (True, False):
+                for name, spec in kept:
+                    if bool(spec.get("required")) is want:
+                        default = spec.get("default")
+                        params.append([name, _annotation(spec), want,
+                                       default if isinstance(default, (bool, int, float, str)) else None])
+            is_open = hint.get("closed", True) is False
+        text = " ".join(str(row.get("description") or "").split())
+        if len(text) > REFERENCE_DOC_CHARS:
+            text = text[:REFERENCE_DOC_CHARS - 3].rsplit(" ", 1)[0] + "..."
+        effect = str(row.get("effect") or "")
+        out[action] = {"family": module_name(str(row["family"])), "name": function_name(action), "effect": effect,
+                       "kind": _kind(action, effect), "summary": _doc(text).replace("\\\\", "\\"), "doc": text,
+                       "params": params, "open": is_open}
+    return out
+
+
+def _run_message(*, prelude: str, script: str, surface: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
+    return {"op": "run", "prelude": prelude, "script": script, "surface": surface, "reference": reference}
+
+
 def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                surface_map: dict[str, dict[str, str]] | None = None, effects: dict[str, str] | None = None,
+               reference: dict[str, dict[str, Any]] | None = None,
                max_calls: int = DEFAULT_MAX_CALLS, timeout_s: float = DEFAULT_TIMEOUT_S,
                command: list[str] | None = None, pool: RunnerPool | None = None) -> dict[str, Any]:
     """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}.
@@ -239,6 +306,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
         return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"max_calls must be an integer 1..{MAX_CALLS_LIMIT}"))
     if surface_map is None or effects is None:
         surface_map, effects = surface()
+        reference = _default_reference() if reference is None else reference
     try:
         cmd = command or runtime_command()
     except CodeModeUnavailable as exc:
@@ -281,7 +349,8 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
             if op == "ready" and not started:
                 started = True
                 base["runtime"] = msg.get("runtime")
-                send({"op": "run", "prelude": prelude, "script": script, "surface": surface_map})
+                send(_run_message(prelude=prelude, script=script, surface=surface_map,
+                                  reference=reference or {}))
             elif op == "call" and started:
                 send(_handle_call(msg, call_host, effects, max_calls, trace, safety))
             elif op == "done" and started:
