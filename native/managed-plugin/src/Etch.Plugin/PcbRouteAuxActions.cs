@@ -463,13 +463,14 @@ internal static partial class PcbRoutingPathActions
     /// <summary>STITCH-MOVE3 (ruling main 20:39): the copper gap a fence site needs to another via, ANY net (same net included):
     /// the gap of the dominant DRC-enabled clearance rule for the pair; when no rule resolves, the board's minimum clearance.</summary>
     static double PairClearance(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, PCB.IPCB_Primitive other, PCB.TRuleKind clearance, double boardMinimum) =>
-        board.Internal_FindDominantRuleForObjectPair(probe, other, (int)clearance) is PCB.IPCB_ClearanceConstraint rule && ((PCB.IPCB_Rule)rule).GetState_DRCEnabled()
+        board.Internal_FindDominantRuleForObjectPair(probe, other, (int)clearance) is { } found
+        && AltiumCast.Rule<PCB.IPCB_ClearanceConstraint>((PCB.IPCB_Rule)found, clearance) is { } rule && ((PCB.IPCB_Rule)found).GetState_DRCEnabled()
             ? Nm(rule.GetState_Gap()) : boardMinimum;
 
     /// <summary>The smallest gap of the board's DRC-enabled clearance rules (0 when there is none).</summary>
     static double BoardMinimumClearance(PCB.IPCB_Board board, PCB.TRuleKind clearance) =>
         PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eRuleObject")).Cast<PCB.IPCB_Rule>()
-            .Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == clearance && rule.GetState_DRCEnabled() && rule is PCB.IPCB_ClearanceConstraint)
+            .Where(rule => PCB.IPCB_RuleHelper.GetState_RuleKind(rule) == clearance && rule.GetState_DRCEnabled())
             .Select(rule => Nm(((PCB.IPCB_ClearanceConstraint)rule).GetState_Gap())).DefaultIfEmpty(0).Min();
 
     /// <summary>STITCH-MOVE: shifts (nm along the site's path tangent) tried for a joint site, smallest first, within the pitch
@@ -654,7 +655,7 @@ internal static partial class PcbRoutingPathActions
                         || SliverByGeometry(board, p, at, spec.DiameterNm, solid.Copper.Primitive)));
                     if (mask is not null) return "mask_sliver " + mask.Copper.Label;
                     // STITCH-MOVE3: copper gap to every board via (grid vias included), any net, same net included.
-                    var via = vias.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && solid.Copper.Primitive is PCB.IPCB_Via v
+                    var via = vias.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)Mm) && AltiumCast.Pcb<PCB.IPCB_Via>(solid.Copper.Primitive, "eViaObject") is { } v
                         && CopperGapViolates(Math.Sqrt(Math.Pow(Nm(v.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(v.GetState_YLocation()) - at.Y, 2)), spec.DiameterNm, Nm(v.GetState_Size()),
                             PairClearance(board, p, solid.Copper.Primitive, clearance, boardMinimum)));
                     if (via is not null) return "copper_gap " + via.Copper.Label;
