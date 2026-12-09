@@ -569,6 +569,10 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "differential_constraints": "value", "net_constraints": "value",
         "path": "design-doc", "project_path": "design-doc", "sample_limit": "value",
     }),
+    'pcb.assembly_designators.apply': _d('write-design', {
+        "designators": "value", "dry_run": "value", "expected_sha256": "handle", "layer_bottom": "value",
+        "layer_top": "value", "path": "design-doc", "refit": "value",
+    }),
     'pcb.board_setup.inspect': _d('read', {"path": "design-doc"}),
     'pcb.board_shape.apply': _d('write-design', {
         "allow_content_outside_board": "value", "allow_large_board": "value", "expected_native_hash": "handle",
@@ -725,6 +729,12 @@ ACTIONS: dict[str, dict] = {
         "split_planes": "value", "split_region_nets": "value", "teardrops": "value",
     }),
     'pcb.planes.inspect': _d('read', {"artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc"}),
+    'pcb.primitives.apply': _d('write-design', {
+        "dry_run": "value", "expected_sha256": "handle", "path": "design-doc", "place": "value", "remove": "value",
+    }),
+    'pcb.primitives.inspect': _d('read', {
+        "full": "value", "kinds": "value", "layer": "value", "owned_only": "value", "path": "design-doc",
+    }),
     'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
     'pcb.room.apply': _d('write-design', {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",

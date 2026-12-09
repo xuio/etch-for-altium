@@ -3,6 +3,22 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
+  replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
+  unproven or colliding key is refused; a re-run with the same geometry changes nothing; every write is read back after
+  save and reopen and rolled back on a mismatch. Layers are matched by native identity, so a mechanical layer the board
+  renamed (for example Mechanical 1 shown as "Outline") works. Coordinates can be placed too (Altium default cross
+  and text sizes unless given); they are now built complete before they are moved into place, so they survive save and
+  reopen.
+  The same build fix applies to the `coordinate` family of room geometry apply, which shares the geometry writer.
+- `pcb.assembly_designators.apply`: one `.Designator` string per component on the Assembly Top/Bottom mechanical layer
+  (or named layers), sized to the component and centred on its body in a second pass after the board has refreshed the
+  text bounds (the first version centred against stale bounds and roughly doubled the position).
+
 ## 1.8.5 - 2026-12-09
 
 ### Added

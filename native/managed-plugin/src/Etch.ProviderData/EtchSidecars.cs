@@ -10,8 +10,9 @@ public static class EtchSidecars
     public const string Staging = ".etch-staging";
     public const string ChangeSets = ".etch-change-sets";
     public const string LibraryTransactions = ".etch-library-transactions";
+    public const string PrimitiveKeys = ".etch-primitive-keys";
 
-    private static readonly string[] Current = [Backups, Staging, ChangeSets, LibraryTransactions];
+    private static readonly string[] Current = [Backups, Staging, ChangeSets, LibraryTransactions, PrimitiveKeys];
 
     /// <summary>Folder a writer creates: <c>directory/.etch-backups</c>.</summary>
     public static string BackupRoot(string directory) => Path.Combine(directory, Backups);
