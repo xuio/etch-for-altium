@@ -137,10 +137,10 @@ def test_routed_wrapper_plans_then_applies_through_the_change_set_engine():
 
     def call(action, params):
         calls.append(action)
-        return {"plan_hash": "sha256:" + "d" * 64} if action == "change_set.plan" else {"status": "applied"}
+        return {"plan_hash": "sha256:" + "d" * 64} if action == "design.state.plan" else {"status": "applied"}
 
     reply = ir.apply_via_plan(call, {"path": SHEET, "operations": [LABEL]}, observe=lambda path: sheets.pop(0))
-    assert calls == ["change_set.plan", "change_set.apply"] and reply["route"] == "ir"
+    assert calls == ["design.state.plan", "design.state.apply"] and reply["route"] == "ir"
     assert reply["applied"]["resources"][0]["address"] == "schematic/power-supply/net-label/lbl1"
     with pytest.raises(ValueError, match="DELETE_NOT_ALLOWED"):
         ir.apply_via_plan(call, {"path": SHEET, "operations": [{"action": "delete", "stable_id": "P", "kind": "port"}]},
@@ -184,7 +184,7 @@ def test_etch_call_routes_schematic_apply_only_with_the_flag(monkeypatch, tmp_pa
     from types import SimpleNamespace
     from etch_for_altium import etch_ops, schematic_ir
     seen = []
-    monkeypatch.setattr(schematic_ir, "routed_apply", lambda bridge, params, state_dir: seen.append(params) or {"ok": 1})
+    monkeypatch.setattr(schematic_ir, "routed_apply", lambda bridge, params, state_dir, action="schematic.apply": seen.append(params) or {"ok": 1})
     monkeypatch.setattr(etch_ops, "_call_job_file_result", lambda *a, **k: {"state": "succeeded", "result": "old"})
     settings = SimpleNamespace(state_dir=tmp_path)
     params = {"path": SHEET, "operations": [LABEL]}
@@ -202,7 +202,7 @@ def test_routed_apply_keeps_the_last_applied_record(tmp_path, monkeypatch):
 
     class Bridge:
         def call_job(self, action, params):
-            return {"result": {"plan_hash": "sha256:" + "e" * 64}} if action == "change_set.plan" else {"result": {}}
+            return {"result": {"plan_hash": "sha256:" + "e" * 64}} if action == "design.state.plan" else {"result": {}}
 
     reply = ir.routed_apply(Bridge(), {"path": SHEET, "operations": [LABEL]}, tmp_path)
     record = ir.record_path(tmp_path, SHEET)
@@ -210,3 +210,37 @@ def test_routed_apply_keeps_the_last_applied_record(tmp_path, monkeypatch):
     sheets.append(observed(("net-label", "LBL1", {"text": "VBUS"}), sha="bb" * 32))
     again = ir.routed_apply(Bridge(), {"path": SHEET, "operations": [{**LABEL, "action": "update"}]}, tmp_path)
     assert again["status"] == "no-op"
+
+
+def test_routed_apply_goes_through_design_state_in_change_set_only_mode():
+    """Flag 1: no desired_state_path; the change set rides design.state.plan/apply bound to its plan hash."""
+    seen = []
+
+    def call(action, params):
+        seen.append((action, params))
+        return {"plan_hash": "sha256:" + "f" * 64} if action == "design.state.plan" else {"status": "applied"}
+
+    sheets = [observed(), observed(("net-label", "LBL1", {"text": "VBUS"}), sha="bb" * 32)]
+    reply = ir.apply_via_plan(call, {"path": SHEET, "operations": [LABEL]}, observe=lambda path: sheets.pop(0),
+                              project_path="C:/p/Demo.PrjPcb")
+    (plan_action, plan_params), (apply_action, apply_params) = seen
+    assert "desired_state_path" not in plan_params and plan_params["project_path"] == "C:/p/Demo.PrjPcb"
+    assert apply_params == {**plan_params, "expected_plan_hash": "sha256:" + "f" * 64}
+    assert plan_params["change_set"]["operations"][0]["action"] == "schematic.apply"
+    assert reply["design_state_plan_hash"] == "sha256:" + "f" * 64
+
+
+def test_harness_apply_routes_through_the_same_ir_path(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from etch_for_altium import etch_ops
+    """Flag 5: harness.apply (same params as schematic.apply) becomes a harness.apply change-set child."""
+    plan = ir.plan(ir.desired_from_operations(SHEET, [LABEL]), observed())
+    cs = ir.change_set(plan, SHEET, "aa" * 32, action="harness.apply")
+    assert cs["operations"][0]["action"] == "harness.apply" and cs["operations"][0]["id"] == "harness-apply"
+    with pytest.raises(ValueError):
+        ir.change_set(plan, SHEET, None, action="pcb.rules.apply")
+    seen = []
+    monkeypatch.setenv(ir.FLAG, "1")
+    monkeypatch.setattr(ir, "routed_apply", lambda bridge, params, state_dir=None, action="": seen.append(action) or {})
+    etch_ops.call_job_file_result(None, SimpleNamespace(state_dir=tmp_path), "harness.apply", {"path": SHEET, "operations": [LABEL]})
+    assert seen == ["harness.apply"]

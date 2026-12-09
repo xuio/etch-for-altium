@@ -210,8 +210,11 @@ def apply_operations(ir_plan: dict) -> list[dict]:
     return result
 
 
-def change_set(ir_plan: dict, path: str, expected_sha256: str | None) -> dict:
-    """One ``org.etch.change-set`` with a single ``schematic.apply`` child bound to the observed native hash."""
+def change_set(ir_plan: dict, path: str, expected_sha256: str | None, *, action: str = "schematic.apply") -> dict:
+    """One ``org.etch.change-set`` with a single ``schematic.apply`` (or ``harness.apply``, same params) child bound
+    to the observed native hash."""
+    if action not in {"schematic.apply", "harness.apply"}:
+        raise ValueError(f"{action} is not a schematic IR writer")
     if ir_plan["blockers"]:
         raise ValueError(f"plan has {len(ir_plan['blockers'])} blocker(s); resolve them or re-plan with on_drift")
     ops = apply_operations(ir_plan)
@@ -226,7 +229,7 @@ def change_set(ir_plan: dict, path: str, expected_sha256: str | None) -> dict:
     return {"schema": "org.etch.change-set", "version": "1.0.0",
             "change_set_id": "schir-" + ir_plan["content_hash"].split(":")[-1][:16],
             "resources": [resource],
-            "operations": [{"id": "schematic-apply", "action": "schematic.apply", "resources": ["sheet"],
+            "operations": [{"id": action.replace(".", "-"), "action": action, "resources": ["sheet"],
                             "depends_on": [], "params": params}]}
 
 
@@ -248,11 +251,27 @@ def applied_record(desired: dict, observed_after: dict, ir_plan: dict, receipt: 
                   "receipt": receipt, "resources": rows})
 
 
+def design_state_apply(call: Callable[[str, dict], dict], cs: dict, project_path: str) -> tuple[str, dict]:
+    """``design.state.plan`` + ``design.state.apply`` in change-set-only mode (no desired_state_path: schematic
+    geometry is not a design-state scope value). Backup, rollback and reopen readback come from the engine."""
+    planned = call("design.state.plan", {"project_path": project_path, "change_set": cs})
+    body = planned.get("result", planned) or {}
+    plan_hash = body.get("plan_hash")
+    if plan_hash:
+        applied = call("design.state.apply", {"project_path": project_path, "change_set": cs,
+                                              "expected_plan_hash": plan_hash})
+    else:
+        applied = call("design.state.apply", {"plan_id": body["plan_id"]})
+    return plan_hash or body.get("plan_id"), applied
+
+
 def apply_via_plan(call: Callable[[str, dict], dict], params: dict, *, observe: Callable[[str], dict],
-                   last_applied: dict | None = None, on_drift: str = "block") -> dict:
-    """The routed ``schematic.apply``: observe -> desired from the old params -> three-way plan -> change set ->
-    ``change_set.plan`` + ``change_set.apply`` (the engine design.state.apply delegates to) -> observe again ->
-    last-applied record. ``call(action, params)`` is the bridge; ``observe(path)`` returns the observed bundle."""
+                   last_applied: dict | None = None, on_drift: str = "block", action: str = "schematic.apply",
+                   project_path: str | None = None) -> dict:
+    """The routed ``schematic.apply`` / ``harness.apply``: observe -> desired from the old params -> three-way
+    plan -> change set -> ``design.state.plan`` + ``design.state.apply`` (change-set-only) -> observe again ->
+    last-applied record. ``call(action, params)`` is the bridge; ``observe(path)`` returns the observed bundle.
+    ``project_path`` defaults to the sheet path (a label only in a change-set-only design-state plan)."""
     if params.get("compare"):
         return call("schematic.plan", params)       # compare=true is a read; the old route stays authoritative
     path = params["path"]
@@ -266,13 +285,11 @@ def apply_via_plan(call: Callable[[str, dict], dict], params: dict, *, observe: 
         raise ValueError("DELETE_NOT_ALLOWED: the plan deletes objects; pass allow_delete=true as before")
     if not apply_operations(ir_plan):
         return {"status": "no-op", "plan": ir_plan["summary"], "plan_hash": ir_plan["content_hash"], "route": "ir"}
-    cs = change_set(ir_plan, path, observed.get("native_sha256"))
-    planned = call("change_set.plan", {"change_set": cs})
-    plan_hash = (planned.get("result", planned) or {}).get("plan_hash")
-    applied = call("change_set.apply", {"change_set": cs, "expected_plan_hash": plan_hash})
+    cs = change_set(ir_plan, path, observed.get("native_sha256"), action=action)
+    plan_hash, applied = design_state_apply(call, cs, project_path or path)
     record = applied_record(desired, observe(path), ir_plan, receipt=applied.get("result", applied))
     return {"status": "applied", "route": "ir", "plan": ir_plan["summary"], "plan_hash": ir_plan["content_hash"],
-            "change_set_plan_hash": plan_hash, "applied": record, "result": applied.get("result", applied)}
+            "design_state_plan_hash": plan_hash, "applied": record, "result": applied.get("result", applied)}
 
 
 def compact(ir_plan: dict, limit: int = 20) -> dict:
@@ -319,8 +336,9 @@ def bridge_observer(bridge: Any, workdir: Path) -> Callable[[str], dict]:
     return observe
 
 
-def routed_apply(bridge: Any, params: dict, state_dir: Path | None = None) -> dict:
-    """``schematic.apply`` with ``ETCH_SCHEMATIC_IR=1``: the IR route with the local last-applied record."""
+def routed_apply(bridge: Any, params: dict, state_dir: Path | None = None, action: str = "schematic.apply") -> dict:
+    """``schematic.apply`` / ``harness.apply`` with ``ETCH_SCHEMATIC_IR=1``: the IR route with the local
+    last-applied record."""
     import json
     if state_dir is None:
         from .etch_daily import load_settings
@@ -329,9 +347,10 @@ def routed_apply(bridge: Any, params: dict, state_dir: Path | None = None) -> di
     record = record_path(Path(state_dir), path)
     last = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else None
     reply = apply_via_plan(lambda action, values: bridge.call_job(action, values),
-                           {k: v for k, v in params.items() if k != "on_drift"},
+                           {k: v for k, v in params.items() if k not in {"on_drift", "project_path"}},
                            observe=bridge_observer(bridge, record.parent / "observed"), last_applied=last,
-                           on_drift=params.get("on_drift", "block"))
+                           on_drift=params.get("on_drift", "block"), action=action,
+                           project_path=params.get("project_path"))
     if reply.get("applied"):
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_text(json.dumps(reply.pop("applied"), indent=2, sort_keys=True), encoding="utf-8")
