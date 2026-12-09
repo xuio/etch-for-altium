@@ -57,6 +57,16 @@ class PlanHandleCoreTests(unittest.TestCase):
             if family["pull"]:
                 self.assertIn(family["pull"], params)
 
+    def test_client_family_map_matches_the_core(self):
+        from etch_for_altium import managed_bridge as mb
+        core = {family["prefix"]: family["apply"] for family in run({"op": "families"})}
+        self.assertEqual(mb.PLAN_ID_FAMILIES, core)
+        for prefix, apply in core.items():
+            self.assertEqual(mb.plan_id_apply_action(f"pl-{prefix}-20261209T061500-0a1b2c3d"), apply)
+        for bad in ("pl-nope-20261209T061500-0a1b2c3d", "pl-pcb-20261209-0a1b2c3d", "", "C:/plan.json"):
+            with self.assertRaises(ValueError):
+                mb.plan_id_apply_action(bad)
+
     def test_id_round_trip_and_refusals(self):
         plan_id = run({"op": "id", "plan_action": "design.pcb.plan", "utc": "2026-12-09T06:15:00Z", "random_hex": "0a1b2c3d"})["plan_id"]
         self.assertEqual(plan_id, "pl-pcb-20261209T061500-0a1b2c3d")

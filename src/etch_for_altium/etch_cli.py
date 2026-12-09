@@ -595,7 +595,30 @@ def _prepare_library(args: argparse.Namespace, bridge, options: dict, *, restamp
                                     assets=getattr(args, "assets", None), log=_note)
 
 
+PLAN_ID_HELP = "Stored plan id (plan_id of a plan reply); path, bundles, plan file and hash resolve server-side"
+STRICT_APPLY_HELP = "Refuse any document change since the plan (no scope rebase)"
+
+
+def _need(args: argparse.Namespace, *names: str) -> None:
+    """Without --plan-id the classic path/file flags stay required."""
+    missing = [name for name in names if not getattr(args, name, None)]
+    if missing:
+        flags = ", ".join(name if name == "path" else "--" + name.replace("_", "-") for name in missing)
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"{flags} required without --plan-id")
+
+
+def _plan_id_options(args: argparse.Namespace) -> dict:
+    options = _options(args.options, args.options_file)
+    if getattr(args, "strict", False):
+        options["strict"] = True
+    return options
+
+
 def _daily_apply(args: argparse.Namespace, bridge) -> int:
+    if args.plan_id:
+        _print(bridge.apply_plan_id(args.plan_id, **_plan_id_options(args)))
+        return 0
+    _need(args, "path", "desired")
     def show_plan(summary: dict, strict: bool) -> None:
         etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=strict,
                                                      specs=etch_daily.desired_specs(args.desired)))
@@ -1666,6 +1689,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     plan.add_argument("--desired", "--desired-bundle-path", dest="desired", help="the desired bundle (etch_plan desired_bundle_path)")
     plan.add_argument("--options", default="{}")
     plan.add_argument("--options-file", type=Path)
+    plan.add_argument("--strict", action="store_true",
+                      help="Bind the plan to the whole-document hash (any later edit refuses apply) instead of its scope")
     _add_staging_flags(plan)
 
     verify = release_sub.add_parser("verify", help="Verify a saved etch bundle hash without Altium")
@@ -1682,11 +1707,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     cross_probe.add_argument("--height", type=int, default=1000)
 
     apply = sub.add_parser(
-        "apply", help="Converge a library to desired state (daily)",
+        "apply", help="Converge a library to desired state (daily), or apply a stored plan by --plan-id",
         description="Plan, print the diff and electrical-risk table, then one converge job with the plan's "
                     "risk approvals inline. Local files are staged to their host slot and the converged library "
-                    "is written back. An approved release plan is applied with `etch release apply`.")
-    apply.add_argument("path")
+                    "is written back. An approved release plan is applied with `etch release apply`; "
+                    "--plan-id ID applies a stored plan (path and desired come from the plan).")
+    apply.add_argument("path", nargs="?")
     apply.add_argument("desired_positional", nargs="?", metavar="desired")
     apply.add_argument("--desired")
     apply.add_argument("--options", default="{}")
@@ -1696,33 +1722,40 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                        help="Stop (exit 3) instead of auto-approving electrical-risk rows")
     apply.add_argument("--full", action="store_true", help="Include the full plan and converge result in the JSON")
     apply.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    apply.add_argument("--plan-id", help=PLAN_ID_HELP)
+    apply.add_argument("--strict", action="store_true", help=STRICT_APPLY_HELP)
     _add_staging_flags(apply)
 
     release_apply = release_sub.add_parser(
         "apply", help="Apply an exact approved plan (audited release chain)",
         description="Runs the audited release apply chain for one approved plan: --plan P --approval A "
-                    "--attribution-ledger L.")
-    release_apply.add_argument("path")
+                    "--attribution-ledger L, or --plan-id ID (every bound path from the stored plan).")
+    release_apply.add_argument("path", nargs="?")
     release_apply.add_argument("desired_positional", nargs="?", metavar="desired")
     release_apply.add_argument("--desired")
-    release_apply.add_argument("--plan", required=True, help="Exact approved plan")
-    release_apply.add_argument("--approval", required=True)
-    release_apply.add_argument("--attribution-ledger", required=True)
+    release_apply.add_argument("--plan", help="Exact approved plan (required without --plan-id)")
+    release_apply.add_argument("--approval", help="Required without --plan-id")
+    release_apply.add_argument("--attribution-ledger", help="Required without --plan-id")
+    release_apply.add_argument("--plan-id", help=PLAN_ID_HELP)
+    release_apply.add_argument("--strict", action="store_true", help=STRICT_APPLY_HELP)
     release_apply.add_argument("--options", default="{}")
     release_apply.add_argument("--options-file", type=Path)
 
-    review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources")
-    review.add_argument("path")
-    review.add_argument("--desired", "--desired-bundle-path", dest="desired", required=True)
-    review.add_argument("--plan", required=True)
-    review.add_argument("--review", required=True)
-    review.add_argument("--output", "--output-directory", dest="output", required=True)
+    review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources; "
+                                                   "--plan-id ID hash-checks a stored plan (plan.review)")
+    review.add_argument("path", nargs="?")
+    review.add_argument("--desired", "--desired-bundle-path", dest="desired", help="Required without --plan-id")
+    review.add_argument("--plan", help="Required without --plan-id")
+    review.add_argument("--review", help="Required without --plan-id (defaults into the plan folder with it)")
+    review.add_argument("--output", "--output-directory", dest="output", help="Required without --plan-id")
+    review.add_argument("--plan-id", help=PLAN_ID_HELP)
     review.add_argument("--options", default="{}")
     review.add_argument("--options-file", type=Path)
 
     review_plan = release_sub.add_parser("review-plan", help="Hash-check and summarize any managed plan without UI")
-    review_plan.add_argument("plan")
-    review_plan.add_argument("--review", required=True)
+    review_plan.add_argument("plan", nargs="?")
+    review_plan.add_argument("--review", help="Required without --plan-id (defaults into the plan folder with it)")
+    review_plan.add_argument("--plan-id", help=PLAN_ID_HELP)
 
     approve = release_sub.add_parser("approve", help="Issue an exact hash-bound headless plan approval")
     approve.add_argument("plan")
@@ -1920,7 +1953,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.desired and args.desired_positional and args.desired != args.desired_positional:
             parser.error("give the desired bundle once (positional or --desired)")
         args.desired = args.desired or args.desired_positional
-        if not args.desired:
+        if not args.desired and not getattr(args, "plan_id", None):
             parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
 
     if etch_lab is not None and args.command in etch_lab.OFFLINE_COMMANDS:
@@ -2713,7 +2746,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 **_options(args.options, args.options_file),
             )
         elif args.command == "release plan":
-            options = _options(args.options, args.options_file)
+            options = _plan_id_options(args)
             if args.path.lower().endswith((".pcblib", ".schlib")):
                 value = _staged_plan(args, bridge, options)
                 _print(value)
@@ -2727,8 +2760,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.plan_design_workspace(args.path, args.desired, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.plan_library_state(args.path, args.desired, **options))
+        elif args.command == "release apply" and args.plan_id:
+            options = _plan_id_options(args)
+            for key, flag in (("approval_path", args.approval), ("attribution_ledger_path", args.attribution_ledger),
+                              ("plan_path", args.plan), ("path", args.path), ("desired_bundle_path", args.desired)):
+                if flag:
+                    options[key] = flag
+            value = bridge.apply_plan_id(args.plan_id, **options)
         elif args.command == "release apply":
-            options = _options(args.options, args.options_file)
+            _need(args, "path", "desired", "plan", "approval", "attribution_ledger")
+            options = _plan_id_options(args)
             options.pop("plan_path", None)
             options["approval_path"] = args.approval
             options["attribution_ledger_path"] = args.attribution_ledger
@@ -2741,12 +2782,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.apply_design_workspace(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.apply_library_state(args.path, args.desired, args.plan, **options))
+        elif args.command in {"release review", "release review-plan"} and args.plan_id:
+            value = bridge.review_plan_id(args.plan_id, **({"review_path": args.review} if args.review else {}))
         elif args.command == "release review":
+            _need(args, "path", "desired", "plan", "review", "output")
             value = bridge.review_library_state(
                 args.path, args.desired, args.plan, args.review, args.output,
                 **_options(args.options, args.options_file),
             )
         elif args.command == "release review-plan":
+            _need(args, "plan", "review")
             value = bridge.call("plan.review", {"plan_path": args.plan, "review_path": args.review})
         elif args.command == "release approve":
             params = {"plan_path": args.plan, "review_path": args.review,
