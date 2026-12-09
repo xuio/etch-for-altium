@@ -99,6 +99,8 @@ CODES: dict[str, Entry] = {
                                                 "correct the template and plan again"),
     "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
                                     "put the template there or name an existing one and plan again"),
+    "LIBRARY_PASTE_PERCENT_PAD_ONLY": (False, None, "Altium keeps a paste-mask percent on pads only; on a fill, region "
+                                       "or track use paste_mask_expansion_mode manual or rule (details.unique_id)"),
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
                             "union or another etch feature); leave it observed, or remove it from that union in Altium "
                             "first (details.address, details.union_index)"),

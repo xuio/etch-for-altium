@@ -2300,6 +2300,19 @@ internal static class LibraryStateActions
     {
         if (value["loss_report"]?["complete"]?.GetValue<bool>() != true)
             throw new ApiException(422, "LIBRARY_BUNDLE_INCOMPLETE", $"{source} library bundle has loss blockers.", value["loss_report"]);
+        if (source == "desired")
+            RequirePastePercentOnPadsOnly(value);
+    }
+    /// <summary>Altium keeps a paste-mask percent only on pads: on a fill the native percent setters do not stick
+    /// (live F05B/F05C on par7, jobs ef1348c8 and 9967fc5c, readback UsePercent false), so a desired percent on any
+    /// other primitive is refused at plan time instead of rolling back in apply.</summary>
+    private static void RequirePastePercentOnPadsOnly(JsonObject desired)
+    {
+        foreach (var resource in desired["resources"]?.AsArray() ?? [])
+            foreach (var primitive in resource?["spec"]?["primitives"] as JsonArray ?? [])
+                if (primitive is JsonObject item && item.ContainsKey("paste_mask_percent") && item["kind"]?.GetValue<string>() is { } kind && kind != "pad")
+                    throw new ApiException(422, "LIBRARY_PASTE_PERCENT_PAD_ONLY", "paste_mask_percent is supported on pads only; use paste_mask_expansion_mode manual or rule on other primitives.",
+                        new { resource = resource!["address"]?.GetValue<string>(), kind, unique_id = item["unique_id"]?.GetValue<string>() });
     }
     private static void RequireStateKind(JsonObject state, JsonObject desired, string path)
     {

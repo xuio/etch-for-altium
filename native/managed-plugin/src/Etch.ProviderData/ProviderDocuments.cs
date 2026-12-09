@@ -112,7 +112,25 @@ public static class ProviderDocuments
             if (key == "map_as_string")
                 return JsonValue.Create(CanonicalPinMap(text))!;
         }
+        if (node is JsonValue number && TryIntegralNumber(number, out var integral))
+            return JsonNode.Parse(integral)!;
         return node?.DeepClone() ?? JsonValue.Create((string?)null)!;
+    }
+
+    /// <summary>One number rule shared with the Python hash (library_state._normalize): an integral number is
+    /// canonical as an integer, so 60.0, 6e1 and 60 hash alike. Non-integral numbers keep their text.</summary>
+    private static bool TryIntegralNumber(JsonValue scalar, out string raw)
+    {
+        raw = "";
+        if (scalar.GetValueKind() != JsonValueKind.Number)
+            return false;
+        var text = scalar.ToJsonString();
+        if (text.IndexOfAny(['.', 'e', 'E']) < 0)
+            return false;
+        if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value != decimal.Truncate(value))
+            return false;
+        raw = value == 0m ? "0" : decimal.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
+        return true;
     }
 
     public static string Serialize(JsonNode value) => CanonicalText(value, null);
@@ -398,6 +416,11 @@ public static class ProviderDocuments
                 writer.WriteRawValue(JsonValue.Create(CanonicalAngle(text))!.ToJsonString(Compact), true);
             else
                 writer.WriteRawValue(JsonValue.Create(CanonicalPinMap(text))!.ToJsonString(Compact), true);
+            return;
+        }
+        if (TryIntegralNumber(scalar, out var integral))
+        {
+            writer.WriteRawValue(integral, true);
             return;
         }
         scalar.WriteTo(writer, Compact);
