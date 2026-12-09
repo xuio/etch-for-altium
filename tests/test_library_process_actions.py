@@ -49,7 +49,7 @@ def test_report_information_box_is_answered_only_after_output_and_source_are_ver
 
 def test_report_file_set_companions_are_refused_unless_overwrite():
     output = _section("private static string RequireOutput(", "internal static object MakeFromBoard(")
-    assert "companions ? ReportFileSet(output)" in output and "foreach (var file in existing)" in output
+    assert "companions ? ReportFileSet(output)" in output and "replaced = existing;" in output
 
 
 def test_existing_outputs_are_refused_unless_overwrite_is_set():

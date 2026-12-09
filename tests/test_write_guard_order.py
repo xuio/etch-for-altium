@@ -42,3 +42,12 @@ def test_sheet_from_symbol_rollback_deletes_partial_child_of_a_create() -> None:
     # state "create" is only planned when no child file existed.
     assert 'var state = differences is null ? "create"' in core
     assert "File.Exists(childPath) ? SheetHierarchyPlan.PortDifferences" in core
+
+
+def test_library_report_deletes_old_reports_only_after_the_modified_refusal() -> None:
+    source = (PLUGIN / "LibraryProcessActions.cs").read_text(encoding="utf-8")
+    assert "File.Delete" not in body(source, "private static string RequireOutput(")
+    report = body(source, "internal static object Report(IClient client, JsonElement parameters)")
+    delete = report.index("foreach (var file in replaced)")
+    assert report.index("RequireOutput(") < report.index('"LIBRARY_MODIFIED"') < report.index('if (mode == "probe")') < delete
+    assert delete < report.index("Snapshot(directory)") < report.index("DispatchWithPolicy(") if "DispatchWithPolicy(" in report else delete < report.index("Snapshot(directory)")

@@ -36,8 +36,9 @@ internal static class LibraryProcessActions
             throw new ApiException(400, "REPORT_STYLE_UNSUPPORTED", "style must be document (one file, default) or browser (an HTML file set).", new { style });
         var reportExtension = style == "document" ? DocumentReportExtension : ".html";
         var process = isSch ? "Sch:GenerateLibraryReport" : "PCB:GenerateLibraryReport";
+        string[] replaced = [];
         var output = mode == "run"
-            ? RequireOutput(parameters, "library.report", Path.ChangeExtension(path, (isSch ? ".SchLib-report" : ".PcbLib-report") + reportExtension), reportExtension, companions: true)
+            ? RequireOutput(parameters, "library.report", Path.ChangeExtension(path, (isSch ? ".SchLib-report" : ".PcbLib-report") + reportExtension), reportExtension, out replaced, companions: true)
             : null;
         var before = Hash(path);
         var document = WorkspaceActions.OpenShownDocument(client, isSch ? "SCHLIB" : "PCBLIB", path);
@@ -64,6 +65,9 @@ internal static class LibraryProcessActions
             };
         }
 
+        // Old report files go only now, after every refusal, right before the generation (Altium never sees them).
+        foreach (var file in replaced)
+            File.Delete(file);
         var started = DateTime.UtcNow;
         var directory = Path.GetDirectoryName(output!)!;
         var snapshot = Snapshot(directory);
@@ -231,8 +235,9 @@ internal static class LibraryProcessActions
         events.Select(value => (object)new { value.Status, value.DialogClass, value.DialogTitle, value.ControlText, value.Action, value.StructuralIdentitySha256, value.SettleMs }).ToArray();
 
     /// <summary>Etch-chosen output: a governed candidate path with the required extension; an existing file is
-    /// refused unless overwrite is set (then it is deleted first so Altium never raises its own overwrite prompt).</summary>
-    private static string RequireOutput(JsonElement parameters, string action, string fallback, string requiredExtension, bool companions = false)
+    /// refused unless overwrite is set (then it is returned in <paramref name="replaced"/>; the caller deletes it right before
+    /// the generation, after its own refusals, so Altium never raises its own overwrite prompt).</summary>
+    private static string RequireOutput(JsonElement parameters, string action, string fallback, string requiredExtension, out string[] replaced, bool companions = false)
     {
         var raw = JsonFields.String(parameters, "output_path");
         var output = raw is null ? fallback : ServerConfig.Load().RequireAllowedPath(raw);
@@ -245,13 +250,9 @@ internal static class LibraryProcessActions
         if (!Directory.Exists(Path.GetDirectoryName(output)))
             throw new ApiException(404, "OUTPUT_DIRECTORY_NOT_FOUND", output);
         var existing = companions ? ReportFileSet(output) : File.Exists(output) ? [output] : [];
-        if (existing.Length > 0)
-        {
-            if (!JsonFields.Bool(parameters, "overwrite", false))
-                throw new ApiException(409, "OUTPUT_EXISTS", $"{action} refuses to replace an existing file unless overwrite is true.", new { output_path = output, existing_count = existing.Length, existing = existing.Take(10).Select(Path.GetFileName).ToArray() });
-            foreach (var file in existing)
-                File.Delete(file);
-        }
+        if (existing.Length > 0 && !JsonFields.Bool(parameters, "overwrite", false))
+            throw new ApiException(409, "OUTPUT_EXISTS", $"{action} refuses to replace an existing file unless overwrite is true.", new { output_path = output, existing_count = existing.Length, existing = existing.Take(10).Select(Path.GetFileName).ToArray() });
+        replaced = existing;
         return output;
     }
 
