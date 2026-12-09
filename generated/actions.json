@@ -2007,6 +2007,18 @@
       "params": {}
     },
     {
+      "action": "multiboard.erc",
+      "description": "Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the Messages rows it added plus the PrjMbd compile violations, with a clean/warnings/errors status; read-only (MbsDoc and PrjMbd bytes checked).",
+      "effect": "read",
+      "family": "harness-multiboard",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "max_messages": "value",
+        "project_path": "design-doc"
+      }
+    },
+    {
       "action": "multiboard.import_children",
       "description": "Altium's Import from child projects without the UI: plan the comparator differences of the PrjMbd, or apply them (all or by id prefix) to the MbsDoc with hash guard, save and readback.",
       "effect": "write-design",

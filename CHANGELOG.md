@@ -25,6 +25,12 @@ which always share one version number.
   `error_kinds`) suppresses selectively in ERC, also after close and reload from disk, and `etch check` counts it under
   `suppressed`. The 1.8.5/1.8.6 note that subsets do not suppress selectively is withdrawn: a No ERC on a net label's
   hotspot attaches the label, so the floating net label warning is not raised at all (see docs/MANAGED-API.md).
+- `multiboard.erc`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
+  parameters, no dialog) and returns the Messages rows it added (severity, text, document, source) plus the project's
+  compile violations, with a `clean` / `warnings` / `errors` status. Read-only: the system document and project bytes
+  are checked before and after; the child projects Run ERC opens are declared up front and closed again.
+- `multiboard.system.plan` warns when a planned connection uses an entry that another connection already uses
+  (Altium accepts it; the plan stays valid).
 
 ## 1.8.7 - 2026-12-09
 

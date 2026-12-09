@@ -2335,6 +2335,19 @@ STEP or Parasolid. `output_path` must carry the format's extension and may exist
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
 
+`multiboard.erc {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
+(`WorkspaceManager:RunERC` with `ObjectKind=Document`, no dialog) and returns `status`
+(`clean` / `warnings` / `errors`), the Messages rows it added (`messages`, `by_severity`,
+default at most 50, `max_messages` up to 500) and the PrjMbd compile violations (`violations`:
+`level`, `kind`, `descriptor`). Typical rows: an entry without a mated part in the other module, a
+connection net name that does not match the child pin's net. It is read-only: the MbsDoc and PrjMbd
+hashes must be unchanged afterwards (500 `READ_ONLY_INSPECTION_MUTATED_FILE`), a set modified flag is
+cleared again (`modified_flag_restored`), and the child PrjPcb projects Run ERC opens are declared
+before the run and closed afterwards (`opened_documents`). Compare-and-update of child changes is
+`multiboard.import_children` (plan, then apply with `expected_sha256`). Note: after a connector is
+renamed in a child, Import from child projects adds the new entry and keeps the old one with its
+connections; neither the compare nor Run ERC reports the old entry.
+
 `multiboard.assembly.inspect` loads `.MbaDoc` assemblies
 through `IMBA_ServerDocument`/`IMBA2_SDK_Document` and returns native parts,
 transforms, bounds and mates. `multiboard.assembly.validate` (3.0.0) runs the
