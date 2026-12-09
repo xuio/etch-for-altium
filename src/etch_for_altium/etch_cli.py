@@ -1308,7 +1308,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     stitch_p.add_argument("--net", help="remove: the stitched net")
     stitch_p.add_argument("--prefix", help="remove: the group's managed prefix (default stitch-<net>)")
     stitch_p.add_argument("--dry-run", action="store_true", help="remove: print the removal plan only")
-    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour the polygons afterwards")
+    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour (default: repour only the pours the added or "
+                          "removed vias overlap, before the DRC gate)")
+    stitch_p.add_argument("--repour-all", action="store_true", help="apply/remove: repour every polygon on the board instead of only the touched ones")
+    stitch_p.add_argument("--no-drc", action="store_true", help="apply/remove: skip the DRC gate (default: a write that adds DRC rows is rolled back and refused)")
     stitch_p.add_argument("--json", action="store_true", help="Full JSON (with the route list)")
     spatial_help = "pcb.copper.inspect result .json (no host) or a .PcbDoc (host path or local; fetched once read-only, cached by file SHA-256)"
     spatial_exit = "exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry truncated/unverified, 2 = usage/input error"

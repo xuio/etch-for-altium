@@ -254,18 +254,7 @@ internal static class PcbTopologyActions
                 });
             // DRC gate: more new violation rows than the plan declared rolls the file back (outer catch) and refuses.
             if (drcBefore is not null)
-            {
-                var delta = RouteApplyGuard.Compare(drcBefore, DrcRows(client, context.Path, "after"));
-                drcReceipt = new JsonObject
-                {
-                    ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
-                    ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
-                    ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
-                    ["unrouted_total"] = new JsonArray(delta.UnroutedBefore, delta.UnroutedAfter)
-                };
-                if (RouteApplyGuard.Refuses(delta, allowedNew))
-                    throw new ApiException(422, "ROUTING_DRC_REGRESSION", $"The routed board has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowedNew}); the original was restored.", new { drc = drcReceipt, repour = repourReceipt });
-            }
+                drcReceipt = DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "ROUTING_DRC_REGRESSION", "routed board");
             return new
             {
                 status = "applied",
@@ -1397,7 +1386,7 @@ internal static class PcbTopologyActions
     /// <summary>Repour for a route write. touched: only the poured, unshelved pours the written copper overlaps (its
     /// layer, or any layer for a Multi-Layer via; box + the board's largest clearance); all: the whole board. The
     /// receipt lists what was repoured and what was skipped, so "nothing touched, no repour" is visible.</summary>
-    static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written)
+    internal static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written)
     {
         var polygons = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).ToArray();
         object Row(PCB.IPCB_Primitive value, string? reason = null) => new { name = ((PCB.IPCB_Polygon)value).GetState_Name(), net = RoomActions.NetName(value), layer = RoomActions.LayerName(context.Board, value), reason };
@@ -1436,6 +1425,24 @@ internal static class PcbTopologyActions
             ["untouched_count"] = polygons.Length - hit.Length,
             ["note"] = repour.Count == 0 ? "no pour overlaps the written copper: nothing repoured" : null
         };
+    }
+
+    /// <summary>DRC gate of a guarded write (routes, via fences, stitching): compare the after-write DRC with the
+    /// pre-write rows; more new rows than allowedNew throws `code` inside the caller's try, so its catch restores the
+    /// action's byte backup. Returns the receipt otherwise.</summary>
+    internal static JsonObject DrcGate(IClient client, string path, List<RouteApplyGuard.DrcRow> before, int allowedNew, JsonObject? repour, string code, string what)
+    {
+        var delta = RouteApplyGuard.Compare(before, DrcRows(client, path, "after"));
+        var receipt = new JsonObject
+        {
+            ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
+            ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
+            ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
+            ["unrouted_total"] = new JsonArray(delta.UnroutedBefore, delta.UnroutedAfter)
+        };
+        if (RouteApplyGuard.Refuses(delta, allowedNew))
+            throw new ApiException(422, code, $"The {what} has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowedNew}); the original was restored.", new { drc = receipt, repour });
+        return receipt;
     }
 
     /// <summary>Rule name + short descriptor of every violation of one native DRC run (report next to the PcbDoc).</summary>

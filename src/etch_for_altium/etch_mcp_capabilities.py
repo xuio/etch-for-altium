@@ -916,7 +916,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.via_fence.plan': _d('read', {"full": "value", "generators": "value", "managed_prefix": "value", "path": "design-doc"}),
     'pcb.via_fence.apply': _d('write-design', {
-        "drc": "value", "expected_sha256": "handle", "generators": "value", "managed_prefix": "value", "path": "design-doc", "strict": "value",
+        "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "generators": "value", "managed_prefix": "value",
+        "path": "design-doc", "repour": "value", "strict": "value",
     }),
     'pcb.pads.unused.plan': _d('read', {
         "full": "value", "include_outer": "value", "mode": "value", "nets": "value", "objects": "value", "path": "design-doc",
@@ -1551,8 +1552,8 @@ VERBS: dict[str, dict] = {
         "step": "value", "tented": "value", "via": "value", "width": "value",
     }),
     'pcb stitch': _d('write-design', {
-        "dry_run": "value", "net": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",
-        "plan": "input-path", "prefix": "value", "spec": "input-path", "stitch_mode": "value",
+        "dry_run": "value", "net": "value", "no_drc": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",
+        "plan": "input-path", "prefix": "value", "repour_all": "value", "spec": "input-path", "stitch_mode": "value",
     }),
     'digest': _d('read', {
         "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",
