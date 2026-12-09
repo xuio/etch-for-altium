@@ -37,6 +37,23 @@ def test_action_params_manifest_is_current_and_covers_the_catalogue():
     assert hints["library.state.apply"]["errors"]["APPROVAL_REPLAYED"] == 409
 
 
+def test_an_unparsable_catalogue_row_fails_the_generator_and_is_named(tmp_path):
+    generator = _module("generate_api_surface")
+    catalogue = (POC / "CapabilityCatalog.cs").read_text(encoding="utf-8")
+    good = '        new("system.ping", "system", "available", false, "In-process Altium identity and dispatcher liveness."),'
+    assert good in catalogue
+    bad = '        new("system.ping", "system", "available", false, "Altium \\"identity\\" and liveness."),'
+    broken = tmp_path / "CapabilityCatalog.cs"
+    broken.write_text(catalogue.replace(good, bad), encoding="utf-8")
+    line = catalogue[:catalogue.index(good)].count("\n") + 1
+    with pytest.raises(generator.CatalogueRowError) as caught:
+        generator.actions(broken)
+    assert f"CapabilityCatalog.cs:{line}: " in str(caught.value) and "system.ping" in str(caught.value)
+    assert str(caught.value).startswith("1 catalogue row(s)")
+    # The real catalogue parses completely: one row per new(" line.
+    assert len(generator.actions(POC / "CapabilityCatalog.cs")) == len(generator.ROW_START.findall(catalogue))
+
+
 def test_action_params_never_invent_a_default_from_another_field_name():
     hints = json.loads((ROOT / "generated/action-params.json").read_text())["actions"]
     bogus = [(name, field, spec["default"]) for name, hint in hints.items() for field, spec in hint.get("params", {}).items()

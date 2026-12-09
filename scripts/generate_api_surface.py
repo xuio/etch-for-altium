@@ -21,6 +21,14 @@ PATTERN = re.compile(
     r'"(?P<maturity>[^"]+)",\s*(?P<mutating>true|false),\s*"(?P<description>[^"]*)"\),')
 
 
+#: Where a catalogue row starts; every such row must match PATTERN, or the generator fails naming it.
+ROW_START = re.compile(r'^[ \t]*new\("', re.MULTILINE)
+
+
+class CatalogueRowError(ValueError):
+    """A catalogue row the generator cannot parse (it would otherwise be left out of every artifact)."""
+
+
 CAPABILITIES = Path(__file__).resolve().parents[1] / "src/etch_for_altium/etch_mcp_capabilities.py"
 
 
@@ -37,7 +45,20 @@ def capabilities() -> dict[str, dict[str, object]]:
 def actions(source: Path) -> list[dict[str, object]]:
     declared = capabilities()
     result: list[dict[str, object]] = []
-    for match in PATTERN.finditer(source.read_text(encoding="utf-8")):
+    text = source.read_text(encoding="utf-8")
+    matches, unparsed = [], []
+    for start in ROW_START.finditer(text):
+        match = PATTERN.match(text, text.index("new(", start.start()))
+        if match is None:
+            line = text.count("\n", 0, start.start()) + 1
+            unparsed.append(f"{source.name}:{line}: {text[start.start():].splitlines()[0].strip()}")
+        else:
+            matches.append(match)
+    if unparsed:
+        raise CatalogueRowError(
+            f"{len(unparsed)} catalogue row(s) do not parse as new(\"action\", \"family\", \"maturity\", true|false, "
+            "\"description\"), (one line; no double quote inside the description):\n  " + "\n  ".join(unparsed))
+    for match in matches:
         row = match.groupdict()
         row = {**row, "mutating": row["mutating"] == "true"}
         cap = declared.get(str(row["action"]))
@@ -99,7 +120,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    rows = actions(root / "native/managed-plugin/src/Etch.Plugin/CapabilityCatalog.cs")
+    try:
+        rows = actions(root / "native/managed-plugin/src/Etch.Plugin/CapabilityCatalog.cs")
+    except ValueError as error:
+        raise SystemExit(f"generate_api_surface: {error}") from None
     outputs = {
         root / "generated/actions.json": manifest(rows),
         root / "generated/openapi.json": openapi(rows),

@@ -103,6 +103,8 @@ which always share one version number.
 - Library bundles with a custom-shape pad (`shape: customshape`, as pull writes it) no longer fail `PAD_SHAPE_INVALID`
   when the Python side expands or hashes them (`etch status`, plan, restamp); the content hash equals the plugin's
   and the hashes of bundles without custom pads are unchanged. `custom` and `ecustomshape` are accepted as spellings.
+- `scripts/generate_api_surface.py` fails (exit 1) and names file, line and text of every catalogue row it cannot
+  parse; such a row used to be left out of `generated/actions.json`, `openapi.json` and `action-params.json` silently.
 
 ### Changed
 
