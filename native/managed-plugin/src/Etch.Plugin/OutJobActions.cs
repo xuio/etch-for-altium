@@ -342,7 +342,7 @@ internal static class OutJobActions
         try
         {
             phase = "compile-project";
-            if (project.DM_NeedsCompile() && !project.DM_Compile())
+            if (project.DM_NeedsCompile() && !WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath);
             phase = "start-bom-server";
             foreach (var name in new[] { "ActiveBOM", "BOM" })
