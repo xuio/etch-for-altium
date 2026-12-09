@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **377**.
+Total actions: **378**.
 
 ## connectivity
 
@@ -216,6 +216,7 @@ Total actions: **377**.
 | `pcb.impedance.apply` | `available` | yes | yes | Define persistent master-layer-stack single-ended/differential impedance profiles and per-layer transmission lines. |
 | `pcb.initialize` | `available` | yes | yes | Create a clean PcbDoc from a native stackup/rule template or, without template_path, through Altium's own new-document route; remove inherited design content, and apply an explicit nanometre board outline with close/reopen verification. |
 | `pcb.inspect` | `available` | no | yes | Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state. |
+| `pcb.layout.replicate.plan` | `available` | no | yes | Multi-channel layout replication (copy room formats): from a source room, plan every matched channel part's pose, the room shape and optionally the channel copper for the target rooms; apply with pcb.room.apply. |
 | `pcb.maintenance.run` | `available` | yes | yes | Run native all-polygon repour or exact-selection gloss/teardrop maintenance with backup and close/reopen verification. |
 | `pcb.panel.apply` | `available` | yes | yes | Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership. |
 | `pcb.panel.inspect` | `available` | no | yes | Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts. |

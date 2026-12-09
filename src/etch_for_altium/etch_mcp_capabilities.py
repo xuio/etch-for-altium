@@ -739,6 +739,7 @@ ACTIONS: dict[str, dict] = {
         "full": "value", "kinds": "value", "layer": "value", "owned_only": "value", "path": "design-doc",
     }),
     'pcb.query': _d('read', {"expression": "value", "limit": "value", "path": "design-doc"}),
+    'pcb.layout.replicate.plan': _d('read', {"path": "design-doc", "source_room": "value", "target_rooms": "value", "placement": "value", "room_shape": "value", "copper": "value"}),
     'pcb.room.apply': _d('write-design', {
         "allow_locked_components": "value", "allow_replace_owned": "value", "expected_sha256": "handle",
         "path": "design-doc", "plan": "value",
