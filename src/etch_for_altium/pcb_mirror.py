@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections import defaultdict
 from copy import deepcopy
 import hashlib
+from decimal import Decimal
 import json
+import math
 from typing import Any, Callable, Iterable
 from urllib.parse import quote
 
@@ -95,13 +97,37 @@ def _seed_string(text: str) -> str:
     return "".join(out)
 
 
+def _seed_number(value: float) -> str:
+    """A float exactly as .NET writes a double (shortest round-trip digits, like Python repr): fixed notation unless the
+    decimal point lies more than max(digit count, 17) places right of the first digit or 4+ places left of it, then
+    d[.ddd]E+NN / E-NN (at least two exponent digits); integral values without ".0"; negative zero as "-0".
+    C# twin: live in-memory doubles and PcbMirrorCodec.WriteSeed for parsed snapshot numbers."""
+    if not math.isfinite(value):
+        return json.dumps(value)
+    if value == 0:
+        return "-0" if math.copysign(1.0, value) < 0 else "0"
+    sign, digit_tuple, exponent = Decimal(repr(value)).normalize().as_tuple()
+    digits = "".join(map(str, digit_tuple))
+    scale = exponent + len(digits)
+    if scale > max(len(digits), 17) or scale < -3:
+        power = scale - 1
+        body = digits[0] + ("." + digits[1:] if len(digits) > 1 else "") + f"E{'+' if power >= 0 else '-'}{abs(power):02d}"
+    elif scale <= 0:
+        body = "0." + "0" * -scale + digits
+    elif scale >= len(digits):
+        body = digits + "0" * (scale - len(digits))
+    else:
+        body = digits[:scale] + "." + digits[scale:]
+    return ("-" if sign else "") + body
+
+
 def _canonical_seed(value: Any) -> str:
     """The one seed rule for every row-hash mint and canonical row order (C# twin PcbMirrorCodec.CanonicalSeed).
 
     Compact JSON in insertion key order (keys NOT sorted); strings escaped like the System.Text.Json default encoder:
     printable ASCII kept except " & ' + < > \\ and backtick; \\n \\r \\t \\b \\f and \\\\ as short escapes; everything
     else (quote, DEL, other controls, all non-ASCII, non-BMP as a surrogate pair) as an uppercase \\uXXXX escape.
-    Non-string scalars are written by json.dumps as before. Plain printable-ASCII rows give the same seed as the old
+    Floats as .NET writes a double (_seed_number); other non-string scalars by json.dumps as before. Plain printable-ASCII rows give the same seed as the old
     ensure_ascii=False rule, so their addresses do not move.
     """
     if isinstance(value, str):
@@ -110,6 +136,8 @@ def _canonical_seed(value: Any) -> str:
         return "{" + ",".join(f"{_seed_string(str(key))}:{_canonical_seed(item)}" for key, item in value.items()) + "}"
     if isinstance(value, (list, tuple)):
         return "[" + ",".join(_canonical_seed(item) for item in value) + "]"
+    if isinstance(value, float):
+        return _seed_number(value)
     return json.dumps(value)
 
 

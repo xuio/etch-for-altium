@@ -723,7 +723,52 @@ public static class PcbMirrorCodec
     /// escapes; everything else (quote, DEL, other controls, all non-ASCII, non-BMP as a surrogate pair) as an uppercase
     /// \uXXXX escape. Pinned so a default change cannot move live addresses. Python twin: pcb_mirror._canonical_seed.
     /// </summary>
-    public static string CanonicalSeed(JsonNode row) => row.ToJsonString(SeedOptions);
+    public static string CanonicalSeed(JsonNode row)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new System.Text.Json.Utf8JsonWriter(stream, SeedWriterOptions))
+            WriteSeed(writer, row);
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+    private static readonly System.Text.Json.JsonWriterOptions SeedWriterOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default };
+    /// <summary>
+    /// Writes a seed like row.ToJsonString(SeedOptions), except that a parsed (JsonElement-backed) number whose raw text has
+    /// '.', 'e' or 'E' is written as the double it holds, so snapshot text such as 1e-05 or 2.0 seeds as 1E-05 or 2, exactly like
+    /// a live in-memory double. Integer text and typed in-memory values are untouched, so live addresses do not move.
+    /// Python twin: pcb_mirror._seed_number.
+    /// </summary>
+    private static void WriteSeed(System.Text.Json.Utf8JsonWriter writer, JsonNode? node)
+    {
+        switch (node)
+        {
+            case null:
+                writer.WriteNullValue();
+                return;
+            case JsonObject obj:
+                writer.WriteStartObject();
+                foreach (var pair in obj)
+                {
+                    writer.WritePropertyName(pair.Key);
+                    WriteSeed(writer, pair.Value);
+                }
+                writer.WriteEndObject();
+                return;
+            case JsonArray array:
+                writer.WriteStartArray();
+                foreach (var item in array)
+                    WriteSeed(writer, item);
+                writer.WriteEndArray();
+                return;
+            case JsonValue value when value.TryGetValue<System.Text.Json.JsonElement>(out var element)
+                && element.ValueKind == System.Text.Json.JsonValueKind.Number && element.GetRawText().AsSpan().IndexOfAny('.', 'e', 'E') >= 0
+                && element.TryGetDouble(out var number) && double.IsFinite(number):
+                writer.WriteNumberValue(number);
+                return;
+            default:
+                node.WriteTo(writer, SeedOptions);
+                return;
+        }
+    }
     private static readonly System.Text.Json.JsonSerializerOptions SeedOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
     private static string Mint(string prefix, string seed) => prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed))).ToLowerInvariant()[..20];
     public static int KeepoutOwnershipIndex(string address)

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium.design_merkle import build_bundle, qualified_hash, read_collections
+from etch_for_altium.design_merkle import build_bundle, canonical_bytes, qualified_hash, read_collections, verify_bundle
 from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, _canonical_seed, project
 from providerdata_cli import LAZY_CLI
 
@@ -113,10 +113,8 @@ def _reviewed(bundle_input: dict) -> list[dict]:
 
 
 # Seed escaping (SEEDESC): both twins must mint the same address for rows with non-ASCII or HTML-sensitive text.
-# Non-BMP text (emoji) is left out of the pull: the C# content store (UnsafeRelaxedJsonEscaping) escapes it as a surrogate
-# pair while design_merkle.canonical_bytes writes it raw, so Python rejects such a C#-written object (separate finding).
-# The seed escape for non-BMP is pinned by test_seed_escapes_like_system_text_json_default_encoder.
-TEXTS = ("Lötstopp Äußen", "禁止区域 铜", "<GND&\"+3V3'>`", "tab\there\\x", "plain ascii")
+# Non-BMP text (emoji) rides along: both content stores escape it as an uppercase surrogate pair (SEEDESC3 F1).
+TEXTS = ("Lötstopp Äußen", "禁止区域 铜", "<GND&\"+3V3'>`", "tab\there\\x", "plain ascii", "emoji 😀 \U0010FFFF\u2028\u00a0\x7f")
 _PLAIN = "".join(chr(code) for code in range(0x20, 0x7F) if chr(code) not in "\"&'+<>\\`")
 
 
@@ -149,7 +147,7 @@ def test_seed_unchanged_for_plain_ascii_rows():
     """Plain printable-ASCII rows keep the pre-SEEDESC seed, so their minted addresses do not move."""
     corpus = [row for rows in (_rows(), _text_rows()) for family in rows.values() for row in family
               if set(json.dumps(row, ensure_ascii=False)) <= set(_PLAIN + '"')]
-    corpus += [{"name": _PLAIN[i:] + _PLAIN[:i], "n": [i, i / 7, True, None], "nested": {"k": _PLAIN[::-1]}}
+    corpus += [{"name": _PLAIN[i:] + _PLAIN[:i], "n": [i, i / 7 + 0.5, True, None], "nested": {"k": _PLAIN[::-1]}}
                for i in range(0, len(_PLAIN), 5)]
     assert len(corpus) > 30
     for row in corpus:
@@ -177,3 +175,41 @@ def _rule_addresses(root: Path) -> list[str]:
     collections = read_collections(root / "manifest.json", root)
     return sorted(row["address"] for rows in collections.values() for row in rows
                   if isinstance(row, dict) and str(row.get("address", "")).startswith("pcb/rule/"))
+
+
+# SEEDESC3 F4: snapshot numbers in json.dumps text (1e-05, 2.0, 1e+16) seed like a live .NET double in both twins.
+# No twin pull with floats: both content stores reject floating-point numbers (IR v2), so F4 cannot move a stored
+# row; the unit pin below holds the .NET text (PcbMirrorCodec.WriteSeed is its C# side).
+
+
+def test_float_seed_is_dotnet_double_text_and_plain_rows_keep_their_seed() -> None:
+    expected = {1e-05: "1E-05", 2.5e-07: "2.5E-07", 1e15: "1000000000000000", 1e16: "10000000000000000", 1.2345e17: "1.2345E+17",
+                1e300: "1E+300", 90.0: "90", 0.0001: "0.0001", -0.0: "-0", 123456789012345.67: "123456789012345.67", 0.5: "0.5",
+                5e-324: "5E-324", 1.7976931348623157e308: "1.7976931348623157E+308", 12345678901234568.0: "12345678901234568",
+                -0.00012: "-0.00012", -1.5e-7: "-1.5E-07"}  # values from a .NET 10 probe (JsonValue.Create(double).ToJsonString)
+    assert {value: _canonical_seed(value) for value in expected} == expected
+    row = {**_keepout(1_000_000), "probe": 0.5}  # floats whose repr already equals the .NET text keep the old seed
+    assert _canonical_seed(row) == json.dumps(row, separators=(",", ":"))
+
+
+# SEEDESC3 F1: the Python content store writes the same bytes as the C# store (UnsafeRelaxedJsonEscaping).
+MERKLE_TEXT = ("R \x01\x1f\x7f\x85\u00a0\u00ad\u200b\u2028\u2029\ufeff\ue000\u0378\u3000 \U0001F600\U0010FFFF"
+               " é中 \" \\ & < + ` ' \n\t\b\f\r")
+
+
+def test_twins_write_identical_merkle_objects_for_escaped_text(tmp_path: Path) -> None:
+    rows: dict = {family: [] for family in FAMILIES}
+    rows["rules"] = [_rule(MERKLE_TEXT, 0)]
+    rows["guides"] = [{**_guide(1_000_000), "layer_name": MERKLE_TEXT}]
+    py_root, cs_root = _pull("python", tmp_path, "py", rows), _pull("dotnet", tmp_path, "cs", rows)
+
+    def objects(root: Path) -> set[str]:
+        return {path.name for path in (root / "objects").rglob("*") if path.is_file()}
+
+    assert objects(py_root) == objects(cs_root)
+    assert verify_bundle(cs_root / "manifest.json", cs_root)["status"] == "verified"
+    collections = read_collections(cs_root / "manifest.json", cs_root)
+    assert chr(0x1F600) in json.dumps(collections, ensure_ascii=False)  # Python reads the C#-written emoji object
+    assert canonical_bytes({"k": MERKLE_TEXT}) == ('{"k":"R \\u0001\\u001F\\u007F\\u0085\\u00A0\u00ad\u200b\\u2028\\u2029\\uFEFF\\uE000'
+                                                   '\\u0378\\u3000 \\uD83D\\uDE00\\uDBFF\\uDFFF é中 \\" \\\\ & < + ` \' '
+                                                   '\\n\\t\\b\\f\\r"}').encode()
