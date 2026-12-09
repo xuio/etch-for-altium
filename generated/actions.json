@@ -3511,7 +3511,7 @@
     },
     {
       "action": "pcb.room.plan",
-      "description": "Read-only computed room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a room by a line; the edits go through design.pcb.plan/apply.",
+      "description": "Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a room by a line; the edits go through design.pcb.plan/apply.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -3641,7 +3641,7 @@
     },
     {
       "action": "pcb.routing.fanout.plan",
-      "description": "Read-only fanout plan for 1..16 components (optionally 1..32 of their nets): pads per net with and without copper, the Fanout Control rules in force, the options the apply sets; noop when every selected pad already has copper.",
+      "description": "Fanout plan for 1..16 components; optionally 1..32 of their nets: pads per net with and without copper, the Fanout Control rules in force, the options the apply sets; noop when every selected pad already has copper.",
       "effect": "read",
       "family": "routing",
       "maturity": "available",
@@ -4192,7 +4192,7 @@
     },
     {
       "action": "pcb.xsignals.plan",
-      "description": "Read-only xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and xSignal class. Desired xSignals come from explicit pins (U1-5 = designator-pad) and/or between components (every net joining exactly one source pad to exactly one destination pad); xSignal classes get exact member sets. Reports create/rename/replace/delete/noop, blockers, skipped multi-pin nets and the board rule system.",
+      "description": "xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and xSignal class. Desired xSignals come from explicit pins (U1-5 = designator-pad) and/or between components (every net joining exactly one source pad to exactly one destination pad); xSignal classes get exact member sets. Reports create/rename/replace/delete/noop, blockers, skipped multi-pin nets and the board rule system.",
       "effect": "read",
       "family": "routing",
       "maturity": "available",

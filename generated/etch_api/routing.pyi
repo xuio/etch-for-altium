@@ -164,7 +164,7 @@ def pcb_routing_fanout_plan(
     style: str = ...,
     via_placement: Any = ...,
 ) -> dict[str, Any]:
-    """Read-only fanout plan for 1..16 components (optionally 1..32 of their nets): pads per net with and without copper..."""
+    """Fanout plan for 1..16 components; optionally 1..32 of their nets: pads per net with and without copper, the Fanout..."""
 
 
 # pcb.routing.inspect  effect=read
@@ -443,4 +443,4 @@ def pcb_xsignals_plan(
     xsignals: list[Any] = ...,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Read-only xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and..."""
+    """xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and xSignal class"""

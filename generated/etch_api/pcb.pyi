@@ -530,7 +530,7 @@ def pcb_room_plan(
     room: str = ...,
     shape: str = "rectangle",
 ) -> dict[str, Any]:
-    """Read-only computed room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or..."""
+    """Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a..."""
 
 
 # pcb.room.verify  effect=read
