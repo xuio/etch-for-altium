@@ -459,6 +459,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             "shelving_authority": "PCBInterfaces.IPCB_Polygon2 Shelve/UnShelve and GetState_Shelved; poured copper remains derived",
         }))
 
+    used_keepout_addresses: set[str] = set()
     for keepout in sorted(snapshot.get("keepouts", []), key=lambda row: qualified_hash(row)):
         unique_id = keepout.get("unique_id", "")
         ownership_index = keepout.get("ownership_index", 0)
@@ -467,6 +468,18 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         managed_address = prior_keepout_ownership.get(ownership_index) or (
             f"pcb/keepout/u-{ownership_index:08x}" if ownership_index & 0x7fff0000 == 0x6B4F0000 else None)
         address = managed_address or prior_keepout.get(unique_id) or _mint("pcb/keepout/k-", _canonical_seed(keepout))
+        # Two native keepouts can project to the same address (identical rows without a UniqueID, or a shared prior
+        # identity). Every later one gets a deterministic occurrence disambiguator: rows are visited in canonical
+        # order and identical rows are interchangeable, so a re-pull gives the same addresses (C# twin agrees).
+        if address in used_keepout_addresses:
+            ordinal, seed = 1, _canonical_seed(keepout)
+            while address in used_keepout_addresses:
+                ordinal += 1
+                address = _mint("pcb/keepout/k-", f"{seed}\n#{ordinal}")
+            managed_address = None
+            review(address, "KEEPOUT_DUPLICATE_DISAMBIGUATED",
+                   f"Native keepout repeats an earlier keepout's identity; occurrence {ordinal} got its own stable address.")
+        used_keepout_addresses.add(address)
         # A provider-written board keepout is managed (removing it from the desired state deletes it); a footprint's own
         # keepout always belongs to its component.
         ownership = "managed" if managed_address and not keepout.get("component_key") else "observe"

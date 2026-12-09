@@ -3,6 +3,16 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- `design.pcb.pull`: a board with two identical keepouts (same shape and layer, no native UniqueID, e.g. inside one
+  footprint) no longer fails with "An item with the same key has already been added". Each later occurrence gets a
+  deterministic, stable address (same in any input order and on every re-pull of an unchanged board), is reported as
+  `KEEPOUT_DUPLICATE_DISAMBIGUATED` in `reviewed_observe_only`, and is never dropped. A copied etch-written keepout
+  keeps one managed address; the copy is observed. The keepout writer uses the same joint address rule as the pull.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

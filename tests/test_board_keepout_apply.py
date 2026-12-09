@@ -191,3 +191,38 @@ def test_a_keepout_identity_property_alone_is_no_change(twin: Twin):
         return rows
     desired = twin.desired(observed, edit)
     assert twin.plan(desired, observed)["operations"] == []
+
+
+def _keepout_addresses(twin: Twin, root: Path) -> list[str]:
+    return sorted(row["address"] for row in twin.collections(root)["keepouts"])
+
+
+@pytest.mark.parametrize("rows", [
+    pytest.param([_row(1_000_000), _row(1_000_000), _row(4_000_000)], id="board"),
+    pytest.param([_footprint_keepout(), _footprint_keepout(), _row(1_000_000)], id="footprint"),
+])
+def test_identical_keepouts_get_distinct_stable_addresses(twin: Twin, rows: list[dict]):
+    # A classic board can carry two byte-identical keepouts (no UniqueID, same shape and layer); the pull failed with a
+    # duplicate dictionary key on the shared semantic address.
+    observed = twin.pull(rows)
+    addresses = _keepout_addresses(twin, observed)
+    assert len(addresses) == 3 and len(set(addresses)) == 3
+    assert all(address.startswith("pcb/keepout/k-") for address in addresses)
+    # Input order never changes the addresses.
+    assert _keepout_addresses(twin, twin.pull(list(reversed(rows)))) == addresses
+    # A re-pull of the unchanged board (with the first pull as prior) gives byte-identical IR and a noop plan.
+    again = twin.pull(rows, prior=observed)
+    assert (again / "manifest.json").read_bytes() == (observed / "manifest.json").read_bytes()
+    assert twin.plan(twin.desired(observed, lambda current: current), observed)["operations"] == []
+    assert twin.plan(again, observed)["operations"] == []
+
+
+def test_a_copied_provider_keepout_keeps_one_managed_address_and_observes_the_copy(twin: Twin):
+    # Copy/paste of an etch-written keepout duplicates its UnionIndex: exactly one row keeps the managed u- address,
+    # the other gets its own observed address (never dropped, never a second owner of the same native identity).
+    rows = [_row(2_000_000, union_index=0x6B4F0ABC), _row(2_000_000, union_index=0x6B4F0ABC)]
+    observed = twin.pull(rows)
+    keepouts = twin.collections(observed)["keepouts"]
+    assert [row["address"] for row in _managed(keepouts)] == ["pcb/keepout/u-6b4f0abc"]
+    assert len({row["address"] for row in keepouts}) == 2
+    assert twin.plan(twin.pull(rows, prior=observed), observed)["operations"] == []

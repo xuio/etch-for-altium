@@ -1154,7 +1154,12 @@ widen what a request may do.
   reserved provider `UnionIndex` namespace makes created resource addresses
   self-describing after native save/reopen (they read back `managed`; an
   adopted pulled keepout keeps its address); unmanaged imports retain semantic
-  identities until explicit adoption. A keepout's `altium.properties`
+  identities until explicit adoption. Identical keepouts (same row, no native
+  UniqueID, or a copied provider keepout) each get their own address: later
+  occurrences carry a deterministic occurrence suffix in canonical row order,
+  are observed (never a second managed owner) and are listed in
+  `reviewed_observe_only` as `KEEPOUT_DUPLICATE_DISAMBIGUATED`; a re-pull of an
+  unchanged board gives the same addresses. A keepout's `altium.properties`
   (identity provenance) are provider-owned and never a plan change. Keepout rule effects and violation
   evaluation remain Altium-owned derived state. The `dimensions` collection
   (resource type `dimension`) covers native dimension objects of every kind

@@ -515,11 +515,17 @@ public static class PcbMirrorCodec
                 ["shelving_authority"] = "PCBInterfaces.IPCB_Polygon2 Shelve/UnShelve and GetState_Shelved; poured copper remains derived"
             }));
         }
-        foreach (var keepout in Items(snapshot, "keepouts").OrderBy(item => item.ToJsonString(), StringComparer.Ordinal))
+        var keepoutRows = Items(snapshot, "keepouts").ToArray();
+        var keepoutAddresses = KeepoutAddresses(keepoutRows, keepoutPrior);
+        foreach (var keepoutIndex in Enumerable.Range(0, keepoutRows.Length).OrderBy(index => keepoutRows[index].ToJsonString(), StringComparer.Ordinal))
         {
+            var keepout = keepoutRows[keepoutIndex];
             var uniqueId = keepout["unique_id"]?.GetValue<string>() ?? "";
             var ownershipIndex = keepout["ownership_index"]?.GetValue<int>() ?? 0;
-            var (address, providerOwned) = KeepoutAddress(keepout, keepoutPrior);
+            var (address, providerOwned, occurrence) = keepoutAddresses[keepoutIndex];
+            if (occurrence > 1)
+                AddReviewed(reviewed, address, "KEEPOUT_DUPLICATE_DISAMBIGUATED",
+                    $"Native keepout repeats an earlier keepout's identity; occurrence {occurrence} got its own stable address.");
             var managedAddress = providerOwned ? address : null;
             // A board keepout written by the provider (durable UnionIndex) is managed, like an etch room or class: removing
             // it from the desired state deletes it. A footprint's own keepout always belongs to its component.
@@ -723,6 +729,34 @@ public static class PcbMirrorCodec
         if (managed is not null)
             return (managed, true);
         return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString()), false);
+    }
+    /// <summary>
+    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Rows are visited in
+    /// canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
+    /// shared prior identity) gets a deterministic occurrence disambiguator and is never provider-owned. Identical rows are
+    /// interchangeable, so a re-pull of an unchanged board, in any input order, gives the same addresses. The pull projection
+    /// and the keepout writer both use this, so the plan and the apply agree.
+    /// </summary>
+    public static (string Address, bool ProviderOwned, int Occurrence)[] KeepoutAddresses(IReadOnlyList<JsonObject> rows,
+        (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior)
+    {
+        var result = new (string Address, bool ProviderOwned, int Occurrence)[rows.Count];
+        var used = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => rows[index].ToJsonString(), StringComparer.Ordinal))
+        {
+            var (address, providerOwned) = KeepoutAddress(rows[index], prior);
+            var occurrence = 1;
+            if (!used.Add(address))
+            {
+                var seed = rows[index].ToJsonString();
+                do
+                    address = Mint("pcb/keepout/k-", seed + "\n#" + ++occurrence);
+                while (!used.Add(address));
+                providerOwned = false;
+            }
+            result[index] = (address, providerOwned, occurrence);
+        }
+        return result;
     }
     public static int DimensionOwnershipIndex(string address)
     {
