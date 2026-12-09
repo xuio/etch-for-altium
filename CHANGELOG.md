@@ -49,6 +49,9 @@ which always share one version number.
 
 ### Fixed
 
+- Tests: the `etch trace` / `etch spice` CLI subprocess tests import etch from
+  the checkout (`PYTHONPATH=src`), so they pass without an installed package.
+
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
