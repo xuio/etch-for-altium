@@ -463,10 +463,30 @@ internal static partial class PcbRoutingPathActions
                 return "hole_to_hole site " + other.Spec.Id;
             if (!Eq(other.Spec.Net, spec.Net) && GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, clearance, "PCB_VIA_FENCE_MUTATED").Violation is not null)
                 return "clearance site " + other.Spec.Id;
-            if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null)
+            if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
+                || SliverGapViolates(d, spec.DiameterNm / 2.0 + MaskExpansion(board, probe), other.Spec.DiameterNm / 2.0 + MaskExpansion(board, other.Probe), Sliver(board, probe)))
                 return "mask_sliver site " + other.Spec.Id;
         }
         return null;
+    }
+
+    /// <summary>STITCH-SLIVER-SITECHECK: Altium's pair ActualCheck for MinimumSolderMaskSliver does not report a detached probe
+    /// via against a board via (STITCH-FENCE f1: 3 sliver rows between fence and fresh grid vias, DRC 224->227), so round via
+    /// mask openings are also checked by geometry: opening radius = diameter/2 + the dominant SolderMaskExpansion, sliver =
+    /// centre distance - both radii; 0 &lt; sliver &lt; the dominant MinimumSolderMaskSliver gap is a violation (merged openings
+    /// leave no sliver). Conservative for tented vias.</summary>
+    internal static bool SliverGapViolates(double centreDistance, double openingA, double openingB, double minSliver)
+    {
+        var gap = centreDistance - openingA - openingB;
+        return minSliver > 0 && gap > 0 && gap < minSliver;
+    }
+
+    static bool SliverByGeometry(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, (double X, double Y) at, double diameter, PCB.IPCB_Primitive other)
+    {
+        if (other is not PCB.IPCB_Via via)
+            return false;
+        var d = Math.Sqrt(Math.Pow(Nm(via.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(via.GetState_YLocation()) - at.Y, 2));
+        return SliverGapViolates(d, diameter / 2.0 + MaskExpansion(board, probe), Nm(via.GetState_Size()) / 2.0 + MaskExpansion(board, other), Sliver(board, probe));
     }
 
     /// <summary>Net names of the internal plane layers (a through via of that net connects to the plane).</summary>
@@ -550,7 +570,8 @@ internal static partial class PcbRoutingPathActions
                     if (hit is not null) { Skip("clearance " + hit.Copper.Label, at); continue; }
                     var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
                     if (drill is not null) { Skip("hole_to_hole " + drill.Copper.Label, at); continue; }
-                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && (GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
+                        || SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)));
                     if (mask is not null) { Skip("mask_sliver " + mask.Copper.Label, at); continue; }
                     if (SiteConflict(board, probe, spec, at, accepted, clearance, holeToHole, sliver) is { } conflict) { Skip(conflict, at); continue; }
                     // A via with no same-net copper (pour, track, pad, plane) on its layers is a Net Antennae violation.

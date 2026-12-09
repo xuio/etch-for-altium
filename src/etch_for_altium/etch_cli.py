@@ -2265,7 +2265,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 return etch_stitching.run(args, lambda: _bridge(args))
             except (etch_stitching.StitchError, ValueError, OSError, json.JSONDecodeError) as exc:
-                ux.emit_error({"error": {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}})
+                error = {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}
+                if isinstance(getattr(exc, "detail", None), dict):   # undone / PARTIAL_APPLY: status, fence_refusal, grid_backup, drc
+                    error["details"] = exc.detail
+                ux.emit_error({"error": error})
                 return 2
         if args.command.startswith("cam "):
             from . import etch_cam_compare, etch_spatial
