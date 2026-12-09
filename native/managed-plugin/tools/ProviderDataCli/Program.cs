@@ -1113,6 +1113,26 @@ static int Run(string[] args)
                 var output=new JsonObject{{"assignments",new JsonArray(result.Assignments.Select(v=>(JsonNode)new JsonArray(v.Id,v.Net)).ToArray())},{"conflicts",new JsonArray(result.Conflicts.Select(v=>(JsonNode)new JsonObject{{"ids",new JsonArray(v.Ids.Select(i=>(JsonNode)i).ToArray())},{"nets",new JsonArray(v.Nets.Select(i=>(JsonNode)i).ToArray())}}).ToArray())},{"free_unreached",result.FreeUnreached}};
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "net-edit-rules":
+            {
+                // NetEditRulesCore (pure); input {"op": "source", "unique_id"?, "guid"?} | {"op": "member-key", ...}
+                //   | {"op": "replan", "from_present", "into", "former_members"?, "nets": {key: net}}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string? S(string k)=>raw[k]?.GetValue<string>();
+                JsonObject output;
+                try
+                {
+                    output=(raw["op"]?.GetValue<string>()) switch
+                    {
+                        "source"=>NetEditRulesCore.Source(S("unique_id"),S("guid")) is var s?new JsonObject{{"field",s.Field},{"value",s.Value},{"key",s.Key}}:new JsonObject(),
+                        "member-key"=>new JsonObject{{"key",NetEditRulesCore.MemberKey(S("unique_id"),S("guid"))}},
+                        "replan"=>new JsonObject{{"decision",NetEditRulesCore.Replan(raw["from_present"]!.GetValue<bool>(),S("into")!,raw["former_members"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray(),k=>raw["nets"]?[k]?.GetValue<string>()).ToString()}},
+                        var op=>throw new ArgumentException("unknown op "+op)
+                    };
+                }
+                catch(NetEditRulesCore.RuleException error){output=new JsonObject{{"error",error.Code}};}
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "pad-copper-contact":
             {
                 // PadCopperContactCore (pure); input {"op": "track"|"via"|"rects"|"layers"|"summary", ...}

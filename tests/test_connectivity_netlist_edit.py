@@ -101,3 +101,70 @@ def test_remove_net_refuses_a_net_with_members() -> None:
 def test_merge_target_is_the_kept_net_not_the_from_list() -> None:
     # "from" is an array for merge-nets: reading it as a string failed the apply after the mutation (rolled back live).
     assert 'JsonFields.String(op, "into") ?? JsonFields.String(op, "from")' in SOURCE
+
+
+def rules(tmp_path: Path, document: dict) -> dict:
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    result = subprocess.run(["dotnet", str(CLI), "net-edit-rules", "--input", str(path)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+GUID = "{865C495B-27B9-4DF0-B072-B0B8D3E72873}"
+
+
+def test_source_is_named_by_exactly_one_of_unique_id_or_guid(tmp_path: Path) -> None:
+    assert rules(tmp_path, {"op": "source", "unique_id": "ABCDEFGH"}) == {"field": "unique_id", "value": "ABCDEFGH", "key": "uid:ABCDEFGH"}
+    by_guid = rules(tmp_path, {"op": "source", "guid": GUID})
+    assert by_guid["field"] == "guid" and by_guid["value"] == "865c495b-27b9-4df0-b072-b0b8d3e72873"
+    assert rules(tmp_path, {"op": "source", "guid": GUID.lower().strip("{}")})["value"] == by_guid["value"]
+    assert rules(tmp_path, {"op": "source"}) == {"error": "CONVERT_SOURCE_IDENTITY"}
+    assert rules(tmp_path, {"op": "source", "unique_id": "ABCDEFGH", "guid": GUID}) == {"error": "CONVERT_SOURCE_IDENTITY"}
+    for bad in ["", "not-a-guid", "{00000000-0000-0000-0000-000000000000}"]:
+        assert rules(tmp_path, {"op": "source", "guid": bad}) == {"error": "CONVERT_SOURCE_GUID_INVALID"}, bad
+
+
+def test_member_key_prefers_unique_id_then_usable_guid(tmp_path: Path) -> None:
+    assert rules(tmp_path, {"op": "member-key", "unique_id": "U1", "guid": GUID})["key"] == "uid:U1"
+    assert rules(tmp_path, {"op": "member-key", "unique_id": "", "guid": GUID})["key"] == "guid:865c495b-27b9-4df0-b072-b0b8d3e72873"
+    assert rules(tmp_path, {"op": "member-key", "guid": "{00000000-0000-0000-0000-000000000000}"})["key"] is None
+
+
+def test_merge_replan_converges_only_when_every_former_member_is_on_the_target(tmp_path: Path) -> None:
+    members = ["uid:A", "guid:865c495b-27b9-4df0-b072-b0b8d3e72873"]
+    on_target = {"uid:A": "NetC18_2", "guid:865c495b-27b9-4df0-b072-b0b8d3e72873": "netc18_2"}
+
+    def decide(**kw) -> str:
+        return rules(tmp_path, {"op": "replan", "into": "NetC18_2", **kw})["decision"]
+
+    assert decide(from_present=True, former_members=members, nets=on_target) == "Plan"
+    assert decide(from_present=False, former_members=members, nets=on_target) == "AlreadyMerged"
+    # fail closed: no receipt members, one member elsewhere, one member gone
+    assert decide(from_present=False, nets=on_target) == "NetNotFound"
+    assert decide(from_present=False, former_members=[], nets=on_target) == "NetNotFound"
+    assert decide(from_present=False, former_members=members, nets={**on_target, "uid:A": "GND"}) == "NetNotFound"
+    assert decide(from_present=False, former_members=members + ["uid:GONE"], nets=on_target) == "NetNotFound"
+
+
+CONVERT = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbConvertActions.cs").read_text(encoding="utf-8")
+
+
+def test_convert_names_its_source_by_unique_id_or_guid_everywhere() -> None:
+    # plan (Effect) and apply (Execute) resolve the source through FindSource; every operation kind accepts "guid".
+    assert CONVERT.count("FindSource(objects, op)") == 2
+    assert CONVERT.count('"unique_id", "guid"') == 3
+    assert "NetEditRulesCore.Source(" in CONVERT and "PRIMITIVE_ID_AMBIGUOUS" in CONVERT
+
+
+def test_convert_readback_and_replan_converge() -> None:
+    # removed objects are checked by their key (uid: or guid:), created ones by unique id or geometry
+    assert 'removed.GetProperty("key")' in CONVERT and "PresentByGeometry(afterBoard, after, c)" in CONVERT
+    assert CONVERT.count("already_applied = true") == 2 and 'effect.TryGetProperty("already_applied", out _)' in CONVERT
+
+
+def test_merge_replan_uses_the_receipt_members_and_apply_skips_merged_nets() -> None:
+    assert '"former_members"' in SOURCE and "NetEditRulesCore.Replan(false, into" in SOURCE
+    assert 'former_members = phase == "merge-nets"' in SOURCE and "already_merged = " in SOURCE

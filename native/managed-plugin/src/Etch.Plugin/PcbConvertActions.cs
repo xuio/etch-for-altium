@@ -4,7 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.InteropServices;
 using System.Text.Json;
+using Etch.ProviderData;
 using DXP;
 using EDP;
 
@@ -99,16 +101,30 @@ internal static class PcbConvertActions
             phase = "reopen";
             _ = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
             phase = "readback";
-            var after = ConnectivityActions.Objects(ConnectivityActions.Board(path));
-            var ids = after.Select(v => v.GetState_UniqueId()).Where(v => !string.IsNullOrEmpty(v)).ToHashSet(StringComparer.Ordinal);
+            var afterBoard = ConnectivityActions.Board(path);
+            var after = ConnectivityActions.Objects(afterBoard);
+            var keys = after.Select(v => NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null)).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            HashSet<string>? guids = null;
+            var byGeometry = 0;
             foreach (var effect in effects)
             {
                 foreach (var created in effect.GetProperty("created").EnumerateArray())
-                    if (!ids.Contains(created.GetProperty("unique_id").GetString()!))
+                {
+                    var c = JsonSerializer.Deserialize<Created>(created.GetRawText(), JsonOptions.Default)!;
+                    if (keys.Contains("uid:" + c.unique_id))
+                        continue;
+                    if (!PresentByGeometry(afterBoard, after, c))
                         throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "created object missing after reopen", new { created });
+                    byGeometry++;
+                }
                 foreach (var removed in effect.GetProperty("removed").EnumerateArray())
-                    if (ids.Contains(removed.GetProperty("unique_id").GetString()!))
+                {
+                    var key = removed.GetProperty("key").GetString()!;
+                    if (key.StartsWith("guid:", StringComparison.Ordinal))
+                        guids ??= after.Select(v => NetEditRulesCore.MemberKey(null, PrimitiveGuid(v))).OfType<string>().ToHashSet(StringComparer.Ordinal);
+                    if (keys.Contains(key) || (guids?.Contains(key) ?? false))
                         throw new ApiException(422, "CONVERT_READBACK_MISMATCH", "removed object still present after reopen", new { removed });
+                }
             }
             return new
             {
@@ -120,6 +136,7 @@ internal static class PcbConvertActions
                 plan_hash = planHash,
                 created_count = planned.GetProperty("created_count").GetInt32(),
                 removed_count = planned.GetProperty("removed_count").GetInt32(),
+                created_read_back_by_geometry = byGeometry,
                 authority = "AD26 typed object conversion, safe-save, close/reopen readback and rollback"
             };
         }
@@ -138,27 +155,33 @@ internal static class PcbConvertActions
     }
 
     private sealed record Created(string unique_id, string family, string? layer, string? net, long x_nm, long y_nm, long size_nm, long hole_nm, long width_nm, long? x2_nm = null, long? y2_nm = null);
-    private sealed record Removed(string unique_id, string family);
+    private sealed record Removed(string key, string family);
 
     /// <summary>What one operation creates and removes, from the board as planned. Ids of created objects derive from the
     /// source id, the operation index within its kind and the shape, so a re-plan of the same file lists the same objects.</summary>
     private static object Effect(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement op, HashSet<string> seen)
     {
         var kind = ConnectivityActions.RequiredString(op, "kind");
-        var id = ConnectivityActions.RequiredString(op, "unique_id");
-        if (!seen.Add(id))
-            throw new ApiException(400, "CONVERT_SOURCE_REPEATED", id);
-        var matches = objects.Where(v => v.GetState_UniqueId() == id).ToArray();
-        if (matches.Length != 1)
-            throw new ApiException(matches.Length == 0 ? 404 : 409, matches.Length == 0 ? "PRIMITIVE_NOT_FOUND" : "PRIMITIVE_ID_AMBIGUOUS", id, new { count = matches.Length });
-        var source = matches[0];
+        var (found, sourceRef) = FindSource(objects, op);
+        var id = sourceRef.Value;
+        if (!seen.Add(sourceRef.Key))
+            throw new ApiException(400, "CONVERT_SOURCE_REPEATED", sourceRef.Key);
+        if (found is null)
+        {
+            // Converged re-plan: the source was converted by an earlier apply (its replacement carries the derived id).
+            var replacement = kind switch { "pad-to-via" => "via", "via-to-pad" => "pad", _ => null };
+            if (replacement is not null && objects.Any(v => v.GetState_UniqueId() == NewId(id, replacement)))
+                return new { kind, already_applied = true, created = Array.Empty<Created>(), removed = Array.Empty<Removed>() };
+            throw new ApiException(404, "PRIMITIVE_NOT_FOUND", sourceRef.Key);
+        }
+        var source = found;
         var family = AltiumEnum.NameOf((PCB.TObjectId)source.Internal_GetState_ObjectID());
         var net = ConnectivityActions.NetName(source);
         switch (kind)
         {
             case "pad-to-via":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid");
                 if (family != "ePadObject")
                     throw new ApiException(409, "CONVERT_SOURCE_KIND", $"{id} is {family}, not a pad.");
                 var pad = (PCB.IPCB_Pad)source;
@@ -167,19 +190,19 @@ internal static class PcbConvertActions
                 if (source.Internal_GetState_Layer() != (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer") || pad.GetState_HoleSize() <= 0)
                     throw new ApiException(409, "CONVERT_PAD_NOT_THROUGH_HOLE", $"{id} is not a multi-layer pad with a hole.");
                 var size = Math.Min(pad.GetState_TopXSize(), pad.GetState_TopYSize());
-                return new { kind, created = new[] { new Created(NewId(id, "via"), "via", "Multi-Layer", net, Nm(pad.GetState_XLocation()), Nm(pad.GetState_YLocation()), Nm(size), Nm(pad.GetState_HoleSize()), 0) }, removed = new[] { new Removed(id, "pad") } };
+                return new { kind, created = new[] { new Created(NewId(id, "via"), "via", "Multi-Layer", net, Nm(pad.GetState_XLocation()), Nm(pad.GetState_YLocation()), Nm(size), Nm(pad.GetState_HoleSize()), 0) }, removed = new[] { new Removed(sourceRef.Key, "pad") } };
             }
             case "via-to-pad":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid");
                 if (family != "eViaObject")
                     throw new ApiException(409, "CONVERT_SOURCE_KIND", $"{id} is {family}, not a via.");
                 var via = (PCB.IPCB_Via)source;
-                return new { kind, created = new[] { new Created(NewId(id, "pad"), "pad", "Multi-Layer", net, Nm(via.GetState_XLocation()), Nm(via.GetState_YLocation()), Nm(via.GetState_Size()), Nm(via.GetState_HoleSize()), 0) }, removed = new[] { new Removed(id, "via") } };
+                return new { kind, created = new[] { new Created(NewId(id, "pad"), "pad", "Multi-Layer", net, Nm(via.GetState_XLocation()), Nm(via.GetState_YLocation()), Nm(via.GetState_Size()), Nm(via.GetState_HoleSize()), 0) }, removed = new[] { new Removed(sourceRef.Key, "via") } };
             }
             case "outline":
             {
-                JsonFields.Only(op, kind, "kind", "unique_id", "layer", "width_nm");
+                JsonFields.Only(op, kind, "kind", "unique_id", "guid", "layer", "width_nm");
                 var layer = ConnectivityActions.RequiredString(op, "layer");
                 var width = op.TryGetProperty("width_nm", out var w) && w.TryGetInt64(out var wv) && wv > 0 ? wv : 100_000;
                 var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(source);
@@ -188,7 +211,7 @@ internal static class PcbConvertActions
                     var (cx, cy, r) = family == "eViaObject"
                         ? (((PCB.IPCB_Via)source).GetState_XLocation(), ((PCB.IPCB_Via)source).GetState_YLocation(), ((PCB.IPCB_Via)source).GetState_Size() / 2)
                         : (((PCB.IPCB_Pad)source).GetState_XLocation(), ((PCB.IPCB_Pad)source).GetState_YLocation(), ((PCB.IPCB_Pad)source).GetState_TopXSize() / 2);
-                    return new { kind, created = new[] { new Created(NewId(id, "outline-arc:" + layer), "arc", layer, null, Nm(cx), Nm(cy), Nm(r) * 2 + width, 0, width) }, removed = Array.Empty<Removed>() };
+                    return Outline(kind, board, objects, new[] { new Created(NewId(id, "outline-arc:" + layer), "arc", layer, null, Nm(cx), Nm(cy), Nm(r) * 2 + width, 0, width) });
                 }
                 if (family is not ("ePadObject" or "eFillObject" or "eTrackObject" or "eRegionObject" or "eTextObject" or "eComponentObject"))
                     throw new ApiException(409, "CONVERT_OUTLINE_UNSUPPORTED", $"{id}: outline covers pads, vias, fills, tracks, regions, texts and components (bounding outline).", new { family });
@@ -196,7 +219,7 @@ internal static class PcbConvertActions
                 long x1 = Nm(rect.X1 - half), y1 = Nm(rect.Y1 - half), x2 = Nm(rect.X2 + half), y2 = Nm(rect.Y2 + half);
                 var corners = new[] { (x1, y1), (x2, y1), (x2, y2), (x1, y2) };
                 var tracks = Enumerable.Range(0, 4).Select(k => new Created(NewId(id, $"outline-{k}:" + layer), "track", layer, null, corners[k].Item1, corners[k].Item2, 0, 0, width, corners[(k + 1) % 4].Item1, corners[(k + 1) % 4].Item2)).ToArray();
-                return new { kind, created = tracks, removed = Array.Empty<Removed>() };
+                return Outline(kind, board, objects, tracks);
             }
             default:
                 if (kind.StartsWith("explode", StringComparison.Ordinal) || kind.Contains("polygon", StringComparison.Ordinal) || kind.Contains("region", StringComparison.Ordinal))
@@ -208,7 +231,9 @@ internal static class PcbConvertActions
     private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets)
     {
         var objects = ConnectivityActions.Objects(board);
-        var source = objects.Single(v => v.GetState_UniqueId() == ConnectivityActions.RequiredString(op, "unique_id"));
+        if (effect.TryGetProperty("already_applied", out _))
+            return;
+        var source = FindSource(objects, op).Source ?? throw new ApiException(404, "PRIMITIVE_NOT_FOUND", "convert source vanished between plan and apply");
         var net = source.Internal_GetState_Net() as PCB.IPCB_Net;
         foreach (var c in effect.GetProperty("created").EnumerateArray())
         {
@@ -271,6 +296,66 @@ internal static class PcbConvertActions
                 touchedNets.Add(net.GetState_Name());
             board.RemovePCBObject(source);
         }
+    }
+
+    /// <summary>The source an operation names by exactly one of unique_id or guid (pcb.query's locator identity; vias and
+    /// other free primitives have no unique id on real boards). Null when absent; ambiguous names refuse.</summary>
+    private static (PCB.IPCB_Primitive? Source, NetEditRulesCore.SourceRef Ref) FindSource(PCB.IPCB_Primitive[] objects, JsonElement op)
+    {
+        NetEditRulesCore.SourceRef sourceRef;
+        try
+        {
+            string? guid = op.TryGetProperty("guid", out var g) ? (g.ValueKind == JsonValueKind.String ? g.GetString() : "") : null;
+            sourceRef = NetEditRulesCore.Source(JsonFields.String(op, "unique_id"), guid);
+        }
+        catch (NetEditRulesCore.RuleException error) { throw new ApiException(400, error.Code, error.Message); }
+        var matches = sourceRef.Field == "guid"
+            ? objects.Where(v => NetEditRulesCore.Matches(sourceRef, null, PrimitiveGuid(v))).Take(2).ToArray()
+            : objects.Where(v => v.GetState_UniqueId() == sourceRef.Value).Take(2).ToArray();
+        if (matches.Length > 1)
+            throw new ApiException(409, "PRIMITIVE_ID_AMBIGUOUS", sourceRef.Key, new { field = sourceRef.Field });
+        return (matches.FirstOrDefault(), sourceRef);
+    }
+
+    internal static string? PrimitiveGuid(PCB.IPCB_Primitive primitive)
+    {
+        try { return ((PCB.IPCB_Primitive2)primitive).GetGUID(); }
+        catch (Exception error) when (error is COMException or InvalidCastException) { return null; }
+    }
+
+    /// <summary>Outline effect without the outline objects that already exist (converged re-plan).</summary>
+    private static object Outline(string kind, PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, Created[] created)
+    {
+        var missing = created.Where(c => !objects.Any(v => v.GetState_UniqueId() == c.unique_id) && !PresentByGeometry(board, objects, c)).ToArray();
+        return missing.Length == 0
+            ? new { kind, already_applied = true, created = missing, removed = Array.Empty<Removed>() }
+            : new { kind, created = missing, removed = Array.Empty<Removed>() };
+    }
+
+    /// <summary>A created object found by family, layer and geometry (10 nm), for when a free primitive's unique id does not
+    /// survive save/reopen.</summary>
+    private static bool PresentByGeometry(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, Created c)
+    {
+        static bool Near(double coord, long nm) => Math.Abs(Nm(coord) - nm) <= 10;
+        int viaId = (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"), padId = (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject");
+        int arcId = (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"), trackId = (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject");
+        var layer = c.family is "arc" or "track" && c.layer is not null ? RoomActions.ResolveLayer(board, c.layer) : (RoomActions.LayerTarget?)null;
+        foreach (var v in objects)
+        {
+            var type = v.Internal_GetState_ObjectID();
+            var hit = c.family switch
+            {
+                "via" => type == viaId && v is PCB.IPCB_Via via && Near(via.GetState_XLocation(), c.x_nm) && Near(via.GetState_YLocation(), c.y_nm) && Near(via.GetState_HoleSize(), c.hole_nm),
+                "pad" => type == padId && !v.GetState_InComponent() && v is PCB.IPCB_Pad pad && Near(pad.GetState_XLocation(), c.x_nm) && Near(pad.GetState_YLocation(), c.y_nm) && Near(pad.GetState_HoleSize(), c.hole_nm),
+                "arc" => type == arcId && v is PCB.IPCB_Arc arc && RoomActions.OnLayer(v, layer!.Value) && Near(arc.GetState_CenterX(), c.x_nm) && Near(arc.GetState_CenterY(), c.y_nm) && Near(arc.GetState_LineWidth(), c.width_nm) && Near(arc.GetState_Radius() * 2 + arc.GetState_LineWidth(), c.size_nm),
+                _ => type == trackId && v is PCB.IPCB_Track t && RoomActions.OnLayer(v, layer!.Value) && Near(t.GetState_Width(), c.width_nm)
+                    && ((Near(t.GetState_X1(), c.x_nm) && Near(t.GetState_Y1(), c.y_nm) && Near(t.GetState_X2(), c.x2_nm ?? 0) && Near(t.GetState_Y2(), c.y2_nm ?? 0))
+                        || (Near(t.GetState_X2(), c.x_nm) && Near(t.GetState_Y2(), c.y_nm) && Near(t.GetState_X1(), c.x2_nm ?? 0) && Near(t.GetState_Y1(), c.y2_nm ?? 0)))
+            };
+            if (hit)
+                return true;
+        }
+        return false;
     }
 
     private static bool IsRound(PCB.IPCB_Pad pad)

@@ -338,7 +338,8 @@ internal static class ConnectivityActions
                     applied.Add(new
                     {
                         kind = phase,
-                        target = OperationTarget(operation)
+                        target = OperationTarget(operation),
+                        former_members = phase == "merge-nets" ? effects[index].GetProperty("members").Clone() : (JsonElement?)null
                     });
                 }
                 // A re-assigned primitive leaves its old and new nets' connection lines stale, and the validation
@@ -594,8 +595,10 @@ internal static class ConnectivityActions
                         JsonFields.Bool(operation, "enable_part_swapping", false);
                     break;
                 case "merge-nets":
-                    JsonFields.Only(operation, "merge-nets", "kind", "from", "into");
+                    JsonFields.Only(operation, "merge-nets", "kind", "from", "into", "former_members");
                     RequireStrings(operation, "from");
+                    if (operation.TryGetProperty("former_members", out _))
+                        RequireStrings(operation, "former_members");
                     RequiredString(operation, "into");
                     break;
                 case "remove-net":
@@ -659,7 +662,9 @@ internal static class ConnectivityActions
                     {
                         if (string.Equals(from, into, StringComparison.OrdinalIgnoreCase))
                             throw new ApiException(400, "MERGE_NET_INTO_ITSELF", from);
-                        if (!nets.Remove(from))
+                        // Re-plan after apply: the source net is gone; converged (empty) only when every former member from
+                        // the apply receipt is on the target net, else the name is unknown (fail closed).
+                        if (!nets.Remove(from) && ProviderData.NetEditRulesCore.Replan(false, into, op.TryGetProperty("former_members", out _) ? RequireStrings(op, "former_members") : null, MemberNets(objects)) != ProviderData.NetEditRulesCore.MergeReplan.AlreadyMerged)
                             throw new ApiException(404, "NET_NOT_FOUND", from);
                         foreach (var original in renamed.Where(v => string.Equals(v.Value, from, StringComparison.OrdinalIgnoreCase)).Select(v => v.Key).ToArray())
                             renamed[original] = into;
@@ -726,7 +731,9 @@ internal static class ConnectivityActions
             touchedNets.Add(into.GetState_Name());
             foreach (var name in RequireStrings(op, "from"))
             {
-                var from = FindNet(objects, name);
+                // Absent here means already merged: the plan (hash-bound) checked the former members.
+                if (Nets(objects).SingleOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase)) is not { } from)
+                    continue;
                 foreach (var member in objects.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject") && string.Equals(NetName(v), from.GetState_Name(), StringComparison.OrdinalIgnoreCase)).ToArray())
                     Reassign(member, into);
                 touchedNets.Remove(from.GetState_Name());
@@ -1002,6 +1009,17 @@ internal static class ConnectivityActions
         }
     }
     private static void Mismatch(string kind, JsonElement op) => throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { operation = op });
+    /// <summary>Current net of a primitive by identity key (uid:/guid:), null when gone or without a net.</summary>
+    private static Func<string, string?> MemberNets(PCB.IPCB_Primitive[] objects)
+    {
+        Dictionary<string, string?>? map = null;
+        return key =>
+        {
+            map ??= objects.Select(v => (Key: key.StartsWith("guid:", StringComparison.Ordinal) ? ProviderData.NetEditRulesCore.MemberKey(null, PcbConvertActions.PrimitiveGuid(v)) : ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null), v))
+                .Where(v => v.Key is not null).GroupBy(v => v.Key!).ToDictionary(g => g.Key, g => NetName(g.First().v), StringComparer.Ordinal);
+            return map.TryGetValue(key, out var net) ? net : null;
+        };
+    }
     private static PCB.IPCB_Net FindNet(PCB.IPCB_Primitive[] objects, string name) => Nets(objects).SingleOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "NET_NOT_FOUND", name);
     private static PCB.IPCB_Component FindComponent(PCB.IPCB_Primitive[] objects, string designator) => Components(objects).SingleOrDefault(v => string.Equals(PCB.IPCB_ComponentHelper.GetState_Name(v)?.GetState_Text() ?? v.GetState_SourceDesignator(), designator, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "COMPONENT_NOT_FOUND", designator);
     private static void SetIf(JsonElement value, string name, Action<string> setter)
@@ -1057,7 +1075,12 @@ internal static class ConnectivityActions
         if (kind == "merge-nets")
         {
             var from = RequireStrings(op, "from").ToHashSet(StringComparer.OrdinalIgnoreCase);
-            return new { kind, into = RequiredString(op, "into"), from = from.Order(StringComparer.Ordinal).ToArray(), moved_count = objects.Count(v => v.Internal_GetState_ObjectID() != netObject && NetName(v) is { } n && from.Contains(n)) };
+            var present = Nets(objects).Select(v => v.GetState_Name()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var moved = objects.Where(v => v.Internal_GetState_ObjectID() != netObject && NetName(v) is { } n && from.Contains(n)).ToArray();
+            // members: identity keys (uid:/guid:) of the moved primitives; the apply receipt carries them as former_members
+            // for a converged re-plan.
+            var members = moved.Select(v => ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), PcbConvertActions.PrimitiveGuid(v))).ToArray();
+            return new { kind, into = RequiredString(op, "into"), from = from.Order(StringComparer.Ordinal).ToArray(), already_merged = from.Where(n => !present.Contains(n)).Order(StringComparer.Ordinal).ToArray(), moved_count = moved.Length, members = members.OfType<string>().Order(StringComparer.Ordinal).ToArray(), unidentified_members = members.Count(v => v is null) };
         }
         if (kind == "remove-empty-nets")
         {
