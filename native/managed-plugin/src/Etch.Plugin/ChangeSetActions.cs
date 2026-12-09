@@ -88,7 +88,7 @@ internal static class ChangeSetActions
             foreach (var resource in resources)
             {
                 var backup = Path.Combine(root, resource.id + Path.GetExtension(resource.path) + ".bak");
-                File.Copy(resource.path, backup, false);
+                { File.Copy(resource.path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(resource.path, backup); }
                 backups[resource.path] = backup;
             }
             phase = "execute";

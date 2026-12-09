@@ -182,7 +182,7 @@ internal static class MultiBoardProjectActions
             };
         }
         var backup = mbsPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(mbsPath, backup, false);
+        { File.Copy(mbsPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(mbsPath, backup); }
         try
         {
             var result = ImportCore(client, project, mbsPath, only);

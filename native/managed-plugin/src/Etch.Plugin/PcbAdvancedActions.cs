@@ -70,7 +70,7 @@ internal static class PcbAdvancedActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         int? removedViolations = null;
         try
         {
@@ -128,7 +128,7 @@ internal static class PcbAdvancedActions
             using (Prof.Span("pcb.maintenance.save"))
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             JobProgress.Phase("Closing and reopening the PcbDoc");
             using (Prof.Span("pcb.maintenance.close"))

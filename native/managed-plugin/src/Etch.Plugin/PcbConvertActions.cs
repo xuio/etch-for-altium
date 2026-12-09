@@ -98,7 +98,7 @@ internal static class PcbConvertActions
             catch { if (preprocessed) server.PostProcess(); throw; }
             phase = "save";
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             ConnectivityActions.Close(client, path);
             phase = "reopen";

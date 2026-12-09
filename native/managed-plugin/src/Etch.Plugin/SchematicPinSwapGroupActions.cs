@@ -83,7 +83,7 @@ internal static class SchematicPinSwapGroupActions
                 Set(targets[(change["stable_id"]!.GetValue<string>(), change["pin"]!.GetValue<string>())], change["field"]!.GetValue<string>(), change["to"]!.GetValue<string>());
             phase = "save";
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             phase = "close";
             Close(client, path);
@@ -245,7 +245,7 @@ internal static class SchematicPinSwapGroupActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static string Hash(string path)

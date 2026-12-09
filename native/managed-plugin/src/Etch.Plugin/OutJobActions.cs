@@ -335,7 +335,7 @@ internal static class OutJobActions
                 actual = before
             });
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".activebom.bak";
-        File.Copy(projectPath, backup, false);
+        { File.Copy(projectPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         DXP.IServerDocument? created = null;
         var phase = "start";
         var serverStarts = new List<object>();
@@ -383,7 +383,7 @@ internal static class OutJobActions
                 project.DM_AddSourceDocument(target);
             var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             projectDocument.SetModified(true);
-            if (!projectDocument.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
                 throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
             phase = "readback";
             var member = project.DM_IndexOfSourceDocument(target) >= 0;
@@ -470,13 +470,13 @@ internal static class OutJobActions
                 authority = "typed IProject source-document membership"
             };
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(projectPath, backup, false);
+        { File.Copy(projectPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         try
         {
             project.DM_AddSourceDocument(path);
             var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             server.SetModified(true);
-            server.DoSafeFileSave("");
+            { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             if (project.DM_IndexOfSourceDocument(path) < 0)
                 throw new ApiException(422, "OUTJOB_PROJECT_ATTACH_READBACK_MISMATCH", path);
             return new
@@ -539,17 +539,20 @@ internal static class OutJobActions
                 authority = "typed IProject source-document membership"
             };
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(projectPath, backup, false);
+        { File.Copy(projectPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         try
         {
             foreach (var path in missing)
                 project.DM_AddSourceDocument(path);
             var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             server.SetModified(true);
-            server.DoSafeFileSave("");
+            { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             var unreadable = missing.Where(path => project.DM_IndexOfSourceDocument(path) < 0).ToArray();
             if (unreadable.Length > 0)
                 throw new ApiException(422, "PROJECT_DOCUMENT_ADD_READBACK_MISMATCH", "Added documents are not project members after save.", unreadable);
+            var after = FileSha256(projectPath);
+            // A host restart from here until the job's terminal receipt restores the project from this backup (restart rollback).
+            Etch.ProviderData.RestartRollbackCore.Record(projectPath, backup, before, after);
             return new
             {
                 status = "added",
@@ -557,7 +560,7 @@ internal static class OutJobActions
                 added = missing,
                 backup,
                 input_project_sha256 = before,
-                output_project_sha256 = FileSha256(projectPath),
+                output_project_sha256 = after,
                 libraries = LibrarySources(project),
                 authority = "typed IProject.DM_AddSourceDocument, safe-save and immediate native membership readback"
             };
@@ -684,7 +687,7 @@ internal static class OutJobActions
         // A bad output folder (reserved device name, outside the allowed roots) refuses before any backup or write.
         var outputPath = ResolveOutputBasePath(project, JsonFields.String(parameters, "output_path"));
         var backup = path + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_OPEN_FAILED", path);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -791,7 +794,7 @@ internal static class OutJobActions
                 });
             }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             IClientHelper.CloseDocument(client, document);
             var reopened = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
             var declared = DeclaredMedia(path);
@@ -1312,7 +1315,7 @@ internal static class OutJobActions
             // settings while the native medium executes. Authored state is restored below.
             phase = "persist-temporary-output-transaction";
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "dispatch-native-output-batch";
             AutomationModule.ReportActivity("outjob.native-dispatch", $"Generating {medium}", 0, configurationCount, new
             {
@@ -1505,7 +1508,7 @@ internal static class OutJobActions
                     outputJob.SetTargetOutputMediumName(targetMediumBeforeRun);
             }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             // The temporary output transaction is intentionally persisted for
             // generators that re-read the OutJob.  A second safe-save after
             // restoring the object model is semantically clean but can still

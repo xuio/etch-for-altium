@@ -972,7 +972,7 @@ internal static class SheetDrawingPlanActions
             if (!exists)
                 return null;
             var copy = Path.Combine(root, Path.GetFileName(path) + "." + stamp + ".bak");
-            File.Copy(path, copy, false);
+            { File.Copy(path, copy, false); Etch.ProviderData.RestartRollbackCore.Track(path, copy); }
             return copy;
         }
         return new BackupSet(Copy(request.TargetPath, target), Copy(request.ProjectPath, project), Copy(request.StatePath, state));
