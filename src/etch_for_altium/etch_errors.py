@@ -86,6 +86,11 @@ CODES: dict[str, Entry] = {
     "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
                                      "union or another etch feature); leave it observed, or remove it from that union "
                                      "in Altium first (details.address, details.union_index)"),
+    "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS": (False, None, "a scaffold template must be a full path under an allowed root "
+                                                "or a plain name under etch's template root (details.template_root); "
+                                                "correct the template and plan again"),
+    "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
+                                    "put the template there or name an existing one and plan again"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
