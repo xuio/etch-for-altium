@@ -41,6 +41,18 @@ def test_readback_checks_altiums_connectivity_and_text_positions():
     assert '"designator location"' in matches and '"label location"' in matches
 
 
+def test_readback_compiles_before_reading_connectivity():
+    # Wire ends and pin wire lists are compile output (Altium clears them on reopen); read them only after a compile.
+    reader = SOURCE[SOURCE.index("internal static HarnessContent ReadContent(IClient client"):SOURCE.index("internal static HarnessContent ReadContent(SCH.ISch_Document")]
+    assert "CompileConnectivity(" in reader
+    assert reader.index("CompileConnectivity(") < reader.index("ReadContent(document, kind)")
+    compile_ = SOURCE[SOURCE.index("private static HarnessCompile CompileConnectivity("):]
+    assert "DM_ScrapCompile(true)" in compile_
+    assert "DM_Compile()" in compile_
+    assert "SetModified(modified)" in compile_
+    assert "HARNESS_READBACK_MUTATED_FILE" in compile_
+
+
 def test_no_cross_kind_type_tests_on_altium_objects():
     # Altium 26.12 raises "Interface not supported" on a type test against an object of another kind:
     # dispatch on the object id, then cast.
