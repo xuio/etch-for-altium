@@ -1929,10 +1929,13 @@ widen what a request may do.
   `table` is Altium's generic table (public (document) constructor, no board
   needed). None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
-  so `size_mm` is refused. The planner refuses realistic-view and projection-view
+  so `size_mm` is refused. The planner refuses realistic-view, projection-view,
+  wiring-list and connection-table
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
-  drawing does not save); existing items of these kinds are still read back.
+  drawing does not save; a placed wiring-list or connection-table makes Altium
+  raise a blocking Error dialog when the drawing updates from the board, live
+  Altium 26.12); existing items of these kinds are still read back.
   section-view, detail-view and region-view are refused with the same code: Altium's
   public API offers no constructor that binds them to the board. A new
   fabrication-view starts on the top layer, as Altium's own placement does, so it

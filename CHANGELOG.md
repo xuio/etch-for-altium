@@ -8,8 +8,10 @@ which always share one version number.
 ### Added
 
 - `design.draftsman.drawing.plan/apply` place the remaining Draftsman tables:
-  `transmission-line-table`, `wiring-list` and `connection-table` (bound to the
-  source board through their public constructors) and the generic `table`.
+  `transmission-line-table` (bound to the source board through its public
+  constructor) and the generic `table`. `wiring-list` and `connection-table` are
+  refused by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: placing either makes
+  Altium 26.12 raise a blocking Error dialog when the drawing updates from the board.
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and

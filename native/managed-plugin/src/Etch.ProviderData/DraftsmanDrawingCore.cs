@@ -53,6 +53,8 @@ public static class DraftsmanDrawingCore
     {
         ["realistic-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a realistic-view is not placed by this route: Altium reports an error for it after the save."),
         ["projection-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a projection-view is not placed by this route: its projection is not computed, so the drawing does not save."),
+        ["wiring-list"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a wiring-list is not placed by this route: Altium raises a blocking Error dialog when the drawing updates from the board."),
+        ["connection-table"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a connection-table is not placed by this route: Altium raises a blocking Error dialog when the drawing updates from the board."),
     };
 
     /// <summary>Draftsman view kinds Altium 26.12 has but this route cannot place at all: their public classes offer no

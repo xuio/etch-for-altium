@@ -391,7 +391,7 @@ def test_fabrication_view_starts_on_the_top_layer():
 def test_transmission_line_wiring_connection_and_generic_tables_are_planned_and_constructed():
     # DR3 census (26.12.2.9 PcbDrawing.dll): TransmissionLineTable, WiringList and ConnectionTable have a public
     # (DrawingDocument, IPcbBoardReference) constructor; the generic TableItem a public (DrawingDocument) one.
-    for kind in ("transmission-line-table", "wiring-list", "connection-table", "table"):
+    for kind in ("transmission-line-table", "table"):
         result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
         assert "error" not in result, result
         assert {"op": "add_item", "page": 1, "kind": kind, "occurrence": 1} in result["operations"], result
@@ -402,3 +402,12 @@ def test_transmission_line_wiring_connection_and_generic_tables_are_planned_and_
         assert ctor in ACTIONS, ctor
     for pair in ('("transmission-line-table", "TransmissionLineTable")', '("wiring-list", "WiringList")', '("connection-table", "ConnectionTable")', '("table", "Table")'):
         assert pair in ACTIONS, pair
+
+
+def test_wiring_list_and_connection_table_are_refused_by_name():
+    # DR3C live (par8, Altium 26.12): applying either item raises a blocking WPF 'Error' dialog at UpdateBoard
+    # (jobs aeccf500, 7fe9ff14), so the planner refuses them like realistic-view instead of placing them.
+    for kind in ("wiring-list", "connection-table"):
+        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", result
+        assert kind in result.get("error", "") and "Error dialog" in result.get("error", ""), result
