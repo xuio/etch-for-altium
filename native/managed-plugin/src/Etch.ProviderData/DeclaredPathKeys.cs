@@ -35,4 +35,32 @@ public static partial class DeclaredPathKeys
                 yield return requireAllowed(supplied);
         }
     }
+
+    /// <summary>Document extensions the job lifecycle's start snapshot treats as declared documents.</summary>
+    public static readonly string[] LifecycleDocumentExtensions =
+        [".schdoc", ".schlib", ".pcbdoc", ".pcblib", ".prjpcb", ".libpkg", ".outjob", ".cam", ".camdoc", ".pcbdwf", ".mbsdoc"];
+
+    /// <summary>The documents a job's lifecycle snapshot declares: every string under a key containing "path" whose
+    /// extension is a document kind, through <paramref name="requireAllowed"/> (throws on refusal). A value the action
+    /// resolves itself (<see cref="OutputFolderCore.LeftToAction"/>, e.g. the sheet book's template_path, resolved under
+    /// etch's template root) is skipped, so the host never resolves it against Altium's working folder.</summary>
+    public static IEnumerable<string> LifecycleDocumentPaths(JsonElement value, string? action, string? key, Func<string, string> requireAllowed)
+    {
+        if (value.ValueKind == JsonValueKind.Object)
+            foreach (var property in value.EnumerateObject())
+                foreach (var path in LifecycleDocumentPaths(property.Value, action, property.Name, requireAllowed))
+                    yield return path;
+        else if (value.ValueKind == JsonValueKind.Array)
+            foreach (var item in value.EnumerateArray())
+                foreach (var path in LifecycleDocumentPaths(item, action, key, requireAllowed))
+                    yield return path;
+        else if (value.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            var supplied = value.GetString();
+            if (string.IsNullOrWhiteSpace(supplied) || !LifecycleDocumentExtensions.Contains(Path.GetExtension(supplied).ToLowerInvariant())
+                || action is not null && OutputFolderCore.LeftToAction(action, key, supplied))
+                yield break;
+            yield return requireAllowed(supplied);
+        }
+    }
 }

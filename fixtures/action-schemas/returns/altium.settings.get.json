@@ -1,0 +1,100 @@
+{
+ "action": "altium.settings.get",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "altium_version": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "engine_fingerprint": {
+    "type": "string"
+   },
+   "fingerprint": {
+    "type": "string"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "scope": {
+    "type": "string"
+   },
+   "settings": {
+    "items": {
+     "properties": {
+      "beta": {
+       "type": "boolean"
+      },
+      "default_value": {
+       "type": "boolean"
+      },
+      "key": {
+       "type": "string"
+      },
+      "section": {
+       "enum": [
+        "advanced"
+       ],
+       "type": "string"
+      },
+      "type": {
+       "enum": [
+        "bool"
+       ],
+       "type": "string"
+      },
+      "value": {
+       "type": "boolean"
+      },
+      "visible": {
+       "type": "boolean"
+      },
+      "writable": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "beta",
+      "default_value",
+      "key",
+      "section",
+      "type",
+      "value",
+      "visible",
+      "writable"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "altium_version",
+   "authority",
+   "engine_fingerprint",
+   "fingerprint",
+   "schema",
+   "scope",
+   "settings",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:altium.settings.get/nodemcu-devkit.json",
+    "sha256": "8b7d949e3933bae0a2646fbeca026d3df8438b7fe28a917b563afd65af5d4e1e"
+   }
+  ],
+  "replies": 1,
+  "sha256": "486c6b5e2a144a3d365043348c61c115e4c7373d34daa618f285e06c0a64b625"
+ },
+ "version": "1.0.0"
+}

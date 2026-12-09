@@ -34,6 +34,9 @@ FAMILIES = {
 }
 SPARSE_TYPES = frozenset(kind for kinds in FAMILIES.values() for kind in kinds)
 COPPER_PREFIX = "pcb.copper"
+# Collection of a family the board does not have yet (first fill/region/keepout/dimension in a patch); names as
+# the PcbDoc bundle writes them, so a new managed resource needs no hand-written patch.collections entry.
+NEW_FAMILY_HOMES = {"dimension": "dimensions", "fill": "fills", "region": "regions", "keepout": "keepouts"}
 
 __all__ = ["FAMILIES", "PATCH_SCHEMA", "SPARSE_TYPES", "is_copper_select", "merge", "mirror", "pull", "pull_extras",
            "refuse_violations", "require_readable", "resolve", "select", "selected_rows", "upload_root"]
@@ -154,6 +157,38 @@ def mirror(stager: Any, native_root: str, local_root: Path) -> dict:
     return {"objects": len(seen), "downloaded": downloaded}
 
 
+def _upload_batched(stager: Any, items: list[tuple[Path, str, str]]) -> list[tuple[Path, str, str, bool]] | None:
+    """Objects through the batch routes: one hash probe and one write request per batch, not two requests per object
+    (each signed request claims a host replay-cache nonce). None when the host has no batch routes."""
+    import base64
+    from .etch_daily import BATCH_WRITE_BYTES, _chunks, _run_batch
+    pending = [item for item in items if stager.slot_reset or stager.manifest.get(item[1]) != item[2]]
+    many = getattr(stager, "remote_sha256_many", None)
+    if many is None:
+        return None
+    remote = many([native for _, native, _ in pending]) if pending else {}
+    if remote is None:
+        return None
+    changed = [(local, native, digest, remote.get(native)) for local, native, digest in pending if remote.get(native) != digest]
+
+    def single(item: tuple[Path, str, str, str | None]) -> None:
+        local, native, _, current = item
+        stager.bridge.upload_artifact(local, native, overwrite=current is not None, expected_current_sha256=current)
+
+    for chunk in _chunks(changed, size=lambda item: item[0].stat().st_size, max_bytes=BATCH_WRITE_BYTES):
+        batch = []
+        for item in chunk:
+            local, native, digest, current = item
+            payload = {"path": native, "sha256": digest, "content_base64": base64.b64encode(local.read_bytes()).decode("ascii")}
+            if current is not None:
+                payload.update(overwrite=True, expected_current_sha256=current)
+            batch.append((payload, item))
+        if not _run_batch(stager.bridge, "write", batch, lambda replies, done: None, single):
+            raise RuntimeError("artifact batch routes disappeared during an upload")
+    sent = {native for _, native, _, _ in changed}
+    return [(local, native, digest, native in sent) for local, native, digest in items]
+
+
 def upload_root(stager: Any, local_root: Path, native_root: str) -> dict:
     """Upload a local PcbDoc root to ``native_root`` on the host: objects first, manifest last, unchanged files skipped."""
     from concurrent.futures import ThreadPoolExecutor
@@ -172,10 +207,11 @@ def upload_root(stager: Any, local_root: Path, native_root: str) -> dict:
             stager.bridge.upload_artifact(local, native, overwrite=remote is not None, expected_current_sha256=remote)
         return local, native, digest, remote != digest
 
-    if len(items) > 1:
+    results = _upload_batched(stager, items) if len(items) > 1 else None
+    if results is None and len(items) > 1:
         with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
             results = list(pool.map(send, items))
-    else:
+    elif results is None:
         results = [send(item) for item in items]
     results.append(send((manifest, ntpath.join(native_root, "manifest.json"), _sha256(manifest))))
     stager.manifest.set_many([(native, digest, local) for local, native, digest, _ in results])
@@ -239,7 +275,10 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
     """Write the desired root = base root with the patch's resources swapped in by address; returns the manifest.
 
     A changed base (manifest content hash) is ``PATCH_BASE_STALE``. A new address is a create in the collection
-    the binding names, else the base collection holding that resource type. Nothing is ever removed.
+    the binding names, else the base collection holding that resource type. Nothing is removed unless the patch
+    lists it under ``delete``: each address must be a managed base resource of a sparse family
+    (``PATCH_DELETE_UNKNOWN`` / ``PATCH_DELETE_NOT_MANAGED`` otherwise) and is left out of the desired root, so the
+    plan shows it as a delete op. Omitting a resource from ``resources`` never deletes it.
     """
     from .design_merkle import build_bundle, read_root_document
     binding = patch.get(PATCH_KEY) or {}
@@ -265,11 +304,13 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
             raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{item['address']}: resource_type "
                               f"{item.get('resource_type')!r} is not in a sparse PcbDoc family")
         named[item["address"]] = item
+    deletes = _deletes(patch, collections, named)
     merged: dict[str, list[dict]] = {}
     for name, items in sorted(collections.items()):
-        merged[name] = [named.pop(item["address"]) if item.get("address") in named else item for item in items]
+        merged[name] = [named.pop(item["address"]) if item.get("address") in named else item
+                        for item in items if item.get("address") not in deletes]
     for address, item in named.items():
-        home = homes.get(address) or by_type.get(item["resource_type"])
+        home = homes.get(address) or by_type.get(item["resource_type"]) or NEW_FAMILY_HOMES.get(item["resource_type"])
         if home is None:
             raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: no collection for a new {item['resource_type']}; "
                               "add it to the patch binding's collections map")
@@ -290,6 +331,31 @@ def ownership_hint(resources: Iterable[dict]) -> str | None:
         return None
     return (f'{observed} of {len(resources)} selected resources are "ownership": "observe"; plan ignores edits to '
             'them. Set "ownership": "managed" on each resource you edit in the patch.')
+
+
+def _deletes(patch: dict, collections: dict[str, list[dict]], named: dict[str, dict]) -> set[str]:
+    """The patch's explicit ``delete`` list, checked: managed base resources of a sparse family, not also edited."""
+    listed = patch.get("delete") or []
+    if not isinstance(listed, list) or not all(isinstance(address, str) for address in listed):
+        raise SparseError("PATCH_RESOURCE_INVALID", "patch delete must be a list of resource addresses")
+    base = {item.get("address"): item for items in collections.values() for item in items}
+    seen: set[str] = set()
+    for address in listed:
+        if address in seen or address in named:
+            raise SparseError("PATCH_RESOURCE_INVALID", f"{address} is listed twice (delete and delete, or delete and "
+                              "resources); a patch either edits or deletes an address")
+        seen.add(address)
+        item = base.get(address)
+        if item is None:
+            raise SparseError("PATCH_DELETE_UNKNOWN", f"{address}: delete names no resource of the base root; "
+                              "pull again with --only and check the address")
+        if item.get("resource_type") not in SPARSE_TYPES:
+            raise SparseError("SELECT_FAMILY_UNSUPPORTED", f"{address}: resource_type {item.get('resource_type')!r} "
+                              "is not in a sparse PcbDoc family")
+        if item.get("ownership") != "managed":
+            raise SparseError("PATCH_DELETE_NOT_MANAGED", f"{address} is \"ownership\": \"{item.get('ownership')}\"; "
+                              "only a managed resource can be deleted (etch never removes what it does not own)")
+    return seen
 
 
 def plan_options(desired: str | os.PathLike, options: dict) -> dict:
@@ -349,6 +415,7 @@ def resolve(desired: str | os.PathLike, bridge: Any = None) -> tuple[str, list[s
         shutil.rmtree(output)       # the previous merge of this patch; rebuilt below, byte-identical for the same inputs
     manifest = merge(base, patch, output)
     named = [item["address"] for item in patch.get("resources") or [] if isinstance(item, dict)]
+    named += [address for address in patch.get("delete") or [] if address not in named]
     host_base = patch[PATCH_KEY].get("host_base")
     if not host_base:
         return str(output), named

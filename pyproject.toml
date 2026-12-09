@@ -72,6 +72,7 @@ etch_for_altium = ["skills/*/SKILL.md", "release-pin.json", "profiles/*.json", "
   "generated/action-params.json",
   "generated/action-aliases.json",
   "generated/action-schemas.json",
+  "generated/reply-schemas.json",
   "native/managed-plugin/src/Etch.Plugin/ReOverlay.cs",
   "native/managed-plugin/fixtures/provider-pad-mask-seeds.PcbLib",
   "fixtures/open-source/nodemcu-devkit/NODEMCU_ESP12.PrjPCB",

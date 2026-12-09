@@ -1,0 +1,55 @@
+{
+ "action": "pcb.rooms.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "oddities": {
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "room_count": {
+    "type": "integer"
+   },
+   "rooms": {
+    "type": "array"
+   },
+   "status": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "native_sha256",
+   "oddities",
+   "path",
+   "read_only_unchanged",
+   "room_count",
+   "rooms",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.rooms.inspect/nodemcu-devkit.json",
+    "sha256": "839af3debe54c44c3d104e5ee38b48bd99f1b587033bc7c661c75cd228d3d0ec"
+   }
+  ],
+  "replies": 1,
+  "sha256": "a066c9060da0dc6d8e111cf42f00c7454985e62d58bbae50b6b9e76d05dce382"
+ },
+ "version": "1.0.0"
+}

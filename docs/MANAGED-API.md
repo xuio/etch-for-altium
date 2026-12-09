@@ -35,7 +35,7 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   optional `X-Etch-Client` header (`cli`, `mcp; mode=<full|restricted|read-only>`, `; label=<text>`).
   See [ETCH-PANEL.md](ETCH-PANEL.md).
 - 409 `ETCH_PAUSED`: the user turned on **Pause changes by agents** in Altium's etch panel. Mutating jobs,
-  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/altium-compat/records`,
+  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/artifacts/batch/write`, `/v1/altium-compat/records`,
   `/v1/upgrade-check/cleanup`, `/v1/dialog-policy/dismiss`, `/v1/etch/sync`, `/v1/etch/user-save`) are
   refused; reads, job cancel and the dialog-latch clear still work, and a running job finishes. The message
   is the hint "etch changes are paused by the user in Altium's etch panel; reads still work". Only the panel
@@ -111,13 +111,14 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   | `result_preserved` / `action_result` | the action's own result (receipt, journal, verification), unchanged |
   | `result_spilled` | `true` when the result was over the in-memory job limit; `action_result` is then the job result file reference |
   | `evidence_paths` | `{field, path}` of every `*_path` result field (top level and one level down) naming a receipt, journal, backup, rollback, ledger, approval, manifest or verification file |
-  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256` |
+  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256`; every file a named journal backs up (`resources[]`) is listed too, the ones the params did not declare with `source: journal` and `change` by SHA-256 against the backup (`unknown` without both hashes) |
   | `rollback` | `automatic: false` (etch rolls back only inside an action, before it returns), `journal_available`, `journals`, `next_step` |
 
   If these details cannot be built, the error still carries `action_outcome: committed_unverified` with
   `result_preserved: false` and `result_preservation_error`. Read-only actions keep the plain error. Check the
-  `declared_files` in Altium; undo with the action's own rollback and the named journal, or revert through version
-  control.
+  `declared_files` in Altium; to undo, close the documents and restore the named journal's backups (each
+  `resources[]` entry: copy `backup` over `path`, then check the copy against its `sha256`), or revert through
+  version control. There is no rollback action to call.
 - Every accepted job is atomically journaled before execution, again at native
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
@@ -397,7 +398,10 @@ widen what a request may do.
   lookup reproducibly terminated the host with an access violation during cold
   boot, before managed exception handling could run. Detailed commands remain
   available through the explicit native `system.server_commands` action after
-  the selected server is initialized.
+  the selected server is initialized. A requested name with no known module
+  file is not checked: it is listed in `not_probed` with a
+  `not_probed_reason`, not in `unavailable`; `unavailable` means a known
+  module file is missing.
 
 - `cam.verify.inspect` is the promoted, fail-closed CAM verification gate. It
   opens an allowlisted generated CAM source and returns a source/hash-bound
@@ -515,6 +519,9 @@ widen what a request may do.
   updates, but remain canary-required and unpromoted until native apply,
   empty-second-plan and forced-failure rollback proofs pass.
   Sheet book rules (`schematic.sheet_book.plan|apply`, `etch sheets`):
+  - `template_path` resolves like a `project.scaffold` template: a full path stays as given, a relative name (such as
+    `blank.SchDoc`) resolves under etch's template root `C:\Etch\templates` and may not leave it, and a path outside
+    the allowed roots is refused at plan with `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`.
   - The sheet template is copied into every new page, so it must be blank: a template with design objects (parts,
     sheet symbols, sheet entries, ports, wires, buses, bus entries, net labels, power objects, junctions, harness
     objects, blankets, directives, No ERC markers) is refused in the plan with `TEMPLATE_NOT_BLANK`, which names
@@ -790,8 +797,11 @@ widen what a request may do.
   `replace` collision handling. Both source and destination are bound to exact
   SHA-256 values. Apply clones the complete Altium-owned component—not a
   reconstructed subset—then safe-saves, closes and reopens the destination.
-  SchLib verification covers primitive count, graphical hash, multipart/display
-  metadata and description. PcbLib verification fingerprints every exported
+  SchLib verification covers primitive count (with per-kind `by_kind` rows
+  `[kind, source, copy]` on a mismatch), graphical hash, multipart/display
+  metadata and description. If the native component copy drops ordinary
+  symbol children (pins, lines, polygons), apply copies the missing children
+  natively before saving and reports `rehydrated_children: true`. PcbLib verification fingerprints every exported
   primitive property, including pad rotation and embedded STEP metadata; only
   selection and Altium's recomputed connection-cache fields are excluded.
   Unselected destination components are preserved, the source file is never
@@ -921,8 +931,32 @@ widen what a request may do.
   reviewer, reason, optional expiry and threshold. Validation reports every
   disposition and passes only when there are zero unwaived or expired
   collisions.
+- `pcb.board_shape.apply`: set the board outline, bound to `expected_native_hash`,
+  with backup, safe save, close/reopen read-back and rollback. Send either
+  `vertices_nm` (a closed polygon of straight edges) or `segments_nm`, an ordered
+  list of outline segments in the native poly-segment form:
+  `{"kind": "line", "vertex_nm": [x, y]}` or `{"kind": "arc", "vertex_nm": [x, y],
+  "center_nm": [x, y], "radius_nm": r, "start_angle_udeg": a1, "end_angle_udeg": a2}`.
+  Each segment starts at its vertex and ends at the next segment's vertex; both
+  ends of an arc must lie on its circle (1 um). Read-back must match exactly
+  (coordinates exact, arc angles within 2 micro-degrees), otherwise the file is
+  restored. An outline equal to the current one (any start segment) returns
+  `status: "unchanged"` and writes nothing, with `warnings` (for example
+  `BOARD_OUTLINE_SELF_TOUCHING` naming a vertex the outline visits twice). Shape
+  checks (simple polygon, size) guard writes only, so a round trip of a real
+  outline with a spike or a 1-unit arc end gap stays a no-op; a write of such an
+  outline is still refused. The reply carries `segments_nm` in the same form.
+  `pcb.inspect` returns `board_outline_segments_nm` (Altium's own segment order,
+  as read, outside `native_state_hash`) and `board_outline_warnings`;
+  `etch_for_altium.board_outline.outline_segments(inspection)` uses it, and
+  falls back to `segments_from_readback` (chains the separate track/arc lists,
+  raises `OutlineChainError` when they do not chain). So an outline can be
+  pulled, edited (for example one corner chamfered) and applied with its
+  fillets kept.
 - `pcb.initialize`: create a clean PcbDoc from a native Altium template, remove
-  inherited placed/routed geometry, and install a hash-bound board outline.
+  inherited placed/routed geometry, and install a hash-bound board outline
+  (`vertices_nm` is required; a missing outline is refused before any file is
+  created).
   Initialization is transactional and requires native close/reopen physical
   plausibility. Copying a populated PcbDoc and only replacing its outline is
   rejected when inherited content falls outside the requested board. Pass
@@ -1477,6 +1511,15 @@ widen what a request may do.
   `<work root>\_results\`, where the work root is the host's own or any folder
   inside an allowed root (a client's `host_work_root`); a larger file is refused
   with `ARTIFACT_TOO_LARGE`.
+- `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read`, `/v1/artifacts/batch/write`:
+  batch forms of the artifact hash, content read and content write routes for
+  sparse design bundles. Each batch is one signed request (one replay nonce),
+  at most 512 items; a read batch returns at most 8 MiB in total. Every item
+  carries its own SHA-256, checked per item; a missing or changed item is
+  reported per path (404/409). A write batch checks every item (hash,
+  overwrite and expected-current binding) before writing any item, then
+  writes each through a temp file and move. Clients that get 404 for the
+  route fall back to the single-file routes; a 413 halves the batch.
 - `/v1/jobs/{id}/artifacts`: discovers only hash-bound files explicitly attached
   to that authenticated job's result or message diagnostics. Downloads use an
   opaque per-artifact identifier and revalidate SHA-256 before streaming.
@@ -1783,7 +1826,26 @@ widen what a request may do.
   serial native update scope, saves, closes, reopens, compiles, re-pulls, and
   requires an empty second plan. A first-setter fault restores the project file
   byte-for-byte and re-publishes the restored observed bundle. Source SchDocs
-  are never mutated.
+  are never mutated. Apply keeps the project's current variant: it records the
+  current variant (`null` = [No Variations]) and every variant's WasSelected
+  flag before the writes and restores them afterwards (also on a failure); a
+  variant the apply created ends unselected. After reopen the current variant
+  must be the recorded one, else the apply rolls back with 422
+  `VARIANT_CURRENT_NOT_RESTORED`; the receipt quotes `current_variant_before`
+  and `current_variant_after` (unique IDs). So an applied variant that was not
+  current stays deletable with `design.variant.delete`.
+
+  To build the desired bundle, pull the project (`design.variant.pull`) and run
+  `python -m etch_for_altium.variant_edit --observed <pulled dir> --edit edit.json
+  --output <new dir>`. The edit names the variant (`variant`, the semantic name),
+  optional variant `parameters`, `not_fitted` and `fitted` designator lists and
+  `parameter_variations` (designator -> parameter map). A missing variant is
+  created with a unique ID derived from its name (or `unique_id`) and the
+  internal label `Variant` (or `internal_name`). Only the named variant and
+  variations become `ownership: managed`; every other row stays as observed. An
+  unknown or ambiguous designator, an observe-only pull and a non-empty output
+  directory are refused. The output is what a pull after apply reads back, so a
+  repeat plan is empty.
 
   The approval ledger only reproduces the approved plan; it is no approval on
   its own. Apply needs a sealed, single-use approval of that exact plan, made
@@ -1900,6 +1962,10 @@ widen what a request may do.
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
   drawing does not save); existing items of these kinds are still read back.
+  section-view, detail-view and region-view are refused with the same code: Altium's
+  public API offers no constructor that binds them to the board. A new
+  fabrication-view starts on the top layer, as Altium's own placement does, so it
+  draws the top copper and not only the board outline.
   A linear-dimension (`start_mm`, `end_mm`, optional `at_mm` for the text) is
   snapped to board geometry: apply anchors each end to the closest point snap of a
   board view on the same sheet (outline vertex, pad or hole centre) within 0.5 mm,
@@ -1919,7 +1985,20 @@ widen what a request may do.
   apply and an empty second plan for assembly-view, component-view, note,
   center-mark, datum-feature, surface-finish, linear-dimension, ordinate-dimension and
   radial-dimension (`target_mm` on an arc or circle edge, `at_mm`, `value` radius | diameter).
-  Section, detail and region views, callouts, radial/diametral/angular
+  A radial target snaps only to arcs of board primitives (outline corners, cutouts, holes,
+  round pads); arcs drawn by component outline graphics in an assembly view are not snap
+  points, so a target on them fails with `DRAFTSMAN_ANCHOR_NOT_FOUND`.
+  An angular-dimension (`line1_mm`, `line2_mm`, `at_mm`, all required) snaps each line
+  point to the closest straight board-view edge within 0.5 mm (fields `line1_mm`,
+  `line2_mm` in the 422 details); the readback keeps the requested points, so the plan
+  compares them within the same 0.5 mm. It measures the sector between the two lines
+  that holds `at_mm`, with its arc through `at_mm` around the lines' intersection;
+  Altium keeps `at_mm` relative to that intersection, so a plan that moves a line
+  re-sends it, and parallel lines fail with 422 `DRAFTSMAN_ANGULAR_LINES_PARALLEL`.
+  Altium chooses the arrow layout (automatic): when the text and both arrows do not fit
+  on the arc, the arrows sit outside the sector. Live on 26.12.2.9 for two board-outline
+  edges (plan, apply, empty second plan, PDF value text at `at_mm`).
+  Section, detail and region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
   kind and occurrence; items the spec does not name stay. Only typed calls to the
@@ -2330,8 +2409,13 @@ widen what a request may do.
   used. CLI twin: `etch call design.snippet.<verb> --params '{...}'`.
 - `project.documents.compare`: Altium's own document comparator between two
   documents of one kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc), each in its own
-  project (`first_project_path`, optional `second_project_path`, default the
-  first). Route: compile both projects, then
+  project (`first_project_path`, `second_project_path`). Both documents must be
+  in two different projects: a same-project pair (no `second_project_path`, or
+  the same project twice) is refused at once with 409
+  `COMPARE_SAME_PROJECT_UNSUPPORTED`, because Altium's comparator raises a modal
+  error on its main thread there and never returns. To compare two versions of
+  one board, copy the project folder and pass the copy as `second_project_path`.
+  Route: compile both projects, then
   `IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2,
   eCompareOnly)`; the Show Physical Differences chooser is never opened and no
   ECO is created. Sides: `first` is the name of object1 (present in the first
@@ -2588,6 +2672,19 @@ plan's `violation_count` with `--allow-violations`, else 0) restore the original
 other nets the batch crosses (`pours_crossed`: name, net, layer, poured, shelved, locked, repours) and the apply result
 warns about crossed polygons that do not repour. A failure after the write (quality) does not undo it: it is reported
 in `post_write_errors` next to `backup` and `output_sha256`.
+`pcb.routing.topology.apply` create/replace rows carry the new primitive's native `unique_id`. `remove_unique_ids`
+(array, no `routes`/`reconnect`) is the compensation mode: it removes exactly those tracks/arcs/vias of the managed
+group under the same backup, repour, DRC gate and save/reopen readback (a listed id that survives the reopen is a
+`route-remove-survived` difference); an id not owned under `managed_prefix` refuses with `ROUTE_REMOVE_ID_NOT_OWNED`
+before any change. Tracks/arcs/vias get fresh unique ids on every reopen (D3), so only ids read in the
+same session work. `etch pcb stitch apply` therefore does not use it when the fence write is refused after the grid
+write went in: it re-reads the prefix's owned vias (`pcb.routing.topology.inspect`), requires every created ownership
+index exactly once and nothing else owned, removes exactly those with a desired-state write (`routes` = the plan's kept
+routes, so the created ownership indexes are the deletes), and compares the DRC count and an IR hash of the touched scope (every via plus the copper
+on the repoured pours' layers, unique ids left out) with the pre-apply board, and fails as undone or as `PARTIAL_APPLY`
+with the remove command and the native error codes (`fence_refusal`, `removal_error`: `code`, `native_code`, `message`).
+The CLI error envelope (and so the MCP reply) carries that detail as `error.details`: `status` (`undone` or
+`partial_apply`), `fence_refusal`, `grid_backup`, `drc` (`pre_apply`, `after_undo`), the scope hashes and the re-read counts.
 In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
 are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
 counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
@@ -2680,6 +2777,14 @@ via geometry) and `etch_owner` (`null` for native unions). `pcb.unions.create`
 creates one native simple union from etch stable ids through
 `IPCB_BoardUnionManager` (Altium's allocator unless `union_index` is given), with
 save/reopen readback; it exists for fixtures and ownership tests.
+Every `pcb.primitives.inspect` row (compact, `full=true` and dimension rows) carries
+`stable_id`, the same id `pcb.unions.create` accepts in `stable_ids` (compact rows keep
+the older `id` with the same value), so free text, fills and regions can be grouped
+without a topology read.
+`kinds: ["keepout"]` (opt-in, read-only) adds the board's free keepout tracks, arcs,
+fills and regions (compact: `id`, `stable_id`, `kind`, `family`, `layer`, `owned`;
+`full=true`: the keepout snapshot of design.pcb plus `stable_id`), so a keepout track or
+arc can be named in `pcb.unions.create` too.
 
 `pcb.stitching.inspect/plan/apply` manage Altium's own via-stitching groups (one
 per net): `stitching: [{net_name, step_nm, via_diameter_nm, via_hole_nm,
@@ -2876,7 +2981,7 @@ keeps `min_spacing_mm` from the vias placed before it (shield rows first, then t
 grid). Grid points are snapped to the board origin at the pitch. Shield rows are planned
 by `pcb.via_fence.plan` (generator id `shield-<net>` or `shield-<net>@<layer>`, prefix
 `<prefix>-fence`); their sites are reserved before the grid is spaced, and the apply
-order is grid vias, then `pcb.via_fence.apply`, then one repour.
+order is grid vias, then `pcb.via_fence.apply`; each write repours what it touched.
 
 The plan (`org.etch.pcb-stitch-plan`) records the source path and SHA-256, the
 normalized spec, the desired vias with their route ids (`<net>@<x_nm>,<y_nm>`, a
@@ -2885,8 +2990,21 @@ against the owned vias (`create`, `delete`), skip reasons, warnings and `plan_sh
 over its content. `apply` refuses a changed plan or a PcbDoc whose hash moved since
 the plan, sends the whole desired set to `pcb.routing.topology.apply` under the
 managed prefix (kept vias are `noop`, unwanted owned vias are deleted; backup,
-rollback and save/reopen readback as for every routing apply), then repours
-(`pcb.maintenance.run repour-all`, skip with `--no-repour`). An empty plan is a
+rollback and save/reopen readback as for every routing apply) with the route-apply
+guard (`repour` `touched`, `drc` true): only the poured, unshelved pours whose box (plus
+the board's largest clearance) overlaps an added or removed via are repoured, on every
+layer for a through via, and a write whose DRC has rows the original did not have is
+restored byte-exactly and refused (`ROUTING_DRC_REGRESSION`, `VIA_FENCE_DRC_REGRESSION`).
+The result carries `guard`, `repour` (`mode`, `repoured_count`, `untouched_count`,
+`repoured` pour names, `skipped`) and `drc` (`before`, `after`, `added_count`,
+`removed_count`, `allowed_new`), and the same under `fence` for the fence write.
+`--repour-all` repours the whole board (the old behaviour), `--no-repour` none,
+`--no-drc` skips the gate. The grid and the fence are two writes: when the fence is refused
+after the grid went in, the grid write is undone (its created vias re-read and removed by
+ownership index, the same pours repoured, then DRC count and touched-scope IR hash checked
+against the pre-apply board), so the apply fails as undone with the board as before; only
+when that check fails does it fail as `PARTIAL_APPLY` (grid without fence; the error
+carries the `remove` command). An empty plan is a
 `noop` without a host write. `remove --net GND [--prefix P]` plans and applies the
 empty set: every via of the group goes, nothing else.
 
@@ -3379,9 +3497,21 @@ direction. `keep-unrelated` (PCB-origin routes only, else
 `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
 that existed before the swap and do not change connectivity. Update
 Schematics skips exactly their stable difference IDs and the post-sync check
-accepts only those IDs. A difference without a reported impact counts as
+accepts only those IDs. A difference without a schematic-side action whose
+stable ID the preflight already held as target-only (a board-only pad such as a
+mounting hole on GND) is not part of the update and does not refuse it; any other
+connectivity difference without a schematic-side action still refuses with
+`NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED`. A difference without a reported impact counts as
 connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
 proven by a live apply.
+
+The swap's Update Schematics runs Altium's `NormalizePinSwaps` on the created
+change set before it executes (raw pin net-membership edits are refused by
+Altium on wire-connected pins). Any change left that is not a SwapPin,
+ChangePinName or ChangeSubPartID change refuses with
+`NATIVE_SWAP_NORMALIZATION_FAILED` (every leftover row listed) and nothing is
+executed, the same guard as the plan-time preflight. The typed public ECO route
+cannot normalize and refuses with `NATIVE_SWAP_NORMALIZATION_UNAVAILABLE`.
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source
@@ -3826,7 +3956,11 @@ gives `SCRIPT_NOT_ALLOWLISTED`.
    `ProjectName` and `ProcName`), with no UI input. The receipt (`etch.system.script.apply.receipt/v1`)
    carries the plan hash, script hash, entry, any process error and a diff of
    the targeted projects' open documents before and after (`changed`,
-   `opened`, `closed`, `unchanged`), the count of other open projects before
+   `opened`, `closed`, `unchanged`). Each document row holds `sha256`,
+   `modified` and, for a SchDoc/PcbDoc open in memory, `primitives` (count)
+   and `fingerprint` (order-free hash of the primitives), so an edit made
+   without PreProcess/PostProcess (same bytes, no modified flag) still shows
+   in `changed`; each `changed` entry lists its differing `fields`. The count of other open projects before
    and after (`other_open_projects`), plus the approval attribution. A
    supplied `approval_path` that is not a string refuses with 409
    `APPROVAL_INPUT_INVALID` (no details), like every generic-channel apply.
@@ -4520,6 +4654,21 @@ Nothing here writes Altium yet; apply comes later.
   never as delete. A changed base is `PATCH_BASE_STALE`, a missing one
   `PATCH_BASE_NOT_FOUND`, a plan touching an unnamed address
   `PATCH_SCOPE_VIOLATION`, other resource types `SELECT_FAMILY_UNSUPPORTED`.
+  A patch is additive: to delete, list addresses under a top-level
+  `"delete": ["pcb/region/...", ...]`. Each must be a managed resource of the
+  base root (`PATCH_DELETE_NOT_MANAGED` for an observed one,
+  `PATCH_DELETE_UNKNOWN` for an address the base lacks, `PATCH_RESOURCE_INVALID`
+  when it is also under `resources`); the merge leaves it out and the plan
+  shows a `delete` op, applied and read back as usual. Setting
+  `ownership: managed` on an observed text, fill, region, keepout or
+  dimension without other edits is an adopt: the plan shows one `adopt` op
+  (change `/ownership`, approval as usual) and apply stores ownership only (the
+  etch UnionIndex, set in place on the existing primitive, no geometry write and
+  no remove/recreate), so the re-pull reads `managed` at the same address. A
+  keepout or dimension that already belongs to a union etch does not own (a
+  user union) is refused with `ADOPT_UNION_FOREIGN` (nothing is written). Other
+  families cannot store an adopt and plan a blocker `ADOPT_NOT_STORABLE`, whose
+  message names the family and the reason.
   A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
   then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
   when it changed) and upload the merged root (objects first, manifest last,
@@ -4599,7 +4748,11 @@ spaces them evenly on the region outline grown by `offset_nm`; sites closer than
 pitch to an earlier site merge. Each site is checked before apply: outside the board,
 too close to the board outline, a clearance conflict with other copper (Altium's
 clearance check on a detached probe via), a hole-to-hole or solder-mask-sliver conflict
-with a via or pad of any net (Altium's rules, `hole_to_hole` / `mask_sliver`), a conflict
+with a via or pad of any net (Altium's rules, `hole_to_hole` / `mask_sliver`; against a via
+also by geometry: round mask openings of diameter/2 plus the solder mask expansion rule, a gap
+above 0 and below the minimum sliver is `mask_sliver`, since Altium's pair check misses a
+detached probe against a board via; in `etch pcb stitch apply` this covers the grid vias
+written just before the fence, and those sites show as skipped in the fence's apply rows), a conflict
 with a site of an earlier generator of the same plan (same-net sites closer than 0.75 of
 the smaller pitch merge into the earlier one: `merged <id>`), or no same-net copper at the
 site (a via needs same-net pour copper, a region/fill, an internal plane of the net, or
@@ -4609,6 +4762,11 @@ polygons first) skips it with the reason.
 Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
 baseline runs before planning and the after-DRC before the readback re-plan, so the detached
 probe vias of the site checks never reach either DRC.
+`pcb.via_fence.apply` takes the route-apply guard: `repour` `none` (default) | `touched` (the
+poured, unshelved pours an added or removed via overlaps, on every layer) | `all`;
+with `drc: true`, more new DRC rows than `drc_allowed_new` (default 0) restore the file
+byte-exactly and refuse with `VIA_FENCE_DRC_REGRESSION` (inside `PCB_VIA_FENCE_ROLLED_BACK`).
+The result carries `repour` and `drc` receipts (it no longer has `drc_delta`). `etch pcb stitch apply` sends `touched` and `drc: true`.
 Vias owned under `managed_prefix` are no obstacle for the plan that regenerates them. The vias carry the
 generator id and the SHA-256 of its parameters under `managed_prefix`, so a re-plan
 regenerates the same set and an applied plan re-plans empty. `strict: true` fails the

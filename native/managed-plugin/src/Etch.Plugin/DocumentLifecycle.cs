@@ -61,7 +61,7 @@ internal sealed class DocumentLifecycleSession
         var timer = Stopwatch.StartNew();
         var budget = job.ResourceBudget;
         var config = ServerConfig.Load();
-        var declared = DeclaredDocumentPaths(job.Params);
+        var declared = DeclaredDocumentPaths(job.Params, job.Action);
         WarmDocuments.Refresh(client);
         DocumentHandoff.Refresh(client, job, declared);
         var initial = NativeDocuments(client);
@@ -356,6 +356,12 @@ internal sealed class DocumentLifecycleSession
         foreach (var value in remainingOwned)
             findings.Add(Finding("JOB_DOCUMENT_REMAINED_OPEN", value.Path));
         var openedByJob = beforeClose.Values.Concat(final.Values).Where(value => !_initial.ContainsKey(value.Key)).Select(value => value.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        // Memory census only, no forced collect: measured on repeated annotation_swap.inspect runs (SWAPPERF6), a forced
+        // collect after the closes freed 1.2-1.7 GB of idle memory but the floor still rose ~0.34 GB per run and the next
+        // job's peak was not lower (Altium holds the rest). The advisory block records private memory and managed heap.
+        JsonObject? memoryCensus = null;
+        if (openedByJob > 0)
+            memoryCensus = new JsonObject { { "private_memory_after_close_bytes", PrivateMemory() }, { "managed_heap_bytes", GC.GetTotalMemory(false) } };
         var modalIncidents = (int)Math.Max(0, DialogPolicyMonitor.IncidentSequence - _dialogSequenceBefore);
         var blockingModalIncidents = (int)Math.Max(0, DialogPolicyMonitor.BlockingIncidentSequence - _blockingDialogSequenceBefore);
         if (_budget.LargeJob && openedByJob > _budget.ExpectedDocumentCount)
@@ -383,6 +389,8 @@ internal sealed class DocumentLifecycleSession
             ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", _peakPrivateMemory > _budget.MemoryCeilingBytes }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
             ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", value.State.Path }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
         };
+        if (memoryCensus is not null)
+            report["advisory"]!.AsObject()["memory_census"] = memoryCensus;
         DocumentLifecycleCore.Stamp(report);
         ProviderDocuments.Write(DocumentLifecycle.ReceiptPath(_job.Id), report);
         _job.LifecycleReport = report;
@@ -458,30 +466,12 @@ internal sealed class DocumentLifecycleSession
     private static JsonObject Finding(string code, string path) => new() { { "code", code }, { "resource_hash", ResourceHash(path, Path.GetExtension(path).TrimStart('.')) } };
     private static string DocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".schdoc" => "SCH", ".schlib" => "SCHLIB", ".pcbdoc" => "PCB", ".pcblib" => "PCBLIB", ".outjob" => "OUTPUTJOB", _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path) };
     private static string? PathField(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? ServerConfig.Load().RequireAllowedPath(field.GetString()!) : null;
-    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Walk(value, null, result);
-        return result;
-        static void Walk(JsonElement node, string? key, HashSet<string> output)
-        {
-            if (node.ValueKind == JsonValueKind.Object)
-                foreach (var property in node.EnumerateObject())
-                    Walk(property.Value, property.Name, output);
-            else if (node.ValueKind == JsonValueKind.Array)
-                foreach (var item in node.EnumerateArray())
-                    Walk(item, key, output);
-            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                var supplied = node.GetString();
-                if (string.IsNullOrWhiteSpace(supplied))
-                    return;
-                var extension = Path.GetExtension(supplied).ToLowerInvariant();
-                if (extension is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".libpkg" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc")
-                    output.Add(ServerConfig.Load().RequireAllowedPath(supplied));
-            }
-        }
-    }
+    /// <summary>The documents a job declares (start snapshot, lease of kept documents), each through the allowed-roots
+    /// guard. A value the action resolves itself (<see cref="Etch.ProviderData.OutputFolderCore.LeftToAction"/>, e.g.
+    /// the sheet book's template_path under etch's template root) is left to <paramref name="action"/>.</summary>
+    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value, string? action) =>
+        new(Etch.ProviderData.DeclaredPathKeys.LifecycleDocumentPaths(value, action, null, supplied => ServerConfig.Load().RequireAllowedPath(supplied)),
+            StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, NativeDocumentState> NativeDocuments(IClient client)
     {
         var result = new Dictionary<string, NativeDocumentState>(StringComparer.OrdinalIgnoreCase);
@@ -785,9 +775,9 @@ internal static class DocumentHandoff
 
     internal static bool Drc(JsonElement parameters) => parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("drc", out var value) && value.ValueKind == JsonValueKind.True;
 
-    internal static IReadOnlyCollection<string> Paths(JsonElement parameters)
+    internal static IReadOnlyCollection<string> Paths(JsonElement parameters, string? action)
     {
-        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters); }
+        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters, action); }
         catch { return []; }
     }
 

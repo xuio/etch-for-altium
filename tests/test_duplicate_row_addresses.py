@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium.design_merkle import build_bundle, canonical_bytes, qualified_hash, read_collections, verify_bundle
-from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, _canonical_seed, project
+from etch_for_altium.pcb_mirror import (SNAPSHOT_SCHEMA, VERSION, _canonical_seed, _dimension_ownership_index,
+                                       _keepout_ownership_index, project)
 from providerdata_cli import LAZY_CLI
 
 FAMILIES = ("guides", "polygons", "dimensions", "keepouts")
@@ -86,6 +87,32 @@ def test_identical_rows_get_distinct_addresses_stable_across_order_and_repull(en
     assert _addresses(_pull(engine, tmp_path, "reversed", _rows(reverse=True))) == addresses
     again = _pull(engine, tmp_path, "again", _rows(), prior=first)
     assert (again / "manifest.json").read_bytes() == (first / "manifest.json").read_bytes()
+
+
+# ADOPT3: an adopted (provider-owned) row claims its recorded address before an unowned identical twin can take it.
+OWNED_FAMILIES = {"keepouts": (_keepout, _keepout_ownership_index), "dimensions": (_dimension, _dimension_ownership_index)}
+
+
+@pytest.mark.parametrize("engine", ["python", "csharp"])
+@pytest.mark.parametrize("family", sorted(OWNED_FAMILIES))
+def test_owned_row_keeps_its_address_against_an_identical_unowned_twin(engine: str, family: str, tmp_path: Path):
+    make, ownership_index = OWNED_FAMILIES[family]
+    rows = {name: [] for name in FAMILIES}
+    rows[family] = [make(4_000_000), make(4_000_000)]
+    first = _pull(engine, tmp_path, "first", rows)
+    pulled = _addresses(first)[family]
+    assert len(set(pulled)) == 2
+    for target in pulled:
+        for stamped in (0, 1):
+            adopted = {name: [dict(row) for row in value] for name, value in rows.items()}
+            adopted[family][stamped]["ownership_index"] = ownership_index(target)
+            name = f"adopt-{pulled.index(target)}-{stamped}"
+            again = _pull(engine, tmp_path, name, adopted, prior=first)
+            resources = {row["address"]: row for row in read_collections(again / "manifest.json", again).get(family, [])
+                         if row["resource_type"] == family[:-1]}
+            assert sorted(resources) == pulled, (name, sorted(resources))
+            assert resources[target]["ownership"] == "managed", (name, resources[target]["ownership"])
+            assert [row["ownership"] for row in resources.values()].count("managed") == 1, name
 
 
 def test_both_twins_agree_and_report_each_disambiguated_row(tmp_path: Path):

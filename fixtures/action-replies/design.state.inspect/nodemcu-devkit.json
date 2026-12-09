@@ -1,0 +1,3678 @@
+{
+ "_recording": {
+  "action": "design.state.inspect",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.state.scope_values.bom-variants.groups": 22,
+    "reply.result.state.scope_values.bom-variants.parts": 38,
+    "reply.result.state.scope_values.outjobs:discovery.generators": 9,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.component_bodies": 66,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.components": 38,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.nets": 35,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.pads": 148,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.vias": 266,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.board.board_content_bounds.object_samples": 16,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.board.board_outline.arcs": 22,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.board.board_outline.tracks": 17,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.board.rules": 38,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.component_parameters.components": 38,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.classes": 18,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.classes[].members": 38,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.components": 38,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.net_assignments": 961,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.nets": 35,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.rooms.components": 38,
+    "reply.result.state.scope_values.pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc.routing.routes": 8940,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.component_bodies": 66,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.components": 38,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.nets": 35,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.pads": 148,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.advanced.vias": 266,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.classes": 18,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.classes[].members": 38,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.components": 38,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.net_assignments": 961,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.connectivity.nets": 35,
+    "reply.result.state.scope_values.rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc.planes.teardrops": 218,
+    "reply.result.state.scope_values.schematic-connectivity.connectivity.component_classes[].members": 38,
+    "reply.result.state.scope_values.schematic-connectivity.connectivity.nets": 45,
+    "reply.result.state.scope_values.schematic-connectivity.connectivity.nets[].pins": 13,
+    "reply.result.state.scope_values.schematic-connectivity.connectivity.nets[].power_objects": 7,
+    "reply.result.state.scope_values.schematic-connectivity.connectivity.parts": 38,
+    "reply.result.state.scope_values.stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc.board.board_content_bounds.object_samples": 16,
+    "reply.result.state.scope_values.stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc.board.board_outline.arcs": 22,
+    "reply.result.state.scope_values.stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc.board.board_outline.tracks": 17,
+    "reply.result.state.scope_values.stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc.board.rules": 38
+   },
+   "array_count": 41
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "7d29a960c74d4763874bfe878224c9f9",
+  "action": "design.state.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:22:49.2839236+00:00",
+  "completedUtc": "2026-12-09T16:23:13.7604633+00:00",
+  "result": {
+   "state": {
+    "schema": "org.etch.design-state",
+    "version": "2.4.0",
+    "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+    "scopes": [
+     "bom-variants",
+     "libraries",
+     "multiboard",
+     "outjobs",
+     "pcb-geometry-placement"
+    ],
+    "scope_hashes": {
+     "bom-variants": "8dcd8a77cb0d7ed35ee848779c61294a471ca09b05dc28a41ced9ea614300722",
+     "outjobs:discovery": "57564b3b4679b4322b1b775254875f3c1ca69a17042ffd0774f170baa43fff4b",
+     "pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc": "17483e70e355c491936b699add5164a4a781dcb92e2a85a7fbd69a4382da6d5d",
+     "project": "491fa5b4bdc4dd0180a352ee89322c08745d5c10f31f1609940531aafb046474",
+     "rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc": "546a60d8b4b320d55679749c7e0858d35e1d96dbe4340507b45915d7c783c376",
+     "schematic-connectivity": "d58c155af06c37cd352e106a55ed30138dcebd18d8bcb6111dec352500ff617f",
+     "stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc": "8d4bec7b05a89fe1f1b5e1289d5993ee9f712e8ead610951cfcc7c8f898e0c9b"
+    },
+    "scope_values": {
+     "bom-variants": {
+      "component_count": 38,
+      "fitted_count": 38,
+      "groups": [
+       {
+        "designators": [
+         "C1"
+        ],
+        "fitted_quantity": 1,
+        "group_id": "08eca3be634aa5c78e677725cd275810cbe682a5910d7bd9e5c337bed2584214",
+        "item": {
+         "alternate": "",
+         "description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+         "designator": "C1",
+         "fitted": true,
+         "footprint": "SMT_C_Tantalum_B",
+         "libraryReference": "SMT_C_Tantalum_B",
+         "logicalDesignator": "C1",
+         "parameters": {
+          "Comment": "100uF TAJB107M006RNJ",
+          "Component Kind": "Standard",
+          "Description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+          "Footprint": "SMT_C_Tantalum_B",
+          "Ibis Model": "",
+          "Library Name": "Vowstar_Basic_Device.IntLib",
+          "Library Reference": "SMT_C_Tantalum_B",
+          "PCB3D": "",
+          "Pin Info": "",
+          "Signal Integrity": "",
+          "Simulation": ""
+         },
+         "sourceDesignator": "C1",
+         "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+         "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+         "sourceUniqueId": "GOMNBIAW",
+         "uniqueId": "\\GOMNBIAW",
+         "uniqueIdPath": ""
+        },
+        "quantity": 1
+       },
+       {
+        "designators": [
+         "C10",
+         "C2"
+        ],
+        "fitted_quantity": 2,
+        "group_id": "61ac862126f6d7c8ef7dd644238d31987a064b5245f59ee73854f0252cabc779",
+        "item": {
+         "alternate": "",
+         "description": "Surface mount capacitor 0402",
+         "designator": "C10",
+         "fitted": true,
+         "footprint": "SMT_C_0402",
+         "libraryReference": "SMT_C_0402",
+         "logicalDesignator": "C10",
+         "parameters": {
+          "Comment": "470pF",
+          "Component Kind": "Standard",
+          "Description": "Surface mount capacitor 0402",
+          "Footprint": "SMT_C_0402",
+          "Ibis Model": "",
+          "Library Name": "Vowstar_Basic_Device.IntLib",
+          "Library Reference": "SMT_C_0402",
+          "PCB3D": "",
+          "Pin Info": "",
+          "Signal Integrity": "",
+          "Simulation": ""
+         },
+         "sourceDesignator": "C10",
+         "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+         "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+         "sourceUniqueId": "XYGAJIUP",
+         "uniqueId": "\\XYGAJIUP",
+         "uniqueIdPath": ""
+        },
+        "quantity": 2
+       },
+       {
+        "designators": [
+         "C11",
+         "C7"
+        ],
+        "fitted_quantity": 2,
+        "group_id": "9477cbfc410f7934783d33286a0dcd8d80b79069d7b9f4cca66c51f8dba80867",
+        "item": {
+         "alternate": "",
+         "description": "Surface mount capacitor 0402",
+         "designator": "C11",
+         "fitted": true,
+         "footprint": "SMT_C_0402",
+         "libraryReference": "SMT_C_0402",
+         "logicalDesignator": "C11",
+         "parameters": {
+          "Comment": "10uF",
+          "Component Kind": "Standard",
+          "Description": "Surface mount capacitor 0402",
+          "Footprint": "SMT_C_0402",
+          "Ibis Model": "",
+          "Library Name": "Vowstar_Basic_Device.IntLib",
+          "Library Reference": "SMT_C_0402",
+          "PCB3D": "",
+          "Pin Info": "",
+          "Signal Integrity": "",
+          "Simulation": ""
+         },
+         "sourceDesignator": "C11",
+         "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+         "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+         "sourceUniqueId": "IPOCYOVM",
+         "uniqueId": "\\IPOCYOVM",
+         "uniqueIdPath": ""
+        },
+        "quantity": 2
+       },
+       {
+        "designators": [
+         "C4",
+         "C5"
+        ],
+        "fitted_quantity": 2,
+        "group_id": "d6f78414853842a77d386bcbef7b9a27bd43f17d5cbfa91615bf635b87442dc2",
+        "item": {
+         "alternate": "",
+         "description": "Surface mount capacitor 0402",
+         "designator": "C4",
+         "fitted": true,
+         "footprint": "SMT_C_0402",
+         "libraryReference": "SMT_C_0402",
+         "logicalDesignator": "C4",
+         "parameters": {
+          "Comment": "22pF",
+          "Component Kind": "Standard",
+          "Description": "Surface mount capacitor 0402",
+          "Footprint": "SMT_C_0402",
+          "Ibis Model": "",
+          "Library Name": "Vowstar_Basic_Device.IntLib",
+          "Library Reference": "SMT_C_0402",
+          "PCB3D": "",
+          "Pin Info": "",
+          "Signal Integrity": "",
+          "Simulation": ""
+         },
+         "sourceDesignator": "C4",
+         "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+         "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+         "sourceUniqueId": "DBJDGVPK",
+         "uniqueId": "\\DBJDGVPK",
+         "uniqueIdPath": ""
+        },
+        "quantity": 2
+       },
+       {
+        "designators": [
+         "C6",
+         "C8"
+        ],
+        "fitted_quantity": 2,
+        "group_id": "7a6afbe30ee71f0b4ede5d35c3e10699f031ae3480e998512e80ea0d32633480",
+        "item": {
+         "alternate": "",
+         "description": "Surface mount capacitor 0402",
+         "designator": "C6",
+         "fitted": true,
+         "footprint": "SMT_C_0402",
+         "libraryReference": "SMT_C_0402",
+         "logicalDesignator": "C6",
+         "parameters": {
+          "Comment": "100nF",
+          "Component Kind": "Standard",
+          "Description": "Surface mount capacitor 0402",
+          "Footprint": "SMT_C_0402",
+          "Ibis Model": "",
+          "Library Name": "Vowstar_Basic_Device.IntLib",
+          "Library Reference": "SMT_C_0402",
+          "PCB3D": "",
+          "Pin Info": "",
+          "Signal Integrity": "",
+          "Simulation": ""
+         },
+         "sourceDesignator": "C6",
+         "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+         "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+         "sourceUniqueId": "HBCSTFNX",
+         "uniqueId": "\\HBCSTFNX",
+         "uniqueIdPath": ""
+        },
+        "quantity": 2
+       }
+      ],
+      "parameter_aliases": {
+       "manufacturer": [
+        "Manufacturer",
+        "Manufacturer Name",
+        "Mfr"
+       ],
+       "manufacturer_part_number": [
+        "Manufacturer Part Number",
+        "MPN",
+        "Part Number"
+       ],
+       "supplier": [
+        "Supplier",
+        "Supplier Name"
+       ],
+       "supplier_part_number": [
+        "Supplier Part Number",
+        "Supplier Part",
+        "LCSC Part #",
+        "JLCPCB Part #"
+       ]
+      },
+      "parts": [
+       {
+        "alternate": "",
+        "description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+        "designator": "C1",
+        "fitted": true,
+        "footprint": "SMT_C_Tantalum_B",
+        "libraryReference": "SMT_C_Tantalum_B",
+        "logicalDesignator": "C1",
+        "parameters": {
+         "Comment": "100uF TAJB107M006RNJ",
+         "Component Kind": "Standard",
+         "Description": "Capacitor, SM Tantalum; Body 3.5 x 2.8 mm (LxW typ)",
+         "Footprint": "SMT_C_Tantalum_B",
+         "Ibis Model": "",
+         "Library Name": "Vowstar_Basic_Device.IntLib",
+         "Library Reference": "SMT_C_Tantalum_B",
+         "PCB3D": "",
+         "Pin Info": "",
+         "Signal Integrity": "",
+         "Simulation": ""
+        },
+        "sourceDesignator": "C1",
+        "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+        "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+        "sourceUniqueId": "GOMNBIAW",
+        "uniqueId": "\\GOMNBIAW",
+        "uniqueIdPath": ""
+       },
+       {
+        "alternate": "",
+        "description": "Surface mount capacitor 0402",
+        "designator": "C10",
+        "fitted": true,
+        "footprint": "SMT_C_0402",
+        "libraryReference": "SMT_C_0402",
+        "logicalDesignator": "C10",
+        "parameters": {
+         "Comment": "470pF",
+         "Component Kind": "Standard",
+         "Description": "Surface mount capacitor 0402",
+         "Footprint": "SMT_C_0402",
+         "Ibis Model": "",
+         "Library Name": "Vowstar_Basic_Device.IntLib",
+         "Library Reference": "SMT_C_0402",
+         "PCB3D": "",
+         "Pin Info": "",
+         "Signal Integrity": "",
+         "Simulation": ""
+        },
+        "sourceDesignator": "C10",
+        "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+        "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+        "sourceUniqueId": "XYGAJIUP",
+        "uniqueId": "\\XYGAJIUP",
+        "uniqueIdPath": ""
+       },
+       {
+        "alternate": "",
+        "description": "Surface mount capacitor 0402",
+        "designator": "C11",
+        "fitted": true,
+        "footprint": "SMT_C_0402",
+        "libraryReference": "SMT_C_0402",
+        "logicalDesignator": "C11",
+        "parameters": {
+         "Comment": "10uF",
+         "Component Kind": "Standard",
+         "Description": "Surface mount capacitor 0402",
+         "Footprint": "SMT_C_0402",
+         "Ibis Model": "",
+         "Library Name": "Vowstar_Basic_Device.IntLib",
+         "Library Reference": "SMT_C_0402",
+         "PCB3D": "",
+         "Pin Info": "",
+         "Signal Integrity": "",
+         "Simulation": ""
+        },
+        "sourceDesignator": "C11",
+        "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+        "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+        "sourceUniqueId": "IPOCYOVM",
+        "uniqueId": "\\IPOCYOVM",
+        "uniqueIdPath": ""
+       },
+       {
+        "alternate": "",
+        "description": "Surface mount capacitor 0402",
+        "designator": "C2",
+        "fitted": true,
+        "footprint": "SMT_C_0402",
+        "libraryReference": "SMT_C_0402",
+        "logicalDesignator": "C2",
+        "parameters": {
+         "Comment": "470pF",
+         "Component Kind": "Standard",
+         "Description": "Surface mount capacitor 0402",
+         "Footprint": "SMT_C_0402",
+         "Ibis Model": "",
+         "Library Name": "Vowstar_Basic_Device.IntLib",
+         "Library Reference": "SMT_C_0402",
+         "PCB3D": "",
+         "Pin Info": "",
+         "Signal Integrity": "",
+         "Simulation": ""
+        },
+        "sourceDesignator": "C2",
+        "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+        "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+        "sourceUniqueId": "LMHAQRLA",
+        "uniqueId": "\\LMHAQRLA",
+        "uniqueIdPath": ""
+       },
+       {
+        "alternate": "",
+        "description": "Surface mount capacitor 0402",
+        "designator": "C4",
+        "fitted": true,
+        "footprint": "SMT_C_0402",
+        "libraryReference": "SMT_C_0402",
+        "logicalDesignator": "C4",
+        "parameters": {
+         "Comment": "22pF",
+         "Component Kind": "Standard",
+         "Description": "Surface mount capacitor 0402",
+         "Footprint": "SMT_C_0402",
+         "Ibis Model": "",
+         "Library Name": "Vowstar_Basic_Device.IntLib",
+         "Library Reference": "SMT_C_0402",
+         "PCB3D": "",
+         "Pin Info": "",
+         "Signal Integrity": "",
+         "Simulation": ""
+        },
+        "sourceDesignator": "C4",
+        "sourceLibrary": "Vowstar_Basic_Device.IntLib",
+        "sourcePath": "nodemcu\\NODEMCU_ESP12.SchDoc",
+        "sourceUniqueId": "DBJDGVPK",
+        "uniqueId": "\\DBJDGVPK",
+        "uniqueIdPath": ""
+       }
+      ],
+      "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "schema": "org.etch.bom",
+      "variant_name": null,
+      "version": "2.0.0"
+     },
+     "outjobs:discovery": {
+      "documents": [],
+      "generators": [
+       {
+        "available": true,
+        "document_path": "[PCB Document]",
+        "generator_name": "Gerber",
+        "requested_name": "Gerber",
+        "variant": "[No Variations]",
+        "view_name": "Gerber Files"
+       },
+       {
+        "available": true,
+        "document_path": "[PCB Document]",
+        "generator_name": "GerberX2",
+        "requested_name": "Gerber X2",
+        "variant": "[No Variations]",
+        "view_name": "Gerber X2 Files"
+       },
+       {
+        "available": false,
+        "document_path": null,
+        "generator_name": null,
+        "requested_name": "ODB++",
+        "variant": null,
+        "view_name": null
+       },
+       {
+        "available": true,
+        "document_path": "[PCB Document]",
+        "generator_name": "NC Drill",
+        "requested_name": "NC Drill",
+        "variant": null,
+        "view_name": "NC Drill Files"
+       },
+       {
+        "available": false,
+        "document_path": null,
+        "generator_name": null,
+        "requested_name": "Pick and Place",
+        "variant": null,
+        "view_name": null
+       }
+      ],
+      "output_folder_selectors": [
+       "ofsNone",
+       "ofsOutputName",
+       "ofsOutputType",
+       "ofsOutputPrefix",
+       "ofsOutputCustomName"
+      ],
+      "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "project_variants": []
+     },
+     "pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc": {
+      "advanced": {
+       "bending_line_count": 0,
+       "board_origin_nm": [
+        78230999,
+        89492501
+       ],
+       "component_bodies": [
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 0.79000096,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "0",
+         "standoff_height_mm": 0,
+         "unique_id_reason": "altium-none",
+         "unique_name": "53582867"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 2.675001,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "0",
+         "standoff_height_mm": -0.62500002,
+         "unique_id_reason": "altium-none",
+         "unique_name": "3899975"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 8.508999999999999,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "1",
+         "standoff_height_mm": -3.683,
+         "unique_id_reason": "altium-none",
+         "unique_name": "64005396"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 8.508999999999999,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "1",
+         "standoff_height_mm": -3.683,
+         "unique_id_reason": "altium-none",
+         "unique_name": "64005396"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 8.508999999999999,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "1",
+         "standoff_height_mm": -3.683,
+         "unique_id_reason": "altium-none",
+         "unique_name": "64005396"
+        }
+       ],
+       "components": [
+        {
+         "default_model": null,
+         "designator": "C1",
+         "flipped": false,
+         "height_mm": 2.10000088,
+         "model_hash": "7a410aafebc182d2fe3c13e104cdd179",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C10",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "7a46c6a73a55c2cbf85ac9b4ded56e7a",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C11",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "fe91bf76046c379158c5d4320dc98842",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C2",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "45c5125fe95e7d20a790e94d34042a95",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C4",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "e6e9673fbf688aaccd548b8e16f5884e",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        }
+       ],
+       "differential_pairs": [
+        {
+         "name": "D",
+         "negative_net": "D_N",
+         "negative_routed_length_mm": 19.13446008,
+         "ownership_index": 0,
+         "positive_net": "D_P",
+         "positive_routed_length_mm": 19.15242296,
+         "unique_id_reason": null
+        }
+       ],
+       "drill_layer_pair_count": 1,
+       "from_tos": [],
+       "nets": [
+        {
+         "name": "ADC",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 8.40131924,
+         "total_electrical_length_mm": 8.40131924,
+         "unique_id_reason": null
+        },
+        {
+         "name": "ADC_EX",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 3.06605178,
+         "total_electrical_length_mm": 3.06605178,
+         "unique_id_reason": null
+        },
+        {
+         "name": "D_N",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 19.13446008,
+         "total_electrical_length_mm": 19.13446008,
+         "unique_id_reason": null
+        },
+        {
+         "name": "D_P",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 19.15242296,
+         "total_electrical_length_mm": 19.15242296,
+         "unique_id_reason": null
+        },
+        {
+         "name": "EN",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 26.774871519999998,
+         "total_electrical_length_mm": 26.774871519999998,
+         "unique_id_reason": null
+        }
+       ],
+       "object_counts": {
+        "eArcObject": 258,
+        "eClassObject": 18,
+        "eComponentBodyObject": 66,
+        "eComponentObject": 38,
+        "eDifferentialPairObject": 1,
+        "eFillObject": 28,
+        "eNetObject": 35,
+        "ePadObject": 148,
+        "ePolyObject": 2,
+        "eRegionObject": 39,
+        "eRuleObject": 38,
+        "eTextObject": 144,
+        "eTrackObject": 8416,
+        "eViaObject": 266,
+        "eViolationObject": 372
+       },
+       "pads": [
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "1",
+         "net": "VDDUSB",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "2",
+         "net": "D_N",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "3",
+         "net": "D_P",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "4",
+         "net": "OTG_ID",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "5",
+         "net": "GND",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "polygon_repour_mode": "eAlwaysRepour",
+       "polygons": [
+        {
+         "area_mm2": 1253.4011566174083,
+         "copper_invalid": false,
+         "in_repour": false,
+         "name": "Top Layer-GND",
+         "ownership_index": 0,
+         "pour_index": 3,
+         "poured": true,
+         "priority_authority": "native pour_index",
+         "remove_dead": true,
+         "stable_id": "g1:bf375cd26dad4350",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "area_mm2": 1254.1753389364858,
+         "copper_invalid": false,
+         "in_repour": false,
+         "name": "Bottom Layer-GND",
+         "ownership_index": 0,
+         "pour_index": 4,
+         "poured": true,
+         "priority_authority": "native pour_index",
+         "remove_dead": true,
+         "stable_id": "g1:348e6fdafaa921d3",
+         "unique_id_reason": "altium-none"
+        }
+       ],
+       "rigid_flex_advanced": false,
+       "routing_findings": [],
+       "routing_passed": true,
+       "schema": "org.etch.pcb-native-advanced",
+       "truncated": {
+        "bodies": false,
+        "components": false,
+        "differential_pairs": false,
+        "from_tos": false,
+        "nets": false,
+        "pads": false,
+        "polygons": false,
+        "vias": false
+       },
+       "version": "2.0.0",
+       "vias": [
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0258d3faaafb289a",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0429d50eb720a9db",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0654245e9cfeb6fb",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:085c35fffd505c67",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0983cfc8f5216fb9",
+         "unique_id_reason": "altium-none"
+        }
+       ],
+       "xsignal_classes": []
+      },
+      "board": {
+       "board_content_bounds": {
+        "height_internal": 41106877,
+        "height_mm": 104.41146758,
+        "object_count": 9738,
+        "object_samples": [
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26028386,
+          "x2_internal": 26129201,
+          "y1_internal": 22481896,
+          "y2_internal": 22824640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26118386,
+          "x2_internal": 26219201,
+          "y1_internal": 25561896,
+          "y2_internal": 25904640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26118386,
+          "x2_internal": 26219201,
+          "y1_internal": 34561896,
+          "y2_internal": 34904640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26690011,
+          "x2_internal": 26790826,
+          "y1_internal": 22481896,
+          "y2_internal": 22824640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26780011,
+          "x2_internal": 26880826,
+          "y1_internal": 25561896,
+          "y2_internal": 25904640
+         }
+        ],
+        "object_type_counts": {
+         "eArcObject": 258,
+         "eComponentBodyObject": 66,
+         "eComponentObject": 38,
+         "eFillObject": 28,
+         "ePadObject": 148,
+         "ePolyObject": 2,
+         "eTextObject": 144,
+         "eTrackObject": 8416,
+         "eViaObject": 266,
+         "eViolationObject": 372
+        },
+        "width_internal": 60212651,
+        "width_mm": 152.94013353999998,
+        "x1_internal": -50000,
+        "x1_mm": -0.127,
+        "x2_internal": 60162651,
+        "x2_mm": 152.81313354,
+        "y1_internal": -50000,
+        "y1_mm": -0.127,
+        "y2_internal": 41056877,
+        "y2_mm": 104.28446758
+       },
+       "board_dimensions": {
+        "height_internal": 18502780,
+        "height_mm": 46.9970612,
+        "width_internal": 12080300,
+        "width_mm": 30.683961999999998
+       },
+       "board_file_name": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "board_outline": {
+        "arc_count": 22,
+        "arcs": [
+         {
+          "center_x_internal": 24799606,
+          "center_x_mm": 62.990999239999994,
+          "center_y_internal": 38233268,
+          "center_y_mm": 97.11250072,
+          "end_angle_deg": 180,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 164.440950843097,
+          "vertex_x_internal": 24759456,
+          "vertex_x_mm": 62.88901824,
+          "vertex_y_internal": 38233268,
+          "vertex_y_mm": 97.11250072
+         },
+         {
+          "center_x_internal": 24800674,
+          "center_x_mm": 62.99371196,
+          "center_y_internal": 38249715,
+          "center_y_mm": 97.15427609999999,
+          "end_angle_deg": 188.128380841278,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 180,
+          "vertex_x_internal": 24760927,
+          "vertex_x_mm": 62.892754579999995,
+          "vertex_y_internal": 38244038,
+          "vertex_y_mm": 97.13985652
+         },
+         {
+          "center_x_internal": 25300674,
+          "center_x_mm": 64.26371196,
+          "center_y_internal": 38249715,
+          "center_y_mm": 97.15427609999999,
+          "end_angle_deg": 180,
+          "radius_internal": 540150,
+          "radius_mm": 1.371981,
+          "start_angle_deg": 135,
+          "vertex_x_internal": 24760524,
+          "vertex_x_mm": 62.89173096,
+          "vertex_y_internal": 38249715,
+          "vertex_y_mm": 97.15427609999999
+         },
+         {
+          "center_x_internal": 24947121,
+          "center_x_mm": 63.365687339999994,
+          "center_y_internal": 38603268,
+          "center_y_mm": 98.05230071999999,
+          "end_angle_deg": 135,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 132.491884366554,
+          "vertex_x_internal": 24918731,
+          "vertex_x_mm": 63.29357674,
+          "vertex_y_internal": 38631658,
+          "vertex_y_mm": 98.12441132
+         },
+         {
+          "center_x_internal": 24949606,
+          "center_x_mm": 63.371999239999994,
+          "center_y_internal": 38605753,
+          "center_y_mm": 98.05861261999999,
+          "end_angle_deg": 137.508115633446,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 135,
+          "vertex_x_internal": 24920000,
+          "vertex_x_mm": 63.2968,
+          "vertex_y_internal": 38632874,
+          "vertex_y_mm": 98.12749996
+         }
+        ],
+        "outline_hash": "263186d57f3beb821ab0a7845640974143edb5cc844ab3acbb77a99ad4675baf",
+        "track_count": 17,
+        "tracks": [
+         {
+          "x1_internal": 24760927,
+          "x1_mm": 62.892754579999995,
+          "x2_internal": 24760927,
+          "x2_mm": 62.892754579999995,
+          "y1_internal": 38244037,
+          "y1_mm": 97.13985398,
+          "y2_internal": 38244038,
+          "y2_mm": 97.13985652
+         },
+         {
+          "x1_internal": 24918730,
+          "x1_mm": 63.293574199999995,
+          "x2_internal": 24918731,
+          "x2_mm": 63.29357674,
+          "y1_internal": 38631659,
+          "y1_mm": 98.12441385999999,
+          "y2_internal": 38631658,
+          "y2_mm": 98.12441132
+         },
+         {
+          "x1_internal": 24921216,
+          "x1_mm": 63.29988864,
+          "x2_internal": 25988731,
+          "x2_mm": 66.01137673999999,
+          "y1_internal": 38634143,
+          "y1_mm": 98.13072322,
+          "y2_internal": 39701658,
+          "y2_mm": 100.84221131999999
+         },
+         {
+          "x1_internal": 26660139,
+          "x1_mm": 67.71675306,
+          "x2_internal": 26660139,
+          "x2_mm": 67.71675306,
+          "y1_internal": 39995850,
+          "y1_mm": 101.58945899999999,
+          "y2_internal": 39995851,
+          "y2_mm": 101.58946153999999
+         },
+         {
+          "x1_internal": 26662086,
+          "x1_mm": 67.72169844,
+          "x2_internal": 28099606,
+          "x2_mm": 71.37299924,
+          "y1_internal": 39995898,
+          "y1_mm": 101.58958091999999,
+          "y2_internal": 39995898,
+          "y2_mm": 101.58958091999999
+         }
+        ]
+       },
+       "impedance_profiles": [],
+       "impedance_rule_constraints": [
+        {
+         "enabled": true,
+         "impedance": {
+          "favored_ohms": 50,
+          "impedance_driven": false,
+          "kind": "differential",
+          "max_ohms": 50,
+          "min_ohms": 50
+         },
+         "name": "DiffPairsRouting",
+         "priority": 1,
+         "rule_kind": 51,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": {
+          "favored_ohms": 50,
+          "impedance_driven": false,
+          "kind": "single-ended",
+          "max_ohms": 50,
+          "min_ohms": 50
+         },
+         "name": "Width",
+         "priority": 1,
+         "rule_kind": 2,
+         "scope1": "All",
+         "scope2": "All"
+        }
+       ],
+       "layers": [
+        {
+         "copper_thickness_internal": 14000,
+         "copper_thickness_mm": 0.035559999999999994,
+         "dielectric": {
+          "dielectric_constant": 4.8,
+          "height_internal": 126000,
+          "height_mm": 0.32004,
+          "loss_tangent": 0,
+          "material": "FR-4",
+          "type": 0
+         },
+         "index": 0,
+         "layer_id": 1,
+         "name": "Top Layer"
+        },
+        {
+         "copper_thickness_internal": 14000,
+         "copper_thickness_mm": 0.035559999999999994,
+         "dielectric": {
+          "dielectric_constant": 4.8,
+          "height_internal": 126000,
+          "height_mm": 0.32004,
+          "loss_tangent": 0,
+          "material": "FR-4",
+          "type": 0
+         },
+         "index": 1,
+         "layer_id": 32,
+         "name": "Bottom Layer"
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "physical_plausibility": {
+        "plausible": false,
+        "warnings": [
+         "BOARD_CONTENT_OUTSIDE_OUTLINE"
+        ]
+       },
+       "rule_system": "classic",
+       "rules": [
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "AssemblyTestpoint",
+         "priority": 1,
+         "rule_kind": 57,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "AssemblyTestPointUsage",
+         "priority": 1,
+         "rule_kind": 58,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "Clearance",
+         "priority": 2,
+         "rule_kind": 0,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "Clearance_Polygon",
+         "priority": 1,
+         "rule_kind": 0,
+         "scope1": "InNamedPolygon('Bottom Layer-GND') Or InNamedPolygon('Top Layer-GND')",
+         "scope2": "IsPad"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "ComponentClearance",
+         "priority": 1,
+         "rule_kind": 24,
+         "scope1": "All",
+         "scope2": "All"
+        }
+       ]
+      },
+      "component_parameters": {
+       "component_count": 38,
+       "components": [
+        {
+         "designator": "C1",
+         "parameters": {}
+        },
+        {
+         "designator": "C10",
+         "parameters": {}
+        },
+        {
+         "designator": "C11",
+         "parameters": {}
+        },
+        {
+         "designator": "C2",
+         "parameters": {}
+        },
+        {
+         "designator": "C4",
+         "parameters": {}
+        }
+       ],
+       "parameter_count": 0,
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+      },
+      "connectivity": {
+       "board_origin_nm": [
+        78230999,
+        89492501
+       ],
+       "class_count": 18,
+       "classes": [
+        {
+         "member_kind": 0,
+         "members": [],
+         "name": "All Nets"
+        },
+        {
+         "member_kind": 1,
+         "members": [
+          "C1",
+          "D1",
+          "J1",
+          "J2",
+          "LED1"
+         ],
+         "name": "NODEMCU_ESP12"
+        },
+        {
+         "member_kind": 1,
+         "members": [],
+         "name": "All Components"
+        },
+        {
+         "member_kind": 1,
+         "members": [],
+         "name": "Bottom Side Components"
+        },
+        {
+         "member_kind": 1,
+         "members": [],
+         "name": "Inside Board Components"
+        }
+       ],
+       "component_count": 38,
+       "components": [
+        {
+         "designator": "C1",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C1",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_Tantalum_B",
+         "source_unique_id": "\\GOMNBIAW",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C10",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C10",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\XYGAJIUP",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C11",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C11",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\IPOCYOVM",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C2",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C2",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\LMHAQRLA",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C4",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C4",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\DBJDGVPK",
+         "unavailable_fields": []
+        }
+       ],
+       "connectivity_state": {
+        "invalid_after_refresh": 0,
+        "meaning": "connectively_invalid is AD26's IPCB_Net flag for connectivity not yet computed; it is read after the in-memory refresh; on_disk_file_unchanged covers only the saved file",
+        "refresh": "IPCB_Board.ConnectivelyValidateNets"
+       },
+       "net_assignment_count": 961,
+       "net_assignments": [
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 2
+        }
+       ],
+       "net_count": 35,
+       "nets": [
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "ADC",
+         "pin_count": 4,
+         "routed_length_mm": 8.40131924,
+         "routed_length_reason": null,
+         "track_length_mm": 13.17163,
+         "unique_id_reason": null,
+         "via_count": 0
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "ADC_EX",
+         "pin_count": 2,
+         "routed_length_mm": 3.06605178,
+         "routed_length_reason": null,
+         "track_length_mm": 4.715756,
+         "unique_id_reason": null,
+         "via_count": 0
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "EN",
+         "pin_count": 3,
+         "routed_length_mm": 26.774871519999998,
+         "routed_length_reason": null,
+         "track_length_mm": 33.75091,
+         "unique_id_reason": null,
+         "via_count": 2
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "GND",
+         "pin_count": 29,
+         "routed_length_mm": 42.32199308,
+         "routed_length_reason": null,
+         "track_length_mm": 43.102705,
+         "unique_id_reason": null,
+         "via_count": 209
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "GPIO0",
+         "pin_count": 5,
+         "routed_length_mm": 57.62715932,
+         "routed_length_reason": null,
+         "track_length_mm": 64.362449,
+         "unique_id_reason": null,
+         "via_count": 5
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "schema": "org.etch.pcb-connectivity-inspect",
+       "version": "1.1.0"
+      },
+      "rooms": {
+       "class_count": 0,
+       "classes": [],
+       "component_count": 38,
+       "components": [
+        {
+         "bottom_side": false,
+         "channel_offset": 0,
+         "component_kind": "standard",
+         "designator": "C1",
+         "locked": true,
+         "overlay": {
+          "comment": {
+           "at_nm": [
+            66635899,
+            76449601
+           ],
+           "layer": "Top Overlay",
+           "mirror": false,
+           "rotation_udeg": 270000000,
+           "stroke_width_nm": 254000,
+           "text_height_nm": 1524000,
+           "visible": false
+          },
+          "designator": {
+           "at_nm": [
+            75690999,
+            87460501
+           ],
+           "layer": "Top Overlay",
+           "mirror": false,
+           "rotation_udeg": 90000000,
+           "stroke_width_nm": 177800,
+           "text_height_nm": 762000,
+           "visible": true
+          }
+         },
+         "rotation_deg": 270,
+         "source_designator": "C1",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_unique_id": "\\GOMNBIAW",
+         "x_nm": 70610999,
+         "y_nm": 73744501
+        },
+        {
+         "bottom_side": false,
+         "channel_offset": 1,
+         "component_kind": "standard",
+         "designator": "C2",
+         "locked": true,
+         "overlay": {
+          "comment": {
+           "at_nm": [
+            70979299,
+            94178801
+           ],
+           "layer": "Top Overlay",
+           "mirror": false,
+           "rotation_udeg": 90000000,
+           "stroke_width_nm": 254000,
+           "text_height_nm": 1524000,
+           "visible": false
+          },
+          "designator": {
+           "at_nm": [
+            72160399,
+            89721101
+           ],
+           "layer": "Top Overlay",
+           "mirror": false,
+           "rotation_udeg": 0,
+           "stroke_width_nm": 177800,
+           "text_height_nm": 762000,
+           "visible": true
+          }
+         },
+         "rotation_deg": 90,
+         "source_designator": "C2",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_unique_id": "\\LMHAQRLA",
+         "x_nm": 68248799,
+         "y_nm": 94902701
+        },
+        {
+         "bottom_side": false,
+         "channel_offset": 11,
+         "component_kind": "standard",
+         "designator": "D1",
+         "locked": true,
+         "overlay": {
+          "comment": {
+           "at_nm": [
+            69379099,
+            61819201
+           ],
+           "layer": "Top Overlay",
+           "mirror": false,
+           "rotation_udeg": 0,
+           "stroke_width_nm": 254000,
+           "text_height_nm": 1524000,
+           "visible": false
+          },
+          "designator": {
+           "at_nm": [
+            75690999,
+            82415202
+           ],
+           "layer": "Top Overlay",
+           "mirror": false,
+           "rotation_udeg": 90000000,
+           "stroke_width_nm": 177800,
+           "text_height_nm": 762000,
+           "visible": true
+          }
+         },
+         "rotation_deg": 90,
+         "source_designator": "D1",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_unique_id": "\\UMDQOIPB",
+         "x_nm": 70585599,
+         "y_nm": 67140501
+        },
+        {
+         "bottom_side": false,
+         "channel_offset": 12,
+         "component_kind": "standard",
+         "designator": "J1",
+         "locked": true,
+         "overlay": {
+          "comment": {
+           "at_nm": [
+            63054499,
+            90597401
+           ],
+           "layer": "Bottom Overlay",
+           "mirror": true,
+           "rotation_udeg": 180000000,
+           "stroke_width_nm": 254000,
+           "text_height_nm": 1524000,
+           "visible": false
+          },
+          "designator": {
+           "at_nm": [
+            73150999,
+            96604501
+           ],
+           "layer": "Bottom Overlay",
+           "mirror": true,
+           "rotation_udeg": 0,
+           "stroke_width_nm": 177800,
+           "text_height_nm": 762000,
+           "visible": true
+          }
+         },
+         "rotation_deg": 360,
+         "source_designator": "J1",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_unique_id": "\\AQCBTUKG",
+         "x_nm": 64260999,
+         "y_nm": 59012501
+        },
+        {
+         "bottom_side": false,
+         "channel_offset": 13,
+         "component_kind": "standard",
+         "designator": "J2",
+         "locked": true,
+         "overlay": {
+          "comment": {
+           "at_nm": [
+            90994499,
+            90597401
+           ],
+           "layer": "Bottom Overlay",
+           "mirror": true,
+           "rotation_udeg": 180000000,
+           "stroke_width_nm": 254000,
+           "text_height_nm": 1524000,
+           "visible": false
+          },
+          "designator": {
+           "at_nm": [
+            84453999,
+            96477501
+           ],
+           "layer": "Bottom Overlay",
+           "mirror": true,
+           "rotation_udeg": 0,
+           "stroke_width_nm": 177800,
+           "text_height_nm": 762000,
+           "visible": true
+          }
+         },
+         "rotation_deg": 360,
+         "source_designator": "J2",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_unique_id": "\\NMFOFVDC",
+         "x_nm": 92200999,
+         "y_nm": 59012501
+        }
+       ],
+       "geometry": [],
+       "managed_address_count": null,
+       "managed_geometry_count": 0,
+       "managed_prefix": "room.",
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+      },
+      "routing": {
+       "board_origin_nm": [
+        78230999,
+        89492501
+       ],
+       "copper_only": false,
+       "layer_kind_counts": {
+        "copper": 815,
+        "keepout": 16,
+        "mechanical": 343,
+        "overlay": 7766
+       },
+       "managed_prefix": null,
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "route_count": 8940,
+       "routes": [
+        {
+         "family": "arc",
+         "geometry": {
+          "center_nm": [
+           64260999,
+           66650771
+          ],
+          "end_angle_udeg": 315000000,
+          "line_width_nm": 254000,
+          "radius_nm": 1808970,
+          "start_angle_udeg": 270000000
+         },
+         "layer": "Top Layer",
+         "layer_kind": "copper",
+         "locked": false,
+         "net_name": "NRST",
+         "ownership_index": 0,
+         "stable_id": "g1:e854af5c076dc456",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "family": "arc",
+         "geometry": {
+          "center_nm": [
+           64260999,
+           68323562
+          ],
+          "end_angle_udeg": 315000000,
+          "line_width_nm": 254000,
+          "radius_nm": 1195761,
+          "start_angle_udeg": 270000000
+         },
+         "layer": "Top Layer",
+         "layer_kind": "copper",
+         "locked": false,
+         "net_name": "EN",
+         "ownership_index": 0,
+         "stable_id": "g1:1f2f8718b55e2d86",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "family": "arc",
+         "geometry": {
+          "center_nm": [
+           64260999,
+           69190771
+          ],
+          "end_angle_udeg": 315000000,
+          "line_width_nm": 254000,
+          "radius_nm": 1808970,
+          "start_angle_udeg": 270000000
+         },
+         "layer": "Top Layer",
+         "layer_kind": "copper",
+         "locked": false,
+         "net_name": "EN",
+         "ownership_index": 0,
+         "stable_id": "g1:6e8cdb3e26087b18",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "family": "arc",
+         "geometry": {
+          "center_nm": [
+           64260999,
+           70863562
+          ],
+          "end_angle_udeg": 315000000,
+          "line_width_nm": 762000,
+          "radius_nm": 1195761,
+          "start_angle_udeg": 270000000
+         },
+         "layer": "Bottom Layer",
+         "layer_kind": "copper",
+         "locked": false,
+         "net_name": "VDD3V3",
+         "ownership_index": 0,
+         "stable_id": "g1:e88006f2497839f0",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "family": "arc",
+         "geometry": {
+          "center_nm": [
+           64260999,
+           71297165
+          ],
+          "end_angle_udeg": 315000000,
+          "line_width_nm": 508000,
+          "radius_nm": 1502364,
+          "start_angle_udeg": 270000000
+         },
+         "layer": "Top Layer",
+         "layer_kind": "copper",
+         "locked": false,
+         "net_name": "VDD3V3",
+         "ownership_index": 0,
+         "stable_id": "g1:cffd00f99fb90b54",
+         "unique_id_reason": "altium-none"
+        }
+       ],
+       "schema": "org.etch.pcb-routing-topology",
+       "version": "1.0.0"
+      }
+     },
+     "project": {
+      "documents": [],
+      "harnesses": {
+       "definition_count": 0,
+       "definition_error": null,
+       "definitions": [],
+       "definitions_available": true,
+       "document_count": 0,
+       "documents": [],
+       "harness_document_count": 0,
+       "harness_documents": [],
+       "project": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+      },
+      "project_parameters": {
+       "count": 0,
+       "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+       "variables": []
+      },
+      "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "schema": "org.etch.project-snapshot",
+      "variants": {
+       "count": 0,
+       "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+       "variants": []
+      },
+      "version": "1.2.0"
+     },
+     "rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc": {
+      "advanced": {
+       "bending_line_count": 0,
+       "board_origin_nm": [
+        78230999,
+        89492501
+       ],
+       "component_bodies": [
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 0.79000096,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "0",
+         "standoff_height_mm": 0,
+         "unique_id_reason": "altium-none",
+         "unique_name": "53582867"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 2.675001,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "0",
+         "standoff_height_mm": -0.62500002,
+         "unique_id_reason": "altium-none",
+         "unique_name": "3899975"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 8.508999999999999,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "1",
+         "standoff_height_mm": -3.683,
+         "unique_id_reason": "altium-none",
+         "unique_name": "64005396"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 8.508999999999999,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "1",
+         "standoff_height_mm": -3.683,
+         "unique_id_reason": "altium-none",
+         "unique_name": "64005396"
+        },
+        {
+         "color_3d": 0,
+         "model_has_changed": true,
+         "opacity_3d": 1,
+         "overall_height_mm": 8.508999999999999,
+         "override_color": false,
+         "ownership_index": 0,
+         "projection": "1",
+         "standoff_height_mm": -3.683,
+         "unique_id_reason": "altium-none",
+         "unique_name": "64005396"
+        }
+       ],
+       "components": [
+        {
+         "default_model": null,
+         "designator": "C1",
+         "flipped": false,
+         "height_mm": 2.10000088,
+         "model_hash": "7a410aafebc182d2fe3c13e104cdd179",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C10",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "7a46c6a73a55c2cbf85ac9b4ded56e7a",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C11",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "fe91bf76046c379158c5d4320dc98842",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C2",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "45c5125fe95e7d20a790e94d34042a95",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        },
+        {
+         "default_model": null,
+         "designator": "C4",
+         "flipped": false,
+         "height_mm": 0.29999939999999997,
+         "model_hash": "e6e9673fbf688aaccd548b8e16f5884e",
+         "ownership_index": 0,
+         "unique_id_reason": null
+        }
+       ],
+       "differential_pairs": [
+        {
+         "name": "D",
+         "negative_net": "D_N",
+         "negative_routed_length_mm": 19.13446008,
+         "ownership_index": 0,
+         "positive_net": "D_P",
+         "positive_routed_length_mm": 19.15242296,
+         "unique_id_reason": null
+        }
+       ],
+       "drill_layer_pair_count": 1,
+       "from_tos": [],
+       "nets": [
+        {
+         "name": "ADC",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 8.40131924,
+         "total_electrical_length_mm": 8.40131924,
+         "unique_id_reason": null
+        },
+        {
+         "name": "ADC_EX",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 3.06605178,
+         "total_electrical_length_mm": 3.06605178,
+         "unique_id_reason": null
+        },
+        {
+         "name": "D_N",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 19.13446008,
+         "total_electrical_length_mm": 19.13446008,
+         "unique_id_reason": null
+        },
+        {
+         "name": "D_P",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 19.15242296,
+         "total_electrical_length_mm": 19.15242296,
+         "unique_id_reason": null
+        },
+        {
+         "name": "EN",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "pin_propagation_delay": 0,
+         "routed_length_mm": 26.774871519999998,
+         "total_electrical_length_mm": 26.774871519999998,
+         "unique_id_reason": null
+        }
+       ],
+       "object_counts": {
+        "eArcObject": 258,
+        "eClassObject": 18,
+        "eComponentBodyObject": 66,
+        "eComponentObject": 38,
+        "eDifferentialPairObject": 1,
+        "eFillObject": 28,
+        "eNetObject": 35,
+        "ePadObject": 148,
+        "ePolyObject": 2,
+        "eRegionObject": 39,
+        "eRuleObject": 38,
+        "eTextObject": 144,
+        "eTrackObject": 8416,
+        "eViaObject": 266,
+        "eViolationObject": 372
+       },
+       "pads": [
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "1",
+         "net": "VDDUSB",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "2",
+         "net": "D_N",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "3",
+         "net": "D_P",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "4",
+         "net": "OTG_ID",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        },
+        {
+         "bottom_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "component_designator": "U3",
+         "drill_type": "0",
+         "hole_rotation_deg": 0,
+         "hole_size_mm": 0,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "hole_type": "0",
+         "hole_width_mm": 0,
+         "is_pad_stack": false,
+         "mid_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "mode": "0",
+         "name": "5",
+         "net": "GND",
+         "ownership_index": 0,
+         "pin_package_length_mm": 0,
+         "plated": true,
+         "propagation_delay": 0,
+         "rotation_deg": 180,
+         "top_size_mm": [
+          0.38099999999999995,
+          1.3716
+         ],
+         "unique_id_reason": null
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "polygon_repour_mode": "eAlwaysRepour",
+       "polygons": [
+        {
+         "area_mm2": 1253.4011566174083,
+         "copper_invalid": false,
+         "in_repour": false,
+         "name": "Top Layer-GND",
+         "ownership_index": 0,
+         "pour_index": 3,
+         "poured": true,
+         "priority_authority": "native pour_index",
+         "remove_dead": true,
+         "stable_id": "g1:bf375cd26dad4350",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "area_mm2": 1254.1753389364858,
+         "copper_invalid": false,
+         "in_repour": false,
+         "name": "Bottom Layer-GND",
+         "ownership_index": 0,
+         "pour_index": 4,
+         "poured": true,
+         "priority_authority": "native pour_index",
+         "remove_dead": true,
+         "stable_id": "g1:348e6fdafaa921d3",
+         "unique_id_reason": "altium-none"
+        }
+       ],
+       "rigid_flex_advanced": false,
+       "routing_findings": [],
+       "routing_passed": true,
+       "schema": "org.etch.pcb-native-advanced",
+       "truncated": {
+        "bodies": false,
+        "components": false,
+        "differential_pairs": false,
+        "from_tos": false,
+        "nets": false,
+        "pads": false,
+        "polygons": false,
+        "vias": false
+       },
+       "version": "2.0.0",
+       "vias": [
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0258d3faaafb289a",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0429d50eb720a9db",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0654245e9cfeb6fb",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:085c35fffd505c67",
+         "unique_id_reason": "altium-none"
+        },
+        {
+         "counter_hole": false,
+         "diameter_mm": 0.5999987999999999,
+         "height_mm": 0,
+         "high_layer": "Bottom Layer",
+         "hole_size_mm": 0.29999939999999997,
+         "hole_tolerance_mm": [
+          null,
+          null
+         ],
+         "hole_tolerance_reason": "unset",
+         "low_layer": "Top Layer",
+         "ownership_index": 0,
+         "stable_id": "g1:0983cfc8f5216fb9",
+         "unique_id_reason": "altium-none"
+        }
+       ],
+       "xsignal_classes": []
+      },
+      "connectivity": {
+       "board_origin_nm": [
+        78230999,
+        89492501
+       ],
+       "class_count": 18,
+       "classes": [
+        {
+         "member_kind": 0,
+         "members": [],
+         "name": "All Nets"
+        },
+        {
+         "member_kind": 1,
+         "members": [
+          "C1",
+          "D1",
+          "J1",
+          "J2",
+          "LED1"
+         ],
+         "name": "NODEMCU_ESP12"
+        },
+        {
+         "member_kind": 1,
+         "members": [],
+         "name": "All Components"
+        },
+        {
+         "member_kind": 1,
+         "members": [],
+         "name": "Bottom Side Components"
+        },
+        {
+         "member_kind": 1,
+         "members": [],
+         "name": "Inside Board Components"
+        }
+       ],
+       "component_count": 38,
+       "components": [
+        {
+         "designator": "C1",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C1",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_Tantalum_B",
+         "source_unique_id": "\\GOMNBIAW",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C10",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C10",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\XYGAJIUP",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C11",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C11",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\IPOCYOVM",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C2",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C2",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\LMHAQRLA",
+         "unavailable_fields": []
+        },
+        {
+         "designator": "C4",
+         "enable_part_swapping": false,
+         "enable_pin_swapping": false,
+         "source_component_library": "Vowstar_Basic_Device.IntLib",
+         "source_designator": "C4",
+         "source_footprint_library": "Vowstar_Basic_Device.IntLib",
+         "source_hierarchical_path": "NODEMCU_ESP12",
+         "source_lib_reference": "SMT_C_0402",
+         "source_unique_id": "\\DBJDGVPK",
+         "unavailable_fields": []
+        }
+       ],
+       "connectivity_state": {
+        "invalid_after_refresh": 0,
+        "meaning": "connectively_invalid is AD26's IPCB_Net flag for connectivity not yet computed; it is read after the in-memory refresh; on_disk_file_unchanged covers only the saved file",
+        "refresh": "IPCB_Board.ConnectivelyValidateNets"
+       },
+       "net_assignment_count": 961,
+       "net_assignments": [
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 1
+        },
+        {
+         "net_name": "ADC",
+         "object_id": 2
+        }
+       ],
+       "net_count": 35,
+       "nets": [
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "ADC",
+         "pin_count": 4,
+         "routed_length_mm": 8.40131924,
+         "routed_length_reason": null,
+         "track_length_mm": 13.17163,
+         "unique_id_reason": null,
+         "via_count": 0
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "ADC_EX",
+         "pin_count": 2,
+         "routed_length_mm": 3.06605178,
+         "routed_length_reason": null,
+         "track_length_mm": 4.715756,
+         "unique_id_reason": null,
+         "via_count": 0
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "EN",
+         "pin_count": 3,
+         "routed_length_mm": 26.774871519999998,
+         "routed_length_reason": null,
+         "track_length_mm": 33.75091,
+         "unique_id_reason": null,
+         "via_count": 2
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "GND",
+         "pin_count": 29,
+         "routed_length_mm": 42.32199308,
+         "routed_length_reason": null,
+         "track_length_mm": 43.102705,
+         "unique_id_reason": null,
+         "via_count": 209
+        },
+        {
+         "color": 7709086,
+         "connectively_invalid": false,
+         "in_differential_pair": false,
+         "name": "GPIO0",
+         "pin_count": 5,
+         "routed_length_mm": 57.62715932,
+         "routed_length_reason": null,
+         "track_length_mm": 64.362449,
+         "unique_id_reason": null,
+         "via_count": 5
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "schema": "org.etch.pcb-connectivity-inspect",
+       "version": "1.1.0"
+      },
+      "planes": {
+       "internal_planes": [],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "split_planes": [],
+       "teardrops": [
+        {
+         "family": "arc",
+         "net_name": "ADC",
+         "ownership_index": 0
+        },
+        {
+         "family": "arc",
+         "net_name": "ADC",
+         "ownership_index": 0
+        },
+        {
+         "family": "arc",
+         "net_name": "ADC",
+         "ownership_index": 0
+        },
+        {
+         "family": "arc",
+         "net_name": "ADC",
+         "ownership_index": 0
+        },
+        {
+         "family": "arc",
+         "net_name": "ADC_EX",
+         "ownership_index": 0
+        }
+       ]
+      },
+      "teardrops": {
+       "managed_prefix": null,
+       "native_teardrop_count": 218,
+       "native_teardrops": {
+        "by_family": [
+         {
+          "count": 210,
+          "name": "arc"
+         },
+         {
+          "count": 8,
+          "name": "track"
+         }
+        ],
+        "by_layer": [
+         {
+          "count": 13,
+          "name": "Bottom Layer"
+         },
+         {
+          "count": 8,
+          "name": "Bottom Overlay"
+         },
+         {
+          "count": 197,
+          "name": "Top Layer"
+         }
+        ],
+        "net_count": 33,
+        "scope": "native_tear_drop_flag_not_etch_managed"
+       },
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "teardrop_count": 0,
+       "teardrop_scope": "etch_managed",
+       "teardrops": []
+      },
+      "testpoints": {
+       "has_assembly_style_rule": true,
+       "has_assembly_usage_rule": true,
+       "has_fabrication_style_rule": true,
+       "has_fabrication_usage_rule": true,
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "testpoints": []
+      }
+     },
+     "schematic-connectivity": {
+      "connectivity": {
+       "component_classes": [
+        {
+         "members": [
+          "C1",
+          "C2",
+          "C4",
+          "C5",
+          "C6"
+         ],
+         "name": "NODEMCU_ESP12"
+        }
+       ],
+       "differential_pairs": [
+        {
+         "negative_net": "D_N",
+         "positive_net": "D_P"
+        }
+       ],
+       "flattened_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+       "net_classes": [],
+       "net_count": 45,
+       "nets": [
+        {
+         "auto_generated": false,
+         "calculated_name": "XO",
+         "full_name": "XO",
+         "harness_type": null,
+         "label_count": 2,
+         "local": true,
+         "name": "XO",
+         "pin_count": 3,
+         "pins": [
+          {
+           "designator": "C4",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\DBJDGVPK-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "C4",
+           "part_unique_id": "\\DBJDGVPK",
+           "pin": "1",
+           "pin_name": "1",
+           "sheet": null
+          },
+          {
+           "designator": "U2",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\BTHYXGCL-8",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "U2",
+           "part_unique_id": "\\BTHYXGCL",
+           "pin": "8",
+           "pin_name": "XO",
+           "sheet": null
+          },
+          {
+           "designator": "X1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\HSIGUBHK-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "X1",
+           "part_unique_id": "\\HSIGUBHK",
+           "pin": "1",
+           "pin_name": "IN/OUT",
+           "sheet": null
+          }
+         ],
+         "port_count": 0,
+         "ports": [],
+         "power_object_count": 0,
+         "power_objects": [],
+         "sheet_entry_count": 0,
+         "signal_type": null
+        },
+        {
+         "auto_generated": false,
+         "calculated_name": "XI",
+         "full_name": "XI",
+         "harness_type": null,
+         "label_count": 2,
+         "local": true,
+         "name": "XI",
+         "pin_count": 3,
+         "pins": [
+          {
+           "designator": "C5",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\IRGDNUNT-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "C5",
+           "part_unique_id": "\\IRGDNUNT",
+           "pin": "1",
+           "pin_name": "1",
+           "sheet": null
+          },
+          {
+           "designator": "U2",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\BTHYXGCL-7",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "U2",
+           "part_unique_id": "\\BTHYXGCL",
+           "pin": "7",
+           "pin_name": "XI",
+           "sheet": null
+          },
+          {
+           "designator": "X1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\HSIGUBHK-3",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "X1",
+           "part_unique_id": "\\HSIGUBHK",
+           "pin": "3",
+           "pin_name": "IN/OUT",
+           "sheet": null
+          }
+         ],
+         "port_count": 0,
+         "ports": [],
+         "power_object_count": 0,
+         "power_objects": [],
+         "sheet_entry_count": 0,
+         "signal_type": null
+        },
+        {
+         "auto_generated": false,
+         "calculated_name": "VDDUSB",
+         "full_name": "VDDUSB",
+         "harness_type": null,
+         "label_count": 0,
+         "local": false,
+         "name": "VDDUSB",
+         "pin_count": 3,
+         "pins": [
+          {
+           "designator": "D1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\UMDQOIPB-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "D1",
+           "part_unique_id": "\\UMDQOIPB",
+           "pin": "1",
+           "pin_name": "A",
+           "sheet": null
+          },
+          {
+           "designator": "J1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\AQCBTUKG-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "J1",
+           "part_unique_id": "\\AQCBTUKG",
+           "pin": "1",
+           "pin_name": "PIN1",
+           "sheet": null
+          },
+          {
+           "designator": "U3",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\XOEESNXO-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "U3",
+           "part_unique_id": "\\XOEESNXO",
+           "pin": "1",
+           "pin_name": "VCC",
+           "sheet": null
+          }
+         ],
+         "port_count": 0,
+         "ports": [],
+         "power_object_count": 2,
+         "power_objects": [
+          {
+           "full_unique_id": "-VDDUSB",
+           "name": null,
+           "sheet": null
+          },
+          {
+           "full_unique_id": "-VDDUSB",
+           "name": null,
+           "sheet": null
+          }
+         ],
+         "sheet_entry_count": 0,
+         "signal_type": null
+        },
+        {
+         "auto_generated": false,
+         "calculated_name": "VDD3V3",
+         "full_name": "VDD3V3",
+         "harness_type": null,
+         "label_count": 0,
+         "local": false,
+         "name": "VDD3V3",
+         "pin_count": 13,
+         "pins": [
+          {
+           "designator": "C1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\GOMNBIAW-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "C1",
+           "part_unique_id": "\\GOMNBIAW",
+           "pin": "1",
+           "pin_name": "1",
+           "sheet": null
+          },
+          {
+           "designator": "C11",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\IPOCYOVM-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "C11",
+           "part_unique_id": "\\IPOCYOVM",
+           "pin": "1",
+           "pin_name": "1",
+           "sheet": null
+          },
+          {
+           "designator": "J1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\AQCBTUKG-5",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "J1",
+           "part_unique_id": "\\AQCBTUKG",
+           "pin": "5",
+           "pin_name": "PIN5",
+           "sheet": null
+          },
+          {
+           "designator": "J1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\AQCBTUKG-7",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "J1",
+           "part_unique_id": "\\AQCBTUKG",
+           "pin": "7",
+           "pin_name": "PIN7",
+           "sheet": null
+          },
+          {
+           "designator": "J2",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\NMFOFVDC-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "J2",
+           "part_unique_id": "\\NMFOFVDC",
+           "pin": "1",
+           "pin_name": "PIN1",
+           "sheet": null
+          }
+         ],
+         "port_count": 0,
+         "ports": [],
+         "power_object_count": 7,
+         "power_objects": [
+          {
+           "full_unique_id": "-VDD3V3",
+           "name": null,
+           "sheet": null
+          },
+          {
+           "full_unique_id": "-VDD3V3",
+           "name": null,
+           "sheet": null
+          },
+          {
+           "full_unique_id": "-VDD3V3",
+           "name": null,
+           "sheet": null
+          },
+          {
+           "full_unique_id": "-VDD3V3",
+           "name": null,
+           "sheet": null
+          },
+          {
+           "full_unique_id": "-VDD3V3",
+           "name": null,
+           "sheet": null
+          }
+         ],
+         "sheet_entry_count": 0,
+         "signal_type": null
+        },
+        {
+         "auto_generated": false,
+         "calculated_name": "TXD0",
+         "full_name": "TXD0",
+         "harness_type": null,
+         "label_count": 3,
+         "local": true,
+         "name": "TXD0",
+         "pin_count": 3,
+         "pins": [
+          {
+           "designator": "J2",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\NMFOFVDC-3",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "J2",
+           "part_unique_id": "\\NMFOFVDC",
+           "pin": "3",
+           "pin_name": "PIN3",
+           "sheet": null
+          },
+          {
+           "designator": "R10",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\SARMKNCN-1",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "R10",
+           "part_unique_id": "\\SARMKNCN",
+           "pin": "1",
+           "pin_name": "1",
+           "sheet": null
+          },
+          {
+           "designator": "U1",
+           "electrical": "eElectricPassive",
+           "full_unique_id": "\\LXDPUJLR-16",
+           "hidden": false,
+           "inferred_from_harness": false,
+           "logical_designator": "U1",
+           "part_unique_id": "\\LXDPUJLR",
+           "pin": "16",
+           "pin_name": "GPIO1/SPICS1/TXD0",
+           "sheet": null
+          }
+         ],
+         "port_count": 0,
+         "ports": [],
+         "power_object_count": 0,
+         "power_objects": [],
+         "sheet_entry_count": 0,
+         "signal_type": null
+        }
+       ],
+       "part_count": 38,
+       "parts": [
+        {
+         "component_kind": "standard",
+         "designator": "C1",
+         "footprint": "SMT_C_Tantalum_B",
+         "library_reference": "SMT_C_Tantalum_B",
+         "logical_designator": "C1",
+         "pin_count": 2,
+         "sheet_location": {
+          "location_string": "2600mil,5400mil",
+          "sheet": "NODEMCU_ESP12.SchDoc",
+          "x_mils": 2600,
+          "y_mils": 5400,
+          "zone": "B1",
+          "zone_grid": {
+           "columns": 4,
+           "margin_mils": 200,
+           "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)",
+           "rows": 4,
+           "source": "sheet style zone settings"
+          },
+          "zone_reason": null
+         },
+         "source_designator": null,
+         "source_hierarchical_path": null,
+         "source_library": "Vowstar_Basic_Device.IntLib",
+         "source_unique_id": null,
+         "unique_id_path": null
+        },
+        {
+         "component_kind": "standard",
+         "designator": "C10",
+         "footprint": "SMT_C_0402",
+         "library_reference": "SMT_C_0402",
+         "logical_designator": "C10",
+         "pin_count": 2,
+         "sheet_location": {
+          "location_string": "2600mil,1100mil",
+          "sheet": "NODEMCU_ESP12.SchDoc",
+          "x_mils": 2600,
+          "y_mils": 1100,
+          "zone": "D1",
+          "zone_grid": {
+           "columns": 4,
+           "margin_mils": 200,
+           "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)",
+           "rows": 4,
+           "source": "sheet style zone settings"
+          },
+          "zone_reason": null
+         },
+         "source_designator": null,
+         "source_hierarchical_path": null,
+         "source_library": "Vowstar_Basic_Device.IntLib",
+         "source_unique_id": null,
+         "unique_id_path": null
+        },
+        {
+         "component_kind": "standard",
+         "designator": "C11",
+         "footprint": "SMT_C_0402",
+         "library_reference": "SMT_C_0402",
+         "logical_designator": "C11",
+         "pin_count": 2,
+         "sheet_location": {
+          "location_string": "3000mil,1100mil",
+          "sheet": "NODEMCU_ESP12.SchDoc",
+          "x_mils": 3000,
+          "y_mils": 1100,
+          "zone": "D2",
+          "zone_grid": {
+           "columns": 4,
+           "margin_mils": 200,
+           "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)",
+           "rows": 4,
+           "source": "sheet style zone settings"
+          },
+          "zone_reason": null
+         },
+         "source_designator": null,
+         "source_hierarchical_path": null,
+         "source_library": "Vowstar_Basic_Device.IntLib",
+         "source_unique_id": null,
+         "unique_id_path": null
+        },
+        {
+         "component_kind": "standard",
+         "designator": "C2",
+         "footprint": "SMT_C_0402",
+         "library_reference": "SMT_C_0402",
+         "logical_designator": "C2",
+         "pin_count": 2,
+         "sheet_location": {
+          "location_string": "2000mil,5400mil",
+          "sheet": "NODEMCU_ESP12.SchDoc",
+          "x_mils": 2000,
+          "y_mils": 5400,
+          "zone": "B1",
+          "zone_grid": {
+           "columns": 4,
+           "margin_mils": 200,
+           "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)",
+           "rows": 4,
+           "source": "sheet style zone settings"
+          },
+          "zone_reason": null
+         },
+         "source_designator": null,
+         "source_hierarchical_path": null,
+         "source_library": "Vowstar_Basic_Device.IntLib",
+         "source_unique_id": null,
+         "unique_id_path": null
+        },
+        {
+         "component_kind": "standard",
+         "designator": "C4",
+         "footprint": "SMT_C_0402",
+         "library_reference": "SMT_C_0402",
+         "logical_designator": "C4",
+         "pin_count": 2,
+         "sheet_location": {
+          "location_string": "500mil,3400mil",
+          "sheet": "NODEMCU_ESP12.SchDoc",
+          "x_mils": 500,
+          "y_mils": 3400,
+          "zone": "C1",
+          "zone_grid": {
+           "columns": 4,
+           "margin_mils": 200,
+           "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)",
+           "rows": 4,
+           "source": "sheet style zone settings"
+          },
+          "zone_reason": null
+         },
+         "source_designator": null,
+         "source_hierarchical_path": null,
+         "source_library": "Vowstar_Basic_Device.IntLib",
+         "source_unique_id": null,
+         "unique_id_path": null
+        }
+       ],
+       "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+       "sheet_hierarchy": [
+        {
+         "children": [],
+         "sheet": "NODEMCU_ESP12.SchDoc"
+        }
+       ]
+      },
+      "topology": {
+       "compiled_harness_documents": [],
+       "compiled_harness_nets": [],
+       "documents": [
+        {
+         "bus_entries": [],
+         "buses": [],
+         "harness_connectors": [],
+         "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+         "signal_harnesses": []
+        }
+       ],
+       "harness_definition_error": null,
+       "harness_definitions": [],
+       "harness_definitions_available": true,
+       "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+       "schema": "org.etch.schematic-topology",
+       "topology_hash": "e2d230d2deb2349d7c873201e8fdd9e33b3a309b3004b62aeabf22e629d03556",
+       "version": "1.0.0"
+      }
+     },
+     "stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc": {
+      "board": {
+       "board_content_bounds": {
+        "height_internal": 41106877,
+        "height_mm": 104.41146758,
+        "object_count": 9738,
+        "object_samples": [
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26028386,
+          "x2_internal": 26129201,
+          "y1_internal": 22481896,
+          "y2_internal": 22824640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26118386,
+          "x2_internal": 26219201,
+          "y1_internal": 25561896,
+          "y2_internal": 25904640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26118386,
+          "x2_internal": 26219201,
+          "y1_internal": 34561896,
+          "y2_internal": 34904640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26690011,
+          "x2_internal": 26790826,
+          "y1_internal": 22481896,
+          "y2_internal": 22824640
+         },
+         {
+          "object_id": 1,
+          "object_type": "eArcObject",
+          "x1_internal": 26780011,
+          "x2_internal": 26880826,
+          "y1_internal": 25561896,
+          "y2_internal": 25904640
+         }
+        ],
+        "object_type_counts": {
+         "eArcObject": 258,
+         "eComponentBodyObject": 66,
+         "eComponentObject": 38,
+         "eFillObject": 28,
+         "ePadObject": 148,
+         "ePolyObject": 2,
+         "eTextObject": 144,
+         "eTrackObject": 8416,
+         "eViaObject": 266,
+         "eViolationObject": 372
+        },
+        "width_internal": 60212651,
+        "width_mm": 152.94013353999998,
+        "x1_internal": -50000,
+        "x1_mm": -0.127,
+        "x2_internal": 60162651,
+        "x2_mm": 152.81313354,
+        "y1_internal": -50000,
+        "y1_mm": -0.127,
+        "y2_internal": 41056877,
+        "y2_mm": 104.28446758
+       },
+       "board_dimensions": {
+        "height_internal": 18502780,
+        "height_mm": 46.9970612,
+        "width_internal": 12080300,
+        "width_mm": 30.683961999999998
+       },
+       "board_file_name": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "board_outline": {
+        "arc_count": 22,
+        "arcs": [
+         {
+          "center_x_internal": 24799606,
+          "center_x_mm": 62.990999239999994,
+          "center_y_internal": 38233268,
+          "center_y_mm": 97.11250072,
+          "end_angle_deg": 180,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 164.440950843097,
+          "vertex_x_internal": 24759456,
+          "vertex_x_mm": 62.88901824,
+          "vertex_y_internal": 38233268,
+          "vertex_y_mm": 97.11250072
+         },
+         {
+          "center_x_internal": 24800674,
+          "center_x_mm": 62.99371196,
+          "center_y_internal": 38249715,
+          "center_y_mm": 97.15427609999999,
+          "end_angle_deg": 188.128380841278,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 180,
+          "vertex_x_internal": 24760927,
+          "vertex_x_mm": 62.892754579999995,
+          "vertex_y_internal": 38244038,
+          "vertex_y_mm": 97.13985652
+         },
+         {
+          "center_x_internal": 25300674,
+          "center_x_mm": 64.26371196,
+          "center_y_internal": 38249715,
+          "center_y_mm": 97.15427609999999,
+          "end_angle_deg": 180,
+          "radius_internal": 540150,
+          "radius_mm": 1.371981,
+          "start_angle_deg": 135,
+          "vertex_x_internal": 24760524,
+          "vertex_x_mm": 62.89173096,
+          "vertex_y_internal": 38249715,
+          "vertex_y_mm": 97.15427609999999
+         },
+         {
+          "center_x_internal": 24947121,
+          "center_x_mm": 63.365687339999994,
+          "center_y_internal": 38603268,
+          "center_y_mm": 98.05230071999999,
+          "end_angle_deg": 135,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 132.491884366554,
+          "vertex_x_internal": 24918731,
+          "vertex_x_mm": 63.29357674,
+          "vertex_y_internal": 38631658,
+          "vertex_y_mm": 98.12441132
+         },
+         {
+          "center_x_internal": 24949606,
+          "center_x_mm": 63.371999239999994,
+          "center_y_internal": 38605753,
+          "center_y_mm": 98.05861261999999,
+          "end_angle_deg": 137.508115633446,
+          "radius_internal": 40150,
+          "radius_mm": 0.10198099999999999,
+          "start_angle_deg": 135,
+          "vertex_x_internal": 24920000,
+          "vertex_x_mm": 63.2968,
+          "vertex_y_internal": 38632874,
+          "vertex_y_mm": 98.12749996
+         }
+        ],
+        "outline_hash": "263186d57f3beb821ab0a7845640974143edb5cc844ab3acbb77a99ad4675baf",
+        "track_count": 17,
+        "tracks": [
+         {
+          "x1_internal": 24760927,
+          "x1_mm": 62.892754579999995,
+          "x2_internal": 24760927,
+          "x2_mm": 62.892754579999995,
+          "y1_internal": 38244037,
+          "y1_mm": 97.13985398,
+          "y2_internal": 38244038,
+          "y2_mm": 97.13985652
+         },
+         {
+          "x1_internal": 24918730,
+          "x1_mm": 63.293574199999995,
+          "x2_internal": 24918731,
+          "x2_mm": 63.29357674,
+          "y1_internal": 38631659,
+          "y1_mm": 98.12441385999999,
+          "y2_internal": 38631658,
+          "y2_mm": 98.12441132
+         },
+         {
+          "x1_internal": 24921216,
+          "x1_mm": 63.29988864,
+          "x2_internal": 25988731,
+          "x2_mm": 66.01137673999999,
+          "y1_internal": 38634143,
+          "y1_mm": 98.13072322,
+          "y2_internal": 39701658,
+          "y2_mm": 100.84221131999999
+         },
+         {
+          "x1_internal": 26660139,
+          "x1_mm": 67.71675306,
+          "x2_internal": 26660139,
+          "x2_mm": 67.71675306,
+          "y1_internal": 39995850,
+          "y1_mm": 101.58945899999999,
+          "y2_internal": 39995851,
+          "y2_mm": 101.58946153999999
+         },
+         {
+          "x1_internal": 26662086,
+          "x1_mm": 67.72169844,
+          "x2_internal": 28099606,
+          "x2_mm": 71.37299924,
+          "y1_internal": 39995898,
+          "y1_mm": 101.58958091999999,
+          "y2_internal": 39995898,
+          "y2_mm": 101.58958091999999
+         }
+        ]
+       },
+       "impedance_profiles": [],
+       "impedance_rule_constraints": [
+        {
+         "enabled": true,
+         "impedance": {
+          "favored_ohms": 50,
+          "impedance_driven": false,
+          "kind": "differential",
+          "max_ohms": 50,
+          "min_ohms": 50
+         },
+         "name": "DiffPairsRouting",
+         "priority": 1,
+         "rule_kind": 51,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": {
+          "favored_ohms": 50,
+          "impedance_driven": false,
+          "kind": "single-ended",
+          "max_ohms": 50,
+          "min_ohms": 50
+         },
+         "name": "Width",
+         "priority": 1,
+         "rule_kind": 2,
+         "scope1": "All",
+         "scope2": "All"
+        }
+       ],
+       "layers": [
+        {
+         "copper_thickness_internal": 14000,
+         "copper_thickness_mm": 0.035559999999999994,
+         "dielectric": {
+          "dielectric_constant": 4.8,
+          "height_internal": 126000,
+          "height_mm": 0.32004,
+          "loss_tangent": 0,
+          "material": "FR-4",
+          "type": 0
+         },
+         "index": 0,
+         "layer_id": 1,
+         "name": "Top Layer"
+        },
+        {
+         "copper_thickness_internal": 14000,
+         "copper_thickness_mm": 0.035559999999999994,
+         "dielectric": {
+          "dielectric_constant": 4.8,
+          "height_internal": 126000,
+          "height_mm": 0.32004,
+          "loss_tangent": 0,
+          "material": "FR-4",
+          "type": 0
+         },
+         "index": 1,
+         "layer_id": 32,
+         "name": "Bottom Layer"
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "physical_plausibility": {
+        "plausible": false,
+        "warnings": [
+         "BOARD_CONTENT_OUTSIDE_OUTLINE"
+        ]
+       },
+       "rule_system": "classic",
+       "rules": [
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "AssemblyTestpoint",
+         "priority": 1,
+         "rule_kind": 57,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "AssemblyTestPointUsage",
+         "priority": 1,
+         "rule_kind": 58,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "Clearance",
+         "priority": 2,
+         "rule_kind": 0,
+         "scope1": "All",
+         "scope2": "All"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "Clearance_Polygon",
+         "priority": 1,
+         "rule_kind": 0,
+         "scope1": "InNamedPolygon('Bottom Layer-GND') Or InNamedPolygon('Top Layer-GND')",
+         "scope2": "IsPad"
+        },
+        {
+         "enabled": true,
+         "impedance": null,
+         "name": "ComponentClearance",
+         "priority": 1,
+         "rule_kind": 24,
+         "scope1": "All",
+         "scope2": "All"
+        }
+       ]
+      },
+      "drill_pairs": {
+       "count": 1,
+       "pairs": [
+        {
+         "index": 0,
+         "inverted": false,
+         "isBackdrill": false,
+         "kind": "regular",
+         "plotDrillDrawing": false,
+         "plotDrillGuide": false,
+         "startLayer": "Top Layer",
+         "startLayerAddress": "pcb/layer-stack/physical/layer/1",
+         "startLayerId": 1,
+         "stopLayer": "Bottom Layer",
+         "stopLayerAddress": "pcb/layer-stack/physical/layer/32",
+         "stopLayerId": 32,
+         "substackIds": [
+          "{29E74612-8912-43F6-83DD-CDEDE1232D15}"
+         ]
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+      },
+      "grids": {
+       "component_grid_nm": 25400,
+       "custom_grid_count": 1,
+       "custom_grids": [
+        {
+         "common": {
+          "component_grid": true,
+          "enabled": true,
+          "is_default": true,
+          "name": "Global Board Snap Grid",
+          "origin_nm": [
+           78230999,
+           89492501
+          ],
+          "priority": 50,
+          "units": "eImperial"
+         },
+         "rotation_deg": 0,
+         "step_x_nm": 25400,
+         "step_y_nm": 25400,
+         "type": "cartesian"
+        }
+       ],
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "snap_grid_nm": 25400,
+       "status": "succeeded",
+       "track_grid_nm": 508000,
+       "units": "mil",
+       "via_grid_nm": 508000,
+       "visible_grid_nm": 0
+      }
+     }
+    },
+    "observation_hashes": {
+     "bom-variants": "edcbcac4156ba35379934549619f39d3ddecf0e5f8c63421f4a0d0b8899abfc7",
+     "outjobs:discovery": "89f812eeb61faea1c4bd22b814697fc20fe1498d8550885e3ed7ab28d492f2f2",
+     "pcb-geometry-placement:nodemcu\\NODEMCU_ESP12.PcbDoc": "b20fd2ad07d55d74340970ec3629c5d4675bf29150251d2fef4144b44b105fab",
+     "project": "e0cb0fcc6b930d339e8b148b8fac447cb1fbaf04afea2fb5e027069e2c5e1d55",
+     "rules-classes-xsignals:nodemcu\\NODEMCU_ESP12.PcbDoc": "f212a9205891712312e41488d7d79f2a528882cc55018a62a9167aab39867980",
+     "schematic-connectivity": "1c33d7bb11d7b057da3874026087fe8e39e0878a293a52f40dc31284637dc0d6",
+     "stackup-drill-impedance:nodemcu\\NODEMCU_ESP12.PcbDoc": "66c9626fb1f7d0412f0b863749ce599b2207b4a6b3a6161c9cdd4e0a64c3850b"
+    },
+    "ownership": {
+     "policy": "preserve-unowned",
+     "adoption": "explicit-stable-identity-only",
+     "owned_marker_prefix": "etch:",
+     "native_source_hashes": [
+      {
+       "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2"
+      },
+      {
+       "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+       "sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957"
+      },
+      {
+       "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+       "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d"
+      }
+     ]
+    },
+    "loss_report": [
+     {
+      "scope": "libraries",
+      "code": "NO_PROJECT_LIBRARY_DOCUMENTS",
+      "message": "No SchLib/PcbLib documents were present in the native project; external search paths remain explicit."
+     },
+     {
+      "scope": "multiboard",
+      "code": "NO_PROJECT_MULTIBOARD_DOCUMENTS",
+      "message": "No MbsDoc/MbaDoc documents were present in the native project."
+     }
+    ],
+    "generated_utc": "2026-12-09T16:23:11.5277856+00:00",
+    "authority": "semantic desired values plus independently content-addressed AD26 native observation evidence"
+   },
+   "partial": false,
+   "failed_scopes": [],
+   "content_sha256": "669a64d676c22224223640033a17e75c33767c7033e6e394e4ccdd7c2dea4aa8",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=83f05ec800317b90;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=1a97b87edb97485e",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 3163666,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1337.1,
+   "lifecycle_initial_census": 2.07,
+   "queue_wait": 347.608,
+   "dispatch_preflight": 17.636,
+   "native_action": 23057.914,
+   "main_thread_total": 24463.946,
+   "messages_after_and_diff": 0.641,
+   "lifecycle_finish_receipt": 2.086,
+   "lifecycle_finish": 1387.136,
+   "lifecycle_finish_census_before_close": 47.854,
+   "messages_before": 0.172,
+   "action_total": 24463.946
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -97,6 +97,75 @@ def test_every_param_schema_has_one_example() -> None:
     assert set(EXAMPLES) == {name for name, schema in DOCUMENT["params"].items() if schema is not None}
 
 
+def _invalid(schema: dict, value: object) -> None:
+    assert list(jsonschema.Draft202012Validator(schema).iter_errors(value)), value
+
+
+def test_bom_export_schema_carries_the_conditional_output_path() -> None:
+    """PARAMFIX2: output_path is required unless format is an OutJob-native one (BomActions.cs lowercases format)."""
+    schema = DOCUMENT["params"]["bom.export"]
+    _invalid(schema, {"project_path": "a.PrjPcb"})
+    _invalid(schema, {"project_path": "a.PrjPcb", "format": "csv"})
+    for value in ({"project_path": "a.PrjPcb", "output_path": "bom.csv"}, {"project_path": "a.PrjPcb", "format": "xlsx"},
+                  {"project_path": "a.PrjPcb", "format": "PDF"}, {"project_path": "a.PrjPcb", "format": "native"}):
+        _valid(schema, value)
+
+
+def test_every_conditional_requirement_is_exported_as_json_schema() -> None:
+    actions = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))["actions"]
+    rows = [(name, key) for name, hint in actions.items() for key, spec in (hint.get("params") or {}).items()
+            if spec.get("required_unless")]
+    assert rows
+    for name, key in rows:
+        schema = DOCUMENT["params"][name]
+        assert "x-required-unless" not in schema, name
+        assert any(key in (branch.get("required") or []) for group in schema.get("allOf", [])
+                   for branch in group.get("anyOf", [])), (name, key)
+
+
+def test_required_unless_forms_translate_to_any_of() -> None:
+    hint = {"params": {"plan_id": {"type": "string"}, "a": {"type": "string", "required_unless": "plan_id"},
+                       "path": {"type": "string"},
+                       "sha": {"type": "string", "required_unless": "IsSchLib(parameters)"},
+                       "d_path": {"type": "string", "required_unless": 'parameters.TryGetProperty("desired", out var '
+                                  'desired) && desired.ValueKind == JsonValueKind.Object'},
+                       "desired": {"type": "object"}, "rb": {"type": "string"},
+                       "h": {"type": "string", "required_unless": 'JsonFields.String(parameters, "rb") is not null'},
+                       "odd": {"type": "string", "required_unless": "Something(parameters) > 2"}}}
+    schema = etch_schemas.param_schema("x", hint)
+    _invalid(schema, {"sha": "1", "d_path": "p", "h": "x"})
+    _valid(schema, {"plan_id": "p", "path": "a.SchLib", "desired": {}, "rb": "r"})
+    _invalid(schema, {"plan_id": "p", "path": "a.PcbLib", "desired": {}, "rb": "r"})
+    _invalid(schema, {"plan_id": "p", "path": "a.SchLib", "desired": "no", "rb": "r"})
+    assert schema["x-required-unless"] == {"odd": "Something(parameters) > 2"}
+
+
+def test_required_if_conditions_translate_to_any_of_not() -> None:
+    hint = {"params": {"format": {"type": "string"}, "src": {"type": "string"},
+                       "out": {"type": "string", "required_if": 'format is "a" or "b" || format is "c" && src'},
+                       "odd": {"type": "string", "required_if": "Weird(format) > 2"},
+                       "on": {"type": "boolean"}, "when_on": {"type": "string", "required_if": "on is true"},
+                       "local": {"type": "string", "required_if": "planNow (local)"}}}
+    schema = etch_schemas.param_schema("x", hint)
+    _invalid(schema, {"on": True})
+    _valid(schema, {"on": False})
+    _invalid(schema, {"format": "A"})
+    _invalid(schema, {"format": "c", "src": "s"})
+    _valid(schema, {"format": "c"})
+    _valid(schema, {"format": "z"})
+    _valid(schema, {"format": "b", "out": "o"})
+    assert schema["x-required-if"] == {"odd": "Weird(format) > 2", "local": "planNow (local)"}
+
+
+def test_pcb_export_schema_needs_the_outjob_params_for_an_outjob_format() -> None:
+    schema = DOCUMENT["params"]["pcb.export"]
+    full = {"format": "gerber", "project_path": "p.PrjPcb", "outjob_path": "o.OutJob", "output_directory": "out",
+            "output_medium": "Gerber"}
+    _valid(schema, full)
+    _invalid(schema, {key: value for key, value in full.items() if key != "output_medium"})
+    _valid(schema, {"format": "zzz"})                                   # other formats: no OutJob params needed
+
+
 @pytest.mark.parametrize("name", sorted(EXAMPLES))
 def test_example_params_validate_and_pass_the_mcp_guard(name: str) -> None:
     _valid(DOCUMENT["params"][name], EXAMPLES[name])
@@ -111,7 +180,8 @@ def test_example_params_validate_and_pass_the_mcp_guard(name: str) -> None:
 
 
 def test_every_result_schema_has_a_recorded_reply() -> None:
-    assert {path.stem for path in (FIXTURES / "replies").glob("*.json")} == set(DOCUMENT["results"])
+    assert {path.stem for path in (FIXTURES / "replies").glob("*.json")} <= set(DOCUMENT["results"])
+    assert {path.stem for path in (FIXTURES / "returns").glob("*.json")} == set(DOCUMENT["results"])
 
 
 @pytest.mark.parametrize("name", ["etch_ask", "etch_summary"])
@@ -129,9 +199,9 @@ def test_recorded_and_live_daily_replies_match_the_result_schema(name: str, tmp_
     over_mcp = call(daily_server(Mock())[0], name, arguments)["value"]
     over_cli = _cli_json([*argv, "--json"])
     _valid(schema, over_mcp)
-    _valid(schema, over_cli)
+    _valid(schema, {**over_cli, "exit_code": 0})   # the CLI reports exit_code as its process exit code
     assert {key: value for key, value in over_mcp.items() if key != "exit_code"} == over_cli
-    _valid(DOCUMENT["results"][name], {**over_cli, "unknown_future_key": 1})        # open objects: growth is no break
+    _valid(DOCUMENT["results"][name], {**over_cli, "exit_code": 0, "unknown_future_key": 1})        # open objects: growth is no break
 
 
 @pytest.mark.parametrize("name", ["pcb.query", "sch.query"])
@@ -143,12 +213,26 @@ def test_recorded_native_query_replies_match_through_compact_and_verbose(name: s
     job = etch_paging.annotate(recorded["job"], spec)
     # MCP etch_exec_read and CLI `etch call` share _shape_job (compact by default, --verbose / verbose=true full).
     shaped = mcp_server._shape_job(job, {"verbose": verbose, "fields": [], "name": name})
-    _valid(DOCUMENT["results"][name], shaped["result"])
+    # the generated schema documents the compact reply an etch_code call gets: every recording is shaped that way
+    # and validated, rows included, whichever form the caller asked for
+    compact = mcp_server._shape_job(job, {"verbose": False, "fields": [], "name": name})
+    _valid(DOCUMENT["results"][name], compact["result"])
     assert isinstance(shaped["result"]["matches"], list if verbose else dict)
     assert shaped["result"]["paging"]["truncated"] is recorded["job"]["result"]["truncated"]
-    one_row = {"status": "succeeded", "result": {"matches": recorded["job"]["result"]["matches"][:1]}}
+    one_row = {**job, "result": {**job["result"], "matches": job["result"]["matches"][:1]}}
     single = mcp_server._shape_job(one_row, {"verbose": False, "fields": [], "name": name})
+    assert isinstance(single["result"]["matches"], list)
     _valid(DOCUMENT["results"][name], single["result"])
+
+
+@pytest.mark.parametrize("path", sorted((FIXTURES / "replies").glob("*.json")), ids=lambda path: path.stem)
+def test_every_recorded_reply_validates_compact_against_its_generated_schema(path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import generate_reply_schemas as gen
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    job = recorded.get("job")
+    reply = gen.code_reply(path.stem, {**job, "params": recorded.get("params")}) if isinstance(job, dict) else recorded
+    _valid(DOCUMENT["results"][path.stem], reply)
 
 
 def test_recorded_outjob_inspect_reply_matches_through_compact_and_verbose() -> None:

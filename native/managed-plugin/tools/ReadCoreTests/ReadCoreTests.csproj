@@ -15,5 +15,7 @@
     <ProjectReference Include="..\..\src\Etch.ProviderData\Etch.ProviderData.csproj" />
     <Compile Include="..\..\src\Etch.Plugin\LibraryIrCanonical.cs" Link="LibraryIrCanonical.cs" />
     <Compile Include="..\..\src\Etch.Plugin\CompileTransientRules.cs" Link="CompileTransientRules.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SchTextIdentity.cs" Link="SchTextIdentity.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\AltiumKindMatch.cs" Link="AltiumKindMatch.cs" />
   </ItemGroup>
 </Project>

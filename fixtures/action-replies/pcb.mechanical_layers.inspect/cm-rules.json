@@ -1,0 +1,65 @@
+{
+ "_recording": {
+  "action": "pcb.mechanical_layers.inspect",
+  "args": {
+   "path": "cm\\Board.PcbDoc"
+  },
+  "fixture": "etch/cm-rules (classic RulesClassic migrated to Constraint Manager, project + board)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "79c99bf8485e434085477e0e62663be4",
+  "action": "pcb.mechanical_layers.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:37:19.9550286+00:00",
+  "completedUtc": "2026-12-09T17:37:23.3054586+00:00",
+  "result": {
+   "status": "ok",
+   "path": "cm\\Board.PcbDoc",
+   "sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+   "counts": {
+    "mechanical": 1,
+    "enabled": 1,
+    "pairs": 0
+   },
+   "layers": [
+    {
+     "layer": "Mechanical 1",
+     "name": "Mechanical 1",
+     "enabled": true,
+     "kind": "mlUndefined"
+    }
+   ],
+   "pairs": [],
+   "layer_sets": "design.pcb.pull (layer-set resources)",
+   "authority": "IPCB_BoardHelper.MechanicalLayerIterator + IPCB_MechanicalLayer.SetState_MechLayerEnabled, IPCB_LayerObject.SetState_LayerName, IPCB_MechanicalLayerHelper.SetState_Kind; IPCB_BoardHelper.GetState_MechanicalPairs + IPCB_MechanicalLayerPairsHelper.AddPair/RemovePair/SetState_LayerPairKind; safe-save and close/reopen readback",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 741,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 402.062,
+   "lifecycle_initial_census": 1.906,
+   "queue_wait": 9.356,
+   "dispatch_preflight": 18.378,
+   "native_action": 2916.4,
+   "main_thread_total": 3348.708,
+   "messages_after_and_diff": 0.267,
+   "lifecycle_finish_receipt": 2.645,
+   "lifecycle_finish": 412.913,
+   "lifecycle_finish_census_before_close": 8.125,
+   "messages_before": 0.238,
+   "action_total": 3348.708
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -176,7 +176,18 @@ public static class OutputFolderCore
     /// (C:\WINDOWS\system32) and refuse it with PATH_NOT_ALLOWED before the action's own OUTPUT_PATH_* checks. A fully
     /// qualified value stays on the generic allowed-roots guard unchanged.</summary>
     public static bool LeftToAction(string action, string key, string value) =>
-        ProjectRelativeFolderKeys.TryGetValue(action, out var keys) && keys.Contains(key, StringComparer.Ordinal) && !IsFullyQualifiedWindows(value);
+        ProjectRelativeFolderKeys.TryGetValue(action, out var keys) && keys.Contains(key, StringComparer.Ordinal) && !IsFullyQualifiedWindows(value)
+        || TemplateResolvedKeys.TryGetValue(action, out var templateKeys) && templateKeys.Contains(key, StringComparer.Ordinal);
+
+    /// <summary>Per action, the fields that hold a read-only template the action resolves itself through
+    /// <see cref="TemplatePathCore"/> (relative name under etch's built-in template root, allowed roots otherwise, its own
+    /// SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS refusal). The generic walk leaves every form of these to the action: it
+    /// would resolve a relative name against C:\WINDOWS\system32 and refuse it before the action's resolver runs.</summary>
+    public static readonly IReadOnlyDictionary<string, string[]> TemplateResolvedKeys = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["schematic.sheet_book.plan"] = ["template_path"],
+        ["schematic.sheet_book.apply"] = ["template_path"],
+    };
 
     private static bool IsFullyQualifiedWindows(string value) =>
         value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '\\' or '/'

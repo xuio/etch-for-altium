@@ -45,7 +45,9 @@ internal static class DesignStateActions
             {
                 foreach (var key in values.Keys.Where(key => !before.Contains(key)).ToArray())
                     values.Remove(key);
-                var (code, message) = ex is ApiException api ? (api.Code, api.Message) : ("ALTIUM_OPERATION_FAILED", ex.Message);
+                var (code, message) = ex is ApiException api ? (api.Code, api.Message)
+                    : ManagedActions.MissingFile(ex, "design.state.inspect", parameters) is { } missingFile ? (missingFile.Code, missingFile.Message)
+                    : ("ALTIUM_OPERATION_FAILED", ex.Message);
                 foreach (var name in names)
                     failedScopes.Add((name, path, code, message));
             }
@@ -314,7 +316,24 @@ internal static class DesignStateActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "design.state.plan params", "project_path", "desired_state_path", "change_set");
-        JsonFields.Require(parameters, "project_path", "desired_state_path");
+        JsonFields.Require(parameters, "project_path");
+        return Plan(client, parameters, planChangeSet: true);
+    }
+
+    /// <summary>
+    /// Scope drift plus the promoted native change set. A change set is planned whenever one is given, also without
+    /// scope drift: schematic geometry edits (wires, labels, ports, harness entries) are not design-state scope values,
+    /// so the schematic IR route sends them as a change set alone (desired_state_path may then be omitted).
+    /// planChangeSet=false is the post-apply readback (the change set's expected hashes are spent by then).
+    /// </summary>
+    private static object Plan(IClient client, JsonElement parameters, bool planChangeSet)
+    {
+        var hasChangeSet = parameters.TryGetProperty("change_set", out var givenChangeSet) && givenChangeSet.ValueKind == JsonValueKind.Object;
+        var hasDesired = parameters.TryGetProperty("desired_state_path", out var givenDesired) && givenDesired.ValueKind == JsonValueKind.String;
+        if (!hasDesired && !hasChangeSet)
+            throw new ApiException(400, "FIELD_REQUIRED", "desired_state_path (or a change_set for a change-set-only plan)");
+        if (!hasDesired)
+            return ChangeSetOnlyPlan(client, parameters, givenChangeSet, planChangeSet);
         var desiredPath = PathValue(parameters, "desired_state_path");
         var desired = State(JsonDocument.Parse(File.ReadAllBytes(desiredPath)).RootElement);
         Require(desired);
@@ -331,19 +350,17 @@ internal static class DesignStateActions
         var changes = new List<object>();
         Walk("", current.GetProperty("scope_values"), desired.GetProperty("scope_values"), changes);
         object? changePlan = null;
-        if (changes.Count > 0)
-        {
-            if (!parameters.TryGetProperty("change_set", out var cs) || cs.ValueKind != JsonValueKind.Object)
-                throw new ApiException(409, "DESIGN_STATE_CHANGE_SET_REQUIRED", "Drift exists; provide an explicit promoted native change_set describing the intended mutations.", new
-                {
-                    change_count = changes.Count,
-                    changes = changes.Take(100)
-                });
+        if (changes.Count > 0 && !hasChangeSet)
+            throw new ApiException(409, "DESIGN_STATE_CHANGE_SET_REQUIRED", "Drift exists; provide an explicit promoted native change_set describing the intended mutations.", new
+            {
+                change_count = changes.Count,
+                changes = changes.Take(100)
+            });
+        if (hasChangeSet && planChangeSet)
             changePlan = ChangeSetActions.Plan(client, Args(new
             {
-                change_set = cs.Clone()
+                change_set = givenChangeSet.Clone()
             }));
-        }
         var plan = new
         {
             schema = "org.etch.design-state-plan",
@@ -352,10 +369,11 @@ internal static class DesignStateActions
             desired_state_path = desiredPath,
             desired_content_sha256 = SemanticStateHash(desired),
             current_content_sha256 = SemanticStateHash(current),
-            changed = changes.Count > 0,
+            changed = changes.Count > 0 || changePlan is not null,
             change_count = changes.Count,
             changes,
-            change_set = parameters.TryGetProperty("change_set", out var change) ? change.Clone() : JsonDocument.Parse("null").RootElement.Clone(),
+            change_set = hasChangeSet ? givenChangeSet.Clone() : JsonDocument.Parse("null").RootElement.Clone(),
+            change_set_only = changes.Count == 0 && changePlan is not null,
             native_change_plan = changePlan,
             preserves_unowned_objects = true,
             side_effect_free = true
@@ -368,16 +386,42 @@ internal static class DesignStateActions
         };
     }
 
+    private static object ChangeSetOnlyPlan(IClient client, JsonElement parameters, JsonElement changeSet, bool planChangeSet)
+    {
+        var changePlan = planChangeSet ? ChangeSetActions.Plan(client, Args(new { change_set = changeSet.Clone() })) : null;
+        var plan = new
+        {
+            schema = "org.etch.design-state-plan",
+            version = "2.0.0",
+            project_path = Required(parameters, "project_path"),
+            desired_state_path = (string?)null,
+            changed = changePlan is not null,
+            change_count = 0,
+            changes = Array.Empty<object>(),
+            change_set = changeSet.Clone(),
+            change_set_only = true,
+            native_change_plan = changePlan,
+            preserves_unowned_objects = true,
+            side_effect_free = true
+        };
+        return new
+        {
+            plan,
+            plan_hash = CanonicalJson.Hash(plan),
+            authority = "side-effect-free promoted native change-set plan (no design-state scope values given)"
+        };
+    }
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "design.state.apply params", "project_path", "desired_state_path", "change_set", "expected_plan_hash");
-        JsonFields.Require(parameters, "project_path", "desired_state_path", "expected_plan_hash");
-        var without = Args(new
-        {
-            project_path = Required(parameters, "project_path"),
-            desired_state_path = Required(parameters, "desired_state_path"),
-            change_set = parameters.TryGetProperty("change_set", out var cs) ? cs.Clone() : JsonDocument.Parse("null").RootElement.Clone()
-        });
+        JsonFields.Require(parameters, "project_path", "expected_plan_hash");
+        var withoutFields = new Dictionary<string, object?> { ["project_path"] = Required(parameters, "project_path") };
+        if (parameters.TryGetProperty("desired_state_path", out var desiredField) && desiredField.ValueKind == JsonValueKind.String)
+            withoutFields["desired_state_path"] = desiredField.GetString();
+        if (parameters.TryGetProperty("change_set", out var cs) && cs.ValueKind == JsonValueKind.Object)
+            withoutFields["change_set"] = cs.Clone();
+        var without = Args(withoutFields);
         var planned = JsonSerializer.SerializeToElement(Plan(client, without), JsonOptions.Default);
         var actual = planned.GetProperty("plan_hash").GetString()!;
         var expected = Required(parameters, "expected_plan_hash");
@@ -402,9 +446,11 @@ internal static class DesignStateActions
             change_set = parameters.GetProperty("change_set").Clone(),
             expected_plan_hash = nativeHash
         }));
-        var verify = Plan(client, without);
+        // Readback: the scope comparison again (the native change set already closed, reopened and hash-verified
+        // every resource); the spent change set is not re-planned.
+        var verify = Plan(client, without, planChangeSet: false);
         var verifyJson = JsonSerializer.SerializeToElement(verify, JsonOptions.Default);
-        if (verifyJson.GetProperty("plan").GetProperty("changed").GetBoolean())
+        if (verifyJson.GetProperty("plan").GetProperty("change_count").GetInt32() > 0)
             throw new ApiException(422, "DESIGN_STATE_DRIFT_REMAINS", "Native apply completed but desired state did not converge.", new
             {
                 remaining = verifyJson.GetProperty("plan").GetProperty("changes")

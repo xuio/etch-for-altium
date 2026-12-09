@@ -26,7 +26,7 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.7.0",
+        ["version"] = "2.7.2",
         ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
@@ -42,7 +42,9 @@ public static class PcbMirrorCodec
         ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
         ["dimensions"] = "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
         ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
-        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed"
+        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
+        ["layer_sets"] = "named-layer-ids-and-active-flag; no-per-set-active-layer-id",
+        ["duplicate_addresses"] = "provider-owned-rows-claim-first; then-canonical-order"
     });
 
     public sealed record Projection(JsonObject BundleInput, string[] DirtyAddresses, string[] ReusedAddresses, string[] RemovedAddresses);
@@ -125,15 +127,17 @@ public static class PcbMirrorCodec
             ["cutouts"] = new JsonArray()
         }, "IPCB_BoardOutline", new JsonObject()));
 
-        foreach (var component in Items(snapshot, "components").OrderBy(item => item["correlation_key"]?.GetValue<string>(), StringComparer.Ordinal))
+        foreach (var component in Items(snapshot, "components").OrderBy(ComponentKey, StringComparer.Ordinal))
         {
-            var key = component["correlation_key"]?.GetValue<string>() ?? "";
+            var key = ComponentKey(component);
             if (string.IsNullOrWhiteSpace(key))
             {
-                AddBlocker(blockers, "COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component);
+                // SL1KEY2: only this component (and the rows it owns) is observe-only, not the board.
+                AddReviewed(reviewed, "pcb/component/unresolved", "COMPONENT_IDENTITY_UNAVAILABLE", UnkeyedComponentReview(component));
                 continue;
             }
             var address = priorComponent.GetValueOrDefault(key) ?? Mint("pcb/component/c-", key);
+            var boardOnly = key.StartsWith("board-only:", StringComparison.Ordinal);
             if (!componentAddresses.TryAdd(key, address))
             {
                 AddBlocker(blockers, "COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component);
@@ -158,12 +162,15 @@ public static class PcbMirrorCodec
                 ["rotation_udeg"] = component["rotation_udeg"]?.DeepClone(),
                 ["locked"] = component["locked"]?.DeepClone(),
                 ["source_link"] = sourceLink
-            }, "IPCB_Component", new JsonObject { ["identity"] = "source correlation; volatile native UniqueID excluded" });
+            }, "IPCB_Component", new JsonObject { ["identity"] = boardOnly ? "board-only: native board UniqueID, else designator (no schematic link)"
+                : "source correlation; volatile native UniqueID excluded" });
             componentResource["ignore_changes"] = new JsonArray("/spec/room_address", "/spec/room_addresses");
             resources.Add(componentResource);
             var designator = component["designator"]?.GetValue<string>() ?? "";
             if (designator.Length > 0 && !componentByDesignator.TryAdd(designator, address))
                 AddBlocker(blockers, "COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component);
+            if (boardOnly)
+                AddReviewed(reviewed, address, "COMPONENT_BOARD_ONLY", "Component has no schematic link; keyed by its native board UniqueID (else designator).");
             AddReviewed(reviewed, address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.");
         }
 
@@ -183,9 +190,12 @@ public static class PcbMirrorCodec
                     endpoints.Add(componentAddress + "/pad/" + Escape(pad));
             }
             var endpointKey = EndpointKey(endpoints);
-            if (endpointKey.Length == 0)
+            var unkeyedOwner = Items(net, "endpoints").Any(endpoint => (endpoint["pad"]?.GetValue<string>() ?? "").Length > 0 && (endpoint["component_key"]?.GetValue<string>() ?? "").Length == 0);
+            if (endpointKey.Length == 0 && !unkeyedOwner)
                 AddBlocker(blockers, "NET_ENDPOINT_MEMBERSHIP_EMPTY", Mint("pcb/net/unresolved-", name), "Net has no correlatable component-pad endpoints.", "identity", net);
             var address = endpointKey.Length > 0 && priorNet.TryGetValue(endpointKey, out var retained) ? retained : Mint("pcb/net/n-", endpointKey.Length > 0 ? endpointKey : "unresolved:" + name);
+            if (unkeyedOwner)
+                AddReviewed(reviewed, address, "NET_ENDPOINT_OWNER_UNKEYED", "Net has pads of a component without any key; those pads are left out of its endpoint membership (observe-only).");
             if (endpointKey.Length > 0 && (ambiguousPriorNetKeys.Contains(endpointKey) || !currentEndpointKeys.Add(endpointKey)))
             {
                 AddBlocker(blockers, "NET_IDENTITY_AMBIGUOUS", address, "Endpoint membership maps to more than one net identity.", "identity", net);
@@ -562,7 +572,10 @@ public static class PcbMirrorCodec
             var managedAddress = providerOwned ? address : null;
             // A board keepout written by the provider (durable UnionIndex) is managed, like an etch room or class: removing
             // it from the desired state deletes it. A footprint's own keepout always belongs to its component.
-            var keepoutOwnership = providerOwned && keepout["component_key"]?.GetValue<string>() is not { Length: > 0 } ? "managed" : "observe";
+            // An owner without any key (SL1KEY2) still owns the keepout: presence of component_key, not its value, decides.
+            var keepoutOwnership = providerOwned && !keepout.ContainsKey("component_key") ? "managed" : "observe";
+            if (keepout["component_key"]?.GetValue<string>() is { Length: 0 })
+                AddReviewed(reviewed, address, "KEEPOUT_OWNER_UNKEYED", "Keepout belongs to a component without any key; observe-only.");
             var keepoutResource = Resource(address, "keepout", keepoutOwnership, new JsonObject
             {
                 ["family"] = keepout["family"]?.DeepClone(),
@@ -594,7 +607,7 @@ public static class PcbMirrorCodec
                     $"Native dimension repeats an earlier dimension's identity; occurrence {occurrence} got its own stable address.");
             var componentKey = dimension["component_key"]?.GetValue<string>();
             // A dimension written by the provider (durable UnionIndex) is managed: removing it from the desired state deletes it.
-            var dimensionResource = Resource(address, "dimension", providerOwned && componentKey is not { Length: > 0 } ? "managed" : "observe", new JsonObject
+            var dimensionResource = Resource(address, "dimension", providerOwned && !dimension.ContainsKey("component_key") ? "managed" : "observe", new JsonObject
             {
                 ["kind"] = dimension["kind"]?.DeepClone(),
                 ["layer_name"] = dimension["layer_name"]?.DeepClone(),
@@ -608,6 +621,8 @@ public static class PcbMirrorCodec
             });
             if (componentKey is { Length: > 0 })
                 dimensionResource["altium"]!["component_key"] = componentKey;
+            else if (componentKey is { Length: 0 })
+                AddReviewed(reviewed, address, "DIMENSION_OWNER_UNKEYED", "Dimension belongs to a component without any key; observe-only.");
             resources.Add(dimensionResource);
         }
         // Free board text, fill and region (C04): same identity rules as dimensions, one UnionIndex namespace per family.
@@ -816,6 +831,33 @@ public static class PcbMirrorCodec
         }
     }
     private static readonly System.Text.Json.JsonSerializerOptions SeedOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
+    /// <summary>Source correlation key; a board-only component (no schematic link at all) is keyed by its native board
+    /// UniqueID, else its designator (SL1KEY1). Empty = no key can be made (loss). Twin: pcb_mirror._component_key.</summary>
+    private static string ComponentKey(JsonObject component)
+    {
+        string Text(string name) => component[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        var key = Text("correlation_key");
+        if (key.Length > 0 || Text("source_unique_id").Length > 0 || Text("source_hierarchical_path").Length > 0 || Text("source_designator").Length > 0)
+            return key;
+        return BoardOnlyKey(Text("unique_id"), Text("designator"));
+    }
+
+    /// <summary>Key of a component with no schematic link: its native board UniqueID, else its designator, else "" (no key).
+    /// Shared with the host (PcbMirrorActions.ComponentKey), so rows a board-only component owns (keepouts, dimensions,
+    /// pads, footprint copper) carry the component's own key (SL1KEY2). Twin: pcb_mirror._component_key.</summary>
+    public static string BoardOnlyKey(string? uniqueId, string? designator)
+        => !string.IsNullOrEmpty(uniqueId) ? "board-only:uid:" + uniqueId
+            : !string.IsNullOrEmpty(designator) ? "board-only:designator:" + designator : "";
+
+    /// <summary>Names a component that has no schematic link, board UniqueID or designator. Twin: pcb_mirror._unkeyed_component_review.</summary>
+    private static string UnkeyedComponentReview(JsonObject component)
+    {
+        var at = component["at_nm"] as JsonArray;
+        long Coord(int index) => at is { Count: > 1 } && at[index] is JsonValue value && value.TryGetValue<long>(out var number) ? number : 0;
+        string Text(string name) => component[name] is JsonValue value && value.TryGetValue<string>(out var text) ? text : "";
+        return $"Component without schematic link, board UniqueID or designator (at x={Coord(0)} y={Coord(1)} nm, side {Text("side")}, comment '{Text("comment")}') is observe-only, with the pads, keepouts and dimensions it owns.";
+    }
+
     private static string Mint(string prefix, string seed) => prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed))).ToLowerInvariant()[..20];
     public static int KeepoutOwnershipIndex(string address)
     {
@@ -853,8 +895,8 @@ public static class PcbMirrorCodec
         return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", CanonicalSeed(keepout)), false);
     }
     /// <summary>
-    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Rows are visited in
-    /// canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
+    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Provider-owned rows
+    /// are visited first, then the rest, each in canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
     /// shared prior identity) gets a deterministic occurrence disambiguator and is never provider-owned. Identical rows are
     /// interchangeable, so a re-pull of an unchanged board, in any input order, gives the same addresses. The pull projection
     /// and the keepout writer both use this, so the plan and the apply agree.
@@ -868,8 +910,8 @@ public static class PcbMirrorCodec
         DistinctAddresses(rows, row => DimensionAddress(row, prior), "pcb/dimension/d-");
     /// <summary>
     /// The shared address rule for primitive families whose address can be a row hash (no native UniqueID to tell copies
-    /// apart): index-aligned with <paramref name="rows"/>, rows visited in canonical (compact JSON, ordinal) order, the first
-    /// row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
+    /// apart): index-aligned with <paramref name="rows"/>, provider-owned rows first, then the rest, each group visited in
+    /// canonical (compact JSON, ordinal) order; the first row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
     /// <paramref name="mintPrefix"/> + hash(row JSON + "\n#" + occurrence) and is never provider-owned. Identical rows are
     /// interchangeable, so a re-pull in any input order gives the same addresses. Python twin: pcb_mirror._distinct_addresses.
     /// </summary>
@@ -878,9 +920,12 @@ public static class PcbMirrorCodec
     {
         var result = new (string Address, bool ProviderOwned, int Occurrence)[rows.Count];
         var used = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
+        var claimed = rows.Select(address).ToArray();
+        // Provider-owned rows claim their recorded address first, so an unowned identical twin never takes it.
+        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => claimed[index].ProviderOwned ? 0 : 1)
+                     .ThenBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
         {
-            var (rowAddress, providerOwned) = address(rows[index]);
+            var (rowAddress, providerOwned) = claimed[index];
             var occurrence = 1;
             if (!used.Add(rowAddress))
             {
@@ -972,7 +1017,7 @@ public static class PcbMirrorCodec
         (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior) =>
         DistinctAddresses(rows, row => FreePrimitiveAddress(family, row, prior), FreePrimitiveMint(family));
     public static bool IsDimensionOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x644D0000);
-    private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
+    public static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
     private static string Escape(string value) => Uri.EscapeDataString(value.Normalize(NormalizationForm.FormC)).Replace("%", "~", StringComparison.Ordinal).ToLowerInvariant();
     private static string EndpointKey(IEnumerable<string> values) => string.Join("\n", values.Order(StringComparer.Ordinal));
     private static void AddBlocker(JsonArray blockers, string code, string address, string message, string capability, JsonNode native) => blockers.Add(new JsonObject

@@ -40,9 +40,9 @@ def design_state_inspect(
 # design.state.plan  effect=read
 def design_state_plan(
     *,
-    desired_state_path: str,
     project_path: str,
     change_set: dict[str, Any] = ...,
+    desired_state_path: str = ...,
     strict: bool = False,
 ) -> dict[str, Any]:
     """Build a side-effect-free desired-state plan backed by explicit promoted native change operations"""

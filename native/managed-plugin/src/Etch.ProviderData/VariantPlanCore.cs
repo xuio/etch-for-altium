@@ -39,10 +39,14 @@ public static class VariantPlanCore
             var action = before is null ? "create" : "update";
             if (resourceType == "component-variation")
                 for (var index = changes.Count - 1; index >= 0; index--)
-                    if (changes[index]?["path"]?.GetValue<string>() is "/altium/properties/component" or "/altium/properties/calculated_alternate_part")
+                    if (IsAltiumDerived(changes[index]?["path"]?.GetValue<string>()))
                         changes.RemoveAt(index);
             if (changes.Count == 0)
+            {
+                if (resourceType == "component-variation" && AlternateMismatch(after, before) is { } mismatch)
+                    blockers.Add(new JsonObject { ["address"] = address, ["action"] = "blocked", ["reason"] = mismatch });
                 continue;
+            }
             var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
             var afterHash = DesignMerkle.QualifiedHash(after);
             var tuple = Approval(address, beforeHash, afterHash);
@@ -253,6 +257,21 @@ public static class VariantPlanCore
         };
         plan["content_hash"] = DesignMerkle.QualifiedHash(plan);
         return plan;
+    }
+
+    /// <summary>Variation fields Altium derives on readback (the owning component's identity, the calculated
+    /// alternate): read-only, so they neither block a plan nor count against convergence.</summary>
+    private static bool IsAltiumDerived(string? path) => path is "/altium/properties/component" or "/altium/properties/calculated_alternate_part"
+        || (path?.StartsWith("/altium/properties/component/", StringComparison.Ordinal) ?? false);
+
+    /// <summary>A converged variation that requests an alternate part must read back with that part as its
+    /// component's library reference; otherwise the alternate link did not take.</summary>
+    private static string? AlternateMismatch(JsonObject desired, JsonObject? observed)
+    {
+        if (Text(desired["spec"]?["alternate_part"]) is not { Length: > 0 } requested || observed is null)
+            return null;
+        var actual = Text(observed["altium"]?["properties"]?["component"]?["library_reference"]);
+        return actual == requested ? null : $"alternate part not linked: component library_reference is '{actual}', requested '{requested}'";
     }
 
     private static string? UnsupportedReason(string type, string action, JsonArray changes)

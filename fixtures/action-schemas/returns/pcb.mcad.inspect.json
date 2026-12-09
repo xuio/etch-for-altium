@@ -1,0 +1,363 @@
+{
+ "action": "pcb.mcad.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "bounds_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "comment": {
+       "type": "string"
+      },
+      "correlation_key": {
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "footprint": {
+       "type": "string"
+      },
+      "height_nm": {
+       "type": "integer"
+      },
+      "library_address": {
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "rotation_udeg": {
+       "type": "integer"
+      },
+      "side": {
+       "enum": [
+        "top"
+       ],
+       "type": "string"
+      },
+      "source_designator": {
+       "type": "string"
+      },
+      "source_hierarchical_path": {
+       "type": "string"
+      },
+      "source_library": {
+       "type": "string"
+      },
+      "source_reference": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "at_nm",
+      "bounds_nm",
+      "comment",
+      "correlation_key",
+      "designator",
+      "footprint",
+      "height_nm",
+      "library_address",
+      "locked",
+      "rotation_udeg",
+      "side",
+      "source_designator",
+      "source_hierarchical_path",
+      "source_library",
+      "source_reference",
+      "source_unique_id",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "cutout_notes": {
+    "type": "array"
+   },
+   "cutouts": {
+    "type": "array"
+   },
+   "excluded_cutouts": {
+    "items": {
+     "properties": {
+      "detail": {
+       "properties": {
+        "family": {
+         "type": "string"
+        },
+        "geometry": {
+         "properties": {
+          "contours": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "keepout": {
+           "type": "boolean"
+          },
+          "name": {
+           "type": "string"
+          },
+          "region_kind": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "contours",
+          "keepout",
+          "name",
+          "region_kind"
+         ],
+         "type": "object"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "locked": {
+         "type": "boolean"
+        },
+        "net_name": {
+         "type": "null"
+        },
+        "ownership_index": {
+         "type": "integer"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "family",
+        "geometry",
+        "layer",
+        "locked",
+        "net_name",
+        "ownership_index",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "owner": {
+       "type": "string"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "detail",
+      "owner",
+      "reason",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "excluded_cutouts_reason": {
+    "type": "string"
+   },
+   "height_zones": {
+    "type": "array"
+   },
+   "holes": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "hole_nm": {
+       "type": "integer"
+      },
+      "hole_rotation_deg": {
+       "type": "integer"
+      },
+      "hole_type": {
+       "type": "integer"
+      },
+      "kind": {
+       "enum": [
+        "component-pad"
+       ],
+       "type": "string"
+      },
+      "net": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "owner": {
+       "enum": [
+        "ecad"
+       ],
+       "type": "string"
+      },
+      "pad": {
+       "type": "string"
+      },
+      "pad_nm": {
+       "type": "integer"
+      },
+      "plated": {
+       "type": "boolean"
+      },
+      "slot_length_nm": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "at_nm",
+      "designator",
+      "hole_nm",
+      "hole_rotation_deg",
+      "hole_type",
+      "kind",
+      "net",
+      "owner",
+      "pad",
+      "pad_nm",
+      "plated",
+      "slot_length_nm",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "keepouts": {
+    "type": "array"
+   },
+   "origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "outline": {
+    "items": {
+     "properties": {
+      "center_nm": {
+       "type": "null"
+      },
+      "end_angle_udeg": {
+       "type": "null"
+      },
+      "kind": {
+       "enum": [
+        "line"
+       ],
+       "type": "string"
+      },
+      "radius_nm": {
+       "type": "null"
+      },
+      "start_angle_udeg": {
+       "type": "null"
+      },
+      "vertex_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "center_nm",
+      "end_angle_udeg",
+      "kind",
+      "radius_nm",
+      "start_angle_udeg",
+      "vertex_nm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "thickness_nm": {
+    "type": "integer"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "components",
+   "cutout_notes",
+   "cutouts",
+   "excluded_cutouts",
+   "excluded_cutouts_reason",
+   "height_zones",
+   "holes",
+   "keepouts",
+   "origin_nm",
+   "outline",
+   "path",
+   "schema",
+   "sha256",
+   "thickness_nm",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.mcad.inspect/logs-8d28d3f9fa052cd7.json",
+    "sha256": "5b8f2c073789b7d2cded6290d5929d45d096d340fee0dc9f8d396fe21dc40ff6"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c279e3b746b103c77bcba99a26607ea178bb78456df23a2246abe6b4e0347ff2"
+ },
+ "version": "1.0.0"
+}

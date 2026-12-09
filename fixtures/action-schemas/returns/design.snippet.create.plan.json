@@ -1,0 +1,77 @@
+{
+ "action": "design.snippet.create.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "blockers": {
+    "type": "array"
+   },
+   "designators": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "object_count": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "target": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   },
+   "warnings": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "blockers",
+   "designators",
+   "kind",
+   "object_count",
+   "path",
+   "read_only_unchanged",
+   "schema",
+   "sha256",
+   "status",
+   "target",
+   "version",
+   "warnings"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:design.snippet.create.plan/nodemcu-devkit.json",
+    "sha256": "5510e0afa4c5bff5e3e16f06712277797e312830e12a3fa1d661861fae7ae2a0"
+   }
+  ],
+  "replies": 1,
+  "sha256": "d69c595a7805cde37c9e7fed49310fb026a780a3a56af230e1efa6a7153b2b2a"
+ },
+ "version": "1.0.0"
+}

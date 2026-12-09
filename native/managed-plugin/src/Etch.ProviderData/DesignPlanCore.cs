@@ -57,8 +57,13 @@ public static class DesignPlanCore
                 && (after["spec"]?["order"] as JsonArray)?.Count == 0)
                 continue;
             var changes = Changes(before, after);
-            if (changes.Count == 0)
+            // observe -> managed with nothing else changed is an adopt (ADOPT-NOOP): a metadata-only op that stores
+            // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
+            var adopt = changes.Count == 0 && before is not null && before["ownership"]?.GetValue<string>() != "managed";
+            if (changes.Count == 0 && !adopt)
                 continue;
+            if (adopt)
+                changes.Add(new JsonObject { ["path"] = "/ownership", ["before"] = before!["ownership"]?.DeepClone(), ["after"] = "managed" });
             var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
             var afterHash = DesignMerkle.QualifiedHash(after);
             var risk = Risk(after["resource_type"]?.GetValue<string>() ?? "");
@@ -69,7 +74,7 @@ public static class DesignPlanCore
             var operation = new JsonObject
             {
                 ["address"] = address,
-                ["action"] = before is null ? "create" : "update",
+                ["action"] = adopt ? "adopt" : before is null ? "create" : "update",
                 ["before_hash"] = beforeHash,
                 ["after_hash"] = afterHash,
                 ["risk"] = risk,
@@ -80,11 +85,18 @@ public static class DesignPlanCore
             if (approved)
                 approvals.Add(tuple.DeepClone());
             var unwritable = UnwritableChange(resourceType, changes);
+            if (adopt && !Adoptable(resourceType))
+                unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
+            string? code = null;
+            if (unwritable is null && SetsUnreadableActiveLayer(after))
+                (code, unwritable) = ("PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ActiveLayerUnreadable);
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
                 blocker["action"] = "blocked";
                 blocker["reason"] = unwritable ?? (!promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent");
+                if (code is not null)
+                    blocker["code"] = code;
                 blockers.Add(blocker);
             }
         }
@@ -139,6 +151,11 @@ public static class DesignPlanCore
             ["approval_count"] = approvals.Count,
             ["affected_addresses"] = new JsonArray(affected.Select(value => (JsonNode?)value).ToArray())
         };
+        // Stable codes of coded blockers (twin of design_plan.py); absent when none, so existing plans keep their hash.
+        var blockerCodes = blockers.OfType<JsonObject>().Select(row => row["code"]?.GetValue<string>()).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray();
+        if (blockerCodes.Length > 0)
+            summary["blocker_codes"] = new JsonArray(blockerCodes);
         var plan = new JsonObject
         {
             ["schema"] = PlanSchema,
@@ -283,6 +300,15 @@ public static class DesignPlanCore
         && left.GetValueKind() == System.Text.Json.JsonValueKind.String && right.GetValueKind() == System.Text.Json.JsonValueKind.String
         && PcbLayerNames.Same(left.GetValue<string>(), right.GetValue<string>());
 
+    internal const string ActiveLayerUnreadable = "Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec";
+
+    /// <summary>A layer-set spec that sets active_layer_id (twin of design_plan._sets_unreadable_active_layer):
+    /// IPCB_BoardLayerSet exposes no per-set active layer read, so the value could never converge on re-plan; blocked at
+    /// plan time instead of the host's apply-time refusal.</summary>
+    internal static bool SetsUnreadableActiveLayer(JsonNode after) =>
+        after["resource_type"]?.GetValue<string>() == "layer-set"
+        && after["spec"] is JsonObject spec && spec.ContainsKey("active_layer_id");
+
     /// <summary>A change no native setter can make, refused at plan time. Altium 26.12 keeps a dielectric's loss tangent
     /// at its old value after IPCB_DielectricLayer.SetState_DielectricLossTangent (read back in memory before the save),
     /// so a desired loss_tangent_ppb that differs from the observed one can never converge.</summary>
@@ -406,12 +432,14 @@ public static class DesignPlanCore
 
     private static string ApprovalKey(JsonObject tuple) => string.Join("\n", Required(tuple, "address"), Required(tuple, "risk"), Optional(tuple, "before_hash"), Optional(tuple, "after_hash"), Required(tuple, "tuple_hash"));
     private static string Optional(JsonObject value, string key) => value[key] is null ? "" : ApprovalInputs.Text(value[key]) ?? throw new InvalidDataException(key + " must be a string or null.");
+    /// <summary>Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.</summary>
+    private static bool Adoptable(string resourceType) => resourceType is "text" or "fill" or "region" or "keepout" or "dimension";
     private static string Risk(string resourceType) => resourceType switch
     {
         "layer-stack" or "via-profile" or "impedance-profile" => "top",
         "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" or "fill" or "region" => "electrical-risk",
         "room" or "component" => "layout-risk",
-        "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low",
+        "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low-risk",
         _ => "observe"
     };
     private static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);

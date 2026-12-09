@@ -1,0 +1,286 @@
+{
+ "action": "etch_summary",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "compile": {
+    "properties": {
+     "compiled": {
+      "type": "boolean"
+     },
+     "needs_compile": {
+      "type": "boolean"
+     },
+     "stale": {
+      "type": "boolean"
+     },
+     "violation_count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "compiled",
+     "needs_compile",
+     "stale",
+     "violation_count"
+    ],
+    "type": "object"
+   },
+   "component_classes": {
+    "type": "array"
+   },
+   "content_sha256": {
+    "type": "null"
+   },
+   "counts": {
+    "properties": {
+     "components": {
+      "type": "integer"
+     },
+     "cross_sheet_nets": {
+      "type": "integer"
+     },
+     "fitted": {
+      "type": "integer"
+     },
+     "multi_driver_nets": {
+      "type": "integer"
+     },
+     "nets": {
+      "type": "integer"
+     },
+     "pins": {
+      "type": "integer"
+     },
+     "single_pin_nets": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "components",
+     "cross_sheet_nets",
+     "fitted",
+     "multi_driver_nets",
+     "nets",
+     "pins",
+     "single_pin_nets"
+    ],
+    "type": "object"
+   },
+   "diff_pairs": {
+    "type": "array"
+   },
+   "exit_code": {
+    "type": "integer"
+   },
+   "export_version": {
+    "type": "string"
+   },
+   "hierarchy_reported": {
+    "type": "boolean"
+   },
+   "net_classes": {
+    "type": "array"
+   },
+   "parameter_names": {
+    "type": "object"
+   },
+   "part_kinds": {
+    "properties": {
+     "capacitor": {
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "reasons": {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       }
+      },
+      "required": [
+       "count",
+       "reasons"
+      ],
+      "type": "object"
+     },
+     "connector": {
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "reasons": {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       }
+      },
+      "required": [
+       "count",
+       "reasons"
+      ],
+      "type": "object"
+     },
+     "ic": {
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "reasons": {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       }
+      },
+      "required": [
+       "count",
+       "reasons"
+      ],
+      "type": "object"
+     },
+     "led": {
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "reasons": {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       }
+      },
+      "required": [
+       "count",
+       "reasons"
+      ],
+      "type": "object"
+     },
+     "resistor": {
+      "properties": {
+       "count": {
+        "type": "integer"
+       },
+       "reasons": {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "type": "object"
+       }
+      },
+      "required": [
+       "count",
+       "reasons"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "capacitor",
+     "connector",
+     "ic",
+     "led",
+     "resistor"
+    ],
+    "type": "object"
+   },
+   "pin_types_reported": {
+    "type": "boolean"
+   },
+   "power_rails": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "project": {
+    "type": "string"
+   },
+   "project_parameters": {
+    "type": "array"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sheets": {
+    "items": {
+     "properties": {
+      "children": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "name": {
+       "type": "string"
+      },
+      "net_count": {
+       "type": "integer"
+      },
+      "parents": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "part_count": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "children",
+      "name",
+      "net_count",
+      "parents",
+      "part_count"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "variants": {
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "compile",
+   "component_classes",
+   "content_sha256",
+   "counts",
+   "diff_pairs",
+   "exit_code",
+   "export_version",
+   "hierarchy_reported",
+   "net_classes",
+   "parameter_names",
+   "part_kinds",
+   "pin_types_reported",
+   "power_rails",
+   "project",
+   "project_parameters",
+   "schema",
+   "sheets",
+   "variants",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "repo:etch_summary.json",
+    "sha256": "07ab2f9506105da16ed4b642fbbdb62f3690dd55b1968fa554a27a6b15447adc"
+   }
+  ],
+  "replies": 1,
+  "sha256": "b424fde98470fc71f8e65e51844e283e0460113306ef6893156ca241214f3a28"
+ },
+ "version": "1.0.0"
+}

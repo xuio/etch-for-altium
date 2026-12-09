@@ -258,7 +258,7 @@ internal static class SchematicActions
             phase = "set-modified";
             document.SetModified(true);
             phase = "save";
-            document.DoSafeFileSave("");
+            SchDocSave.Commit(document, request.Path);
             phase = "close";
             ClosePath(client, request.Path);
             phase = "reopen";
@@ -624,7 +624,7 @@ internal static class SchematicActions
     private static void ApplyPort(SCH.ISch_Port port, JsonElement properties)
     {
         var name = RequiredString(properties, "name");
-        var autoSize = Bool(properties, "auto_size", true);
+        var (autoSize, width, height) = PortGeometry(properties);
         // AutoSize only computes after the name is set *with the flag already
         // on*. Stamping Width/Height after that freezes the 1 mm seed and is
         // why STAGING shipped crushed. When auto_size is on, Altium owns size.
@@ -644,9 +644,16 @@ internal static class SchematicActions
             SCH.ISch_PortHelper.SetState_Alignment(port, (SCH.THorizontalAlign)(RequiredString(properties, "side") == "right" ? 2 : 0));
         if (autoSize)
             return;
-        port.SetState_Width(Int(properties, "width_internal", 100));
-        port.SetState_Height(Int(properties, "height_internal", 100));
+        port.SetState_Width(width);
+        port.SetState_Height(height);
     }
+
+    // Plan, apply and readback resolve port size through one rule (SchematicDirectivePlan.PortGeometry).
+    private static (bool autoSize, int width, int height) PortGeometry(JsonElement properties) =>
+        SchematicDirectivePlan.PortGeometry(
+            properties.TryGetProperty("auto_size", out _) ? JsonFields.Bool(properties, "auto_size", true) : null,
+            properties.TryGetProperty("width_internal", out _) ? JsonFields.Int(properties, "width_internal") : null,
+            properties.TryGetProperty("height_internal", out _) ? JsonFields.Int(properties, "height_internal") : null);
 
     private static void SetHarnessType(object primitive, string harnessType)
     {
@@ -1005,7 +1012,7 @@ internal static class SchematicActions
         };
         var nativeParameters = includeNative && AltiumEnum.NameOf((SCH.TObjectId)id) is "eHarnessConnector" or "eWire" or "eSignalHarness"
             ? value.ExportToParameters() : null;
-        return new
+        var row = new
         {
             object_id = id,
             identifier = value.GetState_IdentifierString(),
@@ -1017,6 +1024,13 @@ internal static class SchematicActions
             specific,
             native_parameters = nativeParameters
         };
+        // Text-bearing records also carry their raw (unevaluated) text: identifier and description are evaluated
+        // (=CurrentTime ...) and read separately, so compile-transient checks compare raw_text (CLOCK-SNAPSHOT-RACE).
+        if (value is not (SCH.ISch_Label or SCH.ISch_TextFrame))
+            return row;
+        var withRaw = JsonSerializer.SerializeToNode(row, JsonOptions.Default)!.AsObject();
+        withRaw["raw_text"] = ((SCH.ISch_GraphicalObject)value).GetState_Text();
+        return withRaw;
     }
 
     private static object Polyline(SCH.ISch_Polygon value, string? forcedKind = null) => new
@@ -1499,19 +1513,19 @@ internal static class SchematicActions
                     return false;
                 break;
             case "port":
-                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || !BoolMatches("auto_size", "auto_size", true))
+                var port = PortGeometry(properties);
+                if (!string.Equals(RequiredString(properties, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || specific.GetProperty("auto_size").GetBoolean() != port.autoSize)
                     return false;
                 if (properties.TryGetProperty("harness_type", out _) && !string.Equals(RequiredString(properties, "harness_type"), specific.GetProperty("harness_type").GetString(), StringComparison.Ordinal))
                     return false;
-                if (JsonFields.Bool(properties, "auto_size", true))
+                if (port.autoSize)
                 {
                     // AutoSize owns width. The seed is a floor, not the shipped size;
                     // a crushed 1 mm port is a readback miss.
-                    var seed = JsonFields.Int(properties, "width_internal", 1_000_000);
-                    if (specific.GetProperty("width_internal").GetInt32() <= seed)
+                    if (specific.GetProperty("width_internal").GetInt32() <= port.width)
                         return false;
                 }
-                else if (!IntMatches("width_internal", "width_internal") || !IntMatches("height_internal", "height_internal"))
+                else if (specific.GetProperty("width_internal").GetInt32() != port.width || specific.GetProperty("height_internal").GetInt32() != port.height)
                     return false;
                 break;
             case "harness-connector":
@@ -1694,11 +1708,7 @@ internal static class SchematicActions
                 break;
             case "port":
                 RequiredString(properties, "name");
-                var width = JsonFields.Int(properties, "width_internal", 100);
-                var height = JsonFields.Int(properties, "height_internal", 100);
-                if (width <= 0 || height <= 0)
-                    throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "port width and height must be positive.");
-                JsonFields.Bool(properties, "auto_size", true);
+                PortGeometry(properties);
                 if (properties.TryGetProperty("harness_type", out _))
                     RequiredString(properties, "harness_type");
                 break;
@@ -1904,4 +1914,20 @@ internal static class SchematicActions
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete, bool Compare);
     private sealed record Operation(string Action, string StableId, string Kind, JsonElement Properties);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+}
+
+/// <summary>Altium's DoSafeFileSave can fail without an exception (read-only or locked file, a modal save error the
+/// operator dismissed): it returns false and the document stays modified, while a reopen still shows the in-memory
+/// edit. Every SchDoc write commits through here so a failed save fails its action (and any book apply rolls back).</summary>
+internal static class SchDocSave
+{
+    internal static void Commit(IServerDocument document, string path)
+    {
+        if (!document.DoSafeFileSave("") || document.GetModified())
+            throw new ApiException(422, "SCHDOC_SAVE_FAILED", "Altium did not save the sheet (read-only or locked file, or a save error); the in-memory edit is not on disk.", new
+            {
+                path,
+                read_only = File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0
+            });
+    }
 }

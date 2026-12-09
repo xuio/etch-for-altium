@@ -1,0 +1,123 @@
+{
+ "_recording": {
+  "action": "pcb.rules.export",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "rules_file": "out\\pcb.rules.export\\nodemcu.RUL"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.exported_rule_names": 37,
+    "reply.result.rule_names": 38
+   },
+   "array_count": 2
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "83952c2f141f4e67965aa0f2218e8a1f",
+  "action": "pcb.rules.export",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:25.875405+00:00",
+  "completedUtc": "2026-12-09T16:25:42.7265408+00:00",
+  "result": {
+   "status": "exported",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "pcb_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "rules_file": "out\\pcb.rules.export\\nodemcu.RUL",
+   "rules_file_sha256": "1a64c29657a6822a74efc87714a355c9e8b90acedaa1fbdd5e191123f7f023df",
+   "rule_count": 38,
+   "rule_names": [
+    "AssemblyTestPointUsage",
+    "AssemblyTestpoint",
+    "Clearance",
+    "Clearance_Polygon",
+    "ComponentClearance"
+   ],
+   "exported_rule_names": [
+    "AssemblyTestPointUsage",
+    "AssemblyTestpoint",
+    "Clearance",
+    "Clearance_Polygon",
+    "ComponentClearance"
+   ],
+   "not_exported": {
+    "silk_to_board_region_rules": 1
+   },
+   "editor_title": "PCB Rules and Constraints Editor [mil]",
+   "dialogs": [
+    {
+     "status": "handled",
+     "dialogClass": "TdxBarSubMenuControl",
+     "dialogTitle": "",
+     "controlText": "Export Rules...",
+     "action": "MENU_ITEM_MOUSE",
+     "structuralIdentitySha256": "sha256:791562ce74e1073171061b4e587154c320e06e1ac7930ae0d05e18dedae77ed3",
+     "settleMs": null
+    },
+    {
+     "status": "handled",
+     "dialogClass": "TSelectDesignRulesForm",
+     "dialogTitle": "Select Design Rules",
+     "controlText": "Export",
+     "action": "all-rules-checked:ALL_RULES_CHECKED;UIA_INVOKE",
+     "structuralIdentitySha256": "sha256:1482cb52bca92abc1d46c146238d48db2926327bb5129bf1c825cb63c4757a00",
+     "settleMs": null
+    },
+    {
+     "status": "handled",
+     "dialogClass": "#32770",
+     "dialogTitle": "Export Rules to File",
+     "controlText": "&Save",
+     "action": "exact-rul-file:EXACT_RULES_FILE;BM_CLICK",
+     "structuralIdentitySha256": "sha256:e3ed345f4dcdb3a1575d668d45e95be02ee22879534b7896f011e8cd5b7059db",
+     "settleMs": null
+    },
+    {
+     "status": "handled",
+     "dialogClass": "TForm_DesignRules",
+     "dialogTitle": "PCB Rules and Constraints Editor [mil]",
+     "controlText": "Cancel",
+     "action": "rules-tree-export:RULES_TREE_EXPORT_CHAIN_COMPLETE;UIA_INVOKE",
+     "structuralIdentitySha256": "sha256:10757aef72306af9bf406f00a374cdeca06964fcbd0ffe31123242fbd7239065",
+     "settleMs": null
+    }
+   ],
+   "projection": {
+    "primary_records": 37,
+    "supplement_records": 0,
+    "native_silk_region_records": 0,
+    "selector_rows": 76
+   },
+   "authority": "Altium Rules Editor UI export (declared dialog chain: Export Rules..., Select Design Rules, save dialog, editor Cancel); readback through the pcb.rules.import file projection against the native rule names; PcbDoc bytes unchanged"
+  },
+  "resultBytes": 3372,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 2.987,
+   "lifecycle_initial_census": 2.958,
+   "queue_wait": 55.071,
+   "dispatch_preflight": 13.825,
+   "native_action": 16821.66,
+   "main_thread_total": 16849.313,
+   "messages_after_and_diff": 0.59,
+   "lifecycle_finish_receipt": 2.569,
+   "lifecycle_finish": 12.427,
+   "lifecycle_finish_census_before_close": 6.792,
+   "messages_before": 0.35,
+   "action_total": 16849.313
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

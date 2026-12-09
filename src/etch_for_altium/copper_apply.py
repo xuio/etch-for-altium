@@ -108,6 +108,10 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     work = Path(work_dir)
     # The pull bundle is written by the host, so it is a host path beside the PcbDoc; ``work`` is local (receipt only).
     bundle = ntpath.join(ntpath.dirname(path), ".etch-copper-apply", "pull-" + plan_hash.removeprefix("sha256:")[:16])
+    if scope or nets:
+        # Host allowed-path + candidate rule first (403 COPPER_APPLY_CANDIDATE_ONLY): the re-pull below opens the
+        # document and writes a bundle beside it, so a refused board must stop before it.
+        bridge.call(NATIVE_ACTION, {"path": path, "preflight": True})
     fresh, sha = _pull(bridge, path, bundle, scope, grid) if scope else ({}, "")
     if _inputs_hash(fresh) != plan["inputs"]["actual"]:
         raise CopperApplyError("PLAN_STALE", "Altium copper changed since planning; pull and re-plan",

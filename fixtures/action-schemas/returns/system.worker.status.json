@@ -1,0 +1,139 @@
+{
+ "action": "system.worker.status",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "collectible": {
+    "type": "boolean"
+   },
+   "configuration_root": {
+    "type": "string"
+   },
+   "generation": {
+    "type": "integer"
+   },
+   "inflight_invocations": {
+    "type": "integer"
+   },
+   "instance_id": {
+    "type": "string"
+   },
+   "last_reload_error": {
+    "type": "null"
+   },
+   "last_reload_utc": {
+    "type": "string"
+   },
+   "last_unload_verified": {
+    "type": "boolean"
+   },
+   "loaded_utc": {
+    "type": "string"
+   },
+   "native_retained_context_hard_limit": {
+    "type": "integer"
+   },
+   "process_id": {
+    "type": "integer"
+   },
+   "re_overlay": {
+    "properties": {
+     "contract": {
+      "type": "integer"
+     },
+     "present": {
+      "type": "boolean"
+     },
+     "stamped": {
+      "type": "boolean"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "contract",
+     "present",
+     "stamped",
+     "version"
+    ],
+    "type": "object"
+   },
+   "ready": {
+    "type": "boolean"
+   },
+   "reload_ceiling_disabled": {
+    "type": "boolean"
+   },
+   "reload_enabled": {
+    "type": "boolean"
+   },
+   "reloads_remaining": {
+    "type": "integer"
+   },
+   "restart_required": {
+    "type": "boolean"
+   },
+   "retained_context_budget": {
+    "type": "integer"
+   },
+   "retired_context_count": {
+    "type": "integer"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "shadow_directory": {
+    "type": "string"
+   },
+   "source_path": {
+    "type": "string"
+   },
+   "unload_behavior": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "collectible",
+   "configuration_root",
+   "generation",
+   "inflight_invocations",
+   "instance_id",
+   "last_reload_error",
+   "last_reload_utc",
+   "last_unload_verified",
+   "loaded_utc",
+   "native_retained_context_hard_limit",
+   "process_id",
+   "re_overlay",
+   "ready",
+   "reload_ceiling_disabled",
+   "reload_enabled",
+   "reloads_remaining",
+   "restart_required",
+   "retained_context_budget",
+   "retired_context_count",
+   "sha256",
+   "shadow_directory",
+   "source_path",
+   "unload_behavior",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:system.worker.status/nodemcu-devkit.json",
+    "sha256": "dff6e914ebdd178300fc19f32a7acb0b95776a9555e48abc4a9fda59e39a01f1"
+   }
+  ],
+  "replies": 1,
+  "sha256": "ec9944d7ca17617ad91a5dc5459986f45442e0864b16541bd1280645c380c185"
+ },
+ "version": "1.0.0"
+}

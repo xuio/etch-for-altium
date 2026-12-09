@@ -340,3 +340,77 @@ def test_pull_reply_hints_that_observed_resources_need_managed_ownership(tmp_pat
     monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
     assert etch_cli._main(["pull", "C:\\W\\B.PcbDoc", "--bundle", str(root), "--select", "pcb/dimension/*", "--json"]) == 0
     assert json.loads(capsys.readouterr().out).get("hint") == value["hint"]
+
+
+def test_first_resource_of_a_family_the_board_lacks_finds_its_collection(tmp_path):
+    # C04-TEXT3 Flag 3: a new managed fill on a board without fills needed a hand-written patch.collections entry.
+    root = _pull(tmp_path / "board.observed")
+    first = _dimensions(root)[0]
+    patch_file = tmp_path / "f.patch.json"
+    design_sparse.pull_extras(root, [first["address"]], patch_file)
+    patch = json.loads(patch_file.read_text())
+    fill = deepcopy(first); fill.update(address="pcb/fill/f-new", resource_type="fill", ownership="managed")
+    patch["resources"] = [fill]; patch_file.write_text(json.dumps(patch))
+    desired, named = design_sparse.resolve(patch_file)
+    assert named == ["pcb/fill/f-new"]
+    assert [row["address"] for row in read_collections(Path(desired) / "manifest.json", Path(desired))["fills"]] == ["pcb/fill/f-new"]
+
+
+def _managed_pull(root: Path) -> tuple[Path, str, str]:
+    """A pulled root with one managed dimension (etch UnionIndex) and one observed one."""
+    from etch_for_altium.pcb_mirror import _dimension_ownership_index
+    plain = _pull(root.with_name("probe.observed"), xs=(0,))
+    address = _dimensions(plain)[0]["address"]
+    rows = [_row(0, union_index=_dimension_ownership_index(address), unique_id="AAAA0001"),
+            _row(30_000_000, unique_id="BBBB0002")]
+    build_bundle(project(_snapshot(rows))["bundle_input"], root)
+    dims = {row["ownership"]: row["address"] for row in _dimensions(root)}
+    assert set(dims) == {"managed", "observe"}
+    return root, dims["managed"], dims["observe"]
+
+
+def test_patch_delete_list_removes_a_managed_resource_as_one_delete_op(tmp_path):
+    # SPARSE-DELETE ruling: a sparse patch is additive; only an explicit `delete: [addr]` removes, and only a managed one.
+    root, managed, observed = _managed_pull(tmp_path / "board.observed")
+    patch_file = tmp_path / "d.patch.json"
+    design_sparse.pull_extras(root, [managed], patch_file)
+    patch = json.loads(patch_file.read_text())
+    patch["resources"] = []
+    patch["delete"] = [managed]
+    patch_file.write_text(json.dumps(patch))
+    desired, named = design_sparse.resolve(patch_file)
+    assert named == [managed]
+    assert managed not in {row["address"] for row in _dimensions(Path(desired))}
+    plan = build_pcb_plan(Path(desired), root, MIGRATION)
+    assert [(op["address"], op["action"]) for op in plan["operations"]] == [(managed, "delete")]
+    design_sparse.refuse_violations(plan, named)
+
+
+@pytest.mark.parametrize("which, code", [("observe", "PATCH_DELETE_NOT_MANAGED"), ("unknown", "PATCH_DELETE_UNKNOWN"),
+                                         ("both", "PATCH_RESOURCE_INVALID")])
+def test_patch_delete_of_an_observed_unknown_or_also_edited_address_is_refused(tmp_path, which, code):
+    root, managed, observed = _managed_pull(tmp_path / "board.observed")
+    patch_file = tmp_path / "d.patch.json"
+    design_sparse.pull_extras(root, [managed], patch_file)
+    patch = json.loads(patch_file.read_text())
+    target = {"observe": observed, "unknown": "pcb/dimension/nope", "both": managed}[which]
+    if which != "both":
+        patch["resources"] = []
+    patch["delete"] = [target]
+    patch_file.write_text(json.dumps(patch))
+    with pytest.raises(SparseError) as caught:
+        design_sparse.resolve(patch_file)
+    assert caught.value.code == code and target in str(caught.value)
+
+
+def test_adopt_of_a_dimension_through_a_sparse_patch_is_a_storable_adopt(tmp_path):
+    # ADOPT-NOOP ruling + C04-ADOPT: text/fill/region/keepout/dimension store an adopt (UnionIndex); others refuse.
+    root, managed, observed = _managed_pull(tmp_path / "board.observed")
+    patch_file = tmp_path / "d.patch.json"
+    design_sparse.pull_extras(root, [observed], patch_file)
+    patch = json.loads(patch_file.read_text())
+    patch["resources"][0]["ownership"] = "managed"
+    patch_file.write_text(json.dumps(patch))
+    plan = build_pcb_plan(Path(design_sparse.resolve(patch_file)[0]), root, MIGRATION)
+    assert [(op["address"], op["action"]) for op in plan["operations"]] == [(observed, "adopt")]
+    assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]

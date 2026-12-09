@@ -1,0 +1,572 @@
+{
+ "_recording": {
+  "action": "pcb.advanced.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sample_limit": 5
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "482fc25db99243b6a411d75915c47907",
+  "action": "pcb.advanced.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:54.7853512+00:00",
+  "completedUtc": "2026-12-09T16:24:00.1019412+00:00",
+  "result": {
+   "schema": "org.etch.pcb-native-advanced",
+   "version": "2.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "board_origin_nm": [
+    78230999,
+    89492501
+   ],
+   "rigid_flex_advanced": false,
+   "bending_line_count": 0,
+   "drill_layer_pair_count": 1,
+   "polygon_repour_mode": "eAlwaysRepour",
+   "object_counts": {
+    "eArcObject": 258,
+    "ePadObject": 148,
+    "eViaObject": 266,
+    "eTrackObject": 8416,
+    "eTextObject": 144,
+    "eFillObject": 28,
+    "eNetObject": 35,
+    "eComponentObject": 38,
+    "ePolyObject": 2,
+    "eRegionObject": 39,
+    "eComponentBodyObject": 66,
+    "eClassObject": 18,
+    "eRuleObject": 38,
+    "eDifferentialPairObject": 1,
+    "eViolationObject": 372
+   },
+   "pads": [
+    {
+     "unique_id": "IGKKDEVL",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "7",
+     "component_designator": "U1",
+     "net": "GPIO13",
+     "rotation_deg": 0,
+     "mode": "0",
+     "plated": true,
+     "is_pad_stack": false,
+     "hole_size_mm": 0,
+     "hole_width_mm": 0,
+     "hole_rotation_deg": 0,
+     "drill_type": "0",
+     "hole_type": "2",
+     "top_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "mid_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "bottom_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "pin_package_length_mm": 0,
+     "propagation_delay": 0
+    },
+    {
+     "unique_id": "VBYILXAI",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "6",
+     "component_designator": "U1",
+     "net": "GPIO12",
+     "rotation_deg": 0,
+     "mode": "0",
+     "plated": true,
+     "is_pad_stack": false,
+     "hole_size_mm": 0,
+     "hole_width_mm": 0,
+     "hole_rotation_deg": 0,
+     "drill_type": "0",
+     "hole_type": "2",
+     "top_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "mid_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "bottom_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "pin_package_length_mm": 0,
+     "propagation_delay": 0
+    },
+    {
+     "unique_id": "KRPAPVHV",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "5",
+     "component_designator": "U1",
+     "net": "GPIO14",
+     "rotation_deg": 0,
+     "mode": "0",
+     "plated": true,
+     "is_pad_stack": false,
+     "hole_size_mm": 0,
+     "hole_width_mm": 0,
+     "hole_rotation_deg": 0,
+     "drill_type": "0",
+     "hole_type": "2",
+     "top_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "mid_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "bottom_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "pin_package_length_mm": 0,
+     "propagation_delay": 0
+    },
+    {
+     "unique_id": "XRYVTYWC",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "4",
+     "component_designator": "U1",
+     "net": "GPIO16",
+     "rotation_deg": 0,
+     "mode": "0",
+     "plated": true,
+     "is_pad_stack": false,
+     "hole_size_mm": 0,
+     "hole_width_mm": 0,
+     "hole_rotation_deg": 0,
+     "drill_type": "0",
+     "hole_type": "2",
+     "top_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "mid_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "bottom_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "pin_package_length_mm": 0,
+     "propagation_delay": 0
+    },
+    {
+     "unique_id": "GFHRCTVC",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "3",
+     "component_designator": "U1",
+     "net": "EN",
+     "rotation_deg": 0,
+     "mode": "0",
+     "plated": true,
+     "is_pad_stack": false,
+     "hole_size_mm": 0,
+     "hole_width_mm": 0,
+     "hole_rotation_deg": 0,
+     "drill_type": "0",
+     "hole_type": "2",
+     "top_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "mid_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "bottom_size_mm": [
+      2.0000010799999997,
+      1.0000005399999998
+     ],
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "pin_package_length_mm": 0,
+     "propagation_delay": 0
+    }
+   ],
+   "vias": [
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:54120775c1e34569",
+     "ownership_index": 0,
+     "diameter_mm": 0.5999987999999999,
+     "hole_size_mm": 0.29999939999999997,
+     "height_mm": 0.35559999999999997,
+     "low_layer": "Top Layer",
+     "high_layer": "Bottom Layer",
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "counter_hole": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:49a08142176a9393",
+     "ownership_index": 0,
+     "diameter_mm": 0.5999987999999999,
+     "hole_size_mm": 0.29999939999999997,
+     "height_mm": 0,
+     "low_layer": "Top Layer",
+     "high_layer": "Bottom Layer",
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "counter_hole": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:cc98b33060392db0",
+     "ownership_index": 0,
+     "diameter_mm": 0.5999987999999999,
+     "hole_size_mm": 0.29999939999999997,
+     "height_mm": 0,
+     "low_layer": "Top Layer",
+     "high_layer": "Bottom Layer",
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "counter_hole": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:331d4dfeac45a4ff",
+     "ownership_index": 0,
+     "diameter_mm": 0.5999987999999999,
+     "hole_size_mm": 0.29999939999999997,
+     "height_mm": 0,
+     "low_layer": "Top Layer",
+     "high_layer": "Bottom Layer",
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "counter_hole": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:b72b48a9123ce894",
+     "ownership_index": 0,
+     "diameter_mm": 0.5999987999999999,
+     "hole_size_mm": 0.29999939999999997,
+     "height_mm": 0,
+     "low_layer": "Top Layer",
+     "high_layer": "Bottom Layer",
+     "hole_tolerance_mm": [
+      null,
+      null
+     ],
+     "hole_tolerance_reason": "unset",
+     "counter_hole": false
+    }
+   ],
+   "polygons": [
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:348e6fdafaa921d3",
+     "ownership_index": 0,
+     "name": "Bottom Layer-GND",
+     "pour_index": 4,
+     "poured": true,
+     "copper_invalid": false,
+     "in_repour": false,
+     "area_mm2": 1254.1753389364858,
+     "remove_dead": true,
+     "priority_authority": "native pour_index"
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:bf375cd26dad4350",
+     "ownership_index": 0,
+     "name": "Top Layer-GND",
+     "pour_index": 3,
+     "poured": true,
+     "copper_invalid": false,
+     "in_repour": false,
+     "area_mm2": 1253.4011566174083,
+     "remove_dead": true,
+     "priority_authority": "native pour_index"
+    }
+   ],
+   "component_bodies": [
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "ownership_index": 0,
+     "unique_name": "10445210",
+     "standoff_height_mm": 0.0385191,
+     "overall_height_mm": 2.74999958,
+     "projection": "0",
+     "color_3d": 8421504,
+     "opacity_3d": 1,
+     "model_has_changed": true,
+     "override_color": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "ownership_index": 0,
+     "unique_name": "1570011",
+     "standoff_height_mm": 0,
+     "overall_height_mm": 0.51054,
+     "projection": "0",
+     "color_3d": 8421504,
+     "opacity_3d": 1,
+     "model_has_changed": true,
+     "override_color": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "ownership_index": 0,
+     "unique_name": "20410152",
+     "standoff_height_mm": 0,
+     "overall_height_mm": 0.51054,
+     "projection": "0",
+     "color_3d": 8421504,
+     "opacity_3d": 1,
+     "model_has_changed": true,
+     "override_color": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "ownership_index": 0,
+     "unique_name": "1570011",
+     "standoff_height_mm": 0,
+     "overall_height_mm": 0.51054,
+     "projection": "0",
+     "color_3d": 8421504,
+     "opacity_3d": 1,
+     "model_has_changed": true,
+     "override_color": false
+    },
+    {
+     "unique_id": null,
+     "unique_id_reason": "altium-none",
+     "ownership_index": 0,
+     "unique_name": "1570011",
+     "standoff_height_mm": 0,
+     "overall_height_mm": 0.51054,
+     "projection": "0",
+     "color_3d": 8421504,
+     "opacity_3d": 1,
+     "model_has_changed": true,
+     "override_color": false
+    }
+   ],
+   "components": [
+    {
+     "unique_id": "AXTDYWIN",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "designator": "R15",
+     "height_mm": 0.29999939999999997,
+     "model_hash": "05f47406f1432fc53dc1d488867fdaed",
+     "default_model": null,
+     "flipped": false
+    },
+    {
+     "unique_id": "YDRBNUVM",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "designator": "C2",
+     "height_mm": 0.29999939999999997,
+     "model_hash": "45c5125fe95e7d20a790e94d34042a95",
+     "default_model": null,
+     "flipped": false
+    },
+    {
+     "unique_id": "QYLFDTCF",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "designator": "R7",
+     "height_mm": 0.29999939999999997,
+     "model_hash": "c8f0e98afdf4fbf4e8b00f5d6bc57c79",
+     "default_model": null,
+     "flipped": false
+    },
+    {
+     "unique_id": "KBWIJLLY",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "designator": "VT2",
+     "height_mm": 1.10000034,
+     "model_hash": "790b9de4de310d4eccd7c9aeb2394338",
+     "default_model": null,
+     "flipped": false
+    },
+    {
+     "unique_id": "UQYAEOAC",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "designator": "VT1",
+     "height_mm": 1.10000034,
+     "model_hash": "b109ed221e7c2d11c9c731677dbc1897",
+     "default_model": null,
+     "flipped": false
+    }
+   ],
+   "nets": [
+    {
+     "unique_id": "EWCIXXIH",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "NetR14_2",
+     "routed_length_mm": 19.84735426,
+     "pin_package_length_mm": 0,
+     "total_electrical_length_mm": 19.84735426,
+     "pin_propagation_delay": 0
+    },
+    {
+     "unique_id": "TFTPFHCY",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "NetR14_1",
+     "routed_length_mm": 1.2953999999999999,
+     "pin_package_length_mm": 0,
+     "total_electrical_length_mm": 1.2953999999999999,
+     "pin_propagation_delay": 0
+    },
+    {
+     "unique_id": "NNDIHSEX",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "NetR13_2",
+     "routed_length_mm": 13.85194842,
+     "pin_package_length_mm": 0,
+     "total_electrical_length_mm": 13.85194842,
+     "pin_propagation_delay": 0
+    },
+    {
+     "unique_id": "SQFWEIPU",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "NetR13_1",
+     "routed_length_mm": 1.7115281999999998,
+     "pin_package_length_mm": 0,
+     "total_electrical_length_mm": 1.7115281999999998,
+     "pin_propagation_delay": 0
+    },
+    {
+     "unique_id": "IPECPRAP",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "NetC10_1",
+     "routed_length_mm": 1.4649831,
+     "pin_package_length_mm": 0,
+     "total_electrical_length_mm": 1.4649831,
+     "pin_propagation_delay": 0
+    }
+   ],
+   "differential_pairs": [
+    {
+     "unique_id": "YPBBTUNQ",
+     "unique_id_reason": null,
+     "ownership_index": 0,
+     "name": "D",
+     "positive_net": "D_P",
+     "negative_net": "D_N",
+     "positive_routed_length_mm": 19.15242296,
+     "negative_routed_length_mm": 19.13446008
+    }
+   ],
+   "from_tos": [],
+   "xsignal_classes": [],
+   "routing_findings": [],
+   "routing_passed": true,
+   "truncated": {
+    "pads": true,
+    "vias": true,
+    "polygons": false,
+    "bodies": true,
+    "components": true,
+    "nets": true,
+    "differential_pairs": false,
+    "from_tos": false
+   },
+   "authority": "AD26 typed IPCB board primitives, FromTo topology and compiled IxSignalClass membership; no geometry inference"
+  },
+  "resultBytes": 9639,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 410.238,
+   "lifecycle_initial_census": 1.032,
+   "queue_wait": 25.457,
+   "dispatch_preflight": 12.77,
+   "native_action": 4882.799,
+   "main_thread_total": 5314.86,
+   "messages_after_and_diff": 0.204,
+   "lifecycle_finish_receipt": 2.156,
+   "lifecycle_finish": 418.223,
+   "lifecycle_finish_census_before_close": 5.751,
+   "messages_before": 0.135,
+   "action_total": 5314.86
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

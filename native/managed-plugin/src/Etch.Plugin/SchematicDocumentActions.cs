@@ -49,7 +49,7 @@ internal static class SchematicDocumentActions
             var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
             ApplySheetFormat(schematic, style, orientation, useCustom, CustomCoord(parameters, "custom_width_nm"), CustomCoord(parameters, "custom_height_nm"));
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            SchDocSave.Commit(document, path);
             Close(client, path);
             _ = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var readback = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
@@ -180,7 +180,7 @@ internal static class SchematicDocumentActions
                 labels.Add(pair.Key);
             }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            SchDocSave.Commit(document, path);
             Close(client, path);
             _ = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(500, "SCHDOC_REOPEN_FAILED", path);
             var readback = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(500, "SCHDOC_READBACK_FAILED", path);
@@ -393,7 +393,7 @@ internal static class SchematicDocumentActions
                 var document = IClientHelper.GetDocumentByPath(client, sheet);
                 if (document is null || !document.GetModified())
                     continue;
-                document.DoSafeFileSave("");
+                SchDocSave.Commit(document, sheet);
                 saved.Add(sheet);
             }
             foreach (var sheet in sheets)
@@ -714,7 +714,7 @@ internal static class SchematicDocumentActions
                     schematic.SetState_ShowTemplateGraphics(row.Template == "update");
                 }
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                SchDocSave.Commit(document, row.Sheet);
                 AnnotateTransaction.Fault(fault, "save");
             }
             foreach (var row in pending)

@@ -1,0 +1,105 @@
+{
+ "action": "pcb.drill_pairs.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "count": {
+    "type": "integer"
+   },
+   "pairs": {
+    "items": {
+     "properties": {
+      "index": {
+       "type": "integer"
+      },
+      "inverted": {
+       "type": "boolean"
+      },
+      "isBackdrill": {
+       "type": "boolean"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "plotDrillDrawing": {
+       "type": "boolean"
+      },
+      "plotDrillGuide": {
+       "type": "boolean"
+      },
+      "startLayer": {
+       "type": "string"
+      },
+      "startLayerAddress": {
+       "type": "string"
+      },
+      "startLayerId": {
+       "type": "integer"
+      },
+      "stopLayer": {
+       "type": "string"
+      },
+      "stopLayerAddress": {
+       "type": "string"
+      },
+      "stopLayerId": {
+       "type": "integer"
+      },
+      "substackIds": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "index",
+      "inverted",
+      "isBackdrill",
+      "kind",
+      "plotDrillDrawing",
+      "plotDrillGuide",
+      "startLayer",
+      "startLayerAddress",
+      "startLayerId",
+      "stopLayer",
+      "stopLayerAddress",
+      "stopLayerId",
+      "substackIds"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "count",
+   "pairs",
+   "path",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.drill_pairs.inspect/nodemcu-devkit.json",
+    "sha256": "6effb57b88ca930ee45f19645f303a3c71129272af9a75524b5bf6ce4b9ea06a"
+   }
+  ],
+  "replies": 1,
+  "sha256": "22e5718ffecbe720e74dfa4a4018a5bb7a235a433038936a9cc2b9c9c6835acd"
+ },
+ "version": "1.0.0"
+}

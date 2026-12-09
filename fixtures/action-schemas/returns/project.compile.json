@@ -1,0 +1,134 @@
+{
+ "action": "project.compile",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "candidate_compile_transient_cleanup": {
+    "type": "array"
+   },
+   "completed_utc": {
+    "type": "string"
+   },
+   "connectivity": {
+    "type": "null"
+   },
+   "diagnostics_page": {
+    "type": "null"
+   },
+   "harness_definitions": {
+    "type": "null"
+   },
+   "load_mode": {
+    "type": "string"
+   },
+   "message_count": {
+    "type": "integer"
+   },
+   "messages": {
+    "type": "null"
+   },
+   "native_census": {
+    "type": "null"
+   },
+   "paging": {
+    "properties": {
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "project": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "started_utc": {
+    "type": "string"
+   },
+   "success": {
+    "type": "boolean"
+   },
+   "violation_count": {
+    "type": "integer"
+   },
+   "violations": {
+    "type": "null"
+   }
+  },
+  "required": [
+   "candidate_compile_transient_cleanup",
+   "completed_utc",
+   "connectivity",
+   "diagnostics_page",
+   "harness_definitions",
+   "load_mode",
+   "message_count",
+   "messages",
+   "native_census",
+   "paging",
+   "project",
+   "resource_actuals",
+   "started_utc",
+   "success",
+   "violation_count",
+   "violations"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:project.compile/nodemcu-devkit.json",
+    "sha256": "f2ae1dd9b1d65b9444f466ab18c4ada89e1d8c500116e9836f411a8e8dbdfcf5"
+   }
+  ],
+  "replies": 1,
+  "sha256": "625e0648cda631481f14306768185d8e1763015b62340232e751d0fe79802244"
+ },
+ "version": "1.0.0"
+}

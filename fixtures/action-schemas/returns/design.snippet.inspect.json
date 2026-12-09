@@ -1,0 +1,47 @@
+{
+ "action": "design.snippet.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "count": {
+    "type": "integer"
+   },
+   "folder": {
+    "type": "string"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "snippets": {
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "count",
+   "folder",
+   "schema",
+   "snippets",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:design.snippet.inspect/nodemcu-devkit.json",
+    "sha256": "aaa8e258a6994f0d8e8edb66e48338a7e9452835cfdce862f7f8932339a69ded"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c36a84637d59358489a61d794017359ceaa03bbd7c2e4c12a684197b8c4f0ca8"
+ },
+ "version": "1.0.0"
+}

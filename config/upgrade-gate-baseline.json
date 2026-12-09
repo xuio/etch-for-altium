@@ -1124,7 +1124,7 @@
       },
       {
         "action": "pcb.board_shape.apply",
-        "description": "Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
+        "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged, no write, warnings name a self-touching vertex; shape checks guard writes only); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -1481,7 +1481,7 @@
       },
       {
         "action": "pcb.inspect",
-        "description": "Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state.",
+        "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1999,7 +1999,7 @@
       },
       {
         "action": "project.compile.explain",
-        "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state.",
+        "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2013,7 +2013,7 @@
       },
       {
         "action": "project.compile_incremental",
-        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile.",
+        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2048,7 +2048,7 @@
       },
       {
         "action": "project.documents.compare",
-        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. Project vs PCB is design.sync.check.",
+        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. The two documents must be in two projects: pass second_project_path (copy the project folder for a second copy); a same-project pair is refused with COMPARE_SAME_PROJECT_UNSUPPORTED because Altium's comparator raises a modal error there. Project vs PCB is design.sync.check.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2929,7 +2929,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:7ff7772594e61967e6f2df7ea88d6a1228e1ab4cb6ed9114daf3dc0993e3469e",
+    "content_hash": "sha256:d96f9c86082de9851fa7252963afbe2bf1dc0e065c0b2c8d3221dbed53131aca",
     "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
     "native_modules": [
       {
@@ -2988,12 +2988,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:7fa4585e5c9ddadd50cac0ce79a1f3d1d2432dbfd14d8908bf003969978a0332",
+    "provider_data_sha256": "sha256:82c90e02571873bfdf9c98e15773b3107d63d046613d33b76b34c448f88a7e58",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:21757cce3dc21373971c8a7e7f1703f54aa779c59f354500f20de6d8be48de02"
+    "worker_sha256": "sha256:b351f5007ff925f151b837613e7981ce6b0aeb3b7597501faa42ae18638c3e47"
   },
-  "provider_fingerprint": "sha256:7ff7772594e61967e6f2df7ea88d6a1228e1ab4cb6ed9114daf3dc0993e3469e",
+  "provider_fingerprint": "sha256:d96f9c86082de9851fa7252963afbe2bf1dc0e065c0b2c8d3221dbed53131aca",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

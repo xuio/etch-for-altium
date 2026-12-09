@@ -31,6 +31,7 @@ public static class DraftsmanDrawingCore
         ["linear-dimension"] = [],
         ["ordinate-dimension"] = [],
         ["radial-dimension"] = [],
+        ["angular-dimension"] = [],
         ["center-mark"] = [],
         ["datum-feature"] = [],
         ["surface-finish"] = [],
@@ -38,7 +39,7 @@ public static class DraftsmanDrawingCore
 
     /// <summary>Annotation kinds: placed at a page point (their target anchor; for a linear dimension the dimension-line
     /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
-    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "radial-dimension", "center-mark", "datum-feature", "surface-finish"];
+    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "radial-dimension", "angular-dimension", "center-mark", "datum-feature", "surface-finish"];
 
 
 
@@ -50,12 +51,21 @@ public static class DraftsmanDrawingCore
         ["projection-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a projection-view is not placed by this route: its projection is not computed, so the drawing does not save."),
     };
 
+    /// <summary>Draftsman view kinds Altium 26.12 has but this route cannot place at all: their public classes offer no
+    /// (document, board) constructor, so they are refused by name with the same code instead of an unknown-kind error.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Code, string Reason)> NoConstructor = new Dictionary<string, (string, string)>(StringComparer.Ordinal)
+    {
+        ["section-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a section-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+        ["detail-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a detail-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+        ["region-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a region-view is not placed by this route: Altium's public API has no constructor that binds it to the board."),
+    };
+
     /// <summary>A linear dimension's start_mm/end_mm snap to the closest point snap (outline vertex, pad or hole centre)
     /// of a board view within this distance; the readback reports the snapped points, and the planner treats points
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
     public const double SnapDistanceMm = 0.5;
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -87,6 +97,8 @@ public static class DraftsmanDrawingCore
                 var item = items[i] as JsonObject ?? throw Invalid(where + " must be an object.");
                 Only(item, where, ItemFields);
                 var kind = Text(item["kind"]) ?? throw Invalid(where + ".kind is required.");
+                if (NoConstructor.TryGetValue(kind, out var noConstructor))
+                    throw new DraftsmanDrawingRefusal(noConstructor.Code, $"{where}: {noConstructor.Reason}");
                 if (!Kinds.TryGetValue(kind, out var sides))
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
                 if (NotOffered.TryGetValue(kind, out var notOffered))
@@ -176,6 +188,18 @@ public static class DraftsmanDrawingCore
                     row["target_mm"] = Pair(item["target_mm"], where + ".target_mm", allowNegative: true);
                     row["value"] = mode;
                 }
+                if (kind == "angular-dimension" || item["line1_mm"] is not null || item["line2_mm"] is not null)
+                {
+                    // Altium measures the sector between the two lines that holds the text point, so all three are required.
+                    if (kind != "angular-dimension" || item["line1_mm"] is null || item["line2_mm"] is null || row["at_mm"] is null)
+                        throw Invalid(where + ".line1_mm and .line2_mm (points on two board-view lines) and .at_mm (the text point) are required for an angular-dimension, and line1_mm/line2_mm only there.");
+                    var line1 = Pair(item["line1_mm"], where + ".line1_mm", allowNegative: true);
+                    var line2 = Pair(item["line2_mm"], where + ".line2_mm", allowNegative: true);
+                    if (JsonNode.DeepEquals(line1, line2))
+                        throw Invalid(where + ".line2_mm of an angular-dimension repeats line1_mm; pick a point on a second line.");
+                    row["line1_mm"] = line1;
+                    row["line2_mm"] = line2;
+                }
                 outItems.Add(row);
             }
             var outPage = new JsonObject();
@@ -233,6 +257,9 @@ public static class DraftsmanDrawingCore
                 // An ordinate's text line is a length along its zero line from the origin: a moved origin carries it again.
                 if (kind == "ordinate-dimension" && set["origin_mm"] is not null && set["at_mm"] is null && want["at_mm"] is not null)
                     set["at_mm"] = want["at_mm"]!.DeepClone();
+                // An angular dimension's text point is an offset from the lines' intersection: a moved line carries it again.
+                if (kind == "angular-dimension" && (set["line1_mm"] is not null || set["line2_mm"] is not null) && set["at_mm"] is null && want["at_mm"] is not null)
+                    set["at_mm"] = want["at_mm"]!.DeepClone();
                 if (set.Count > 0)
                     operations.Add(new JsonObject { ["op"] = "update_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence, ["id"] = match["id"]!.DeepClone(), ["set"] = set });
             }
@@ -265,7 +292,7 @@ public static class DraftsmanDrawingCore
         if (field == "points_mm")
             return have is JsonArray points && points.Count == want.AsArray().Count && points.Zip(want.AsArray()).All(pair => Same("start_mm", pair.Second!, pair.First, kind));
         // Snapping moves an ordinate's origin, and with it the text line, by up to the snap distance.
-        if (field is "origin_mm" or "target_mm" || (field == "at_mm" && kind == "ordinate-dimension"))
+        if (field is "origin_mm" or "target_mm" or "line1_mm" or "line2_mm" || (field == "at_mm" && kind == "ordinate-dimension"))
             return Same("start_mm", want, have, kind);
         if (field == "width_mm")
             return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;

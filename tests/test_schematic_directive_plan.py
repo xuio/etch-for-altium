@@ -43,6 +43,8 @@ def plan_cases():
     "sync_equal_is_unchanged", "sync_both_adds_port_and_entry", "sync_one_direction_lists_the_other", "sync_io_mismatch_needs_a_winner",
     "sync_rename_keep_entry_then_noop", "sync_rename_keep_port_then_noop", "sync_rename_conflicts", "sync_new_entries_grow_the_symbol",
     "sync_full_sheet_refused_per_port", "sync_invalid_direction_and_io_from",
+    "port_width_without_auto_size_is_fixed", "port_fixed_size_defaults_native_height", "port_auto_size_default_and_floor_seed",
+    "port_auto_size_wide_seed_refused", "port_dimension_positive",
 ])
 def test_schematic_directive_plan_case_passed(plan_cases, case):
     assert case in plan_cases

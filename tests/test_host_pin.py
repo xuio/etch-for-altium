@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import types
 from pathlib import Path
 
@@ -485,6 +486,11 @@ def rollback_harness() -> str:
     return "\n".join(lines) + "\n"
 
 
+# The run_harness tests drive the real installer code: Windows principals, MoveFileExW and the registry.
+# pwsh on Linux/macOS cannot run them, so they are Windows-only (on Windows they run unchanged).
+windows_powershell = pytest.mark.skipif(sys.platform != "win32", reason="needs Windows PowerShell (Windows principals, MoveFileExW, registry)")
+
+
 def run_harness(tmp_path: Path, harness: str, copy: str) -> dict:
     shell = shutil.which("powershell") or shutil.which("pwsh")
     if not shell:
@@ -506,12 +512,14 @@ def test_harness_copies_still_match_the_installers():
     assert rollback.index("'Etch\\host-pins'") < rollback.index("$null=Copy-EtchFileNoFollow $backup $registry")
 
 
+@windows_powershell
 def test_shared_install_release_refuses_a_pre_pin_release_while_a_pin_exists(tmp_path):
     got = run_harness(tmp_path, release_harness(), harness_copy("install-release.ps1", RELEASE_COPY))
     for name, (*_, expected) in RELEASE_CASES.items():
         assert got[name].startswith(expected), (name, got.get(name))
 
 
+@windows_powershell
 def test_rollback_refuses_to_restore_a_pre_pin_build_while_a_pin_exists(tmp_path):
     got = run_harness(tmp_path, rollback_harness(), harness_copy("rollback-managed-plugin.ps1", ROLLBACK_COPY))
     for name, (*_, expected) in ROLLBACK_CASES.items():
@@ -579,6 +587,7 @@ def check_pin_rows(got: dict) -> None:
         assert row[0].startswith(result) and set(row[1].split(",")) == set(pins.split(",")) and row[2:] == [worker, aside], (name, got[name])
 
 
+@windows_powershell
 def test_pin_install_unpin_set_aside_and_worker_reset_run(tmp_path):
     # N-c/N-d/N-e/N-f: unpin and worker reset (named + default instance), set-aside only at the commit point with unique
     # names, a refusal leaves the unreadable pin, -Previous refuses a pre-pin build. Runs on a copy (scratch ProgramData).

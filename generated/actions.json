@@ -690,6 +690,7 @@
         "nets": "value",
         "path": "design-doc",
         "plan_hash": "handle",
+        "preflight": "value",
         "restore_sha256": "handle",
         "rollback_backup": "handle"
       }
@@ -2449,7 +2450,7 @@
     },
     {
       "action": "pcb.board_shape.apply",
-      "description": "Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
+      "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged, no write, warnings name a self-touching vertex; shape checks guard writes only); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -2459,6 +2460,7 @@
         "allow_large_board": "value",
         "expected_native_hash": "handle",
         "path": "design-doc",
+        "segments_nm": "value",
         "vertices_nm": "value"
       }
     },
@@ -3229,7 +3231,7 @@
     },
     {
       "action": "pcb.inspect",
-      "description": "Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state.",
+      "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -3842,12 +3844,14 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_stale_pour_rows": "value",
         "drc": "value",
         "drc_allowed_new": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
         "path": "design-doc",
         "reconnect": "value",
+        "remove_unique_ids": "value",
         "repour": "value",
         "routes": "value"
       }
@@ -4059,6 +4063,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_stale_pour_rows": "value",
         "drc": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
@@ -4204,10 +4209,12 @@
       "mutating": true,
       "params": {
         "drc": "value",
+        "drc_allowed_new": "value",
         "expected_sha256": "handle",
         "generators": "value",
         "managed_prefix": "value",
         "path": "design-doc",
+        "repour": "value",
         "strict": "value"
       }
     },
@@ -4495,7 +4502,7 @@
     },
     {
       "action": "project.documents.compare",
-      "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. Project vs PCB is design.sync.check.",
+      "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. The two documents must be in two projects: pass second_project_path (copy the project folder for a second copy); a same-project pair is refused with COMPARE_SAME_PROJECT_UNSUPPORTED because Altium's comparator raises a modal error there. Project vs PCB is design.sync.check.",
       "effect": "read",
       "family": "project",
       "maturity": "available",
@@ -5439,6 +5446,7 @@
       "maturity": "available",
       "mutating": false,
       "params": {
+        "emit_change_set": "value",
         "library_hashes_path": "input-path",
         "library_key": "handle",
         "library_path": "design-doc",
@@ -5488,6 +5496,7 @@
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
+        "emit_change_set": "value",
         "library_hashes_path": "input-path",
         "library_key": "handle",
         "library_path": "design-doc",

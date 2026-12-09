@@ -58,6 +58,16 @@ def test_proven_system_is_refused_until_the_proof_job_is_recorded(monkeypatch):
     assert "system.script.apply" in entry["hand_proven"]["system"]["routes"]
 
 
+SYSTEM_PROOF_JOB = "1f42b6fa4c164534a4007914663bb7a8"  # live sealed-approval no-op script apply on the 1.8.9 build
+
+
+def test_proven_system_uses_the_recorded_live_proof_job():
+    assert fam.MAINTAINER_PROVEN["system"]["proof_job"] == SYSTEM_PROOF_JOB
+    entry = _script().with_proven(_entry(), ["system"])
+    assert entry["families"] == ["pcb", "system"]
+    assert entry["hand_proven"]["system"]["proof_job"] == SYSTEM_PROOF_JOB
+
+
 def test_families_without_a_proof_job_field_keep_their_entry_shape():
     entry = _script().with_proven(_entry(), ["draftsman"])
     assert "proof_job" not in entry["hand_proven"]["draftsman"]

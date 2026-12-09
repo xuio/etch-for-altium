@@ -19,7 +19,7 @@ internal static class SheetDrawingBookActions
 {
     internal static object Plan(JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path");
+        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path", "emit_change_set");
         JsonFields.Require(parameters, "plan_path", "target_path", "project_path", "library_path");
         var planPath = Allowed(Required(parameters, "plan_path"));
         var targetPath = Allowed(Required(parameters, "target_path"));
@@ -92,9 +92,14 @@ internal static class SheetDrawingBookActions
                 blockers.Add(Blocker("TEMPLATE_REQUIRED", "A new book or child sheet needs one trusted blank SchDoc template."));
             else
             {
-                templatePath = Allowed(template);
-                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(templatePath))
-                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "The declared blank SchDoc template is absent or has the wrong extension."));
+                // Same resolver as project.scaffold: relative -> etch template root, outside the allowed roots -> refused here.
+                templatePath = ProjectScaffoldActions.ResolveTemplate(template)!;
+                // The template is copied as each new sheet document, so it must be a blank .SchDoc; a .SchDot sheet
+                // template (title block) is a different file kind and is not accepted here.
+                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "template_path must be a blank .SchDoc (got " + (Path.GetExtension(templatePath) is { Length: > 0 } ext ? ext : "no extension") + "); a .SchDot sheet template is not accepted."));
+                else if (!File.Exists(templatePath))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "template_path must be a blank .SchDoc that exists on the Altium host; not found: " + templatePath + "."));
                 else
                 {
                     templateHash = HashFile(templatePath);
@@ -187,6 +192,7 @@ internal static class SheetDrawingBookActions
             ProviderDocuments.Write(Allowed(artifact), book);
         return new
         {
+            producer = JsonFields.Bool(parameters, "emit_change_set", false) ? BookChangeSet(book, files, newBook, blockers.Count) : null,
             status = blockers.Count == 0 ? "planned" : "blocked",
             plan = book,
             plan_hash = book["content_hash"]!.GetValue<string>(),
@@ -353,6 +359,7 @@ internal static class SheetDrawingBookActions
                     pageReceipt["title_block"] = JsonSerializer.SerializeToNode(SchematicDocumentActions.ApplyTitleBlock(client, path, HashFile(path),
                         titleBlock.ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>(), StringComparer.Ordinal)), JsonOptions.Default);
                 pageReceipt["after_sha256"] = HashFile(path);
+                VerifyPageSaved(client, key, path, pageReceipt);
                 journal["pages"]!.AsArray().Add(pageReceipt);
                 if (key == faultAfterPage)
                     throw new ApiException(422, "BOOK_FORCED_FAILURE", "Candidate rollback canary after " + key);
@@ -492,9 +499,13 @@ internal static class SheetDrawingBookActions
             journal["phase"] = "project-save";
             journal["project_save"] = SaveProjectNatively(projectPath);
             journal["phase"] = "state";
+            // The state records page hashes as applied: write it only when every page is saved (none left modified).
             var documents = new JsonObject();
             foreach (var pair in pagePaths.OrderBy(value => value.Key, StringComparer.Ordinal))
+            {
+                VerifyPageSaved(client, pair.Key, pair.Value, null);
                 documents[pair.Key] = HashFile(pair.Value);
+            }
             var harnesses = new JsonObject();
             foreach (var definition in desired["harness_definitions"]!.AsArray().OfType<JsonObject>().OrderBy(value => value["name"]!.GetValue<string>(), StringComparer.Ordinal))
                 harnesses[definition["name"]!.GetValue<string>()] = HashFile(Path.Combine(destination, definition["file_name"]!.GetValue<string>()));
@@ -527,7 +538,11 @@ internal static class SheetDrawingBookActions
                 try
                 {
                     if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+                    {
+                        // An unsaved edit (failed save) is discarded, never saved over the restore.
+                        open.SetModified(false);
                         IClientHelper.CloseDocument(client, open);
+                    }
                 }
                 catch (Exception closeError) { rollbackErrors.Add(path + ": " + closeError.Message); }
             }
@@ -676,6 +691,22 @@ internal static class SheetDrawingBookActions
         save["after"] = after;
         save["reason"] = "sheet symbols without sheet entries";
         return save;
+    }
+
+    private static void VerifyPageSaved(IClient client, string key, string path, JsonObject? pageReceipt)
+    {
+        var unsaved = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        var wrote = pageReceipt is not null && new[] { "sheet_options", "primitives", "blocks", "title_block" }.Any(pageReceipt.ContainsKey);
+        var unchanged = wrote && pageReceipt!["before_sha256"]!.GetValue<string>() == pageReceipt["after_sha256"]!.GetValue<string>();
+        if (unsaved || unchanged)
+            throw new ApiException(422, "BOOK_PAGE_NOT_SAVED", "Book page " + key + " was not saved to disk; the apply rolls back.", new
+            {
+                page_key = key,
+                path,
+                unsaved_in_altium = unsaved,
+                unchanged_on_disk = unchanged,
+                read_only = File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0
+            });
     }
 
     private static JsonObject SaveProjectNatively(string projectPath)
@@ -1243,6 +1274,41 @@ internal static class SheetDrawingBookActions
         }
         return result;
     }
+
+    /// <summary>
+    /// SCHIR: the book's per-page primitive edits as one change set (SheetDrawingPlanActions.ChangeSetProducer).
+    /// Sheet-symbol instances, sheet options/title blocks, new pages and a new book are not schematic.apply rows:
+    /// any of them withholds the change set (schematic.sheet_book.apply stays the route for those).
+    /// </summary>
+    private static JsonObject BookChangeSet(JsonObject book, IReadOnlyDictionary<string, string> files, bool newBook, int blockerCount)
+    {
+        var gaps = new List<string>();
+        if (blockerCount > 0)
+            gaps.Add("plan has blockers");
+        if (newBook)
+            gaps.Add("new book (scaffold)");
+        foreach (var key in book["new_page_keys"]!.AsArray())
+            gaps.Add($"{key}: new page (scaffold)");
+        var pages = new List<(string Id, string Path, List<JsonObject> Operations)>();
+        foreach (var page in book["native_pages"]!.AsArray().OfType<JsonObject>())
+        {
+            var key = page["page_key"]!.GetValue<string>();
+            if (page["block_instances"]!.AsArray().Count > 0 || page["block_deletions"]!.AsArray().Count > 0)
+                gaps.Add($"{key}: sheet-symbol instances (schematic.block.apply)");
+            if (page["set_sheet"]!.GetValue<bool>() || page["set_title_block"]!.GetValue<bool>())
+                gaps.Add($"{key}: sheet options / title block");
+            if (!files.TryGetValue(key, out var path))
+            {
+                gaps.Add($"{key}: no document path");
+                continue;
+            }
+            pages.Add(("page-" + SheetDrawingPlanCoreSlug(key), path, page["schematic_operations"]!.AsArray().OfType<JsonObject>().Select(row => (JsonObject)row.DeepClone()).ToList()));
+        }
+        return SheetDrawingPlanActions.ChangeSetProducer("schematic.sheet_book.plan", book["content_hash"]!.GetValue<string>(), pages, gaps);
+    }
+
+    private static string SheetDrawingPlanCoreSlug(string key) =>
+        new string(key.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
 
     private static JsonObject ProjectSheetSymbol(JsonObject symbol)
     {

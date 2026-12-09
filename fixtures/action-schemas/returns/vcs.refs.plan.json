@@ -1,0 +1,137 @@
+{
+ "action": "vcs.refs.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "applicable": {
+    "type": "boolean"
+   },
+   "plan": {
+    "properties": {
+     "branch": {
+      "type": "string"
+     },
+     "changed_files": {
+      "type": "array"
+     },
+     "effects": {
+      "properties": {
+       "creates": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "creates"
+      ],
+      "type": "object"
+     },
+     "head": {
+      "type": "string"
+     },
+     "message": {
+      "type": "null"
+     },
+     "name": {
+      "type": "string"
+     },
+     "never": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "operation": {
+      "type": "string"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "target_commit": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "working_copy_root": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "branch",
+     "changed_files",
+     "effects",
+     "head",
+     "message",
+     "name",
+     "never",
+     "operation",
+     "schema",
+     "target_commit",
+     "version",
+     "working_copy_root"
+    ],
+    "type": "object"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "refusal": {
+    "type": "null"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "applicable",
+   "plan",
+   "plan_hash",
+   "refusal",
+   "resource_actuals"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:vcs.refs.plan/nodemcu-devkit-git.json",
+    "sha256": "c62549030167ad397b634988b74db8883c43ca0a14dc37fb931dc6e6be6ed84a"
+   }
+  ],
+  "replies": 1,
+  "sha256": "adf6a08a63f7cb701bd9fc77ea9148a8d4fe0ac89a4605de84e2ca806a20af0c"
+ },
+ "version": "1.0.0"
+}

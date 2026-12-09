@@ -37,7 +37,9 @@ internal static class PcbTopologyActions
 
     internal static object RoutingApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new");
+        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new", "remove_unique_ids", "allow_stale_pour_rows");
+        // remove_unique_ids: compensation mode; removes exactly these primitives of the managed group (their native unique
+        // ids, as an earlier apply reported them on its create rows) and nothing else; routes and reconnect must be empty.
         // repour: none (default) | touched (pours the written copper overlaps, on its layers) | all (whole board).
         // drc: a before/after DRC inside the write; more new rows than drc_allowed_new (the violations the caller's plan
         // declared) rolls the file back byte-exactly and refuses (ROUTING_DRC_REGRESSION).
@@ -46,6 +48,8 @@ internal static class PcbTopologyActions
             throw new ApiException(400, "ROUTE_REPOUR_INVALID", repourMode);
         var checkDrc = JsonFields.Bool(parameters, "drc", false);
         var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
+        // allow_stale_pour_rows: accept DRC rows the baseline repour of stale pours adds (default: refuse, STALE_POUR_DRC_ROWS).
+        var allowStale = JsonFields.Bool(parameters, "allow_stale_pour_rows", false);
         if (allowedNew < 0)
             throw new ApiException(400, "ROUTE_DRC_ALLOWED_INVALID", allowedNew.ToString());
         var context = Open(client, parameters, true);
@@ -56,8 +60,19 @@ internal static class PcbTopologyActions
         var specs = Array(parameters, "routes");
         RejectZeroLengthTracks(specs);
         var reconnect = Array(parameters, "reconnect");
+        HashSet<string>? removeIds = null;
+        if (parameters.TryGetProperty("remove_unique_ids", out var removeField) && removeField.ValueKind != JsonValueKind.Null)
+        {
+            if (removeField.ValueKind != JsonValueKind.Array || removeField.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString())))
+                throw new ApiException(400, "ROUTE_REMOVE_IDS_INVALID", "remove_unique_ids must be an array of native unique id strings.");
+            removeIds = new HashSet<string>(removeField.EnumerateArray().Select(value => value.GetString()!), StringComparer.Ordinal);
+            if (removeIds.Count == 0 || specs.Length > 0 || reconnect.Length > 0)
+                throw new ApiException(400, "ROUTE_REMOVE_IDS_INVALID", "remove_unique_ids needs at least one id and no routes or reconnect.");
+        }
         var desired = new HashSet<int>();
         var drcBefore = checkDrc ? DrcRows(client, context.Path, "before") : null;
+        int[]? baselinePours = null;
+        JsonObject? baselineInfo = null;
         var backup = Backup(context.Path);
         var changes = new List<object>();
         var written = new List<RouteApplyGuard.Copper>();
@@ -66,8 +81,33 @@ internal static class PcbTopologyActions
         JsonObject? drcReceipt = null;
         try
         {
+            // Repoured baseline (as pcb.teardrops.apply): a repour refreshes every pour it touches, and a stale pour (poured
+            // under older rules) then shows violations the write did not cause. So the pours the write will touch (owned
+            // copper now + the planned copper) are repoured first and the DRC after the write is compared against that.
+            if (drcBefore is not null && repourMode != "none")
+            {
+                baselinePours = repourMode == "all" ? [] : TouchedPourIndexes(context, PlannedTouch(context, prefix, specs));
+                var baselineRepour = RepourForRoutes(context, repourMode, [], baselinePours);
+                var repoured = DrcRows(client, context.Path, "repoured-baseline");
+                var stale = RouteApplyGuard.Compare(drcBefore, repoured);
+                baselineInfo = new JsonObject
+                {
+                    ["violations_before"] = stale.Before, ["violations_repoured"] = stale.After, ["stale_pour_rows"] = stale.Added.Count,
+                    ["stale_by_rule"] = JsonSerializer.SerializeToNode(stale.AddedByRule), ["repoured_count"] = baselineRepour["repoured_count"]?.DeepClone()
+                };
+                baselineInfo["allow_stale_pour_rows"] = allowStale;
+                RefuseStalePourRows(stale.Added.Count, allowStale, new { repour = new { baseline = baselineInfo } });
+                drcBefore = repoured;
+            }
             var nets = Nets(context.Board);
             var initial = Objects(context.Board);
+            if (removeIds is not null)
+            {
+                var ownedIds = initial.Where(Route).Where(value => OwnedBy(value, prefix)).Select(value => value.GetState_UniqueId()).ToHashSet(StringComparer.Ordinal);
+                var foreign = removeIds.Where(id => !ownedIds.Contains(id)).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                if (foreign.Length > 0)
+                    throw new ApiException(409, "ROUTE_REMOVE_ID_NOT_OWNED", $"{foreign.Length} unique id(s) are not tracks/arcs/vias owned under {prefix}; nothing was removed.", new { unique_ids = foreign });
+            }
             context.Server.PreProcess();
             try
             {
@@ -126,10 +166,11 @@ internal static class PcbTopologyActions
                     {
                         op = existing is null ? "create" : "replace",
                         id,
+                        unique_id = nativeId,
                         ownership_index = ownership
                     });
                 }
-                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
+                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && (removeIds is null ? !desired.Contains(value.GetState_UnionIndex()) : removeIds.Contains(value.GetState_UniqueId()))))
                 {
                     Touch(stale);
                     context.Board.RemovePCBObject(stale);
@@ -173,7 +214,11 @@ internal static class PcbTopologyActions
             }
             finally { context.Server.PostProcess(); }
             if (repourMode != "none")
-                repourReceipt = RepourForRoutes(context, repourMode, written);
+            {
+                repourReceipt = RepourForRoutes(context, repourMode, written, baselinePours);
+                if (baselineInfo is not null)
+                    repourReceipt["baseline"] = baselineInfo;
+            }
             SaveReopen(client, context);
             var readback = RoutingInspect(client, JsonSerializer.SerializeToElement(new
             {
@@ -226,6 +271,9 @@ internal static class PcbTopologyActions
                     });
             }
             var persistedById = persisted.Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            foreach (var id in removeIds ?? [])
+                if (persistedById.ContainsKey(id))
+                    differences.Add(new { unique_id = id, code = "route-remove-survived" });
             var persistedByOwnership = persisted.Where(value => value.GetState_UnionIndex() != 0).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(group => group.Key, group => group.ToArray());
             foreach (var spec in reconnect)
             {
@@ -254,18 +302,7 @@ internal static class PcbTopologyActions
                 });
             // DRC gate: more new violation rows than the plan declared rolls the file back (outer catch) and refuses.
             if (drcBefore is not null)
-            {
-                var delta = RouteApplyGuard.Compare(drcBefore, DrcRows(client, context.Path, "after"));
-                drcReceipt = new JsonObject
-                {
-                    ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
-                    ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
-                    ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
-                    ["unrouted_total"] = new JsonArray(delta.UnroutedBefore, delta.UnroutedAfter)
-                };
-                if (RouteApplyGuard.Refuses(delta, allowedNew))
-                    throw new ApiException(422, "ROUTING_DRC_REGRESSION", $"The routed board has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowedNew}); the original was restored.", new { drc = drcReceipt, repour = repourReceipt });
-            }
+                drcReceipt = DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "ROUTING_DRC_REGRESSION", "routed board");
             return new
             {
                 status = "applied",
@@ -549,11 +586,12 @@ internal static class PcbTopologyActions
 
     internal static object TeardropsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops", "repour", "drc");
+        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops", "repour", "drc", "allow_stale_pour_rows");
         var repour = JsonFields.String(parameters, "repour", "auto");
         if (repour is not ("auto" or "never"))
             throw new ApiException(400, "TEARDROP_REPOUR_INVALID", repour ?? "");
         var checkDrc = JsonFields.Bool(parameters, "drc", true);
+        var allowStale = JsonFields.Bool(parameters, "allow_stale_pour_rows", false);
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
@@ -590,7 +628,11 @@ internal static class PcbTopologyActions
         try
         {
             if (before is not null && RepourTouched(context, repour, touchedLayers))
+            {
                 baseline = PcbTuningActions.DrcCounts(client, context.Path, "repoured-baseline", "teardrops");
+                RefuseStalePourRows(StaleRows(before, baseline), allowStale, new { drc = new { violations_before = before.Total, violations_repoured_baseline = baseline.Total,
+                    stale_pour_rows = StaleRows(before, baseline), stale_by_rule = PcbTuningActions.DrcDelta(before, baseline).Added } });
+            }
             var initial = Objects(context.Board);
             var nets = Nets(context.Board);
             context.Server.PreProcess();
@@ -691,7 +733,7 @@ internal static class PcbTopologyActions
             {
                 var after = PcbTuningActions.DrcCounts(client, context.Path, "after", "teardrops");
                 var (added, regressed) = PcbTuningActions.DrcDelta(baseline ?? before, after);
-                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
+                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["stale_pour_rows"] = baseline is null ? null : StaleRows(before, baseline), ["allow_stale_pour_rows"] = allowStale, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
                 if (regressed)
                     throw new ApiException(422, "TEARDROP_DRC_REGRESSION", "The board with these teardrops has DRC violations the original did not have; the original was restored.", new { drc });
             }
@@ -1397,17 +1439,41 @@ internal static class PcbTopologyActions
     /// <summary>Repour for a route write. touched: only the poured, unshelved pours the written copper overlaps (its
     /// layer, or any layer for a Multi-Layer via; box + the board's largest clearance); all: the whole board. The
     /// receipt lists what was repoured and what was skipped, so "nothing touched, no repour" is visible.</summary>
-    static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written)
+    static PCB.IPCB_Primitive[] Polygons(Context context) =>
+        Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).ToArray();
+
+    internal static int[] TouchedPourIndexes(Context context, IReadOnlyList<RouteApplyGuard.Copper> copper, PCB.IPCB_Primitive[]? polygons = null)
     {
-        var polygons = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).ToArray();
+        polygons ??= Polygons(context);
+        var pours = polygons.Select((value, index) => new RouteApplyGuard.Pour(index, RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToArray();
+        return RouteApplyGuard.PoursToRepour(pours, copper, PcbRoutingPathActions.MaxClearanceNm(context.Board), RenderLayerResolver.SameLayerName);
+    }
+
+    // Copper a route write touches, known before the write: the prefix's owned route copper (kept, replaced or removed)
+    // plus every route spec's planned copper. A superset of what the write touches, so the baseline repours no fewer pours.
+    static List<RouteApplyGuard.Copper> PlannedTouch(Context context, string prefix, IEnumerable<JsonElement> specs)
+    {
+        var copper = Objects(context.Board).Where(value => Route(value) && OwnedBy(value, prefix))
+            .Select(value => new RouteApplyGuard.Copper(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToList();
+        foreach (var spec in specs)
+            if (RouteApplyGuard.PlannedCopper(JsonFields.String(spec, "family"), spec.TryGetProperty("properties", out var props) ? props : default) is { } piece)
+                copper.Add(piece);
+        return copper;
+    }
+
+    // also: pour indexes repoured as well (the repoured baseline's set), so the DRC after the write sees the same pours refreshed.
+    internal static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written, int[]? also = null)
+    {
+        var polygons = Polygons(context);
         object Row(PCB.IPCB_Primitive value, string? reason = null) => new { name = ((PCB.IPCB_Polygon)value).GetState_Name(), net = RoomActions.NetName(value), layer = RoomActions.LayerName(context.Board, value), reason };
         if (mode == "all")
         {
             ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
             return new JsonObject { ["mode"] = "all", ["repoured_count"] = polygons.Length };
         }
-        var pours = polygons.Select((value, index) => new RouteApplyGuard.Pour(index, RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToArray();
-        var hit = RouteApplyGuard.PoursToRepour(pours, written, PcbRoutingPathActions.MaxClearanceNm(context.Board), RenderLayerResolver.SameLayerName);
+        var hit = TouchedPourIndexes(context, written, polygons);
+        if (also is not null)
+            hit = hit.Union(also.Where(index => index >= 0 && index < polygons.Length)).OrderBy(index => index).ToArray();
         var repour = new List<PCB.IPCB_Primitive>();
         var skipped = new List<object>();
         foreach (var value in hit.Select(index => polygons[index]))
@@ -1436,6 +1502,24 @@ internal static class PcbTopologyActions
             ["untouched_count"] = polygons.Length - hit.Length,
             ["note"] = repour.Count == 0 ? "no pour overlaps the written copper: nothing repoured" : null
         };
+    }
+
+    /// <summary>DRC gate of a guarded write (routes, via fences, stitching): compare the after-write DRC with the
+    /// pre-write rows; more new rows than allowedNew throws `code` inside the caller's try, so its catch restores the
+    /// action's byte backup. Returns the receipt otherwise.</summary>
+    internal static JsonObject DrcGate(IClient client, string path, List<RouteApplyGuard.DrcRow> before, int allowedNew, JsonObject? repour, string code, string what)
+    {
+        var delta = RouteApplyGuard.Compare(before, DrcRows(client, path, "after"));
+        var receipt = new JsonObject
+        {
+            ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
+            ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
+            ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
+            ["unrouted_total"] = new JsonArray(delta.UnroutedBefore, delta.UnroutedAfter)
+        };
+        if (RouteApplyGuard.Refuses(delta, allowedNew))
+            throw new ApiException(422, code, $"The {what} has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowedNew}); the original was restored.", new { drc = receipt, repour });
+        return receipt;
     }
 
     /// <summary>Rule name + short descriptor of every violation of one native DRC run (report next to the PcbDoc).</summary>
@@ -1482,6 +1566,17 @@ internal static class PcbTopologyActions
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
+    /// <summary>Shared stale-pour gate of the route and teardrop applies (RouteApplyGuard.StalePourRefusal): throws
+    /// STALE_POUR_DRC_ROWS (409) inside the caller's try, so its catch restores the original byte-exactly.</summary>
+    static void RefuseStalePourRows(int staleRows, bool allowed, object detail)
+    {
+        if (RouteApplyGuard.StalePourRefusal(staleRows, allowed) is { } message)
+            throw new ApiException(409, "STALE_POUR_DRC_ROWS", message, detail);
+    }
+
+    /// <summary>DRC rows a repoured baseline has beyond the board before (per rule growth, summed).</summary>
+    static int StaleRows(PcbTuningActions.DrcSummary before, PcbTuningActions.DrcSummary baseline) => PcbTuningActions.DrcDelta(before, baseline).Added.Values.Sum();
+
     internal static void Rollback(IClient client, string path, string backup, Exception error, string code)
     {
         try

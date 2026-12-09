@@ -15,6 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import base64
 import hashlib
 import json
 import ntpath
@@ -22,6 +23,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
+import threading
 from typing import Any, Callable, TextIO
 from urllib.parse import urlencode
 
@@ -176,6 +178,12 @@ def auth_hint() -> str:
             "matches bearerToken in the host's server.json")
 
 
+def _bridge_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Every daily client tells the `etch run --session` store about its jobs (a write clears the kept states)."""
+    from . import etch_code
+    return {"before_submit": etch_code.clear_sessions_on_write, **options}
+
+
 def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
     """The daily host client shared by the ``etch`` CLI and the MCP daily tools.
 
@@ -210,7 +218,7 @@ def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
         watch = etch_dialogs.DialogWatch(settings.state_dir) if etch_dialogs.enabled() and "dialog_handler" not in options else None
         if watch is not None:
             extra["dialog_handler"] = watch
-        bridge = client_bridge(args, **{**extra, **options})
+        bridge = client_bridge(args, **_bridge_options({**extra, **options}))
         if watch is not None:
             watch.bridge = bridge
         return bridge
@@ -567,6 +575,20 @@ class Stager:
         self.log = log or (lambda message: print(message, file=sys.stderr))
         self.uploaded_bytes = 0
 
+    def remote_sha256_many(self, natives: list[str]) -> dict[str, str | None] | None:
+        """``remote_sha256`` for many host files, BATCH_ITEMS per signed request; None when the host has no batch routes."""
+        if not natives or not _batch_routes(self.bridge):
+            return None
+        found: dict[str, str | None] = {}
+        for chunk in _chunks(list(natives)):
+            replies = self.bridge.artifact_batch("hashes", [{"path": native} for native in chunk])
+            if replies is None:
+                return None
+            if [reply.get("path") for reply in replies] != chunk:
+                raise ValueError("artifact batch hashes: the host answered for other files than requested")
+            found.update((reply["path"], reply["sha256"].lower() if reply.get("sha256") else None) for reply in replies)
+        return found
+
     def remote_sha256(self, native: str) -> str | None:
         """SHA-256 of a host file, or None if absent, without downloading it.
 
@@ -659,17 +681,114 @@ class Stager:
 
 #: Parallel artifact downloads; each request is one short HTTPS round trip to the host.
 DOWNLOAD_WORKERS = 6
+#: Batched artifact routes (/v1/artifacts/batch/*): at most this many files per signed request (host cap 512) ...
+BATCH_ITEMS = 256
+#: ... and at most this many raw bytes per write batch: base64 + JSON stay under the host's default 1 MiB request
+#: limit. A batch the host still refuses with 413 is halved; a single file then goes through the single-file route.
+BATCH_WRITE_BYTES = 600_000
+
+
+def _chunks(items: list, max_items: int = BATCH_ITEMS, size: Callable[[Any], int] | None = None,
+            max_bytes: int | None = None) -> list[list]:
+    chunks: list[list] = []
+    batch: list = []
+    total = 0
+    for item in items:
+        n = size(item) if size else 0
+        if batch and (len(batch) >= max_items or (max_bytes is not None and total + n > max_bytes)):
+            chunks.append(batch)
+            batch, total = [], 0
+        batch.append(item)
+        total += n
+    if batch:
+        chunks.append(batch)
+    return chunks
+
+
+def _batch_routes(bridge: Any) -> bool:
+    return callable(getattr(type(bridge), "artifact_batch", None)) and not getattr(bridge, "_artifact_batch_missing", False)
+
+
+def _run_batch(bridge: Any, op: str, batch: list[tuple[dict, Any]], handle: Callable[[list[dict], list], None],
+               single: Callable[[Any], None]) -> bool:
+    """Send ``batch`` (``(request item, caller item)`` pairs) as one request; 413 halves it, a lone item that is still
+    too large goes through ``single``. False when the host has no batch routes (nothing was sent then)."""
+    try:
+        replies = bridge.artifact_batch(op, [payload for payload, _ in batch])
+    except ManagedBridgeError as exc:
+        if exc.status != 413:
+            raise
+        if len(batch) == 1:
+            single(batch[0][1])
+            return True
+        middle = len(batch) // 2
+        return (_run_batch(bridge, op, batch[:middle], handle, single)
+                and _run_batch(bridge, op, batch[middle:], handle, single))
+    if replies is None:
+        return False
+    if len(replies) != len(batch) or any(reply.get("path") != payload["path"] for reply, (payload, _) in zip(replies, batch)):
+        raise ValueError(f"artifact batch {op}: the host answered for other files than requested")
+    handle(replies, [item for _, item in batch])
+    return True
+
+
+def _store_verified(target: Path, data: bytes, expected_sha256: str) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected_sha256.lower():
+        raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".download")
+    temporary.write_bytes(data)
+    os.replace(temporary, target)
+
+
+def _download_batched(bridge: Any, items: list[tuple[str, str, Path]]) -> list[tuple[str, str, Path]]:
+    """Batched reads; returns the items still to fetch one by one (all of them when the host has no batch routes)."""
+    def handle(replies: list[dict], batch: list[tuple[str, str, Path]]) -> None:
+        for reply, (_, digest, target) in zip(replies, batch):
+            _store_verified(target, base64.b64decode(reply["content_base64"]), digest)
+
+    chunks = _chunks(items)
+    for index, chunk in enumerate(chunks):
+        if not _run_batch(bridge, "read", [({"path": n, "sha256": d}, (n, d, t)) for n, d, t in chunk], handle,
+                          lambda item: bridge.download_artifact(*item)):
+            return [item for rest in chunks[index:] for item in rest]
+    return []
 
 
 def download_all(bridge: ManagedBridge, items: list[tuple[str, str, Path]]) -> None:
-    """Download ``(host path, sha256, local target)`` items concurrently (each hash-verified)."""
+    """Download ``(host path, sha256, local target)`` items (each hash-verified): batched when the host has the
+    batch routes (one signed request per BATCH_ITEMS files), else concurrently one by one."""
+    if len(items) > 1 and _batch_routes(bridge) and not any(etch_platform.same_path(t, n) for n, _, t in items):
+        items = _download_batched(bridge, items)
     if len(items) <= 1:
         for native, digest, target in items:
             bridge.download_artifact(native, digest, target)
         return
+    # First failure stops the batch: queued downloads are cancelled, not sent (a refused host, e.g.
+    # REPLAY_CACHE_FULL, otherwise got one more request per remaining object). The shared flag makes this
+    # independent of when the main thread wakes: a worker that picks up an item after a failure sends nothing,
+    # so at most DOWNLOAD_WORKERS requests (those already in flight) go out.
+    failed = threading.Event()
+
+    def fetch(native: str, digest: str, target: Path) -> None:
+        if failed.is_set():
+            return
+        try:
+            bridge.download_artifact(native, digest, target)
+        except BaseException:
+            failed.set()
+            raise
+
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
-        for future in [pool.submit(bridge.download_artifact, *item) for item in items]:
-            future.result()
+        futures = [pool.submit(fetch, *item) for item in items]
+        try:
+            for future in futures:
+                future.result()
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
 
 
 def _refuse_other_kind_bundle(local: Path, bundle_local: Path) -> None:

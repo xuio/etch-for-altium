@@ -1,0 +1,575 @@
+{
+ "action": "design.pcb.census",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "capability_matrix": {
+    "items": {
+     "properties": {
+      "adoption": {
+       "type": "string"
+      },
+      "family": {
+       "type": "string"
+      },
+      "observe": {
+       "enum": [
+        "native-census"
+       ],
+       "type": "string"
+      },
+      "write": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "adoption",
+      "family",
+      "observe",
+      "write"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "excluded_derived_families": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "identity": {
+    "properties": {
+     "anchor_policy": {
+      "type": "string"
+     },
+     "distinct_unique_ids": {
+      "type": "integer"
+     },
+     "duplicate_component_designators": {
+      "type": "array"
+     },
+     "duplicate_unique_ids": {
+      "type": "array"
+     },
+     "missing_unique_ids": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object"
+     }
+    },
+    "required": [
+     "anchor_policy",
+     "distinct_unique_ids",
+     "duplicate_component_designators",
+     "duplicate_unique_ids",
+     "missing_unique_ids"
+    ],
+    "type": "object"
+   },
+   "layer_inventory": {
+    "items": {
+     "properties": {
+      "copper_thickness_internal": {
+       "type": "integer"
+      },
+      "dielectric": {
+       "properties": {
+        "height_internal": {
+         "type": "integer"
+        },
+        "kind": {
+         "type": "integer"
+        },
+        "material": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "height_internal",
+        "kind",
+        "material"
+       ],
+       "type": "object"
+      },
+      "mapping_status": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "native_id": {
+       "type": "integer"
+      },
+      "native_id_name": {
+       "type": "string"
+      },
+      "native_type": {
+       "type": "string"
+      },
+      "ordinal": {
+       "type": "integer"
+      },
+      "semantic_role": {
+       "enum": [
+        "dielectric"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "copper_thickness_internal",
+      "dielectric",
+      "mapping_status",
+      "name",
+      "native_id",
+      "native_id_name",
+      "native_type",
+      "ordinal",
+      "semantic_role"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "layer_role_policy": {
+    "properties": {
+     "mechanical_and_documentation": {
+      "type": "string"
+     },
+     "physical_stack": {
+      "type": "string"
+     },
+     "silent_mechanical_remap": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "mechanical_and_documentation",
+     "physical_stack",
+     "silent_mechanical_remap"
+    ],
+    "type": "object"
+   },
+   "loss_blockers": {
+    "type": "array"
+   },
+   "loss_report_empty": {
+    "type": "boolean"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "object_counts": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "primitive_layer_use": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "type": "object"
+   },
+   "primitive_net_use": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "type": "object"
+   },
+   "primitive_samples": {
+    "additionalProperties": {
+     "items": {
+      "properties": {
+       "component": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "detail": {
+        "properties": {
+         "family": {
+          "type": "string"
+         },
+         "geometry": {
+          "properties": {
+           "arc_approximation_nm": {
+            "type": "integer"
+           },
+           "at_nm": {
+            "type": "array"
+           },
+           "center_nm": {
+            "type": "array"
+           },
+           "clip_acute_corners": {
+            "type": "boolean"
+           },
+           "contours": {
+            "type": "array"
+           },
+           "diameter_nm": {
+            "type": "integer"
+           },
+           "end_angle_udeg": {
+            "type": "integer"
+           },
+           "end_nm": {
+            "type": "array"
+           },
+           "grid_nm": {
+            "type": "integer"
+           },
+           "hatch_style": {
+            "type": "integer"
+           },
+           "height_nm": {
+            "type": "integer"
+           },
+           "hole_diameter_nm": {
+            "type": "integer"
+           },
+           "island_area_internal": {
+            "type": "integer"
+           },
+           "keepout": {
+            "type": "boolean"
+           },
+           "kind": {
+            "type": "string"
+           },
+           "line_width_nm": {
+            "type": "integer"
+           },
+           "min_track_nm": {
+            "type": "integer"
+           },
+           "mitre_corners": {
+            "type": "boolean"
+           },
+           "name": {
+            "type": [
+             "null",
+             "string"
+            ]
+           },
+           "neck_width_nm": {
+            "type": "integer"
+           },
+           "points_nm": {
+            "type": "array"
+           },
+           "pour_over": {
+            "type": "integer"
+           },
+           "poured": {
+            "type": "boolean"
+           },
+           "radius_nm": {
+            "type": "integer"
+           },
+           "region_kind": {
+            "type": "integer"
+           },
+           "remove_islands": {
+            "type": "boolean"
+           },
+           "remove_narrow_necks": {
+            "type": "boolean"
+           },
+           "rotation_udeg": {
+            "type": "integer"
+           },
+           "start_angle_udeg": {
+            "type": "integer"
+           },
+           "start_layer": {
+            "type": "string"
+           },
+           "start_nm": {
+            "type": "array"
+           },
+           "stop_layer": {
+            "type": "string"
+           },
+           "stroke_width_nm": {
+            "type": "integer"
+           },
+           "supported_readback": {
+            "type": "boolean"
+           },
+           "text": {
+            "type": "string"
+           },
+           "text_height_nm": {
+            "type": "integer"
+           },
+           "track_width_nm": {
+            "type": "integer"
+           },
+           "width_nm": {
+            "type": "integer"
+           }
+          },
+          "required": [],
+          "type": "object"
+         },
+         "layer": {
+          "type": [
+           "null",
+           "string"
+          ]
+         },
+         "locked": {
+          "type": "boolean"
+         },
+         "net_name": {
+          "type": [
+           "null",
+           "string"
+          ]
+         },
+         "ownership_index": {
+          "type": "integer"
+         },
+         "unique_id": {
+          "type": [
+           "null",
+           "string"
+          ]
+         }
+        },
+        "required": [
+         "family",
+         "geometry",
+         "layer",
+         "locked",
+         "net_name",
+         "ownership_index",
+         "unique_id"
+        ],
+        "type": "object"
+       },
+       "family": {
+        "type": "string"
+       },
+       "layer": {
+        "type": "string"
+       },
+       "moveable": {
+        "type": "boolean"
+       },
+       "net": {
+        "type": "string"
+       },
+       "object_id": {
+        "type": "integer"
+       },
+       "union_index": {
+        "type": "integer"
+       },
+       "unique_id": {
+        "type": [
+         "null",
+         "string"
+        ]
+       }
+      },
+      "required": [
+       "component",
+       "detail",
+       "family",
+       "layer",
+       "moveable",
+       "net",
+       "object_id",
+       "union_index",
+       "unique_id"
+      ],
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "type": "object"
+   },
+   "property_contracts": {
+    "additionalProperties": {
+     "properties": {
+      "family": {
+       "type": "string"
+      },
+      "interface_name": {
+       "type": "string"
+      },
+      "readable": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "rejected": {
+       "type": "array"
+      }
+     },
+     "required": [
+      "family",
+      "interface_name",
+      "readable",
+      "rejected"
+     ],
+     "type": "object"
+    },
+    "type": "object"
+   },
+   "property_samples": {
+    "additionalProperties": {
+     "items": {
+      "additionalProperties": {
+       "properties": {
+        "display": {
+         "type": "string"
+        },
+        "native_reference_type": {
+         "type": "string"
+        },
+        "native_value_type": {
+         "type": "string"
+        }
+       },
+       "required": [],
+       "type": [
+        "boolean",
+        "null",
+        "number",
+        "object",
+        "string"
+       ]
+      },
+      "type": "object"
+     },
+     "type": "array"
+    },
+    "type": "object"
+   },
+   "read_only_proof": {
+    "properties": {
+     "after_sha256": {
+      "type": "string"
+     },
+     "before_sha256": {
+      "type": "string"
+     },
+     "modified_after": {
+      "type": "boolean"
+     },
+     "modified_before": {
+      "type": "boolean"
+     },
+     "unchanged": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "after_sha256",
+     "before_sha256",
+     "modified_after",
+     "modified_before",
+     "unchanged"
+    ],
+    "type": "object"
+   },
+   "route_topology": {
+    "items": {
+     "properties": {
+      "arcs": {
+       "type": "integer"
+      },
+      "component_owned": {
+       "type": "integer"
+      },
+      "free": {
+       "type": "integer"
+      },
+      "net": {
+       "type": "string"
+      },
+      "owner_unreadable": {
+       "type": "integer"
+      },
+      "ownership": {
+       "type": "string"
+      },
+      "tracks": {
+       "type": "integer"
+      },
+      "vias": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "arcs",
+      "component_owned",
+      "free",
+      "net",
+      "owner_unreadable",
+      "ownership",
+      "tracks",
+      "vias"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "capability_matrix",
+   "excluded_derived_families",
+   "identity",
+   "layer_inventory",
+   "layer_role_policy",
+   "loss_blockers",
+   "loss_report_empty",
+   "native_sha256",
+   "object_counts",
+   "path",
+   "primitive_layer_use",
+   "primitive_net_use",
+   "primitive_samples",
+   "property_contracts",
+   "property_samples",
+   "read_only_proof",
+   "route_topology",
+   "schema",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:design.pcb.census/nodemcu-devkit.json",
+    "sha256": "1fd321d0c3032a887c49a5ef243d4986f6980f7da6816c6ea2140d99c00ca42f"
+   }
+  ],
+  "replies": 1,
+  "sha256": "b65c264688246e613ebd3bf45eeefe54319e45e0488bb1504b276dd461011af4"
+ },
+ "version": "1.0.0"
+}

@@ -220,6 +220,8 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_apply_copper': {'no_drc': _NEGATED},
     'etch_board': {'overwrite_host': _VERB_ROUTE},
     'etch_clean': {'older_than': _VERB_ROUTE},
+    'etch_code': {'info': 'in-script etch_api.session.info() (a CLI session outlives the process, so it is also a flag)',
+                  'reset': 'in-script etch_api.session.reset() (CLI: also forgets a session without running a script)'},
     'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},
     'etch_describe': {'schema': 'CLI shorthand for sections ["schema"] (typed JSON Schemas only)',
                       'stub': 'CLI shorthand of sections=["stub"] (prints the stub text instead of JSON)'},
@@ -241,7 +243,7 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_selection': {'selection_id': _VERB_ROUTE},
     'etch_sheets': {'allow_warning': _VERB_ROUTE, 'items': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'sheets_mode': _SPELLING_R},
     'etch_show': {'drc_result': _VERB_ROUTE, 'index': _VERB_ROUTE},
-    'etch_spatial': {'allow_violations': _VERB_ROUTE, 'angles': _VERB_ROUTE, 'area': _VERB_ROUTE, 'component': _VERB_ROUTE, 'count': _VERB_ROUTE, 'dry_run': _VERB_ROUTE, 'end': _VERB_ROUTE, 'include': _VERB_ROUTE, 'include_pours': _VERB_ROUTE, 'input': _VERB_ROUTE, 'layer': _VERB_ROUTE, 'max_bands': _VERB_ROUTE, 'max_escape': _VERB_ROUTE, 'max_rows': _VERB_ROUTE, 'net_class': _VERB_ROUTE, 'no_drc': _VERB_ROUTE, 'no_quality': _VERB_ROUTE, 'no_repour': _VERB_ROUTE, 'out': _VERB_ROUTE, 'pad': _VERB_ROUTE, 'pads': _VERB_ROUTE, 'pairs': _VERB_ROUTE, 'paths': _VERB_ROUTE, 'pcb': _VERB_ROUTE, 'plan': _VERB_ROUTE, 'prefix': _VERB_ROUTE, 'project': _VERB_ROUTE, 'repour_all': _VERB_ROUTE, 'replace': _VERB_ROUTE, 'route_mode': _VERB_ROUTE, 'search': _VERB_ROUTE, 'spec': _VERB_ROUTE, 'start': _VERB_ROUTE, 'step': _VERB_ROUTE, 'stitch_mode': _VERB_ROUTE, 'tented': _VERB_ROUTE, 'via': _VERB_ROUTE, 'width': _VERB_ROUTE},
+    'etch_spatial': {'allow_stale_pour_rows': _VERB_ROUTE, 'allow_violations': _VERB_ROUTE, 'angles': _VERB_ROUTE, 'area': _VERB_ROUTE, 'component': _VERB_ROUTE, 'count': _VERB_ROUTE, 'dry_run': _VERB_ROUTE, 'end': _VERB_ROUTE, 'include': _VERB_ROUTE, 'include_pours': _VERB_ROUTE, 'input': _VERB_ROUTE, 'layer': _VERB_ROUTE, 'max_bands': _VERB_ROUTE, 'max_escape': _VERB_ROUTE, 'max_rows': _VERB_ROUTE, 'net_class': _VERB_ROUTE, 'no_drc': _VERB_ROUTE, 'no_quality': _VERB_ROUTE, 'no_repour': _VERB_ROUTE, 'out': _VERB_ROUTE, 'pad': _VERB_ROUTE, 'pads': _VERB_ROUTE, 'pairs': _VERB_ROUTE, 'paths': _VERB_ROUTE, 'pcb': _VERB_ROUTE, 'plan': _VERB_ROUTE, 'prefix': _VERB_ROUTE, 'project': _VERB_ROUTE, 'repour_all': _VERB_ROUTE, 'replace': _VERB_ROUTE, 'route_mode': _VERB_ROUTE, 'search': _VERB_ROUTE, 'spec': _VERB_ROUTE, 'start': _VERB_ROUTE, 'step': _VERB_ROUTE, 'stitch_mode': _VERB_ROUTE, 'tented': _VERB_ROUTE, 'via': _VERB_ROUTE, 'width': _VERB_ROUTE},
     'etch_spice': {'out': _VERB_ROUTE, 'port': _VERB_ROUTE, 'sheet': _VERB_ROUTE},
     'etch_summary': {'no_erc': _VERB_ROUTE},
     'etch_trace': {'net': _VERB_ROUTE, 'part': _VERB_ROUTE},
@@ -474,3 +476,8 @@ def test_mcp_plan_id_routes_to_the_stored_plan(tool, arguments, method, kwargs):
     getattr(bridge, method).assert_called_once_with(PLAN_ID, **kwargs)
     with pytest.raises(ValueError, match="required without plan_id"):
         handler(Mock(), {})
+
+
+def test_spice_dialect_choices_cover_every_dialect_and_alias():
+    from etch_for_altium import etch_circuit
+    assert set(etch_circuit.DIALECT_CHOICES) == {*etch_circuit.DIALECTS, *etch_circuit.DIALECT_ALIASES}

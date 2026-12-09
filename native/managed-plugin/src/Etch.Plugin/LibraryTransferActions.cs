@@ -154,6 +154,7 @@ internal static class LibraryTransferActions
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,
                 details = (applyError as ApiException)?.Details,
+                applied,
                 backup
             });
         }
@@ -294,13 +295,21 @@ internal static class LibraryTransferActions
             destination.AddSchComponent(clone);
             if (SCH.ISch_LibHelper.GetState_SchComponentByLibRef(destination, item.TargetName) is null)
                 throw new ApiException(422, "SCH_COMPONENT_REGISTER_FAILED", item.TargetName);
+            // AD26 component Replicate can keep the owner-attached fields (designator, parameters,
+            // implementations) but drop every ordinary symbol child (live: SpiritLevel 2N7002 lost all
+            // 3 pins, 2 polygons and 15 polylines before save). Rehydrate them natively, as placement does.
+            var rehydrated = !SchematicActions.ComponentSymbolChildrenPresent(original, clone);
+            if (rehydrated)
+                SchematicActions.ReplicateMissingSymbolChildren(original, clone);
             applied.Add(new
             {
                 item.SourceName,
                 item.TargetName,
                 action = existing is null ? "create" : "replace",
                 primitive_count = PrimitiveCount((SCH.ISch_BasicContainer)clone),
-                part_count = clone.GetState_PartCountNoPart0()
+                part_count = clone.GetState_PartCountNoPart0(),
+                rehydrated_children = rehydrated,
+                clone_by_kind = PrimitiveKindDiff.Diff(PrimitiveKinds((SCH.ISch_BasicContainer)original), PrimitiveKinds((SCH.ISch_BasicContainer)clone))
             });
         }
     }
@@ -395,15 +404,20 @@ internal static class LibraryTransferActions
                 });
                 continue;
             }
-            var sourceCount = PrimitiveCount((SCH.ISch_BasicContainer)original);
-            var targetCount = PrimitiveCount((SCH.ISch_BasicContainer)clone);
-            if (sourceCount != targetCount)
+            var sourceKinds = PrimitiveKinds((SCH.ISch_BasicContainer)original);
+            var targetKinds = PrimitiveKinds((SCH.ISch_BasicContainer)clone);
+            var sourceCount = sourceKinds.Values.Sum();
+            var targetCount = targetKinds.Values.Sum();
+            var kindRows = PrimitiveKindDiff.Diff(sourceKinds, targetKinds);
+            if (sourceCount != targetCount || kindRows.Count > 0)
                 differences.Add(new
                 {
                     target_name = item.TargetName,
                     code = "primitive-count-mismatch",
                     expected = sourceCount,
-                    actual = targetCount
+                    actual = targetCount,
+                    by_kind = kindRows,
+                    by_kind_columns = "kind,source,copy"
                 });
             if (original.GetGraphicalHash() != clone.GetGraphicalHash())
                 differences.Add(new
@@ -471,6 +485,18 @@ internal static class LibraryTransferActions
     {
         var derived = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SELECTION", "CCSV", "CPLV", "CCWV", "CENV", "CAGV", "CPEV", "CSEV", "CPCV", "CPRV", "CPE", "CSE", "CUSE", "CSB", "CPC" };
         return string.Join('|', exported.Split('|').Where(token => !derived.Contains(token.Split('=', 2)[0])));
+    }
+    private static SortedDictionary<string, int> PrimitiveKinds(SCH.ISch_BasicContainer container)
+    {
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(container) ?? throw new ApiException(422, "SCH_COMPONENT_ITERATOR_UNAVAILABLE", "");
+        var kinds = new List<string?>();
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                kinds.Add(AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()));
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(container, ref owned); }
+        return PrimitiveKindDiff.Count(kinds);
     }
     private static int PrimitiveCount(SCH.ISch_BasicContainer container)
     {

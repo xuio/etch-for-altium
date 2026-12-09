@@ -132,6 +132,29 @@ class ManagedBridgeError(RuntimeError):
 
 
 TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "canceled", "interrupted"})
+
+#: Altium design-document extensions the CAM verification actions refuse (mirrors NotCamExtensions in
+#: CamVerificationActions.cs). The client refuses them before a job is queued: on the host a design document opened
+#: as a CAM file blocked the queue for minutes (CAM-PROBE-WRONG-TYPE).
+CAM_PATH_ACTIONS = frozenset({"cam.verify.inspect", "cam.verify.capture", "cam.verify.dialog_probe"})
+NOT_CAM_EXTENSIONS = (".PcbDoc", ".SchDoc", ".PrjPcb", ".PcbLib", ".SchLib", ".IntLib", ".OutJob", ".PcbDwf",
+                      ".PrjMbd", ".MbsDoc", ".MbaDoc", ".Harness", ".BomDoc")
+
+
+def refuse_non_cam_path(action: str, params: dict | None) -> None:
+    """Raise CAM_INPUT_KIND_UNSUPPORTED (409) for a CAM verification action given an Altium design document."""
+    path = params.get("path") if action in CAM_PATH_ACTIONS and isinstance(params, dict) else None
+    if not isinstance(path, str):
+        return
+    extension = ntpath.splitext(path.strip())[1].lower()
+    if extension in {e.lower() for e in NOT_CAM_EXTENSIONS}:
+        raise ManagedBridgeError(409, {"error": {
+            "code": "CAM_INPUT_KIND_UNSUPPORTED",
+            "message": f"{action} needs a CAM file (Gerber, ODB++, NC drill), not an Altium design document "
+                       f"({extension}); no job submitted.",
+            "details": {"path": path}}})
+
+
 #: Longest single long-poll request (the host caps wait_ms at 25 s).
 LONG_POLL_S = 20.0
 #: Long-poll cap while a progress display (``on_poll``) is installed, so it sees ``progress`` about once a second.
@@ -501,6 +524,9 @@ class ManagedBridge:
     cancel_on_interrupt: bool = False
     #: ``call_job`` raises :class:`JobDetached` right after submit instead of waiting.
     detach: bool = False
+    #: Called with (action, params) before every job is submitted (the MCP server clears its etch_code sessions
+    #: on a non-read action there, whatever route submitted it).
+    before_submit: Callable[[str, dict], Any] | None = field(default=None, compare=False, repr=False)
     on_submit: Callable[[dict], Any] | None = field(default=None, compare=False, repr=False)
     on_poll: Callable[[dict, float], Any] | None = field(default=None, compare=False, repr=False)
     #: PEM CA bundle for an https base_url (the host's self-signed host-only certificate).
@@ -781,6 +807,24 @@ class ManagedBridge:
         return {"path": str(destination), "sha256": actual, "size": size,
                 "media_type": headers.get("content-type")}
 
+    def artifact_batch(self, op: str, items: list[dict]) -> list[dict] | None:
+        """One signed ``POST /v1/artifacts/batch/<op>`` (``hashes``, ``read`` or ``write``) for many small files.
+
+        Every item keeps its own sha256 check on the host (and the caller checks read content again); one request
+        claims one replay-cache nonce instead of one per file. Returns the reply ``items``, or None when the host
+        predates the batch routes (404 ROUTE_NOT_FOUND, remembered): callers then use the single-file routes."""
+        if getattr(self, "_artifact_batch_missing", False):
+            return None
+        try:
+            value = self._request("POST", "/v1/artifacts/batch/" + op, {"items": items})
+        except ManagedBridgeError as exc:
+            error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+            if exc.status == 404 and isinstance(error, dict) and error.get("code") == "ROUTE_NOT_FOUND":
+                object.__setattr__(self, "_artifact_batch_missing", True)   # frozen dataclass: per-bridge memo
+                return None
+            raise
+        return value["items"]
+
     def upload_artifact(self, source: Path, native_path: str, *, overwrite: bool = False,
                         expected_current_sha256: str | None = None) -> dict:
         """Atomically stage a content-addressed host file inside the allowed VM workspace."""
@@ -890,6 +934,9 @@ class ManagedBridge:
             # One fresh key per submission: satisfies requireIdempotencyForMutations
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
+        refuse_non_cam_path(action, params)
+        if self.before_submit is not None:
+            self.before_submit(action, dict(params or {}))
         from .project_scaffold import expand_request
         request: dict = {"action": action, "params": expand_request(action, params) or {}}
         if self_test is not None:
@@ -1126,6 +1173,10 @@ class ManagedBridge:
 
     def call(self, action: str, params: dict | None = None,
              *, idempotency_key: str | None = None) -> dict:
+        if action in {"schematic.apply", "harness.apply"} and not (params or {}).get("compare"):
+            from . import schematic_plan_ir as schematic_ir
+            if schematic_ir.enabled():              # SCHIR: IR plan route, opt-in until live-proven
+                return schematic_ir.routed_apply(self, params or {}, action=action)
         return self.call_job(action, params, idempotency_key=idempotency_key).get("result", {})
 
     def inspect_library_model_transforms(self, path: str, output_directory: str,

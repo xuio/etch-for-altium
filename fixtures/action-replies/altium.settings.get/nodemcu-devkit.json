@@ -1,0 +1,111 @@
+{
+ "_recording": {
+  "action": "altium.settings.get",
+  "args": {
+   "engine_only": true
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.settings": 8
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "f77b449eceb3443d993cc91fa03b6af3",
+  "action": "altium.settings.get",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:22:46.0178517+00:00",
+  "completedUtc": "2026-12-09T16:22:46.1445476+00:00",
+  "result": {
+   "schema": "org.etch.altium-settings",
+   "version": "1.0.0",
+   "altium_version": "26.12.2.9",
+   "scope": "engine",
+   "fingerprint": "sha256:c554d8eaad9a8e729a099d06b34256205325575364b321107abb52c9f3f70715",
+   "engine_fingerprint": "sha256:c554d8eaad9a8e729a099d06b34256205325575364b321107abb52c9f3f70715",
+   "settings": [
+    {
+     "section": "advanced",
+     "key": "PCB.Polygon.AdvancedDynamicPour",
+     "type": "bool",
+     "value": true,
+     "default_value": false,
+     "visible": true,
+     "beta": false,
+     "writable": true
+    },
+    {
+     "section": "advanced",
+     "key": "PCB.Polygon.AdvancedPour",
+     "type": "bool",
+     "value": true,
+     "default_value": false,
+     "visible": true,
+     "beta": false,
+     "writable": true
+    },
+    {
+     "section": "advanced",
+     "key": "PCB.Rendering.DrawArcBaseGeometry",
+     "type": "bool",
+     "value": true,
+     "default_value": false,
+     "visible": true,
+     "beta": false,
+     "writable": true
+    },
+    {
+     "section": "advanced",
+     "key": "PCB.Rules.RuleSets",
+     "type": "bool",
+     "value": true,
+     "default_value": false,
+     "visible": true,
+     "beta": false,
+     "writable": true
+    },
+    {
+     "section": "advanced",
+     "key": "PCB.Rules.ZAxisClearanceRule",
+     "type": "bool",
+     "value": true,
+     "default_value": false,
+     "visible": true,
+     "beta": false,
+     "writable": true
+    }
+   ],
+   "authority": "public typed IInternalOptions / IPCB_SystemOptions / ISch_Preferences reads of a reviewed catalog; denied names never read"
+  },
+  "resultBytes": 1633,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.272,
+   "lifecycle_initial_census": 1.415,
+   "queue_wait": 11.786,
+   "dispatch_preflight": 20.679,
+   "native_action": 92.004,
+   "main_thread_total": 125.043,
+   "messages_after_and_diff": 0.134,
+   "lifecycle_finish_receipt": 1.872,
+   "lifecycle_finish": 12.069,
+   "lifecycle_finish_census_before_close": 6.874,
+   "messages_before": 0.151,
+   "action_total": 125.043
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

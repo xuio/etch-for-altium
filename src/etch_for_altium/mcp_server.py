@@ -300,7 +300,7 @@ DAILY_TOOLS = [
                              "through": {}, "stop": {}, "stop_kinds": {},
                              "max_fanout": {"description": "Stop at nets with more pins (0 = no limit)"},
                              "name": {"description": "Wrapper .subckt name"},
-                             "dialect": {"type": "string", "enum": ["ltspice", "fastspice", "ngspice", "spice3", "xyce"]},
+                             "dialect": {},
                              "allow_incomplete": {},
                              "no_cache": {"description": "Re-read the design even when an export is cached"}},
                             [])},
@@ -490,7 +490,7 @@ TOOLS = [
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
-    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}, "strict": {"type": "boolean"}}, ["path", "desired_bundle_path"])},
+    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}, "strict": {"type": "boolean"}, "scope": {"type": "string", "enum": ["schematic"]}, "observed": {"type": "string"}, "last_applied": {"type": "string"}, "on_drift": {"type": "string", "enum": ["block", "overwrite", "adopt"]}, "out": {"type": "string"}}, ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "plan_path", "review_path", "output_directory"])},
     {"name": "etch_review_plan", "description": "Hash-check and summarize any managed plan without Altium UI (plan_path + review_path, or plan_id).", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "plan_id": {"type": "string"}})},
     {"name": "etch_approve", "description": "Issue an exact plan/policy/provider-bound approval from a plugin-pinned channel principal assertion.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "approval_path": {"type": "string"}, "tier": {"enum": ["low", "elevated", "top"]}, "assertion_path": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "approval_path", "tier", "assertion_path"])},
@@ -547,7 +547,12 @@ HYBRID_TOOLS = [
                              "uid": {}, "record": {"type": "object"}, "keep_open": {}}, ["document"])},
     {"name": "etch_plan", "description": "Hash-bound plan of a library or PcbDoc against a desired bundle; no change (`etch release plan`).",
      "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "options": {"type": "object"},
-                             "strict": {"description": "bind to the whole-document hash, not the plan scope"}},
+                             "strict": {"description": "bind to the whole-document hash, not the plan scope"},
+                             "scope": {"description": "schematic: offline three-way SchDoc plan"},
+                             "observed": {"description": "scope schematic: local observe bundle"},
+                             "last_applied": {"description": "scope schematic: last-applied record"},
+                             "on_drift": {"description": "scope schematic: block, overwrite or adopt native drift"},
+                             "out": {"description": "scope schematic: write the full plan here"}},
                             ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and render only affected resources (`etch release review`).",
      "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "plan_path": {}, "review_path": {},
@@ -589,6 +594,17 @@ META_TOOLS = [
                              "verbose": _BOOL, "wait_seconds": _WAIT}, ["name"])},
 ]
 
+def _watch_writes(bridge: Any, hook: Callable[[str, dict[str, Any]], Any]) -> None:
+    """Set ManagedBridge.before_submit (test doubles without the field are left alone). ManagedBridge is a frozen
+    dataclass and the hook field is compare=False (not in eq/hash), so it is set like a frozen __post_init__ would."""
+    try:
+        watched = hasattr(bridge, "before_submit")
+    except Exception:  # a double that refuses every attribute (no host client at all) gets no hook either
+        return
+    if watched:
+        object.__setattr__(bridge._bridge if isinstance(bridge, _LiveGuard) else bridge, "before_submit", hook)
+
+
 def _code_family_map() -> str:
     """The etch_api family list of the etch_code description, generated from the catalogue (names + action counts)."""
     from .etch_code import surface
@@ -606,16 +622,28 @@ CODE_TOOLS = [
                                          "etch_api.<family>.<function>(**params) runs one read-only catalogue action "
                                          "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
                                          "full (never a result_file); etch_api.gather(f.defer(**p), ...) runs "
-                                         "independent reads concurrently; set `result` to answer. Writes are refused "
+                                         "independent reads concurrently (plans one at a time, not in gather); set `result` to answer. Writes are refused "
                                          "(CODE_WRITE_REFUSED). Find actions INSIDE the script, no extra tool call: "
                                          "etch_api.search('words', family=None, detail='desc') and "
                                          "etch_api.help(name) (signature, return format; local, not counted); every "
                                          "function also has __signature__/__doc__. " + _code_family_map() + " "
                                          "For one lookup use etch_find, etch_show, etch_summary or etch_exec_read. "
+                                         "Keep output small: filter in code, print etch_api.summarize(obj), fields=[...] on big reads. "
+                                         "REPL: variables, defs and imports are kept for the next run of the same `session` "
+                                         "(default \"default\"); cleared on any etch write, a workspace change, 30 min idle; "
+                                         "reply.session.cleared says why; etch_api.session.reset()/info(); fingerprint \"off\" skips the workspace read. "
+                                         "Saved snippets: etch_api.skills.save(name, code, doc)/run/load/list/delete (search() family \"skills\"). "
                                          "Caps: max_calls (default 64, max 200), 120 s, 64 KB output; reply: ok, result, stdout, "
-                                         "error, calls, trace.",
+                                         "error, calls, trace, session.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
-                                                           "description": "etch calls allowed (default 64)"}},
+                                                           "description": "etch calls allowed (default 64)"},
+                             "session": {"type": "string", "maxLength": 64,
+                                         "description": "REPL session name (default \"default\"): variables, defs "
+                                                        "and imports are kept for the next run of the same session"},
+                             "fingerprint": {"type": "string", "enum": ["workspace", "off"],
+                                             "description": "session reset on a workspace change: \"workspace\" "
+                                                            "(default) reads workspace.inspect before the run; "
+                                                            "\"off\" never reads it (writes and idle still clear)"}},
                             ["script"])},
 ]
 
@@ -855,6 +883,15 @@ def _required(arguments: dict[str, Any], *names: str) -> None:
 
 
 def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    if arguments.get("scope") == "schematic":       # same as `etch release plan --scope schematic` (offline)
+        from . import schematic_plan_ir as schematic_ir
+        if not arguments.get("observed"):
+            raise ValueError("etch_plan scope=schematic needs observed (the bundle of etch pull --scope schematic)")
+        return schematic_ir.plan_files(arguments["path"], Path(arguments["desired_bundle_path"]),
+                                       Path(arguments["observed"]),
+                                       Path(arguments["last_applied"]) if arguments.get("last_applied") else None,
+                                       arguments.get("on_drift") or "block",
+                                       Path(arguments["out"]) if arguments.get("out") else None)
     options = dict(arguments.get("options") or {})
     if arguments.get("strict"):
         options["strict"] = True
@@ -2073,6 +2110,9 @@ class McpServer:
         self.cli_args = list(cli_args or [])
         #: Calls that answered with a running handle; etch_job/etch_cancel find them by id.
         self.pending = etch_async.PendingCalls()
+        #: etch_code REPL sessions (built on the first etch_code call); every non-read job clears them.
+        self._code_sessions: Any = None
+        _watch_writes(bridge, self._job_submitted)
 
     @property
     def daily_bridge(self) -> Any:
@@ -2081,6 +2121,8 @@ class McpServer:
             if self._daily_bridge is None:
                 etch_snapshot.refuse_live(None, "building the daily host client")
                 self._daily_bridge = self._daily_bridge_factory() if self._daily_bridge_factory else self.bridge
+                if self._daily_bridge is not self.bridge:
+                    _watch_writes(self._daily_bridge, self._job_submitted)
         return self._daily_bridge
 
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
@@ -2326,6 +2368,23 @@ class McpServer:
         etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(job.get("action")), job.get("params") or {}))
         return self.bridge.replay_job(arguments["job_id"], idempotency_key=arguments["idempotency_key"])
 
+    def _job_submitted(self, action: str, _params: dict[str, Any]) -> None:
+        """ManagedBridge.before_submit: a job whose declared effect is not "read" (or that has no declaration) may
+        change the design, so every etch_code session drops its kept state (the next run says cleared: write), and
+        so do the `etch run --session` files (this hook replaces the one configured_bridge set)."""
+        from . import etch_code
+        etch_code.clear_sessions_on_write(action)
+        if self._code_sessions is None:
+            return
+        decl = etch_mcp_catalog.declaration("action", action)
+        if decl is None or decl.get("effect") != "read":
+            self._code_sessions.clear_all("write")
+
+    def _code_fingerprint(self) -> str | None:
+        """sha256 of the workspace.inspect reply (open projects/documents and their counts), volatile keys dropped."""
+        from . import etch_code
+        return etch_code.workspace_fingerprint(self.bridge.call("workspace.inspect", {}))
+
     def _code(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """etch_code: run the script read-only; every proxied call passes the guard in read-only mode (wall 1, whatever
         the user's access setting), the sandbox host's own effect check (wall 2) and then etch_exec_read's route."""
@@ -2349,9 +2408,15 @@ class McpServer:
             # started on the first etch_code call (a server that never runs code keeps no runner); closed at exit
             self._code_pool = etch_code.RunnerPool()
             atexit.register(self._code_pool.close)
+        if self._code_sessions is None:
+            self._code_sessions = etch_code.CodeSessions()
         envelope = etch_code.run_script(arguments.get("script"), call_host=call_host,
                                         max_calls=etch_code.DEFAULT_MAX_CALLS if arguments.get("max_calls") is None
-                                        else arguments["max_calls"], pool=self._code_pool)
+                                        else arguments["max_calls"], pool=self._code_pool,
+                                        sessions=self._code_sessions, session=arguments.get("session"),
+                                        fingerprint=self._code_fingerprint,
+                                        fingerprint_mode=arguments.get("fingerprint") or "workspace",
+                                        skills=etch_code.CodeSkills(etch_code.skills_dir()))
         return _text_result(envelope, failed=not envelope.get("ok"))
 
     def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:

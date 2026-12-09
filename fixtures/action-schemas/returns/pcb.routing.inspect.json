@@ -1,0 +1,656 @@
+{
+ "action": "pcb.routing.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "bending_line_count": {
+    "type": "integer"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "component_bodies": {
+    "items": {
+     "properties": {
+      "color_3d": {
+       "type": "integer"
+      },
+      "model_has_changed": {
+       "type": "boolean"
+      },
+      "opacity_3d": {
+       "type": "integer"
+      },
+      "overall_height_mm": {
+       "type": "number"
+      },
+      "override_color": {
+       "type": "boolean"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "projection": {
+       "type": "string"
+      },
+      "standoff_height_mm": {
+       "type": "number"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "unique_id_reason": {
+       "enum": [
+        "altium-none"
+       ],
+       "type": "string"
+      },
+      "unique_name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "color_3d",
+      "model_has_changed",
+      "opacity_3d",
+      "overall_height_mm",
+      "override_color",
+      "ownership_index",
+      "projection",
+      "standoff_height_mm",
+      "unique_id",
+      "unique_id_reason",
+      "unique_name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "default_model": {
+       "type": "null"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "flipped": {
+       "type": "boolean"
+      },
+      "height_mm": {
+       "type": "number"
+      },
+      "model_hash": {
+       "type": "string"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "unique_id_reason": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "default_model",
+      "designator",
+      "flipped",
+      "height_mm",
+      "model_hash",
+      "ownership_index",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "differential_pairs": {
+    "items": {
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "negative_net": {
+       "type": "string"
+      },
+      "negative_routed_length_mm": {
+       "type": "number"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "positive_net": {
+       "type": "string"
+      },
+      "positive_routed_length_mm": {
+       "type": "number"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "unique_id_reason": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "name",
+      "negative_net",
+      "negative_routed_length_mm",
+      "ownership_index",
+      "positive_net",
+      "positive_routed_length_mm",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "drill_layer_pair_count": {
+    "type": "integer"
+   },
+   "from_tos": {
+    "type": "array"
+   },
+   "nets": {
+    "items": {
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "pin_package_length_mm": {
+       "type": "integer"
+      },
+      "pin_propagation_delay": {
+       "type": "integer"
+      },
+      "routed_length_mm": {
+       "type": "number"
+      },
+      "total_electrical_length_mm": {
+       "type": "number"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "unique_id_reason": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "name",
+      "ownership_index",
+      "pin_package_length_mm",
+      "pin_propagation_delay",
+      "routed_length_mm",
+      "total_electrical_length_mm",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "object_counts": {
+    "properties": {
+     "eArcObject": {
+      "type": "integer"
+     },
+     "eClassObject": {
+      "type": "integer"
+     },
+     "eComponentBodyObject": {
+      "type": "integer"
+     },
+     "eComponentObject": {
+      "type": "integer"
+     },
+     "eDifferentialPairObject": {
+      "type": "integer"
+     },
+     "eFillObject": {
+      "type": "integer"
+     },
+     "eNetObject": {
+      "type": "integer"
+     },
+     "ePadObject": {
+      "type": "integer"
+     },
+     "ePolyObject": {
+      "type": "integer"
+     },
+     "eRegionObject": {
+      "type": "integer"
+     },
+     "eRuleObject": {
+      "type": "integer"
+     },
+     "eTextObject": {
+      "type": "integer"
+     },
+     "eTrackObject": {
+      "type": "integer"
+     },
+     "eViaObject": {
+      "type": "integer"
+     },
+     "eViolationObject": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "eArcObject",
+     "eClassObject",
+     "eComponentBodyObject",
+     "eComponentObject",
+     "eDifferentialPairObject",
+     "eFillObject",
+     "eNetObject",
+     "ePadObject",
+     "ePolyObject",
+     "eRegionObject",
+     "eRuleObject",
+     "eTextObject",
+     "eTrackObject",
+     "eViaObject",
+     "eViolationObject"
+    ],
+    "type": "object"
+   },
+   "pads": {
+    "items": {
+     "properties": {
+      "bottom_size_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "component_designator": {
+       "type": "string"
+      },
+      "drill_type": {
+       "type": "string"
+      },
+      "hole_rotation_deg": {
+       "type": "integer"
+      },
+      "hole_size_mm": {
+       "type": "integer"
+      },
+      "hole_tolerance_mm": {
+       "items": {
+        "type": "null"
+       },
+       "type": "array"
+      },
+      "hole_tolerance_reason": {
+       "enum": [
+        "unset"
+       ],
+       "type": "string"
+      },
+      "hole_type": {
+       "type": "string"
+      },
+      "hole_width_mm": {
+       "type": "integer"
+      },
+      "is_pad_stack": {
+       "type": "boolean"
+      },
+      "mid_size_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "mode": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "pin_package_length_mm": {
+       "type": "integer"
+      },
+      "plated": {
+       "type": "boolean"
+      },
+      "propagation_delay": {
+       "type": "integer"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "top_size_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "unique_id_reason": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "bottom_size_mm",
+      "component_designator",
+      "drill_type",
+      "hole_rotation_deg",
+      "hole_size_mm",
+      "hole_tolerance_mm",
+      "hole_tolerance_reason",
+      "hole_type",
+      "hole_width_mm",
+      "is_pad_stack",
+      "mid_size_mm",
+      "mode",
+      "name",
+      "net",
+      "ownership_index",
+      "pin_package_length_mm",
+      "plated",
+      "propagation_delay",
+      "rotation_deg",
+      "top_size_mm",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "polygon_repour_mode": {
+    "type": "string"
+   },
+   "polygons": {
+    "items": {
+     "properties": {
+      "area_mm2": {
+       "type": "number"
+      },
+      "copper_invalid": {
+       "type": "boolean"
+      },
+      "in_repour": {
+       "type": "boolean"
+      },
+      "name": {
+       "type": "string"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "pour_index": {
+       "type": "integer"
+      },
+      "poured": {
+       "type": "boolean"
+      },
+      "priority_authority": {
+       "type": "string"
+      },
+      "remove_dead": {
+       "type": "boolean"
+      },
+      "stable_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "unique_id_reason": {
+       "enum": [
+        "altium-none"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "area_mm2",
+      "copper_invalid",
+      "in_repour",
+      "name",
+      "ownership_index",
+      "pour_index",
+      "poured",
+      "priority_authority",
+      "remove_dead",
+      "stable_id",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rigid_flex_advanced": {
+    "type": "boolean"
+   },
+   "routing_findings": {
+    "type": "array"
+   },
+   "routing_passed": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "truncated": {
+    "properties": {
+     "bodies": {
+      "type": "boolean"
+     },
+     "components": {
+      "type": "boolean"
+     },
+     "differential_pairs": {
+      "type": "boolean"
+     },
+     "from_tos": {
+      "type": "boolean"
+     },
+     "nets": {
+      "type": "boolean"
+     },
+     "pads": {
+      "type": "boolean"
+     },
+     "polygons": {
+      "type": "boolean"
+     },
+     "vias": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "bodies",
+     "components",
+     "differential_pairs",
+     "from_tos",
+     "nets",
+     "pads",
+     "polygons",
+     "vias"
+    ],
+    "type": "object"
+   },
+   "version": {
+    "type": "string"
+   },
+   "vias": {
+    "items": {
+     "properties": {
+      "counter_hole": {
+       "type": "boolean"
+      },
+      "diameter_mm": {
+       "type": "number"
+      },
+      "height_mm": {
+       "type": "number"
+      },
+      "high_layer": {
+       "type": "string"
+      },
+      "hole_size_mm": {
+       "type": "number"
+      },
+      "hole_tolerance_mm": {
+       "items": {
+        "type": "null"
+       },
+       "type": "array"
+      },
+      "hole_tolerance_reason": {
+       "enum": [
+        "unset"
+       ],
+       "type": "string"
+      },
+      "low_layer": {
+       "type": "string"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "stable_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "unique_id_reason": {
+       "enum": [
+        "altium-none"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "counter_hole",
+      "diameter_mm",
+      "height_mm",
+      "high_layer",
+      "hole_size_mm",
+      "hole_tolerance_mm",
+      "hole_tolerance_reason",
+      "low_layer",
+      "ownership_index",
+      "stable_id",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "xsignal_classes": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "bending_line_count",
+   "board_origin_nm",
+   "component_bodies",
+   "components",
+   "differential_pairs",
+   "drill_layer_pair_count",
+   "from_tos",
+   "nets",
+   "object_counts",
+   "pads",
+   "path",
+   "polygon_repour_mode",
+   "polygons",
+   "resource_actuals",
+   "rigid_flex_advanced",
+   "routing_findings",
+   "routing_passed",
+   "schema",
+   "sha256",
+   "truncated",
+   "version",
+   "vias",
+   "xsignal_classes"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.routing.inspect/nodemcu-devkit.json",
+    "sha256": "74d4db9c7d7459f687d040d57b0e0b29eca230ff075c62acb4974a569d77d41d"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c443250d5ad0978b88719acbf170c61fe93977d63ac33fd89b67c0254fc6f86b"
+ },
+ "version": "1.0.0"
+}

@@ -183,6 +183,15 @@ Case("sync_full_sheet_refused_per_port", () => Sync([P("CLK", 2, 7000), P("SDA",
 Case("sync_invalid_direction_and_io_from", () => Code(() => Sync(same, "sideways")) == "INVALID_SYNC_DIRECTION" && Code(() => Sync(same, "both", "wire")) == "INVALID_SYNC_IO_FROM"
     && Code(() => Sync(same, "both", null, new SyncRename("A", "B", "both"))) == "INVALID_SYNC_RENAME_KEEP");
 
+// Ports (PORTFIX): a width without auto_size is a fixed width; fixed ports default to the native
+// auto-size height (1,000,000), never 100; an auto-size seed above that floor is refused at plan time.
+Case("port_width_without_auto_size_is_fixed", () => PortGeometry(null, 30_000_000, null) == (false, 30_000_000, 1_000_000));
+Case("port_fixed_size_defaults_native_height", () => PortGeometry(false, 3_000_000, null) == (false, 3_000_000, 1_000_000)
+    && PortGeometry(false, null, null) == (false, 1_000_000, 1_000_000) && PortGeometry(false, 3_000_000, 2_000_000).height == 2_000_000);
+Case("port_auto_size_default_and_floor_seed", () => PortGeometry(null, null, null).autoSize && PortGeometry(true, 1_000_000, 1_000_000).autoSize);
+Case("port_auto_size_wide_seed_refused", () => Code(() => PortGeometry(true, 30_000_000, null)) == "PORT_WIDTH_IGNORED_BY_AUTO_SIZE");
+Case("port_dimension_positive", () => Code(() => PortGeometry(false, 0, null)) == "INVALID_PRIMITIVE_DIMENSION" && Code(() => PortGeometry(null, 5, -1)) == "INVALID_PRIMITIVE_DIMENSION");
+
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));
 return failed.Count == 0 ? 0 : 1;

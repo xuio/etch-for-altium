@@ -1,0 +1,83 @@
+{
+ "action": "system.ping",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "native_units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "process_id": {
+    "type": "integer"
+   },
+   "process_name": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "timestamp_utc": {
+    "type": "string"
+   },
+   "ui_thread_id": {
+    "type": "integer"
+   }
+  },
+  "required": [
+   "native_units",
+   "process_id",
+   "process_name",
+   "status",
+   "timestamp_utc",
+   "ui_thread_id"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:system.ping/host.json",
+    "sha256": "143fb68fe7fc7743140b8aa2cfee41255e4fcba6da5eea8e081fbe443bcb2c8d"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c08cddd6c3bebbd7e7da13def51529664fc7587a0acbf1d39ba8e499ec6ddf05"
+ },
+ "version": "1.0.0"
+}

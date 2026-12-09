@@ -1,0 +1,399 @@
+{
+ "action": "altium.selection.get",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "active_document": {
+    "type": "string"
+   },
+   "context": {
+    "properties": {
+     "active_variant": {
+      "type": "null"
+     },
+     "authority": {
+      "type": "string"
+     },
+     "current_layer": {
+      "type": "string"
+     },
+     "document_kind": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "view_pixels": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "viewport_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "active_variant",
+     "authority",
+     "current_layer",
+     "document_kind",
+     "project",
+     "view_pixels",
+     "viewport_mm"
+    ],
+    "type": "object"
+   },
+   "document_kind": {
+    "type": "string"
+   },
+   "document_modified": {
+    "type": "boolean"
+   },
+   "document_sha256": {
+    "type": "string"
+   },
+   "fresh": {
+    "type": "boolean"
+   },
+   "instance": {
+    "type": "string"
+   },
+   "objects": {
+    "items": {
+     "properties": {
+      "bounds_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "document": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "locator": {
+       "properties": {
+        "dimension_guid": {
+         "type": "null"
+        },
+        "document_path": {
+         "type": "string"
+        },
+        "document_sha256": {
+         "type": "string"
+        },
+        "fingerprint_sha256": {
+         "type": "string"
+        },
+        "guid": {
+         "type": "string"
+        },
+        "identity": {
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "dimension_guid",
+        "document_path",
+        "document_sha256",
+        "fingerprint_sha256",
+        "guid",
+        "identity",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "mapping": {
+       "type": "null"
+      },
+      "net": {
+       "type": "null"
+      },
+      "object_id": {
+       "type": "integer"
+      },
+      "owner": {
+       "type": "null"
+      },
+      "pad": {
+       "type": "null"
+      },
+      "physical_designator": {
+       "type": "string"
+      },
+      "unavailable_fields": {
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "bounds_mm",
+      "designator",
+      "document",
+      "kind",
+      "layer",
+      "locator",
+      "mapping",
+      "net",
+      "object_id",
+      "owner",
+      "pad",
+      "physical_designator",
+      "unavailable_fields",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "page": {
+    "properties": {
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "page_count": {
+      "type": "integer"
+     },
+     "page_size": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "next_page",
+     "page",
+     "page_count",
+     "page_size",
+     "total"
+    ],
+    "type": "object"
+   },
+   "paging": {
+    "properties": {
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_guard": {
+    "properties": {
+     "file_sha256_equal": {
+      "type": "boolean"
+     },
+     "modified_equal": {
+      "type": "boolean"
+     },
+     "read_ms": {
+      "type": "number"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     },
+     "reads": {
+      "type": "integer"
+     },
+     "selection_equal": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "file_sha256_equal",
+     "modified_equal",
+     "read_ms",
+     "read_only_unchanged",
+     "reads",
+     "selection_equal"
+    ],
+    "type": "object"
+   },
+   "record_schema": {
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "snapshot_age_s": {
+    "type": "number"
+   },
+   "snapshot_id": {
+    "type": "string"
+   },
+   "summary": {
+    "properties": {
+     "bounds_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "components": {
+      "items": {
+       "properties": {
+        "count": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "count",
+        "name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "identities": {
+      "items": {
+       "properties": {
+        "count": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "count",
+        "name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "kinds": {
+      "items": {
+       "properties": {
+        "count": {
+         "type": "integer"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "count",
+        "name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "nets": {
+      "type": "array"
+     },
+     "physical": {
+      "type": "null"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "bounds_mm",
+     "components",
+     "identities",
+     "kinds",
+     "nets",
+     "physical",
+     "total"
+    ],
+    "type": "object"
+   },
+   "units": {
+    "type": "string"
+   },
+   "utc": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "active_document",
+   "context",
+   "document_kind",
+   "document_modified",
+   "document_sha256",
+   "fresh",
+   "instance",
+   "objects",
+   "page",
+   "paging",
+   "read_only",
+   "read_only_guard",
+   "record_schema",
+   "schema",
+   "snapshot_age_s",
+   "snapshot_id",
+   "summary",
+   "units",
+   "utc",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:altium.selection.get/nodemcu-devkit-selection.json",
+    "sha256": "96224d789cb773d9964b68d8901972f7ed489626b65185addeb0180427e623d6"
+   }
+  ],
+  "replies": 1,
+  "sha256": "995372f0a29affc70b5eae7dab57737f7033430c679e070435fe13b80a1ec8a4"
+ },
+ "version": "1.0.0"
+}

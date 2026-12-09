@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 
 namespace Etch.Plugin;
 
@@ -78,6 +79,47 @@ internal static class RouteApplyGuard
             .Select(pour => pour.Index).ToArray();
     }
 
+    /// <summary>The copper box a route spec (pcb.routing.topology.apply family + properties, absolute nm) writes, known
+    /// before the write: track = segment plus half width, arc = full circle plus half line width (a superset), via = pad
+    /// on Multi-Layer (it touches the pours under it on every layer, as <see cref="PoursToRepour"/> reads it). Null for
+    /// an unknown family or missing geometry (the write refuses those itself).</summary>
+    internal static Copper? PlannedCopper(string? family, JsonElement props)
+    {
+        if (props.ValueKind != JsonValueKind.Object)
+            return null;
+        static bool Int(JsonElement value, out long number)
+        {
+            number = 0;
+            return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out number);
+        }
+        string? Text(string name) => props.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        long? Number(string name) => props.TryGetProperty(name, out var value) && Int(value, out var number) ? number : null;
+        long[]? Point(string name) => props.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 2
+            && Int(value[0], out var x) && Int(value[1], out var y) ? [x, y] : null;
+        static long[] Around(long[] a, long[] b, long half) =>
+            [Math.Min(a[0], b[0]) - half, Math.Min(a[1], b[1]) - half, Math.Max(a[0], b[0]) + half, Math.Max(a[1], b[1]) + half];
+        var net = Text("net_name");
+        switch (family)
+        {
+            case "track" when Point("start_nm") is { } start && Point("end_nm") is { } end && Number("width_nm") is { } width:
+                return new(net, Text("layer"), Around(start, end, (width + 1) / 2));
+            case "arc" when Point("center_nm") is { } center && Number("radius_nm") is { } radius && Number("line_width_nm") is { } line:
+                return new(net, Text("layer"), Around(center, center, radius + (line + 1) / 2));
+            case "via" when Point("at_nm") is { } at && Number("diameter_nm") is { } diameter:
+                return new(net, "Multi-Layer", Around(at, at, (diameter + 1) / 2));
+            default:
+                return null;
+        }
+    }
+
     internal static bool Overlaps(long[] a, long[] b, long margin) =>
         a[0] - margin <= b[2] && b[0] <= a[2] + margin && a[1] - margin <= b[3] && b[1] <= a[3] + margin;
+
+    /// <summary>Stale-pour rule (STITCH4 ruling): a repoured DRC baseline with rows the board before did not have shows
+    /// pours poured under older rules; refreshing them silently would leave the board with rows the write did not cause.
+    /// Returns the refusal message (the caller throws STALE_POUR_DRC_ROWS inside its rollback try), or null when there are
+    /// no stale rows or the caller opted in (allow_stale_pour_rows).</summary>
+    internal static string? StalePourRefusal(int staleRows, bool allowed) =>
+        staleRows <= 0 || allowed ? null
+            : $"Repouring the pours this write touches adds {staleRows} DRC row(s) the write does not cause (stale pours, poured under older rules); the original was restored. Repour the board first, or pass allow_stale_pour_rows=true to accept them.";
 }

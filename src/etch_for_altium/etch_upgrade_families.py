@@ -65,12 +65,12 @@ MAINTAINER_PROVEN = {
     # system.script.apply always needs a sealed approval (there is no canary shortcut) plus an allowlist in the
     # instance root, so no route case exists for it. The evidence is a live plan, approval and apply on the
     # release build; ``proof_job`` holds that job id, and make_altium_compat_list.py refuses ``--proven system``
-    # while it is empty. Never put a made-up id here.
+    # while it is empty. Never put a made-up id here. Recorded: a sealed-approval no-op apply on the 1.8.9 build.
     "system": {
         "routes": ["system.script.plan", "system.script.apply"],
         "limits": ["the self test never runs scripts: system.script.apply always needs a sealed approval and an "
                    "allowlisted script, so the hand proof is a live plan, approval and apply on the release build"],
-        "proof_job": None,
+        "proof_job": "1f42b6fa4c164534a4007914663bb7a8",
     },
 }
 

@@ -53,6 +53,24 @@ internal static class SchematicDirectivePlan
         return expected is null || expected == actual;
     }
 
+    // Schematic ports. A width without auto_size means a fixed width: Altium's AutoSize ignores the
+    // width, so the readback would roll the apply back. With auto_size true, width_internal is only the
+    // readback floor seed; a seed above the native auto-size size can only miss, so plan refuses it.
+    // Fixed ports default to the native auto-size size (1,000,000 = 100 mil), never 100 (a flat sliver).
+    internal const int PortNativeSize = 1_000_000;
+
+    internal static (bool autoSize, int width, int height) PortGeometry(bool? requestedAutoSize, int? width, int? height)
+    {
+        var autoSize = requestedAutoSize ?? width is null;
+        if (autoSize && width > PortNativeSize)
+            throw new ApiException(400, "PORT_WIDTH_IGNORED_BY_AUTO_SIZE", "auto_size true lets Altium size the port and ignores width_internal; set auto_size false to fix the width, or drop width_internal.", new { width_internal = width, max_seed = PortNativeSize });
+        var resolvedWidth = width ?? PortNativeSize;
+        var resolvedHeight = height ?? PortNativeSize;
+        if (resolvedWidth <= 0 || resolvedHeight <= 0)
+            throw new ApiException(400, "INVALID_PRIMITIVE_DIMENSION", "port width and height must be positive.");
+        return (autoSize, resolvedWidth, resolvedHeight);
+    }
+
     // ISch_TextFrame.Alignment (THorizontalAlign) names.
     internal static string AlignmentEnumName(string alignment) => alignment switch
     {

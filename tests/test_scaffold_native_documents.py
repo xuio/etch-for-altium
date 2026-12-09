@@ -7,7 +7,7 @@ PCB = (ROOT / "PcbActions.cs").read_text()
 
 
 def test_native_route_is_open_new_document_plus_native_save_as():
-    helper = SCAFFOLD[SCAFFOLD.index("internal static void CreateNativeDocument("):SCAFFOLD.index("private static string? OptionalTemplate(")]
+    helper = SCAFFOLD[SCAFFOLD.index("internal static void CreateNativeDocument("):SCAFFOLD.index("internal static string TemplateRoot =>")]
     assert "IClientHelper.OpenNewDocument(client, kind," in helper
     assert "DoSafeChangeFileNameAndSave(path" in helper
     assert "File.WriteAllBytes" not in helper and "File.Copy" not in helper   # no fabricated binaries

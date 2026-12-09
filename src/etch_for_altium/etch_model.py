@@ -18,7 +18,7 @@ from typing import Any, Callable
 from . import etch_daily
 from .managed_bridge import ManagedBridge
 
-PREVIEW_ROOT = r"C:\Etch\canaries\model-preview"
+PREVIEW_ROOT = r"C:\Etch\canaries\model-preview"   # default instance; named instances: preview_root()
 INTERNAL_PER_MM = 10000 / 0.0254              # Altium internal units: 10000 per mil
 # The 24 axis-aligned orientations: which model axis points up (rx, ry) x yaw (rz). Altium renders
 # them, so no rotation convention is assumed here.
@@ -50,6 +50,18 @@ def with_fields(current: dict, fields: dict) -> dict:
     transform["model_dz_internal"] = round(transform["model_dz_mm"] * INTERNAL_PER_MM)
     transform["standoff_height_internal"] = round(transform["standoff_height_mm"] * INTERNAL_PER_MM)
     return transform
+
+
+def preview_root(settings: Any) -> str:
+    """Host folder for preview renders: the shared canary root on the default instance, else
+    ``<host_work_root>\\canaries\\model-preview`` (a named instance only allows its own work root).
+    No settings (a stager without them) keeps the shared canary root."""
+    if settings is None:
+        return PREVIEW_ROOT
+    root = str(settings.host_work_root).rstrip("\\/")
+    if root.lower() == etch_daily.DEFAULT_HOST_WORK_ROOT.lower():
+        return PREVIEW_ROOT
+    return rf"{root}\canaries\model-preview"
 
 
 def _stage(bridge: ManagedBridge, library: Path) -> tuple[etch_daily.Stager, Any]:
@@ -92,8 +104,9 @@ def preview(bridge: ManagedBridge, library: Path, footprint: str, state_dir: Pat
     if not rows:
         raise ValueError("nothing to preview: pass --coarse and/or --set")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")     # unique per call: agents may preview concurrently
+    out_root = preview_root(getattr(stager, "settings", None))
     params: dict[str, Any] = {"path": staged.native, "expected_sha256": staged.sha256, "component": footprint,
-                              "transforms": rows, "output_directory": rf"{PREVIEW_ROOT}\{stamp}"}
+                              "transforms": rows, "output_directory": rf"{out_root}\{stamp}"}
     if body:
         params["body_unique_id"] = body
     if views or coarse:
@@ -188,8 +201,19 @@ def apply(bridge: ManagedBridge, library: Path, picks: list[dict]) -> dict:
             receipt = json.loads(Path(receipt).read_text(encoding="utf-8"))["receipt_path"]
         items.append({"preview_receipt_path": receipt, "preview_id": pick["id"]})
     result = bridge.call("library.model_transform.apply", {"path": staged.native, "expected_sha256": staged.sha256, "items": items})
-    written = stager.write_back(staged, result["native_sha256_after"])
-    return {"changes": [{"footprint": row["component"], "preview_id": row["preview_id"], "before": row["before_transform"],
+    status = result.get("status", "applied")
+    if status == "unchanged":
+        # Repeat apply: every body already held its previewed transform and the host saved nothing, so there is
+        # nothing to download; the local library keeps its bytes (no rewrite, no new mtime).
+        if not (result["native_sha256_before"] == result["native_sha256_after"] == staged.sha256):
+            raise etch_daily.SlotConflict(
+                f"host reported 'unchanged' but its library hash moved ({result['native_sha256_before']} -> "
+                f"{result['native_sha256_after']}, staged {staged.sha256}); pull before applying again")
+        written = {"path": str(staged.local), "sha256": staged.sha256, "unchanged": True}
+    else:
+        written = stager.write_back(staged, result["native_sha256_after"])
+    return {"status": status,
+            "changes": [{"footprint": row["component"], "preview_id": row["preview_id"], "before": row["before_transform"],
                          "after": row["after_transform"]} for row in result["changes"]],
             "receipt": result["receipt_path"], "local": written}
 

@@ -1,0 +1,105 @@
+{
+ "action": "pcb.mechanical_layers.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "counts": {
+    "properties": {
+     "enabled": {
+      "type": "integer"
+     },
+     "mechanical": {
+      "type": "integer"
+     },
+     "pairs": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "enabled",
+     "mechanical",
+     "pairs"
+    ],
+    "type": "object"
+   },
+   "layer_sets": {
+    "type": "string"
+   },
+   "layers": {
+    "items": {
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "enabled",
+      "kind",
+      "layer",
+      "name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "pairs": {
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "ok"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "counts",
+   "layer_sets",
+   "layers",
+   "pairs",
+   "path",
+   "read_only_unchanged",
+   "sha256",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "fixtures:pcb.mechanical_layers.inspect/cm-rules.json",
+    "sha256": "ac71336d4960643d7b88285f048ac8a390967ea2bdcddb37a59c2628f9280f66"
+   },
+   {
+    "path": "fixtures:pcb.mechanical_layers.inspect/nodemcu-devkit.json",
+    "sha256": "6328edbdff504f967b5e3b57b9e62b4d17fa8bbabf715264373f7b85f7aee813"
+   }
+  ],
+  "replies": 2,
+  "sha256": "84aee500ecc908ea4b3bfcb42d58823c30b7e9fd93b9dc28580a5ac8fcbb2db6"
+ },
+ "version": "1.0.0"
+}

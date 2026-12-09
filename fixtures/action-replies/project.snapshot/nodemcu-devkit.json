@@ -1,0 +1,715 @@
+{
+ "_recording": {
+  "action": "project.snapshot",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.state.schematic_connectivity.component_classes[].members": 38,
+    "reply.result.state.schematic_connectivity.nets": 45,
+    "reply.result.state.schematic_connectivity.nets[].pins": 13,
+    "reply.result.state.schematic_connectivity.nets[].power_objects": 7,
+    "reply.result.state.schematic_connectivity.parts": 38
+   },
+   "array_count": 5
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "96563b8071d94f2ca7f27efa7edfed9f",
+  "action": "project.snapshot",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:37:00.2865044+00:00",
+  "completedUtc": "2026-12-09T17:37:02.5164555+00:00",
+  "result": {
+   "state": {
+    "schema": "org.etch.project-snapshot",
+    "version": "1.2.0",
+    "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+    "project_sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+    "compiled": true,
+    "needs_compile": false,
+    "violation_count": 1,
+    "documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+      "kind": "PCB",
+      "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+      "physical_document": false,
+      "virtual_document": false,
+      "primary_implementation": false,
+      "component_count": 0,
+      "net_count": 0,
+      "port_count": 0,
+      "harness_connector_count": 0,
+      "harness_net_count": 0
+     },
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "kind": "SCH",
+      "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+      "physical_document": false,
+      "virtual_document": false,
+      "primary_implementation": false,
+      "component_count": 38,
+      "net_count": 45,
+      "port_count": 0,
+      "harness_connector_count": 0,
+      "harness_net_count": 0
+     }
+    ],
+    "schematic_connectivity": {
+     "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "compiled": false,
+     "flattened_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "net_count": 45,
+     "nets": [
+      {
+       "name": "XO",
+       "full_name": "XO",
+       "calculated_name": "XO",
+       "signal_type": null,
+       "auto_generated": false,
+       "local": true,
+       "pin_count": 3,
+       "port_count": 0,
+       "power_object_count": 0,
+       "label_count": 2,
+       "sheet_entry_count": 0,
+       "harness_type": null,
+       "pins": [
+        {
+         "designator": "C4",
+         "logical_designator": "C4",
+         "pin": "1",
+         "pin_name": "1",
+         "part_unique_id": "\\DBJDGVPK",
+         "full_unique_id": "\\DBJDGVPK-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "U2",
+         "logical_designator": "U2",
+         "pin": "8",
+         "pin_name": "XO",
+         "part_unique_id": "\\BTHYXGCL",
+         "full_unique_id": "\\BTHYXGCL-8",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "X1",
+         "logical_designator": "X1",
+         "pin": "1",
+         "pin_name": "IN/OUT",
+         "part_unique_id": "\\HSIGUBHK",
+         "full_unique_id": "\\HSIGUBHK-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        }
+       ],
+       "ports": [],
+       "power_objects": []
+      },
+      {
+       "name": "XI",
+       "full_name": "XI",
+       "calculated_name": "XI",
+       "signal_type": null,
+       "auto_generated": false,
+       "local": true,
+       "pin_count": 3,
+       "port_count": 0,
+       "power_object_count": 0,
+       "label_count": 2,
+       "sheet_entry_count": 0,
+       "harness_type": null,
+       "pins": [
+        {
+         "designator": "C5",
+         "logical_designator": "C5",
+         "pin": "1",
+         "pin_name": "1",
+         "part_unique_id": "\\IRGDNUNT",
+         "full_unique_id": "\\IRGDNUNT-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "U2",
+         "logical_designator": "U2",
+         "pin": "7",
+         "pin_name": "XI",
+         "part_unique_id": "\\BTHYXGCL",
+         "full_unique_id": "\\BTHYXGCL-7",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "X1",
+         "logical_designator": "X1",
+         "pin": "3",
+         "pin_name": "IN/OUT",
+         "part_unique_id": "\\HSIGUBHK",
+         "full_unique_id": "\\HSIGUBHK-3",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        }
+       ],
+       "ports": [],
+       "power_objects": []
+      },
+      {
+       "name": "VDDUSB",
+       "full_name": "VDDUSB",
+       "calculated_name": "VDDUSB",
+       "signal_type": null,
+       "auto_generated": false,
+       "local": false,
+       "pin_count": 3,
+       "port_count": 0,
+       "power_object_count": 2,
+       "label_count": 0,
+       "sheet_entry_count": 0,
+       "harness_type": null,
+       "pins": [
+        {
+         "designator": "D1",
+         "logical_designator": "D1",
+         "pin": "1",
+         "pin_name": "A",
+         "part_unique_id": "\\UMDQOIPB",
+         "full_unique_id": "\\UMDQOIPB-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "J1",
+         "logical_designator": "J1",
+         "pin": "1",
+         "pin_name": "PIN1",
+         "part_unique_id": "\\AQCBTUKG",
+         "full_unique_id": "\\AQCBTUKG-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "U3",
+         "logical_designator": "U3",
+         "pin": "1",
+         "pin_name": "VCC",
+         "part_unique_id": "\\XOEESNXO",
+         "full_unique_id": "\\XOEESNXO-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        }
+       ],
+       "ports": [],
+       "power_objects": [
+        {
+         "name": null,
+         "full_unique_id": "-VDDUSB",
+         "sheet": null
+        },
+        {
+         "name": null,
+         "full_unique_id": "-VDDUSB",
+         "sheet": null
+        }
+       ]
+      },
+      {
+       "name": "VDD3V3",
+       "full_name": "VDD3V3",
+       "calculated_name": "VDD3V3",
+       "signal_type": null,
+       "auto_generated": false,
+       "local": false,
+       "pin_count": 13,
+       "port_count": 0,
+       "power_object_count": 7,
+       "label_count": 0,
+       "sheet_entry_count": 0,
+       "harness_type": null,
+       "pins": [
+        {
+         "designator": "C1",
+         "logical_designator": "C1",
+         "pin": "1",
+         "pin_name": "1",
+         "part_unique_id": "\\GOMNBIAW",
+         "full_unique_id": "\\GOMNBIAW-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "C11",
+         "logical_designator": "C11",
+         "pin": "1",
+         "pin_name": "1",
+         "part_unique_id": "\\IPOCYOVM",
+         "full_unique_id": "\\IPOCYOVM-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "J1",
+         "logical_designator": "J1",
+         "pin": "5",
+         "pin_name": "PIN5",
+         "part_unique_id": "\\AQCBTUKG",
+         "full_unique_id": "\\AQCBTUKG-5",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "J1",
+         "logical_designator": "J1",
+         "pin": "7",
+         "pin_name": "PIN7",
+         "part_unique_id": "\\AQCBTUKG",
+         "full_unique_id": "\\AQCBTUKG-7",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "J2",
+         "logical_designator": "J2",
+         "pin": "1",
+         "pin_name": "PIN1",
+         "part_unique_id": "\\NMFOFVDC",
+         "full_unique_id": "\\NMFOFVDC-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        }
+       ],
+       "ports": [],
+       "power_objects": [
+        {
+         "name": null,
+         "full_unique_id": "-VDD3V3",
+         "sheet": null
+        },
+        {
+         "name": null,
+         "full_unique_id": "-VDD3V3",
+         "sheet": null
+        },
+        {
+         "name": null,
+         "full_unique_id": "-VDD3V3",
+         "sheet": null
+        },
+        {
+         "name": null,
+         "full_unique_id": "-VDD3V3",
+         "sheet": null
+        },
+        {
+         "name": null,
+         "full_unique_id": "-VDD3V3",
+         "sheet": null
+        }
+       ]
+      },
+      {
+       "name": "TXD0",
+       "full_name": "TXD0",
+       "calculated_name": "TXD0",
+       "signal_type": null,
+       "auto_generated": false,
+       "local": true,
+       "pin_count": 3,
+       "port_count": 0,
+       "power_object_count": 0,
+       "label_count": 3,
+       "sheet_entry_count": 0,
+       "harness_type": null,
+       "pins": [
+        {
+         "designator": "J2",
+         "logical_designator": "J2",
+         "pin": "3",
+         "pin_name": "PIN3",
+         "part_unique_id": "\\NMFOFVDC",
+         "full_unique_id": "\\NMFOFVDC-3",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "R10",
+         "logical_designator": "R10",
+         "pin": "1",
+         "pin_name": "1",
+         "part_unique_id": "\\SARMKNCN",
+         "full_unique_id": "\\SARMKNCN-1",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        },
+        {
+         "designator": "U1",
+         "logical_designator": "U1",
+         "pin": "16",
+         "pin_name": "GPIO1/SPICS1/TXD0",
+         "part_unique_id": "\\LXDPUJLR",
+         "full_unique_id": "\\LXDPUJLR-16",
+         "sheet": null,
+         "hidden": false,
+         "inferred_from_harness": false,
+         "electrical": "eElectricPassive"
+        }
+       ],
+       "ports": [],
+       "power_objects": []
+      }
+     ],
+     "part_count": 38,
+     "parts": [
+      {
+       "designator": "C1",
+       "logical_designator": "C1",
+       "unique_id": "\\GOMNBIAW",
+       "unique_id_path": null,
+       "source_unique_id": null,
+       "source_hierarchical_path": null,
+       "source_designator": null,
+       "library_reference": "SMT_C_Tantalum_B",
+       "component_kind": "standard",
+       "source_library": "Vowstar_Basic_Device.IntLib",
+       "footprint": "SMT_C_Tantalum_B",
+       "pin_count": 2,
+       "sheet_location": {
+        "sheet": "NODEMCU_ESP12.SchDoc",
+        "x_mils": 2600,
+        "y_mils": 5400,
+        "location_string": "2600mil,5400mil",
+        "zone": "B1",
+        "zone_reason": null,
+        "zone_grid": {
+         "columns": 4,
+         "rows": 4,
+         "margin_mils": 200,
+         "source": "sheet style zone settings",
+         "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)"
+        }
+       }
+      },
+      {
+       "designator": "C2",
+       "logical_designator": "C2",
+       "unique_id": "\\LMHAQRLA",
+       "unique_id_path": null,
+       "source_unique_id": null,
+       "source_hierarchical_path": null,
+       "source_designator": null,
+       "library_reference": "SMT_C_0402",
+       "component_kind": "standard",
+       "source_library": "Vowstar_Basic_Device.IntLib",
+       "footprint": "SMT_C_0402",
+       "pin_count": 2,
+       "sheet_location": {
+        "sheet": "NODEMCU_ESP12.SchDoc",
+        "x_mils": 2000,
+        "y_mils": 5400,
+        "location_string": "2000mil,5400mil",
+        "zone": "B1",
+        "zone_reason": null,
+        "zone_grid": {
+         "columns": 4,
+         "rows": 4,
+         "margin_mils": 200,
+         "source": "sheet style zone settings",
+         "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)"
+        }
+       }
+      },
+      {
+       "designator": "C4",
+       "logical_designator": "C4",
+       "unique_id": "\\DBJDGVPK",
+       "unique_id_path": null,
+       "source_unique_id": null,
+       "source_hierarchical_path": null,
+       "source_designator": null,
+       "library_reference": "SMT_C_0402",
+       "component_kind": "standard",
+       "source_library": "Vowstar_Basic_Device.IntLib",
+       "footprint": "SMT_C_0402",
+       "pin_count": 2,
+       "sheet_location": {
+        "sheet": "NODEMCU_ESP12.SchDoc",
+        "x_mils": 500,
+        "y_mils": 3400,
+        "location_string": "500mil,3400mil",
+        "zone": "C1",
+        "zone_reason": null,
+        "zone_grid": {
+         "columns": 4,
+         "rows": 4,
+         "margin_mils": 200,
+         "source": "sheet style zone settings",
+         "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)"
+        }
+       }
+      },
+      {
+       "designator": "C5",
+       "logical_designator": "C5",
+       "unique_id": "\\IRGDNUNT",
+       "unique_id_path": null,
+       "source_unique_id": null,
+       "source_hierarchical_path": null,
+       "source_designator": null,
+       "library_reference": "SMT_C_0402",
+       "component_kind": "standard",
+       "source_library": "Vowstar_Basic_Device.IntLib",
+       "footprint": "SMT_C_0402",
+       "pin_count": 2,
+       "sheet_location": {
+        "sheet": "NODEMCU_ESP12.SchDoc",
+        "x_mils": 1900,
+        "y_mils": 3400,
+        "location_string": "1900mil,3400mil",
+        "zone": "C1",
+        "zone_reason": null,
+        "zone_grid": {
+         "columns": 4,
+         "rows": 4,
+         "margin_mils": 200,
+         "source": "sheet style zone settings",
+         "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)"
+        }
+       }
+      },
+      {
+       "designator": "C6",
+       "logical_designator": "C6",
+       "unique_id": "\\HBCSTFNX",
+       "unique_id_path": null,
+       "source_unique_id": null,
+       "source_hierarchical_path": null,
+       "source_designator": null,
+       "library_reference": "SMT_C_0402",
+       "component_kind": "standard",
+       "source_library": "Vowstar_Basic_Device.IntLib",
+       "footprint": "SMT_C_0402",
+       "pin_count": 2,
+       "sheet_location": {
+        "sheet": "NODEMCU_ESP12.SchDoc",
+        "x_mils": 7000,
+        "y_mils": 3300,
+        "location_string": "7000mil,3300mil",
+        "zone": "C3",
+        "zone_reason": null,
+        "zone_grid": {
+         "columns": 4,
+         "rows": 4,
+         "margin_mils": 200,
+         "source": "sheet style zone settings",
+         "origin": "columns 1.. from the left, rows A.. from the top (Altium's default; the AD26 SDK exposes no zone-origin setting, so a sheet template with another origin is not honoured)"
+        }
+       }
+      }
+     ],
+     "net_classes": [],
+     "component_classes": [
+      {
+       "name": "NODEMCU_ESP12",
+       "members": [
+        "C1",
+        "C2",
+        "C4",
+        "C5",
+        "C6"
+       ]
+      }
+     ],
+     "differential_pairs": [
+      {
+       "positive_net": "D_P",
+       "negative_net": "D_N"
+      }
+     ],
+     "sheet_hierarchy": [
+      {
+       "sheet": "NODEMCU_ESP12.SchDoc",
+       "children": []
+      }
+     ],
+     "authority": "AD26 compiled EDP flattened document; schematic edits remain wires/labels/ports/directives rather than synthetic net objects"
+    },
+    "schematic_topology": {
+     "schema": "org.etch.schematic-topology",
+     "version": "1.0.0",
+     "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "compiled": true,
+     "documents": [
+      {
+       "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+       "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+       "buses": [],
+       "bus_entries": [],
+       "signal_harnesses": [],
+       "harness_connectors": []
+      }
+     ],
+     "harness_definitions": [],
+     "harness_definitions_available": true,
+     "harness_definition_error": null,
+     "compiled_harness_documents": [],
+     "compiled_harness_nets": [],
+     "topology_hash": "a25a96822d70368a00117dd9f75e7a57550afde05383c58e92b84c66f5caaf3f",
+     "authority": "AD26 typed SchDoc buses/bus entries/signal harnesses/harness connectors plus IBoardProject harness definitions and compiled EDP harness nets"
+    },
+    "variants": {
+     "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "count": 0,
+     "variants": []
+    },
+    "harnesses": {
+     "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "document_count": 0,
+     "documents": [],
+     "harness_document_count": 0,
+     "harness_documents": [],
+     "definition_count": 0,
+     "definitions": [],
+     "definitions_available": true,
+     "definition_error": null,
+     "authority": "AD26 EDP logical-document harness counts plus RT_Workspace IBoardProject/IHarnessDefinitionList typed definitions"
+    },
+    "project_parameters": {
+     "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+     "sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+     "count": 0,
+     "variables": [],
+     "authority": "AD26 typed IProject/IParameter readback"
+    },
+    "messages": {
+     "totalCount": 2,
+     "maxErrorLevel": 1,
+     "messages": [
+      {
+       "index": 0,
+       "severity": "warning",
+       "severitySource": "message_class",
+       "messageClass": "[Warning]",
+       "text": "Nets Wire POWEN has multiple names (Net Label POWEN, Power Object VDD5V (3))",
+       "source": "Compiler",
+       "document": "NODEMCU_ESP12.SchDoc",
+       "imageIndex": 72,
+       "callbackProcess": "WorkspaceManager:View",
+       "callbackParameters": "CrossProbeNotifySCH=ObjectKind=Net|PrimaryId=POWEN|LocX=8000000|LocY=14000000|SchHandle=CLZBJLGY\\GKHTUHFO|Kind=ERCObject|TargetFilename=NODEMCU_ESP12.SchDoc|FullDocumentPath=nodemcu\\NODEMCU_ESP12.SchDoc",
+       "parsedCallbackParameters": {
+        "CrossProbeNotifySCH": "ObjectKind=Net",
+        "ObjectKind": "Net",
+        "PrimaryId": "POWEN",
+        "LocX": "8000000",
+        "LocY": "14000000",
+        "SchHandle": "CLZBJLGY\\GKHTUHFO",
+        "Kind": "ERCObject",
+        "TargetFilename": "NODEMCU_ESP12.SchDoc",
+        "FullDocumentPath": "nodemcu\\NODEMCU_ESP12.SchDoc"
+       }
+      },
+      {
+       "index": 1,
+       "severity": "info",
+       "severitySource": "message_class",
+       "messageClass": "[Info]",
+       "text": "Compile successful, no errors found.",
+       "source": "Compiler",
+       "document": "NODEMCU_ESP12.PrjPCB",
+       "imageIndex": 71,
+       "callbackProcess": "",
+       "callbackParameters": "",
+       "parsedCallbackParameters": {}
+      }
+     ]
+    },
+    "authority": "AD26 compiled EDP project/connectivity plus typed source bus/harness topology, project, variant and Messages readback"
+   },
+   "semantic_hash": "08c1493c157323135a145aba76b30b2d376d2831cfb4609d880f8771962928fa",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=49470386db512048;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=2407616ded6c4a72",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 80234,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 458.943,
+   "lifecycle_initial_census": 1.778,
+   "queue_wait": 70.718,
+   "dispatch_preflight": 16.751,
+   "native_action": 1740.367,
+   "main_thread_total": 2227.78,
+   "messages_after_and_diff": 0.355,
+   "lifecycle_finish_receipt": 2.36,
+   "lifecycle_finish": 469.634,
+   "lifecycle_finish_census_before_close": 8.256,
+   "messages_before": 0.238,
+   "action_total": 2227.78
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

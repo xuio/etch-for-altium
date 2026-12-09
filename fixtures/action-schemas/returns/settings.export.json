@@ -1,0 +1,92 @@
+{
+ "action": "settings.export",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "count": {
+    "type": "integer"
+   },
+   "profile": {
+    "properties": {
+     "altium_version": {
+      "type": "string"
+     },
+     "content_hash": {
+      "type": "string"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "settings": {
+      "items": {
+       "properties": {
+        "current": {
+         "type": [
+          "boolean",
+          "integer"
+         ]
+        },
+        "key": {
+         "type": "string"
+        },
+        "section": {
+         "enum": [
+          "advanced"
+         ],
+         "type": "string"
+        },
+        "type": {
+         "enum": [
+          "bool",
+          "int"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "current",
+        "key",
+        "section",
+        "type"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "altium_version",
+     "content_hash",
+     "schema",
+     "settings",
+     "version"
+    ],
+    "type": "object"
+   },
+   "profile_id": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "count",
+   "profile",
+   "profile_id"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:settings.export/nodemcu-devkit.json",
+    "sha256": "aa0cb2b65fe95bb879337ab5a7c487ef81e18ddde6dc9e7f7a213ae89261b46e"
+   }
+  ],
+  "replies": 1,
+  "sha256": "33a53285972a26bc2ed9e78ec9466181795c87c5453dcbdbfa522e6ded30ed44"
+ },
+ "version": "1.0.0"
+}

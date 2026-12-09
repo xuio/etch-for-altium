@@ -442,7 +442,7 @@ internal static partial class PcbRoutingPathActions
         start_layer = spec.StartLayer, stop_layer = spec.StopLayer
     }, JsonOptions.Default);
 
-    /// <summary>Conflict of a candidate with a site already accepted for an EARLIER generator of the same plan: same-net sites
+    /// <summary>Conflict of a candidate with a site already accepted (earlier generator, or earlier site of the same generator): same-net sites of other generators
     /// closer than 0.75 of the smaller pitch merge (the earlier one serves both), otherwise Altium hole-to-hole, other-net
     /// clearance and solder-mask-sliver rules between the two via probes; hole-to-hole also geometrically (rule gap).</summary>
     static string? SiteConflict(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, FenceSpec spec, (double X, double Y) at,
@@ -450,12 +450,13 @@ internal static partial class PcbRoutingPathActions
     {
         foreach (var other in accepted)
         {
-            if (ReferenceEquals(other.Spec, spec))
-                continue;
             var d = Math.Sqrt(Math.Pow(other.X - at.X, 2) + Math.Pow(other.Y - at.Y, 2));
             if (d > 5 * Mm + spec.DiameterNm + other.Spec.DiameterNm)
                 continue;
-            if (Eq(other.Spec.Net, spec.Net) && d < 0.75 * Math.Min(spec.PitchNm, other.Spec.PitchNm))
+            // STITCH-D4: sites of the same generator are 0.75 pitch apart or more (FenceCandidates), but at segment joints that
+            // can still leave a mask sliver (live: 3 rows of 6.6-8.9 mil); only the merge test is cross-generator.
+            var sameGenerator = ReferenceEquals(other.Spec, spec);
+            if (!sameGenerator && Eq(other.Spec.Net, spec.Net) && d < 0.75 * Math.Min(spec.PitchNm, other.Spec.PitchNm))
                 return "merged " + other.Spec.Id;
             var holeGap = board.Internal_FindDominantRuleForObjectPair(probe, other.Probe, (int)holeToHole) is PCB.IPCB_Rule rule && rule.GetState_DRCEnabled()
                 ? Nm(((PCB.IPCB_HoleToHoleClearanceRule)rule).GetState_Gap()) : 0;
@@ -463,10 +464,51 @@ internal static partial class PcbRoutingPathActions
                 return "hole_to_hole site " + other.Spec.Id;
             if (!Eq(other.Spec.Net, spec.Net) && GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, clearance, "PCB_VIA_FENCE_MUTATED").Violation is not null)
                 return "clearance site " + other.Spec.Id;
-            if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null)
+            if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
+                || SliverGapViolates(d, ViaMaskOpening(board, probe, spec.DiameterNm, spec.HoleNm), ViaMaskOpening(board, other.Probe, other.Spec.DiameterNm, other.Spec.HoleNm), Sliver(board, probe)))
                 return "mask_sliver site " + other.Spec.Id;
         }
         return null;
+    }
+
+    /// <summary>STITCH-SLIVER-SITECHECK: Altium's pair ActualCheck for MinimumSolderMaskSliver does not report a detached probe
+    /// via against a board via (STITCH-FENCE f1: 3 sliver rows between fence and fresh grid vias, DRC 224->227), so round via
+    /// mask openings are also checked by geometry: opening radius = diameter/2 + the dominant SolderMaskExpansion, sliver =
+    /// centre distance - both radii; 0 &lt; sliver &lt; the dominant MinimumSolderMaskSliver gap is a violation (merged openings
+    /// leave no sliver). Conservative for tented vias.</summary>
+    internal static bool SliverGapViolates(double centreDistance, double openingA, double openingB, double minSliver)
+    {
+        if (openingA < 0 || openingB < 0)   // a via without a mask opening leaves no sliver
+            return false;
+        var gap = centreDistance - openingA - openingB;
+        return minSliver > 0 && gap > 0 && gap < minSliver;
+    }
+
+    static bool SliverByGeometry(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, (double X, double Y) at, double diameter, PCB.IPCB_Primitive other)
+    {
+        if (!PcbBoardFinishActions.IsVia(other))   // object id, not a COM type test (a pad: "Interface not supported")
+            return false;
+        var via = (PCB.IPCB_Via)other;
+        if (via.GetState_IsTenting_Top() && via.GetState_IsTenting_Bottom())   // no mask opening: no sliver
+            return false;
+        var d = Math.Sqrt(Math.Pow(Nm(via.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(via.GetState_YLocation()) - at.Y, 2));
+        return SliverGapViolates(d, ViaMaskOpening(board, probe, diameter, Nm(((PCB.IPCB_Via)probe).GetState_HoleSize())),
+            ViaMaskOpening(board, other, Nm(via.GetState_Size()), Nm(via.GetState_HoleSize())), Sliver(board, probe));
+    }
+
+    /// <summary>STITCH-D3: mask opening radius of a round via: the via's own mask mode wins over the rule (manual expansion,
+    /// no mask = no opening), measured from the hole edge when the via says so; -1 = no opening.</summary>
+    internal static double MaskOpeningRadius(string mode, double manualNm, double ruleNm, bool fromHoleEdge, double diameterNm, double holeNm) =>
+        mode == "none" ? -1 : (fromHoleEdge ? holeNm : diameterNm) / 2.0 + (mode == "manual" ? manualNm : ruleNm);
+
+    static double ViaMaskOpening(PCB.IPCB_Board board, PCB.IPCB_Primitive via, double diameterNm, double holeNm)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)via;
+        var mode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
+        var name = mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? "manual"
+            : mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") ? "none" : "rule";
+        return MaskOpeningRadius(name, Nm(primitive2.GetState_SolderMaskExpansion()), name == "rule" ? MaskExpansion(board, via) : 0,
+            ((PCB.IPCB_Via)via).GetState_SolderMaskExpansionFromHoleEdge(), diameterNm, holeNm);
     }
 
     /// <summary>Net names of the internal plane layers (a through via of that net connects to the plane).</summary>
@@ -550,7 +592,8 @@ internal static partial class PcbRoutingPathActions
                     if (hit is not null) { Skip("clearance " + hit.Copper.Label, at); continue; }
                     var drill = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, holeToHole, "PCB_VIA_FENCE_MUTATED").Violation is not null);
                     if (drill is not null) { Skip("hole_to_hole " + drill.Copper.Label, at); continue; }
-                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null);
+                    var mask = drilled.FirstOrDefault(solid => Overlaps(box, solid.Copper.Box, (long)(Mm / 2)) && (GeometryDistanceActions.GatedActualCheck(board, probe, solid.Copper.Primitive, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
+                        || SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)));
                     if (mask is not null) { Skip("mask_sliver " + mask.Copper.Label, at); continue; }
                     if (SiteConflict(board, probe, spec, at, accepted, clearance, holeToHole, sliver) is { } conflict) { Skip(conflict, at); continue; }
                     // A via with no same-net copper (pour, track, pad, plane) on its layers is a Net Antennae violation.
@@ -631,7 +674,15 @@ internal static partial class PcbRoutingPathActions
 
     internal static object ViaFenceApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.via_fence.apply params", "path", "expected_sha256", "managed_prefix", "generators", "strict", "drc");
+        JsonFields.Only(parameters, "pcb.via_fence.apply params", "path", "expected_sha256", "managed_prefix", "generators", "strict", "drc", "repour", "drc_allowed_new");
+        // Same guard as pcb.routing.topology.apply: repour none (default) | touched (pours the added/removed vias
+        // overlap) | all; drc = native DRC before/after, more new rows than drc_allowed_new restores the backup.
+        var repourMode = JsonFields.String(parameters, "repour", "none")!;
+        if (repourMode is not ("none" or "touched" or "all"))
+            throw new ApiException(400, "FENCE_REPOUR_INVALID", repourMode);
+        var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
+        if (allowedNew < 0)
+            throw new ApiException(400, "FENCE_DRC_ALLOWED_INVALID", allowedNew.ToString());
         var context = PcbTopologyActions.Open(client, parameters, true);
         var input = PcbTopologyActions.Required(parameters, "expected_sha256");
         PcbTopologyActions.GuardHash(context.Path, input);
@@ -642,7 +693,7 @@ internal static partial class PcbRoutingPathActions
         // DRC "before" runs before planning: planning binds detached probe vias to the board (rule queries), which must not
         // reach the baseline DRC (ROUTEAUX4: 21 baseline violations on a board whose plain pcb.drc reads 0).
         var drc = JsonFields.Bool(parameters, "drc", false);
-        var drcBefore = drc ? PcbInteractiveRouteActions.Drc(client, context.Path) : null;
+        var drcBefore = drc ? PcbTopologyActions.DrcRows(client, context.Path, "before") : null;
         var plans = PlanFences(context.Server, context.Board, specs, prefix, nets, stale);
         var rows = plans.Select(FenceRow).Concat(stale.Select(StaleRow)).ToArray();
         if (JsonFields.Bool(parameters, "strict", false) && plans.Any(plan => plan.Skipped.Count > 0))
@@ -650,6 +701,10 @@ internal static partial class PcbRoutingPathActions
         if (plans.All(plan => plan.Op == "noop") && stale.Count == 0)
             return new { status = "noop", path = context.Path, output_sha256 = PcbTopologyActions.Hash(context.Path), changes = rows };
         var backup = PcbTopologyActions.Backup(context.Path);
+        var written = new List<RouteApplyGuard.Copper>();
+        void Touch(PCB.IPCB_Primitive value) => written.Add(new(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), Box(value)));
+        JsonObject? repourReceipt = null;
+        JsonObject? drcReceipt = null;
         try
         {
             context.Server.PreProcess();
@@ -657,22 +712,32 @@ internal static partial class PcbRoutingPathActions
             {
                 foreach (var row in stale)
                     foreach (var primitive in row.Primitives)
+                    {
+                        Touch(primitive);
                         context.Board.RemovePCBObject(primitive);
+                    }
                 foreach (var plan in plans.Where(plan => plan.Op != "noop"))
                 {
                     foreach (var primitive in plan.Owned)
+                    {
+                        Touch(primitive);
                         context.Board.RemovePCBObject(primitive);
+                    }
                     foreach (var site in plan.Sites)
                     {
                         var via = RoomActions.CreateGeometry(context.Server, context.Board, "via", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), FenceViaProps(plan.Spec, site.X, site.Y), nets);
                         via.SetState_UnionIndex(plan.Ownership);
                         context.Board.AddPCBObject(via);
+                        Touch(via);
                     }
                 }
+                if (repourMode != "none")
+                    repourReceipt = PcbTopologyActions.RepourForRoutes(context, repourMode, written);
             }
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
-            var drcAfter = drc ? PcbInteractiveRouteActions.Drc(client, context.Path) : null;   // before the readback re-plan binds probes
+            if (drcBefore is not null)   // DRC after runs before the readback re-plan binds probes
+                drcReceipt = PcbTopologyActions.DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "VIA_FENCE_DRC_REGRESSION", "fenced board");
             var reopened = Reopened(context);
             var afterStale = new List<StaleGroup>();
             var after = PlanFences(context.Server, reopened, specs, prefix, PcbTopologyActions.Nets(reopened), afterStale);
@@ -687,7 +752,8 @@ internal static partial class PcbRoutingPathActions
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes = rows,
                 readback = new { replan = "noop", vias = after.Sum(plan => plan.Owned.Length) },
-                drc_delta = DrcDeltaOf(drcBefore, drcAfter),
+                repour = repourReceipt,
+                drc = drcReceipt,
                 authority = "IPCB_Board.AddPCBObject of typed vias (one ownership index per generator); save/close/reopen, re-plan no-op"
             };
         }

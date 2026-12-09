@@ -1,0 +1,123 @@
+{
+ "_recording": {
+  "action": "pcb.primitives.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.primitives": 115
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "ec859878aec6421688c3f985d4b87f11",
+  "action": "pcb.primitives.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:36:03.2145016+00:00",
+  "completedUtc": "2026-12-09T17:36:08.8386523+00:00",
+  "result": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "board_origin_nm": [
+    78230999,
+    89492501
+   ],
+   "count": 115,
+   "primitives": [
+    {
+     "id": "g1:a7da3de66e422ee1",
+     "kind": "text",
+     "layer": "Top Overlay",
+     "text": "5V",
+     "at_nm": [
+      66013599,
+      58555301
+     ],
+     "height_nm": 1524000,
+     "rotation_deg": 360
+    },
+    {
+     "id": "g1:6294e13f23d5b3da",
+     "kind": "text",
+     "layer": "Top Overlay",
+     "text": "GND",
+     "at_nm": [
+      66013599,
+      61093485
+     ],
+     "height_nm": 1524000,
+     "rotation_deg": 360
+    },
+    {
+     "id": "g1:6b2add5292e14599",
+     "kind": "text",
+     "layer": "Top Overlay",
+     "text": "RST",
+     "at_nm": [
+      66013599,
+      63631669
+     ],
+     "height_nm": 1524000,
+     "rotation_deg": 360
+    },
+    {
+     "id": "g1:cf89c63e2e48df22",
+     "kind": "text",
+     "layer": "Top Overlay",
+     "text": "EN",
+     "at_nm": [
+      66013599,
+      66169852
+     ],
+     "height_nm": 1524000,
+     "rotation_deg": 360
+    },
+    {
+     "id": "g1:b3a61f508bb0b9f8",
+     "kind": "text",
+     "layer": "Top Overlay",
+     "text": "3V3",
+     "at_nm": [
+      66013599,
+      68708036
+     ],
+     "height_nm": 1524000,
+     "rotation_deg": 360
+    }
+   ],
+   "authority": "IPCB_ServerInterface.PCBObjectFactory + IPCB_Board.AddPCBObject/RemovePCBObject, typed IPCB_Text/IPCB_Fill/IPCB_Region/IPCB_Coordinate setters, UnionIndex ownership, safe-save and close/reopen readback",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 16480,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 338.093,
+   "lifecycle_initial_census": 1.453,
+   "queue_wait": 35.279,
+   "dispatch_preflight": 13.775,
+   "native_action": 5261.034,
+   "main_thread_total": 5622.538,
+   "messages_after_and_diff": 0.374,
+   "lifecycle_finish_receipt": 1.638,
+   "lifecycle_finish": 346.59,
+   "lifecycle_finish_census_before_close": 6.81,
+   "messages_before": 0.496,
+   "action_total": 5622.538
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

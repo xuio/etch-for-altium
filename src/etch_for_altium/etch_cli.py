@@ -124,6 +124,12 @@ def _add_staging_flags(parser: argparse.ArgumentParser, *, restamp: bool = True,
         parser.add_argument("--assets", type=Path, help="Local directory holding the desired bundle's model assets")
 
 
+def _schematic_scope(args: argparse.Namespace, kind: str) -> None:
+    """``etch pull --scope schematic``: only a SchDoc (bundle) or a PrjPcb (index + one bundle per sheet)."""
+    if getattr(args, "scope", None) == "schematic" and kind not in {"sheet", "project"}:
+        raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --scope schematic takes a .SchDoc or .PrjPcb")
+
+
 def _state_dir() -> Path | None:
     try:
         return etch_daily.load_settings().state_dir
@@ -902,6 +908,26 @@ def _run_script(bridge: Any, args: argparse.Namespace) -> int:
     """`etch run`: the CLI twin of MCP etch_code (same sandbox, caps and read-only guard as etch_call --read-only)."""
     from . import etch_code, etch_mcp_catalog, etch_naming
     from .mcp_server import _shape_job
+    name = getattr(args, "session", None)
+    bad = None
+    if (args.reset or args.info) and name is None:
+        bad = "--reset and --info need --session NAME"
+    elif name is not None and not etch_code.SESSION_NAME_RE.fullmatch(name):
+        bad = f"--session must be 1-{etch_code.SESSION_NAME_CHARS} of letters, digits, '.', '_', '-'"
+    elif args.script is None and not (args.reset or args.info):
+        bad = "a script file (or - for stdin) is required"
+    if bad:
+        print(f"etch run: CODE_BAD_PARAMS: {bad}", file=sys.stderr)
+        return 2
+    sessions = etch_code.FileCodeSessions(etch_code.session_dir()) if name is not None else None
+    if args.info:
+        _print(sessions.info(name))
+        return 0
+    if args.reset:
+        gone = sessions.reset(name)
+        if args.script is None:
+            _print({"session": name, "reset": gone})
+            return 0
     script = sys.stdin.read() if args.script == "-" else Path(args.script).read_text(encoding="utf-8")
     settings = etch_daily.load_settings()
 
@@ -916,10 +942,15 @@ def _run_script(bridge: Any, args: argparse.Namespace) -> int:
                                             warnings=notices)
         return _shape_job(job, {"verbose": False, "fields": [], "name": wire})
 
-    envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls)
+    envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls, sessions=sessions,
+                                    session=name, fingerprint=lambda: etch_code.workspace_fingerprint(
+                                        bridge.call("workspace.inspect", {})), fingerprint_mode=args.fingerprint,
+                                    skills=etch_code.CodeSkills(etch_code.skills_dir()))
     if args.json or not sys.stdout.isatty():
         _print(envelope)
     else:
+        if (envelope.get("session") or {}).get("cleared"):
+            print(f"etch run: session {name} started empty ({envelope['session']['cleared']})", file=sys.stderr)
         if envelope.get("stdout"):
             print(envelope["stdout"], end="" if envelope["stdout"].endswith("\n") else "\n")
         if envelope.get("ok"):
@@ -1069,11 +1100,21 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     describe_warning_p.add_argument("code")
     run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (code mode; needs Deno "
                                        "and ETCH_PYODIDE_DIR)")
-    run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`; "
+    run_p.add_argument("script", nargs="?", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`; "
                                         "find actions in the script with etch_api.search('words') and etch_api.help(name)")
     run_p.add_argument("--max-calls", type=int, default=etch_code.DEFAULT_MAX_CALLS,
                        help=f"etch calls allowed (default {etch_code.DEFAULT_MAX_CALLS}, max {etch_code.MAX_CALLS_LIMIT}, MCP max_calls)")
     run_p.add_argument("--json", action="store_true", help="print the full reply envelope")
+    run_p.add_argument("--session", metavar="NAME",
+                       help="REPL session (MCP session): keep variables, defs and imports for the next `etch run "
+                            "--session NAME`; files under the etch cache, cleared by any etch write, a change of the "
+                            f"open documents, {etch_code.SESSION_IDLE_S // 60} min idle, or more than "
+                            f"{etch_code.SESSION_MAX} sessions (least recently used goes); name: letters, digits, . _ -")
+    run_p.add_argument("--reset", action="store_true", help="forget the session's state first (alone: just forget it)")
+    run_p.add_argument("--info", action="store_true", help="print the session's runs, size and limits; runs nothing")
+    run_p.add_argument("--fingerprint", choices=etch_code.FINGERPRINT_MODES, default="workspace",
+                       help="session reset on a change of the open documents: workspace (default) reads "
+                            "workspace.inspect before the run; off never reads it (writes and idle still clear)")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")
     call_p.add_argument("action")
     call_p.add_argument("--params", help="JSON object")
@@ -1307,6 +1348,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                          "overlaps, before the DRC gate; refused together with --no-drc for a plan checked without poured copper)")
     route_p.add_argument("--repour-all", action="store_true", help="apply: repour every polygon on the board instead of only the touched ones")
     route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC gate (default: new DRC rows the plan did not declare roll the write back)")
+    route_p.add_argument("--allow-stale-pour-rows", action="store_true", help="apply: accept DRC rows that repouring stale pours adds (default: such a write is refused, STALE_POUR_DRC_ROWS, and rolled back)")
     route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
     route_p.add_argument("--out", help="Write the context/plan/result JSON here")
     route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
@@ -1326,7 +1368,11 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     stitch_p.add_argument("--net", help="remove: the stitched net")
     stitch_p.add_argument("--prefix", help="remove: the group's managed prefix (default stitch-<net>)")
     stitch_p.add_argument("--dry-run", action="store_true", help="remove: print the removal plan only")
-    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour the polygons afterwards")
+    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour (default: repour only the pours the added or "
+                          "removed vias overlap, before the DRC gate)")
+    stitch_p.add_argument("--repour-all", action="store_true", help="apply/remove: repour every polygon on the board instead of only the touched ones")
+    stitch_p.add_argument("--no-drc", action="store_true", help="apply/remove: skip the DRC gate (default: a write that adds DRC rows is rolled back and refused)")
+    stitch_p.add_argument("--allow-stale-pour-rows", action="store_true", help="apply/remove: accept DRC rows that repouring stale pours adds (default: such a write is refused, STALE_POUR_DRC_ROWS, and rolled back)")
     stitch_p.add_argument("--json", action="store_true", help="Full JSON (with the route list)")
     spatial_help = "pcb.copper.inspect result .json (no host) or a .PcbDoc (host path or local; fetched once read-only, cached by file SHA-256)"
     spatial_exit = "exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry truncated/unverified, 2 = usage/input error"
@@ -1468,7 +1514,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                                                           "0 V links; other jumpers are left open and reviewed")
     spice_p.add_argument("--leak", type=float, help="Add a resistor of this value (e.g. 1e12) from every node to 0 "
                                                      "so floating nodes do not make .op singular (bench aid)")
-    spice_p.add_argument("--dialect", default="ltspice", help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
+    spice_p.add_argument("--dialect", default="ltspice", choices=etch_circuit.DIALECT_CHOICES, help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
     spice_p.add_argument("--out", help="Write the netlist here (stdout otherwise)")
     spice_p.add_argument("--allow-incomplete", action="store_true", help="Exit 0 even when parts were left out (DNP, no value, open jumper)")
     spice_p.add_argument("--json", action="store_true", help="Model + review + netlist text as JSON")
@@ -1724,7 +1770,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
-    pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
+    pull.add_argument("--scope", choices=("pcb.copper", "schematic"),
+                      help="PcbDoc: scoped copper pull (preview), returns copper resources; schematic: SchDoc/PrjPcb observe bundle only")
     pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "
                       "Local library, or host PcbDoc dimensions/keepouts/text/fill/region/board-setup layers/rules/classes/xsignals: "
                       "a resource address, name or glob (repeatable); the reply lists just those resources")
@@ -1767,6 +1814,14 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     plan.add_argument("--options-file", type=Path)
     plan.add_argument("--strict", action="store_true",
                       help="Bind the plan to the whole-document hash (any later edit refuses apply) instead of its scope")
+    plan.add_argument("--scope", choices=("schematic",),
+                      help="schematic: three-way SchDoc plan (last applied / desired / observed); desired = schematic.apply "
+                           "params, a sheet plan or a schematic-desired document")
+    plan.add_argument("--observed", type=Path, help="--scope schematic: local observe bundle (etch pull --scope schematic)")
+    plan.add_argument("--last-applied", type=Path, help="--scope schematic: last-applied record (default: none)")
+    plan.add_argument("--on-drift", choices=("block", "overwrite", "adopt"), default="block",
+                      help="--scope schematic: a managed object changed natively since the last apply")
+    plan.add_argument("--out", type=Path, help="--scope schematic: write the full plan here")
     _add_staging_flags(plan)
 
     verify = release_sub.add_parser("verify", help="Verify a saved etch bundle hash without Altium")
@@ -2059,6 +2114,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         args.desired = args.desired or args.desired_positional
         if not args.desired and not getattr(args, "plan_id", None):
             parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
+        if getattr(args, "scope", None) == "schematic":
+            if not args.observed:
+                parser.error("etch release plan --scope schematic needs --observed <bundle> (etch pull --scope schematic)")
+            from . import schematic_plan_ir as schematic_ir
+            try:
+                _print(schematic_ir.plan_files(args.path, Path(args.desired), args.observed, args.last_applied,
+                                               args.on_drift, args.out))
+            except (OSError, ValueError) as exc:
+                _print({"error": {"code": "SCHEMATIC_PLAN_INVALID", "message": str(exc)}})
+                return 2
+            return 0
 
     if etch_lab is not None and args.command in etch_lab.OFFLINE_COMMANDS:
         return etch_lab.run_offline(args, _print, _error_code)
@@ -2288,7 +2354,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 return etch_stitching.run(args, lambda: _bridge(args))
             except (etch_stitching.StitchError, ValueError, OSError, json.JSONDecodeError) as exc:
-                ux.emit_error({"error": {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}})
+                error = {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}
+                if isinstance(getattr(exc, "detail", None), dict):   # undone / PARTIAL_APPLY: status, fence_refusal, grid_backup, drc
+                    error["details"] = exc.detail
+                ux.emit_error({"error": error})
                 return 2
         if args.command.startswith("cam "):
             from . import etch_cam_compare, etch_spatial
@@ -2397,7 +2466,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+        if args.command in {"dialog", "call", "run", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
@@ -2813,6 +2882,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.select and local_kind != "library":
                 raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select is not supported for a local {local.suffix} pull; "
                                             "sparse pulls cover .PcbLib/.SchLib and host .PcbDoc")
+            _schematic_scope(args, local_kind)
             if local_kind == "sheet":
                 value = etch_daily.pull_sheet(stager, local, bundle_local)
             elif local_kind != "library":
@@ -2830,6 +2900,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if (args.select or args.only) and kind != "pcb":
                 raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select/--only are not supported for a host {kind} pull; "
                                             "sparse pulls cover a local .PcbLib/.SchLib and a host .PcbDoc")
+            _schematic_scope(args, kind)
             if args.background and kind != "library":
                 raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --background is the library session-end path only")
             if args.background:

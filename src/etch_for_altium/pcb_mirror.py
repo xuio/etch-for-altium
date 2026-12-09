@@ -21,7 +21,7 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.0",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.2",
     "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
@@ -37,6 +37,8 @@ PROVIDER_FINGERPRINT = qualified_hash({
     "dimensions": "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
     "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
     "free_primitives": "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
+    "layer_sets": "named-layer-ids-and-active-flag; no-per-set-active-layer-id",
+    "duplicate_addresses": "provider-owned-rows-claim-first; then-canonical-order",
 })
 DURABLE_RULE_FIELDS = {
     "eRule_MaxMinWidth": {"min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"},
@@ -153,18 +155,40 @@ def _rule_seed(rule: dict) -> str:
     return ("" if kind is None else _canonical_seed(kind)) + ":" + (rule.get("name") or "")
 
 
+def _component_key(component: dict[str, Any]) -> str:
+    """Source correlation key; a board-only component (no schematic link at all) is keyed by its native board UniqueID,
+    else its designator (SL1KEY1). Empty = no key can be made (loss). Twin: PcbMirrorCodec.ComponentKey."""
+    key = component.get("correlation_key") or ""
+    if key or any(component.get(f) for f in ("source_unique_id", "source_hierarchical_path", "source_designator")):
+        return key
+    if component.get("unique_id"):
+        return "board-only:uid:" + component["unique_id"]
+    return "board-only:designator:" + component["designator"] if component.get("designator") else ""
+
+
+def _unkeyed_component_review(component: dict[str, Any]) -> str:
+    """Names a component that has no schematic link, board UniqueID or designator. Twin: PcbMirrorCodec.UnkeyedComponentReview."""
+    at = component.get("at_nm") or [0, 0]
+    return (f"Component without schematic link, board UniqueID or designator (at x={int(at[0])} y={int(at[1])} nm, "
+            f"side {component.get('side') or ''}, comment '{component.get('comment') or ''}') is observe-only, "
+            "with the pads, keepouts and dimensions it owns.")
+
+
 def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
                         mint_prefix: str) -> list[tuple[str, bool, int]]:
     """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
 
-    Index-aligned with rows. Rows are visited in canonical order; the first keeps its address, every later row that
+    Index-aligned with rows. Provider-owned rows are visited first, then the rest, each group in canonical order; the
+    first keeps its address, every later row that
     repeats a taken address gets mint_prefix + hash(row + "\\n#" + occurrence) and is never provider-owned. Identical rows
     are interchangeable, so a re-pull in any input order gives the same addresses.
     """
     result: list[tuple[str, bool, int]] = [("", False, 0)] * len(rows)
     used: set[str] = set()
-    for index in sorted(range(len(rows)), key=lambda i: _canonical_seed(rows[i])):
-        address, owned = address_of(rows[index])
+    claimed = [address_of(row) for row in rows]
+    # Provider-owned rows claim their recorded address first, so an unowned identical twin never takes it.
+    for index in sorted(range(len(rows)), key=lambda i: (0 if claimed[i][1] else 1, _canonical_seed(rows[i]))):
+        address, owned = claimed[index]
         occurrence = 1
         if address in used:
             seed = _canonical_seed(rows[index])
@@ -328,21 +352,24 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
                                    {"identity": "case-insensitive native layer-set name", "delete": "native-api-unavailable"}))
     component_addresses: dict[str, str] = {}
     component_by_designator: dict[str, str] = {}
-    for component in sorted(snapshot.get("components", []), key=lambda r: r.get("correlation_key", "")):
-        key = component.get("correlation_key", "")
-        if not key:
-            blocker("COMPONENT_IDENTITY_UNAVAILABLE", "pcb/component/unresolved", "Component has no stable source correlation key.", "identity", component); continue
+    for component in sorted(snapshot.get("components", []), key=_component_key):
+        key = _component_key(component)
+        if not key:  # SL1KEY2: only this component (and the rows it owns) is observe-only, not the board
+            review("pcb/component/unresolved", "COMPONENT_IDENTITY_UNAVAILABLE", _unkeyed_component_review(component)); continue
         address = prior_component.get(key) or _mint("pcb/component/c-", key)
+        board_only = key.startswith("board-only:")
         if key in component_addresses:
             blocker("COMPONENT_IDENTITY_AMBIGUOUS", address, "More than one native component has the same correlation key.", "identity", component); continue
         component_addresses[key] = address
         source_link = {field: component.get(field) for field in (
             "correlation_key", "source_unique_id", "source_hierarchical_path", "source_designator", "source_library", "source_reference")}
+        source_link["correlation_key"] = key
         component_resource = _resource(address, "component", {
             "library_address": component.get("library_address") or "observe:unknown", "designator": component.get("designator"),
             "comment": component.get("comment"), "side": component.get("side"), "at_nm": deepcopy(component.get("at_nm")),
             "rotation_udeg": int(component.get("rotation_udeg") or 0) % 360_000_000, "locked": component.get("locked"), "source_link": source_link,
-        }, "IPCB_Component", {"identity": "source correlation; volatile native UniqueID excluded"})
+        }, "IPCB_Component", {"identity": "board-only: native board UniqueID, else designator (no schematic link)" if board_only
+                              else "source correlation; volatile native UniqueID excluded"})
         component_resource["ignore_changes"] = ["/spec/room_address", "/spec/room_addresses"]
         resources.append(component_resource)
         designator = component.get("designator", "")
@@ -350,6 +377,8 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             blocker("COMPONENT_DESIGNATOR_AMBIGUOUS", address, "More than one native component has the same designator.", "class-membership", component)
         elif designator:
             component_by_designator[designator] = address
+        if board_only:
+            review(address, "COMPONENT_BOARD_ONLY", "Component has no schematic link; keyed by its native board UniqueID (else designator).")
         review(address, "COMPONENT_PLACEMENT_OBSERVED", "Component XY/rotation/side are mirrored for review and are not writable or adoptable.")
 
     net_addresses: dict[str, str] = {}
@@ -361,10 +390,13 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         endpoints = sorted({f"{component_addresses[e['component_key']]}/pad/{_escape(e['pad'])}"
                             for e in net.get("endpoints", []) if e.get("component_key") in component_addresses and e.get("pad")})
         key = _endpoint_key(endpoints)
-        if not key:
+        unkeyed_owner = any(e.get("pad") and not e.get("component_key") for e in net.get("endpoints", []))
+        if not key and not unkeyed_owner:
             blocker("NET_ENDPOINT_MEMBERSHIP_EMPTY", _mint("pcb/net/unresolved-", name), "Net has no correlatable component-pad endpoints.", "identity", net)
         address = prior_net.get(key) if key else None
         address = address or _mint("pcb/net/n-", key or f"unresolved:{name}")
+        if unkeyed_owner:
+            review(address, "NET_ENDPOINT_OWNER_UNKEYED", "Net has pads of a component without any key; those pads are left out of its endpoint membership (observe-only).")
         if key and (key in ambiguous_prior_net_keys or key in current_endpoint_keys):
             blocker("NET_IDENTITY_AMBIGUOUS", address, "Endpoint membership maps to more than one net identity.", "identity", net); continue
         if key:
@@ -639,7 +671,10 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
                    f"Native keepout repeats an earlier keepout's identity; occurrence {ordinal} got its own stable address.")
         # A provider-written board keepout is managed (removing it from the desired state deletes it); a footprint's own
         # keepout always belongs to its component.
-        ownership = "managed" if managed_address and not keepout.get("component_key") else "observe"
+        # An owner without any key (SL1KEY2) still owns the keepout: presence of component_key, not its value, decides.
+        ownership = "managed" if managed_address and "component_key" not in keepout else "observe"
+        if "component_key" in keepout and not keepout["component_key"]:
+            review(address, "KEEPOUT_OWNER_UNKEYED", "Keepout belongs to a component without any key; observe-only.")
         resource = _resource(address, "keepout", {
             "family": keepout.get("family"), "source_mode": keepout.get("source_mode"),
             "keepout_class": keepout.get("keepout_class"), "layer_id": keepout.get("layer_id"),
@@ -683,7 +718,9 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         })
         if dimension.get("component_key"):
             resource["altium"]["component_key"] = dimension["component_key"]
-        resource["ownership"] = "managed" if managed_address and not dimension.get("component_key") else "observe"
+        elif "component_key" in dimension:
+            review(address, "DIMENSION_OWNER_UNKEYED", "Dimension belongs to a component without any key; observe-only.")
+        resource["ownership"] = "managed" if managed_address and "component_key" not in dimension else "observe"
         resources.append(resource)
 
     # Free board text, fill and region (C04): same identity rules as dimensions, one namespace per family. A provider-

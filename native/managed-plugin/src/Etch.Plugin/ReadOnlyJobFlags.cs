@@ -216,9 +216,9 @@ internal sealed class ReadOnlyJobFlags
             return "p:" + parameter.GetState_Name() + "=" + parameter.GetState_Text();
         if (AltiumCast.Sch<SCH.ISch_Port>(value, "ePort") is { } port)
             return "o:" + port.GetState_Name();
-        if (AltiumCast.Sch<SCH.ISch_TextFrame>(value, "eTextFrame", "eNote") is { } frame)
+        if (AltiumCast.Sch<SCH.ISch_TextFrame>(value, SchTextIdentity.FrameKinds) is { } frame)
             return "f:" + frame.GetState_Text();
-        if (AltiumCast.Sch<SCH.ISch_Label>(value, "eLabel", "eNetLabel", "ePowerObject") is { } label)
+        if (AltiumCast.Sch<SCH.ISch_Label>(value, SchTextIdentity.LabelKinds) is { } label)
             return "l:" + label.GetState_Text();
         return "";
     }

@@ -1,0 +1,173 @@
+{
+ "action": "pcb.routing.topology.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "copper_only": {
+    "type": "boolean"
+   },
+   "layer_kind_counts": {
+    "properties": {
+     "copper": {
+      "type": "integer"
+     },
+     "keepout": {
+      "type": "integer"
+     },
+     "mechanical": {
+      "type": "integer"
+     },
+     "overlay": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "copper",
+     "keepout",
+     "mechanical",
+     "overlay"
+    ],
+    "type": "object"
+   },
+   "managed_prefix": {
+    "type": "null"
+   },
+   "path": {
+    "type": "string"
+   },
+   "route_count": {
+    "type": "integer"
+   },
+   "routes": {
+    "items": {
+     "properties": {
+      "family": {
+       "enum": [
+        "arc"
+       ],
+       "type": "string"
+      },
+      "geometry": {
+       "properties": {
+        "center_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "end_angle_udeg": {
+         "type": "integer"
+        },
+        "line_width_nm": {
+         "type": "integer"
+        },
+        "radius_nm": {
+         "type": "integer"
+        },
+        "start_angle_udeg": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "center_nm",
+        "end_angle_udeg",
+        "line_width_nm",
+        "radius_nm",
+        "start_angle_udeg"
+       ],
+       "type": "object"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "layer_kind": {
+       "enum": [
+        "overlay"
+       ],
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "net_name": {
+       "type": "null"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "stable_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "unique_id_reason": {
+       "enum": [
+        "altium-none"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "family",
+      "geometry",
+      "layer",
+      "layer_kind",
+      "locked",
+      "net_name",
+      "ownership_index",
+      "stable_id",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "board_origin_nm",
+   "copper_only",
+   "layer_kind_counts",
+   "managed_prefix",
+   "path",
+   "route_count",
+   "routes",
+   "schema",
+   "sha256",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.routing.topology.inspect/nodemcu-devkit.json",
+    "sha256": "ddbb4cd5b56a686280863e3b6b5606d570e19fb4e2b2a59c6c8c1d278e3d54fc"
+   }
+  ],
+  "replies": 1,
+  "sha256": "540826a0862eea2e30539c8bf8923cc6351fae75e9ad43659ba215d64c92bb0e"
+ },
+ "version": "1.0.0"
+}

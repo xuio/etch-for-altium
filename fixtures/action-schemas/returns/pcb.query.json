@@ -1,0 +1,274 @@
+{
+ "action": "pcb.query",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "columns_omitted": {
+    "properties": {
+     "locator": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "locator"
+    ],
+    "type": "object"
+   },
+   "expression": {
+    "type": "string"
+   },
+   "limit": {
+    "type": "integer"
+   },
+   "match_count": {
+    "type": "integer"
+   },
+   "matches": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "locator": {
+       "properties": {
+        "fingerprint_sha256": {
+         "type": "string"
+        },
+        "identity": {
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_sha256",
+        "identity",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "net": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "kind",
+      "locator",
+      "net"
+     ],
+     "type": "object"
+    },
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "items": {
+         "type": "number"
+        },
+        "properties": {
+         "length_mm": {
+          "type": "null"
+         },
+         "net_length": {
+          "type": "null"
+         },
+         "pin_package_length_mm": {
+          "type": "null"
+         },
+         "unavailable_fields": {
+          "type": "array"
+         },
+         "width_mm": {
+          "type": "null"
+         }
+        },
+        "required": [
+         "length_mm",
+         "net_length",
+         "pin_package_length_mm",
+         "unavailable_fields",
+         "width_mm"
+        ],
+        "type": [
+         "array",
+         "integer",
+         "null",
+         "object",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "paging": {
+    "properties": {
+     "hint": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "hint",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "record_schema": {
+    "properties": {
+     "schema": {
+      "enum": [
+       "org.etch.object-record"
+      ],
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "returned": {
+    "type": "integer"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-query"
+    ],
+    "type": "string"
+   },
+   "selection_restored": {
+    "type": "boolean"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "truncated": {
+    "type": "boolean"
+   },
+   "units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "unresolved": {
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "expression",
+   "matches",
+   "paging",
+   "truncated"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 3,
+  "listed": [
+   {
+    "path": "fixtures:pcb.query/cm-rules.json",
+    "sha256": "d95fcd76020e412b9f6912971d05ab34f1244f2e116b5ee31febfde4cf66d5d2"
+   },
+   {
+    "path": "fixtures:pcb.query/nodemcu-devkit.json",
+    "sha256": "9f72b738c5bfe8fdcd7a43db813ef4386640a35c3e646964c4ee2953ba1619ce"
+   },
+   {
+    "path": "repo:pcb.query.json",
+    "sha256": "b27f13745df66ae468b5c66fd57a38b01559851a9c1d6c60c4b5ae837b75b6d3"
+   }
+  ],
+  "replies": 4,
+  "sha256": "45bbdbb0fdcc5a293808addcbcdabcaf800d076d9f356dba20da0908de02fab3"
+ },
+ "version": "1.0.0"
+}

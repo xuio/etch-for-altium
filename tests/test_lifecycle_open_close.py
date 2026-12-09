@@ -317,3 +317,16 @@ def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
         assert "IClientHelper.OpenDocument" not in body(source, signature)
     # sheet_from_symbol (plan/apply), from_sheet and block.sync (plan/apply) each close what they opened.
     assert source.count("finally { sheets.CloseAll(); }") == 3
+
+
+def test_finish_records_the_memory_census_without_a_forced_collect() -> None:
+    # SWAPPERF6: a forced collect + RCW sweep after the closes freed idle memory but did not keep repeated
+    # annotation_swap.inspect runs flat (floor +0.34 GB/run, next peak not lower), so Finish only records the census.
+    source = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    finish = body(source, "internal void Finish(object? result, string actionOutcome)")
+    assert "ReleaseComAndCollect" not in finish and "lifecycle_finish_collect" not in finish
+    census = finish.index('"private_memory_after_close_bytes"')
+    assert finish.index("var openedByJob = ") < finish.index("if (openedByJob > 0)") < census
+    assert finish.index("foreach (var value in remainingOwned)") < census < finish.index("DocumentLifecycleCore.Stamp(report);")
+    assert '"managed_heap_bytes", GC.GetTotalMemory(false)' in finish
+    assert 'report["advisory"]!.AsObject()["memory_census"] = memoryCensus;' in finish

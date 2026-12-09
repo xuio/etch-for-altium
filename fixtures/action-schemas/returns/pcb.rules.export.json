@@ -1,0 +1,147 @@
+{
+ "action": "pcb.rules.export",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "dialogs": {
+    "items": {
+     "properties": {
+      "action": {
+       "type": "string"
+      },
+      "controlText": {
+       "type": "string"
+      },
+      "dialogClass": {
+       "type": "string"
+      },
+      "dialogTitle": {
+       "type": "string"
+      },
+      "settleMs": {
+       "type": "null"
+      },
+      "status": {
+       "enum": [
+        "handled"
+       ],
+       "type": "string"
+      },
+      "structuralIdentitySha256": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "action",
+      "controlText",
+      "dialogClass",
+      "dialogTitle",
+      "settleMs",
+      "status",
+      "structuralIdentitySha256"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "editor_title": {
+    "type": "string"
+   },
+   "exported_rule_names": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "not_exported": {
+    "properties": {
+     "silk_to_board_region_rules": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "silk_to_board_region_rules"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "pcb_sha256": {
+    "type": "string"
+   },
+   "projection": {
+    "properties": {
+     "native_silk_region_records": {
+      "type": "integer"
+     },
+     "primary_records": {
+      "type": "integer"
+     },
+     "selector_rows": {
+      "type": "integer"
+     },
+     "supplement_records": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "native_silk_region_records",
+     "primary_records",
+     "selector_rows",
+     "supplement_records"
+    ],
+    "type": "object"
+   },
+   "rule_count": {
+    "type": "integer"
+   },
+   "rule_names": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "rules_file": {
+    "type": "string"
+   },
+   "rules_file_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "dialogs",
+   "editor_title",
+   "exported_rule_names",
+   "not_exported",
+   "path",
+   "pcb_sha256",
+   "projection",
+   "rule_count",
+   "rule_names",
+   "rules_file",
+   "rules_file_sha256",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.rules.export/nodemcu-devkit.json",
+    "sha256": "fb6f3b17b4f8428d68ba0d1186a3b50cdddf1433c31e2de7a4583642a904d607"
+   }
+  ],
+  "replies": 1,
+  "sha256": "ea34f79b54ade96ecd2da6ed4625638d55eb0e8c06154bdbf906e1dd4c357c3a"
+ },
+ "version": "1.0.0"
+}

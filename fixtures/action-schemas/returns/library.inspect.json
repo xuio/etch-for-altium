@@ -1,0 +1,398 @@
+{
+ "action": "library.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "aliases": {
+       "type": "array"
+      },
+      "component_kind": {
+       "type": "string"
+      },
+      "description": {
+       "type": "string"
+      },
+      "display_mode_count": {
+       "type": "integer"
+      },
+      "implementation_count": {
+       "type": "integer"
+      },
+      "implementations": {
+       "items": {
+        "properties": {
+         "database_datalinks_locked": {
+          "type": "boolean"
+         },
+         "database_model": {
+          "type": "boolean"
+         },
+         "datafile_links": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "datalinks_locked": {
+          "type": "boolean"
+         },
+         "description": {
+          "type": "string"
+         },
+         "integrated_model": {
+          "type": "boolean"
+         },
+         "is_current": {
+          "type": "boolean"
+         },
+         "map_as_string": {
+          "type": "string"
+         },
+         "model_item_guid": {
+          "type": "string"
+         },
+         "model_name": {
+          "type": "string"
+         },
+         "model_revision_guid": {
+          "type": "string"
+         },
+         "model_type": {
+          "type": "string"
+         },
+         "model_vault_guid": {
+          "type": "string"
+         },
+         "use_component_library": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "database_datalinks_locked",
+         "database_model",
+         "datafile_links",
+         "datalinks_locked",
+         "description",
+         "integrated_model",
+         "is_current",
+         "map_as_string",
+         "model_item_guid",
+         "model_name",
+         "model_revision_guid",
+         "model_type",
+         "model_vault_guid",
+         "use_component_library"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "name": {
+       "type": "string"
+      },
+      "part_count": {
+       "type": "integer"
+      },
+      "part_count_native": {
+       "type": "integer"
+      },
+      "part_count_normalized": {
+       "type": "boolean"
+      },
+      "pin_count_on_page": {
+       "type": "integer"
+      },
+      "primitive_count": {
+       "type": "integer"
+      },
+      "primitive_details_included": {
+       "type": "boolean"
+      },
+      "primitive_page": {
+       "properties": {
+        "limit": {
+         "type": "integer"
+        },
+        "next_offset": {
+         "type": "null"
+        },
+        "offset": {
+         "type": "integer"
+        },
+        "returned": {
+         "type": "integer"
+        },
+        "total": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "limit",
+        "next_offset",
+        "offset",
+        "returned",
+        "total"
+       ],
+       "type": "object"
+      },
+      "primitives": {
+       "items": {
+        "properties": {
+         "common": {
+          "properties": {
+           "area_color": {
+            "type": "integer"
+           },
+           "color": {
+            "type": "integer"
+           },
+           "description": {
+            "type": "string"
+           },
+           "identifier": {
+            "type": "string"
+           },
+           "object_id": {
+            "type": "integer"
+           },
+           "object_kind": {
+            "type": "string"
+           },
+           "owner_display_mode": {
+            "type": "integer"
+           },
+           "owner_part_id": {
+            "type": "integer"
+           },
+           "unique_id": {
+            "type": "string"
+           },
+           "x_internal": {
+            "type": "integer"
+           },
+           "x_mil": {
+            "type": "integer"
+           },
+           "y_internal": {
+            "type": "integer"
+           },
+           "y_mil": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "area_color",
+           "color",
+           "description",
+           "identifier",
+           "object_id",
+           "object_kind",
+           "owner_display_mode",
+           "owner_part_id",
+           "unique_id",
+           "x_internal",
+           "x_mil",
+           "y_internal",
+           "y_mil"
+          ],
+          "type": "object"
+         },
+         "specific": {
+          "properties": {
+           "allow_database_synchronize": {
+            "type": "boolean"
+           },
+           "allow_library_synchronize": {
+            "type": "boolean"
+           },
+           "autoposition": {
+            "type": "boolean"
+           },
+           "corner": {
+            "type": "object"
+           },
+           "description": {
+            "type": "null"
+           },
+           "designator": {
+            "type": "string"
+           },
+           "electrical": {
+            "type": "integer"
+           },
+           "font_id": {
+            "type": "integer"
+           },
+           "font_spec": {
+            "type": "object"
+           },
+           "hidden": {
+            "type": "boolean"
+           },
+           "hidden_net_name": {
+            "type": "null"
+           },
+           "justification": {
+            "type": "integer"
+           },
+           "kind": {
+            "type": "string"
+           },
+           "length_internal": {
+            "type": "integer"
+           },
+           "length_mil": {
+            "type": "integer"
+           },
+           "line_width": {
+            "type": "integer"
+           },
+           "mirrored": {
+            "type": "boolean"
+           },
+           "name": {
+            "type": "string"
+           },
+           "orientation": {
+            "type": "integer"
+           },
+           "override_display_string": {
+            "type": "null"
+           },
+           "parameter_type": {
+            "type": "integer"
+           },
+           "read_only_state": {
+            "type": "integer"
+           },
+           "show_designator": {
+            "type": "boolean"
+           },
+           "show_name": {
+            "type": "boolean"
+           },
+           "solid": {
+            "type": "boolean"
+           },
+           "swap_id_pair": {
+            "type": "null"
+           },
+           "swap_id_part": {
+            "type": "null"
+           },
+           "swap_id_part_pin": {
+            "type": "null"
+           },
+           "swap_id_pin": {
+            "type": "null"
+           },
+           "symbol_line_width": {
+            "type": "integer"
+           },
+           "text_horz_anchor": {
+            "type": "integer"
+           },
+           "text_vert_anchor": {
+            "type": "integer"
+           },
+           "transparent": {
+            "type": "boolean"
+           },
+           "value": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "kind"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "common",
+         "specific"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "show_hidden_pins": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "aliases",
+      "component_kind",
+      "description",
+      "display_mode_count",
+      "implementation_count",
+      "implementations",
+      "name",
+      "part_count",
+      "part_count_native",
+      "part_count_normalized",
+      "pin_count_on_page",
+      "primitive_count",
+      "primitive_details_included",
+      "primitive_page",
+      "primitives",
+      "show_hidden_pins"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "inspection_complete": {
+    "type": "boolean"
+   },
+   "inspection_warnings": {
+    "type": "array"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "component_count",
+   "components",
+   "inspection_complete",
+   "inspection_warnings",
+   "kind",
+   "path",
+   "read_only_unchanged",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:library.inspect/logs-5f604f46d18f684a.json",
+    "sha256": "314bd23eb1b8a4953af2865bf12f16ed3f3dc974930ad7fdba192b996519c546"
+   }
+  ],
+  "replies": 1,
+  "sha256": "803fd74de74699b6ac7b5af1ece4b15595fd0f005b4cc9b132167e7745539ccb"
+ },
+ "version": "1.0.0"
+}

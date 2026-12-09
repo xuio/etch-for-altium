@@ -5,7 +5,7 @@
 // No --allow-net / --allow-run / --allow-write / --allow-env: Deno refuses those effects even if a script reaches the JS side.
 // Protocol: one JSON object per line. host -> runner: {"op":"setup","prelude","surface","reference","discovery"} once,
 // written when the runner starts (before it is handed out; the large reference ships once per runner), then
-// {"op":"run","script"} | {"op":"exit"}. Setup answers nothing (a failed setup fails the run).
+// {"op":"run","script","state"?,"skills"?} | {"op":"exit"} (state: JSON text of a REPL session, absent = stateless run; skills: JSON text name -> doc of the saved skills). Setup answers nothing (a failed setup fails the run).
 // runner -> host: {"op":"ready","ms"} once, {"op":"call","name","params"} per proxied call (host answers one line),
 // {"op":"done","ms","result","stdout","error"} per run.
 const D = Deno;
@@ -13,22 +13,32 @@ const enc = new TextEncoder();
 const dec = new TextDecoder();
 let pending = new Uint8Array(0);
 
+// Chunks are joined once per line (a session state line can be megabytes; re-merging per chunk was quadratic).
 function readLineSync() {
+  let i = pending.indexOf(10);
+  if (i >= 0) {
+    const line = dec.decode(pending.subarray(0, i));
+    pending = pending.slice(i + 1);
+    return line;
+  }
+  const chunks = [pending];
+  let total = pending.length;
   for (;;) {
-    const i = pending.indexOf(10);
-    if (i >= 0) {
-      const line = dec.decode(pending.subarray(0, i));
-      pending = pending.slice(i + 1);
-      return line;
-    }
-    const buf = new Uint8Array(65536);
+    const buf = new Uint8Array(1 << 20);
     const n = D.stdin.readSync(buf);
     if (n === null || n === 0) throw new Error("host closed stdin");
-    const merged = new Uint8Array(pending.length + n);
-    merged.set(pending);
-    merged.set(buf.subarray(0, n), pending.length);
-    pending = merged;
+    const part = buf.subarray(0, n);
+    chunks.push(part);
+    total += n;
+    i = part.indexOf(10);
+    if (i >= 0) break;
   }
+  const all = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) { all.set(c, off); off += c.length; }
+  const end = all.indexOf(10, total - chunks[chunks.length - 1].length);
+  pending = all.slice(end + 1);
+  return dec.decode(all.subarray(0, end));
 }
 
 function send(obj) {
@@ -87,7 +97,9 @@ for (;;) {
   }
   try {
     g.set("__etch_script", msg.script);
-    const out = py.runPython("_run(__etch_script)", { globals: g });
+    g.set("__etch_state", msg.state === undefined || msg.state === null ? null : msg.state);
+    g.set("__etch_skills", typeof msg.skills === "string" ? msg.skills : null);
+    const out = py.runPython("_run(__etch_script, __etch_state, __etch_skills)", { globals: g });
     send({ op: "done", ms: Math.round(performance.now() - t), ...JSON.parse(out) });
   } catch (e) {
     send({ op: "done", ms: Math.round(performance.now() - t), error: { type: "SandboxError", message: String(e).slice(0, 2000) } });

@@ -40,6 +40,22 @@ CASES = [
     "compile: clock change with a moved location refused",
     "compile: description not bound to the text refused",
     "compile: invalid 24-hour value refused",
+    "compile: =Time ticked between identifier and description reads accepted (CLOCK-SNAPSHOT-RACE)",
+    "compile: =CurrentTime parameter ticked between reads accepted",
+    "compile: raw text change refused even with clock-like evaluated text",
+    "compile: raw text equal but moved refused",
+    "sch ir: evaluated CurrentTime identifier does not change the spec",
+    "sch ir: evaluated CurrentTime identifier keeps the parameter address",
+    "sch ir: raw text edit changes the parameter address",
+    "sch ir: non-text record keeps its identifier",
+    "sch key: raw text key unchanged",
+    "sch key: identifier key unchanged",
+    "sch key: null text and identifier unchanged",
+    "sch key and sch ir agree on identity (9:31:58 AM/=CurrentTime)",
+    "sch key and sch ir agree on identity (Wire/null)",
+    "sch key and sch ir agree on identity (x/)",
+    "sch key and sch ir agree on identity (null/*)",
+    "sch key: receipt raw-text kinds are the old RawTextKinds set",
 ]
 
 
@@ -68,6 +84,18 @@ def test_plugin_uses_the_tested_cores():
     assert "=> CompileTransientRules.PermittedChange(before, after);" in workspace
     worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
     assert "LibraryIrCanonical.cs" in worker and "CompileTransientRules.cs" in worker
+    assert "SchTextIdentity.cs" in worker
+    state = (PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8")
+    assert "SchTextIdentity.ParameterUniqueId(encoded)" in state and "SchTextIdentity.Stabilize(specific, graphical.GetState_Text())" in state
+    # One raw-text identity rule: script receipt keys and SCH IR specs share ScriptReceiptCore.SchIdentity and one kind list.
+    script = (PLUGIN / "SystemScriptActions.cs").read_text(encoding="utf-8")
+    assert "RawTextKinds = SchTextIdentity.KeyKinds;" in script
+    identity = (PLUGIN / "SchTextIdentity.cs").read_text(encoding="utf-8")
+    assert "ScriptReceiptCore.SchIdentity(" in identity
+    core = (ROOT / "native/managed-plugin/src/Etch.ProviderData/ScriptReceiptCore.cs").read_text(encoding="utf-8")
+    assert "{SchIdentity(identifier, rawText)}" in core and "rawText ?? identifier}" not in core
+    inspect = (PLUGIN / "SchematicActions.cs").read_text(encoding="utf-8")
+    assert 'withRaw["raw_text"]' in inspect
 
 
 def test_snapshot_compiles_through_the_guarded_route():

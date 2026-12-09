@@ -34,12 +34,12 @@ def library_converge(
 def library_generator_capture(
     *,
     bundle_path: str,
+    inputs: Any,
     path: str,
     artifact_path: str = ...,
     asset_directory: str = ...,
     capability_fingerprint: str = ...,
     generator: str = "altium-native",
-    inputs: Any = ...,
     layer_profile: Any = ...,
     require_layer_profile: bool = False,
 ) -> dict[str, Any]:
@@ -91,9 +91,9 @@ def library_refresh(
 # library.release.prepare  effect=write-design
 def library_release_prepare(
     *,
+    entries: list[Any],
     journal_path: str,
     artifact_path: str = ...,
-    entries: list[Any] = ...,
     release_id: str = ...,
 ) -> dict[str, Any]:
     """Stage a byte-exact multi-library candidate set after native document preflight, without mutating release targets."""
@@ -102,9 +102,9 @@ def library_release_prepare(
 # library.release.publish  effect=write-design, restricted
 def library_release_publish(
     *,
+    entries: list[Any],
     journal_path: str,
     artifact_path: str = ...,
-    entries: list[Any] = ...,
     release_id: str = ...,
 ) -> dict[str, Any]:
     """Publish a preflighted multi-library candidate set with durable journal, exact hashes, per-target backups and..."""
@@ -114,12 +114,12 @@ def library_release_publish(
 def library_schdoc_symbols_inspect(
     *,
     output_path: str,
+    paths: list[Any],
     desired_bundle_path: str = ...,
     exclude_candidate_names: list[Any] = ...,
     library_name: str = "reference-schdoc-symbols",
     normalize_instances: bool = True,
     ownership: str = "managed",
-    paths: list[Any] = ...,
 ) -> dict[str, Any]:
     """Read hash-preserved SchDoc byte copies natively and export each distinct embedded symbol instance through the same..."""
 

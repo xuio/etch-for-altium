@@ -101,3 +101,14 @@ def test_missing_input_file_is_a_404_not_a_native_failure():
 
 def test_worker_compiles_the_new_source():
     assert 'Include="..\\Etch.Plugin\\ReadOnlyJobFlags.cs"' in WORKER.read_text(encoding="utf-8")
+
+
+def test_missing_input_file_is_a_404_inside_bulk_items_and_design_state_scopes():
+    # Nested calls (bulk.execute items) and per-scope failures of design.state.inspect used to say
+    # ALTIUM_OPERATION_FAILED for a declared missing file; they share the outermost call's 404 mapping now.
+    bulk = _text("ManagedActions.cs")
+    assert "MissingFile(ex, action, itemParams) is { } missingFile" in bulk
+    assert "new ApiError(missingFile.Code, missingFile.Message, missingFile.Details)" in bulk
+    state = _text("DesignStateActions.cs")
+    assert 'ManagedActions.MissingFile(ex, "design.state.inspect", parameters) is { } missingFile' in state
+    assert "(missingFile.Code, missingFile.Message)" in state

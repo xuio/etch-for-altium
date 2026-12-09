@@ -1,0 +1,101 @@
+{
+ "action": "pcb.eco.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "blocker_count": {
+    "type": "integer"
+   },
+   "native_timings_ms": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "type": "object"
+   },
+   "operation_count": {
+    "type": "integer"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "plan_path": {
+    "type": "string"
+   },
+   "report_path": {
+    "type": "string"
+   },
+   "required_tier": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "selected_operation_count": {
+    "type": "integer"
+   },
+   "status": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "blocker_count",
+   "native_timings_ms",
+   "operation_count",
+   "plan_hash",
+   "plan_path",
+   "report_path",
+   "required_tier",
+   "resource_actuals",
+   "selected_operation_count",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.eco.plan/nodemcu-devkit.json",
+    "sha256": "395038680980042f801ac08bc2fdc9165a0ff197c1cca035fad980262b80b43e"
+   }
+  ],
+  "replies": 1,
+  "sha256": "dfb91cab9567ecfbf84230dde2b4e40269c5171a244026c02c6f6fea4b4850eb"
+ },
+ "version": "1.0.0"
+}
