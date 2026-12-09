@@ -229,7 +229,10 @@ def apply_edit(resources: list[dict[str, Any]], edit: dict[str, Any], libraries:
         library, footprint = next(iter(identities))
         library_path, comment = _library_alternate(libraries or [], designator, library, library_reference)
         row = variation_for(designator)
-        row["spec"].update(fitted=True, alternate_part=comment)
+        # Altium keeps an alternate's name as the varied Comment (corpus 66/66 Kind=2 lines carry
+        # ParamVariation Comment=<AlternatePart>); without it AlternatePart reads back empty after reopen.
+        row["spec"].update(fitted=True, alternate_part=comment,
+                           parameters={**(row["spec"].get("parameters") or {}), "Comment": comment})
         row["altium"]["properties"].update(kind="alternate", alternate_link={
             "identifier_kind": LIBRARY_IDENTIFIER_FULL_PATH, "library_identifier": library_path,
             "symbol_reference": library_reference, "design_item_id": library_reference, "source_library": library,

@@ -74,3 +74,15 @@ def test_cli_reads_library_inspect_output_with_progress_lines(tmp_path, capsys):
     rc = main(["--observed", str(observed), "--edit", str(tmp_path / "edit.json"), "--output", str(tmp_path / "desired"), "--library", str(lib)])
     assert rc == 0, capsys.readouterr().err
     assert _row(tmp_path / "desired", "R2")["spec"]["alternate_part"] == "680R"
+
+
+# Corpus (codex-research, 66/66 Kind=2 lines, e20 p20b): every alternate carries a ParamVariation
+# `ParameterName=Comment|VariantValue=<AlternatePart>` for its designator. An alternate written without it
+# (parameters {}) reads back with an empty AlternatePart after save/reopen (live par4, applies b634f9ad, c8133b90).
+@pytest.mark.skipif(not CLI.exists(), reason="ProviderDataCli not built")
+@pytest.mark.parametrize(("path", "symbol", "comment"), CORPUS)
+def test_alternate_varies_comment_to_its_name(tmp_path, path, symbol, comment):
+    observed = _bundle(tmp_path, "observed", _with_donor(_snapshot("22k")))
+    build_desired(observed, {"variant": "Lite", "alternates": {"R2": symbol}}, tmp_path / "desired",
+                  libraries=[inspect_result(path, symbol, comment)])
+    assert _row(tmp_path / "desired", "R2")["spec"]["parameters"].get("Comment") == comment

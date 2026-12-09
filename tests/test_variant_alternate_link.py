@@ -47,7 +47,8 @@ def _applied(symbol_reference: str, valid: bool = True) -> dict:
                 valid=valid)
     snapshot["variants"][0]["variations"].append({
         "physical_designator": "R2", "unique_id": "\\BBBBBBBB", "kind": "alternate", "alternate_part": COMMENT,
-        "calculated_alternate_part": COMMENT, "reference_group_option": "", "parameters": {}, "alternate_link": link})
+        # Altium stores the alternate's name as the varied Comment too (corpus 66/66 Kind=2 lines, e20).
+        "calculated_alternate_part": COMMENT, "reference_group_option": "", "parameters": {"Comment": COMMENT}, "alternate_link": link})
     return snapshot
 
 

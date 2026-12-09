@@ -88,6 +88,10 @@ which always share one version number.
 
 ### Fixed
 
+- `variant_edit` alternates: the alternate's name is also written as the variation's varied `Comment` parameter.
+  Every alternate in the research corpus (66/66) stores `ParamVariation Comment=<AlternatePart>`; an alternate
+  written with no parameter variations read back with an empty AlternatePart after save and reopen
+  (`COMPONENT_VARIATION_ALTERNATE_INVALID alternate_part=empty link=valid`).
 - `variant_edit` alternates: the alternate is named by the linked part's Comment and linked by full library path
   (`identifier_kind` 3), both read from a `library.inspect` (`include_primitives`) result given as `--library`; Altium
   stores an alternate that way and read a by-name link back with an empty name (`COMPONENT_VARIATION_ALTERNATE_INVALID

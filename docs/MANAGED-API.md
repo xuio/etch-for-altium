@@ -1848,7 +1848,9 @@ widen what a request may do.
   alternate also needs a `library.inspect` (`include_primitives: true`) output of
   its library passed as `--library <file>` (repeatable): the link is written by
   that full path (`identifier_kind` 3) and the alternate is named by the part's
-  Comment; without it, or with no literal Comment, the edit is refused. After apply the
+  Comment, which is also written as the variation's varied `Comment` parameter (Altium
+  stores both; an alternate without the varied Comment reads back with an empty name);
+  without the inspect, or with no literal Comment, the edit is refused. After apply the
   repeat plan checks that the variation's alternate link reads back valid with
   that library reference (the link's display and validity are Altium-derived; the
   component's own library reference stays the base part). A missing variant is
