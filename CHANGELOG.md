@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `design.annotation_swap.apply`: the journal now records `memory_steps` at the 8 native phases of the apply (private
+  and managed MB, the last GC's per-generation sizes and fragmentation for gen0/gen1/gen2/LOH/POH, gen2 count, the size
+  of the apply's own long-lived sheet readback and whether each context the apply dropped is still alive). No
+  collection is forced. A lifecycle report that fails verification (for example over the memory ceiling) now stays
+  on the job and shows in the compact `etch job` view once the job ends and in the archived job view.
+
 - `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
   from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
   parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a

@@ -138,6 +138,7 @@ internal static class JobJournal
             startedUtc = Optional("started_utc"),
             completedUtc = Optional("completed_utc"),
             error = Optional("error"),
+            lifecycleReport = Optional("lifecycle_report"),
             recoveryReason = Optional("recovery_reason"),
             durable_journal = true
         };

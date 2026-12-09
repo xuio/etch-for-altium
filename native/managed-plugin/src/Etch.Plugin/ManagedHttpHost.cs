@@ -776,6 +776,7 @@ internal sealed class ManagedHttpHost : IDisposable
         job.ResultBytes,
         job.Error,
         job.Warnings,
+        lifecycleReport = IsTerminal(job.Status) ? job.LifecycleReport : null,
         job.CancellationRequested,
         job.TimingsMs,
         progress = ProgressView(job),

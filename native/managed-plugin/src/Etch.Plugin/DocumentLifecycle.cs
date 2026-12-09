@@ -391,7 +391,14 @@ internal sealed class DocumentLifecycleSession
         };
         if (memoryCensus is not null)
             report["advisory"]!.AsObject()["memory_census"] = memoryCensus;
-        DocumentLifecycleCore.Stamp(report);
+        // PS-MEM-PEAK2: a report that Verify rejects (memory ceiling, budgets) used to vanish behind
+        // DOCUMENT_LIFECYCLE_FAILED; keep it on the job payload so peak private bytes and managed heap stay visible.
+        try { DocumentLifecycleCore.Stamp(report); }
+        catch (InvalidDataException)
+        {
+            _job.LifecycleReport = report;
+            throw;
+        }
         ProviderDocuments.Write(DocumentLifecycle.ReceiptPath(_job.Id), report);
         _job.LifecycleReport = report;
         _job.TimingsMs["lifecycle_finish_receipt"] = Math.Round(timer.Elapsed.TotalMilliseconds, 3);
