@@ -417,8 +417,10 @@
         "observed_bundle_path": "output-path",
         "path": "design-doc",
         "pdf_path": "output-path",
+        "plan_id": "handle",
         "plan_path": "output-path",
-        "receipt_path": "output-path"
+        "receipt_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -516,7 +518,8 @@
         "desired_bundle_path": "output-path",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
-        "plan_path": "output-path"
+        "plan_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -580,9 +583,11 @@
         "journal_path": "output-path",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
+        "plan_id": "handle",
         "plan_path": "output-path",
         "project_path": "design-doc",
-        "receipt_path": "output-path"
+        "receipt_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -597,7 +602,8 @@
         "desired_bundle_path": "output-path",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
-        "plan_path": "output-path"
+        "plan_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -649,8 +655,10 @@
         "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
+        "plan_id": "handle",
         "plan_path": "output-path",
-        "receipt_path": "output-path"
+        "receipt_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -682,7 +690,8 @@
         "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
-        "plan_path": "output-path"
+        "plan_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -745,7 +754,9 @@
         "change_set": "nested-actions",
         "desired_state_path": "output-path",
         "expected_plan_hash": "handle",
-        "project_path": "design-doc"
+        "plan_id": "handle",
+        "project_path": "design-doc",
+        "strict": "value"
       }
     },
     {
@@ -788,7 +799,8 @@
       "params": {
         "change_set": "nested-actions",
         "desired_state_path": "input-path",
-        "project_path": "design-doc"
+        "project_path": "design-doc",
+        "strict": "value"
       }
     },
     {
@@ -858,9 +870,11 @@
         "fault_after": "test-only",
         "journal_path": "output-path",
         "observed_bundle_path": "output-path",
+        "plan_id": "handle",
         "plan_path": "output-path",
         "project_path": "design-doc",
-        "receipt_path": "output-path"
+        "receipt_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -918,7 +932,8 @@
         "desired_bundle_path": "output-path",
         "observed_bundle_path": "output-path",
         "plan_path": "output-path",
-        "project_path": "design-doc"
+        "project_path": "design-doc",
+        "strict": "value"
       }
     },
     {
@@ -967,8 +982,10 @@
         "journal_path": "output-path",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
+        "plan_id": "handle",
         "plan_path": "output-path",
-        "receipt_path": "output-path"
+        "receipt_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -983,7 +1000,8 @@
         "desired_bundle_path": "output-path",
         "observed_bundle_path": "output-path",
         "path": "design-doc",
-        "plan_path": "output-path"
+        "plan_path": "output-path",
+        "strict": "value"
       }
     },
     {
@@ -1671,11 +1689,13 @@
         "desired_bundle_path": "output-path",
         "layer_profile": "value",
         "path": "design-doc",
+        "plan_id": "handle",
         "plan_path": "output-path",
         "prior_state_path": "output-path",
         "receipt_path": "output-path",
         "require_layer_profile": "value",
         "state_path": "output-path",
+        "strict": "value",
         "summary_path": "output-path"
       }
     },
@@ -1725,6 +1745,7 @@
         "prior_state_path": "input-path",
         "require_layer_profile": "value",
         "response_mode": "value",
+        "strict": "value",
         "summary_path": "output-path"
       }
     },
@@ -3922,6 +3943,7 @@
         "artifact_path": "output-path",
         "assertion_path": "output-path",
         "directive_ref": "value",
+        "plan_id": "handle",
         "plan_path": "output-path",
         "review_path": "output-path",
         "test_operator": "test-only",
@@ -3952,6 +3974,7 @@
         "artifact_path": "output-path",
         "channel": "value",
         "directive_ref": "value",
+        "plan_id": "handle",
         "plan_path": "output-path",
         "principal": "value",
         "reason": "value",
@@ -3969,6 +3992,7 @@
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
+        "plan_id": "handle",
         "plan_path": "input-path",
         "review_path": "output-path"
       }

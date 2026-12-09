@@ -32,7 +32,7 @@ internal static class ManagedActions
             if (outermost)
                 ReadOnlyJobFlags.CurrentAction = action;
             readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
-            result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
+            result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) => Dispatch(client, inner, innerParameters)));
         }
         catch (Exception error) when (outermost && MissingFile(error, action, parameters) is { } missing)
         {

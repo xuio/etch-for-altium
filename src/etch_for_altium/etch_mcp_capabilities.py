@@ -160,6 +160,7 @@ ACTIONS: dict[str, dict] = {
         "sync_artifact_path": "output-path", "width": "value",
     }),
     'design.draftsman.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
         "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
@@ -185,6 +186,7 @@ ACTIONS: dict[str, dict] = {
         "template_path": "design-doc",
     }),
     'design.draftsman.plan': _d('read', {
+        "strict": "value",
         "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
         "path": "design-doc", "plan_path": "output-path",
     }),
@@ -201,12 +203,14 @@ ACTIONS: dict[str, dict] = {
         "path": "design-doc", "snapshot_path": "output-path",
     }),
     'design.outjob.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
         "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
         "plan_path": "output-path", "project_path": "design-doc", "receipt_path": "output-path",
     }),
     'design.outjob.plan': _d('read', {
+        "strict": "value",
         "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
         "path": "design-doc", "plan_path": "output-path",
     }),
@@ -218,6 +222,7 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "component_designator": "value", "pcb_path": "design-doc",
     }),
     'design.pcb.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",
         "artifact_path": "output-path", "attribution_ledger_path": "output-path",
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
@@ -230,6 +235,7 @@ ACTIONS: dict[str, dict] = {
         "sample_limit": "value",
     }),
     'design.pcb.plan': _d('read', {
+        "strict": "value",
         "approval_ledger_path": "output-path", "approval_request_path": "output-path", "artifact_path": "output-path",
         "desired_bundle_path": "output-path", "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path", "path": "design-doc", "plan_path": "output-path",
@@ -247,6 +253,7 @@ ACTIONS: dict[str, dict] = {
         "document_path": "design-doc", "retain_document_path": "design-doc", "selection": "value", "target": "value",
     }),
     'design.state.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "change_set": "nested-actions", "desired_state_path": "output-path", "expected_plan_hash": "handle",
         "project_path": "design-doc",
     }),
@@ -259,6 +266,7 @@ ACTIONS: dict[str, dict] = {
         "scopes": "value",
     }),
     'design.state.plan': _d('read', {
+        "strict": "value",
         "change_set": "nested-actions", "desired_state_path": "input-path", "project_path": "design-doc",
     }),
     'design.swap_optimizer.probe': _d('read', {
@@ -275,6 +283,7 @@ ACTIONS: dict[str, dict] = {
         "project_path": "design-doc", "report_path": "output-path",
     }),
     'design.variant.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",
         "artifact_path": "output-path", "attribution_ledger_path": "output-path",
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
@@ -293,6 +302,7 @@ ACTIONS: dict[str, dict] = {
         "plan_path": "output-path", "project_path": "design-doc", "variant_uid": "handle",
     }),
     'design.variant.plan': _d('read', {
+        "strict": "value",
         "approval_ledger_path": "output-path", "approval_request_path": "output-path",
         "approval_subject_path": "output-path", "artifact_path": "output-path", "desired_bundle_path": "output-path",
         "observed_bundle_path": "output-path", "plan_path": "output-path", "project_path": "design-doc",
@@ -306,12 +316,14 @@ ACTIONS: dict[str, dict] = {
         "variant_names": "value",
     }),
     'design.workspace.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "approval_path": "output-path", "artifact_path": "output-path", "attribution_ledger_path": "output-path",
         "desired_bundle_path": "output-path", "expected_plan_hash": "handle", "fault_after": "test-only",
         "journal_path": "output-path", "observed_bundle_path": "output-path", "path": "design-doc",
         "plan_path": "output-path", "receipt_path": "output-path",
     }),
     'design.workspace.plan': _d('read', {
+        "strict": "value",
         "artifact_path": "output-path", "desired_bundle_path": "output-path", "observed_bundle_path": "output-path",
         "path": "design-doc", "plan_path": "output-path",
     }),
@@ -444,6 +456,7 @@ ACTIONS: dict[str, dict] = {
         "target_version": "value",
     }),
     'library.state.apply': _d('write-design', {
+        "plan_id": "handle", "strict": "value",
         "allow_delete": "value", "approval_output_path": "output-path", "approval_path": "output-path",
         "approvals": "value", "approvals_path": "output-path", "approve_electrical_risks": "value",
         "artifact_path": "output-path", "asset_directory": "output-path", "attribution_ledger_path": "output-path",
@@ -456,6 +469,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'library.state.lock.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'library.state.plan': _d('write-host', {
+        "strict": "value",
         "allow_delete": "value", "approval_output_path": "output-path", "approvals": "value",
         "approvals_path": "input-path", "artifact_path": "output-path", "asset_directory": "output-path",
         "desired_bundle_path": "output-path", "layer_profile": "value", "path": "design-doc",
@@ -884,16 +898,19 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.unions.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'plan.approve': _d('approve', {
+        "plan_id": "handle",
         "approval_path": "output-path", "artifact_path": "output-path", "assertion_path": "output-path",
         "directive_ref": "value", "plan_path": "output-path", "review_path": "output-path", "test_operator": "test-only",
         "tier": "value",
     }, restricted='approve'),
     'plan.attribution.query': _d('read', {"artifact_path": "output-path", "receipt_path": "output-path"}),
     'plan.reject': _d('approve', {
+        "plan_id": "handle",
         "artifact_path": "output-path", "channel": "value", "directive_ref": "value", "plan_path": "output-path",
         "principal": "value", "reason": "value", "rejection_path": "output-path", "review_path": "output-path",
     }, restricted='reject'),
     'plan.review': _d('read', {
+        "plan_id": "handle",
         "artifact_path": "output-path", "plan_path": "input-path", "review_path": "output-path",
     }),
     'project.compile': _d('read', {

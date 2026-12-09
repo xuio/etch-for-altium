@@ -36,6 +36,54 @@ static int Run(string[] args)
         if (OleStreamCommands.TryRun(args[0], options, out var oleExit)) return oleExit;
         switch (args[0])
         {
+            case "plan-handle":
+            {
+                // PlanHandleCore (plan_id handles of the IR plan/apply triads) for one JSON spec {op, ...}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonNode? output;
+                try
+                {
+                    output = spec["op"]!.GetValue<string>() switch
+                    {
+                        "families" => new JsonArray(PlanHandleCore.Families.Select(f => (JsonNode?)new JsonObject
+                        {
+                            ["prefix"] = f.Prefix, ["plan"] = f.PlanAction, ["apply"] = f.ApplyAction, ["pull"] = f.PullAction,
+                            ["path_key"] = f.PathKey, ["bundles"] = f.Bundles,
+                            ["apply_keys"] = new JsonArray(f.ApplyKeys.Select(k => (JsonNode?)k).ToArray())
+                        }).ToArray()),
+                        "id" => new JsonObject
+                        {
+                            ["plan_id"] = PlanHandleCore.NewId(PlanHandleCore.ForPlan(spec["plan_action"]!.GetValue<string>())!,
+                                DateTime.Parse(spec["utc"]!.GetValue<string>(), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal),
+                                Convert.FromHexString(spec["random_hex"]!.GetValue<string>()))
+                        },
+                        "family_of" => new JsonObject { ["apply"] = PlanHandleCore.FamilyOf(spec["plan_id"]!.GetValue<string>()).ApplyAction },
+                        "summary" => PlanHandleCore.Summary(spec["plan"]!.AsObject(), spec["plan_hash"]?.GetValue<string>()),
+                        "scope" => ScopeOutput(spec),
+                        "resolve" => PlanHandleCore.ResolveApply(PlanHandleCore.ForApply(spec["apply_action"]!.GetValue<string>())!,
+                            spec["handle"]!.AsObject(), spec["explicit"]?.AsObject() ?? [], spec["handle_dir"]!.GetValue<string>(),
+                            path => (spec["existing"]?.AsArray() ?? []).Any(e => e!.GetValue<string>() == path)),
+                        var other => throw new ArgumentException($"unknown plan-handle op {other}")
+                    };
+                }
+                catch (PlanHandleCore.HandleException error)
+                {
+                    output = new JsonObject { ["error"] = error.Code, ["details"] = error.Details?.DeepClone() };
+                }
+                Console.WriteLine(output!.ToJsonString()); return 0;
+
+                static JsonObject ScopeOutput(JsonObject spec)
+                {
+                    var plan = spec["plan"]!.AsObject();
+                    var scope = PlanHandleCore.ScopeAddresses(plan, spec["desired"] as JsonObject);
+                    return new JsonObject
+                    {
+                        ["addresses"] = new JsonArray(scope.Select(a => (JsonNode?)a).ToArray()),
+                        ["scope_hash"] = PlanHandleCore.ScopeHash(scope, spec["observed"] as JsonObject),
+                        ["operations_hash"] = PlanHandleCore.OperationsHash(plan)
+                    };
+                }
+            }
             case "diff-pairs-plan":
             {
                 // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.

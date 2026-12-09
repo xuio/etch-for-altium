@@ -166,6 +166,7 @@
     <Compile Include="..\Etch.Plugin\MbaExportActions.cs" Link="MbaExportActions.cs" />
     <Compile Include="..\Etch.Plugin\DesignCheckActions.cs" Link="DesignCheckActions.cs" />
     <Compile Include="..\Etch.Plugin\DesignPcbStateActions.cs" Link="DesignPcbStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\PlanHandles.cs" Link="PlanHandles.cs" />
     <Compile Include="..\Etch.Plugin\ProjectScaffoldActions.cs" Link="ProjectScaffoldActions.cs" />
     <Compile Include="..\Etch.Plugin\HarnessDocumentActions.cs" Link="HarnessDocumentActions.cs" />
     <Compile Include="..\Etch.Plugin\HarnessWiringActions.cs" Link="HarnessWiringActions.cs" />

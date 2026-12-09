@@ -51,7 +51,8 @@ def test_bom_export_and_plan_approve_required_follow_the_early_returns():
     approve = hints["plan.approve"]["params"]
     # The early return into TestHostApproval.Approve is, in the public tree, a stub that always throws
     # (TestHostApprovalPublic.cs), so it never spares a field: both are plainly required.
-    assert approve["plan_path"]["required"] and approve["assertion_path"]["required"]
+    assert approve["assertion_path"]["required"]
+    assert approve["plan_path"]["required_unless"] == "plan_id"  # plan handles resolve plan_path from plan_id
     assert "required_unless" not in approve["assertion_path"]
 
 
