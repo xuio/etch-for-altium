@@ -93,8 +93,12 @@ internal static class SheetDrawingBookActions
             else
             {
                 templatePath = Allowed(template);
-                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(templatePath))
-                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "The declared blank SchDoc template is absent or has the wrong extension."));
+                // The template is copied as each new sheet document, so it must be a blank .SchDoc; a .SchDot sheet
+                // template (title block) is a different file kind and is not accepted here.
+                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "template_path must be a blank .SchDoc (got " + (Path.GetExtension(templatePath) is { Length: > 0 } ext ? ext : "no extension") + "); a .SchDot sheet template is not accepted."));
+                else if (!File.Exists(templatePath))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "template_path must be a blank .SchDoc that exists on the Altium host; not found: " + templatePath + "."));
                 else
                 {
                     templateHash = HashFile(templatePath);

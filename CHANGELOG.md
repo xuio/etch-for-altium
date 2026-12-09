@@ -11,6 +11,13 @@ which always share one version number.
 - `system.servers` reports a requested name that has no known module file in `not_probed` (with `not_probed_reason`) instead of `unavailable`; `unavailable` now means a known module whose file is missing.
 - A missing input file named in a `bulk.execute` item or reached by a `design.state.inspect` scope is reported as `FILE_NOT_FOUND` (404), like a direct call, instead of `ALTIUM_OPERATION_FAILED`.
 - Content hashes: a JSON document whose plain objects carry a non-text `value`, `name` or `kind` (for example a drawing profile exception `{"value": 2600}`) now hashes instead of failing with `InvalidOperationException`; only parameter primitives still require a text `value`. Every hash that worked before is unchanged.
+- `cam.verify.inspect`, `cam.verify.capture` and `cam.verify.dialog_probe` given an Altium design document (PcbDoc,
+  SchDoc, project, library, OutJob, Draftsman or multi-board file) are now refused by the client with
+  `CAM_INPUT_KIND_UNSUPPORTED` (409) before any job is queued on the host; the plugin keeps its own refusal.
+- Sheet drawing book: the `TEMPLATE_NOT_FOUND` blocker says the template must be a blank `.SchDoc`, names the
+  extension it got (a `.SchDot` sheet template is not accepted) and reports a missing file separately.
+- `project.parameters.apply`: an `expected_sha256` that is not a SHA-256 (64 hex characters, bare or `sha256:<hex>`)
+  is refused with `HASH_INVALID` (400) naming that form, instead of a misleading `NATIVE_STATE_STALE`.
 
 ## 1.8.10 - 2026-12-09
 

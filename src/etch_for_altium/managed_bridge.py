@@ -132,6 +132,29 @@ class ManagedBridgeError(RuntimeError):
 
 
 TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "canceled", "interrupted"})
+
+#: Altium design-document extensions the CAM verification actions refuse (mirrors NotCamExtensions in
+#: CamVerificationActions.cs). The client refuses them before a job is queued: on the host a design document opened
+#: as a CAM file blocked the queue for minutes (CAM-PROBE-WRONG-TYPE).
+CAM_PATH_ACTIONS = frozenset({"cam.verify.inspect", "cam.verify.capture", "cam.verify.dialog_probe"})
+NOT_CAM_EXTENSIONS = (".PcbDoc", ".SchDoc", ".PrjPcb", ".PcbLib", ".SchLib", ".IntLib", ".OutJob", ".PcbDwf",
+                      ".PrjMbd", ".MbsDoc", ".MbaDoc", ".Harness", ".BomDoc")
+
+
+def refuse_non_cam_path(action: str, params: dict | None) -> None:
+    """Raise CAM_INPUT_KIND_UNSUPPORTED (409) for a CAM verification action given an Altium design document."""
+    path = params.get("path") if action in CAM_PATH_ACTIONS and isinstance(params, dict) else None
+    if not isinstance(path, str):
+        return
+    extension = ntpath.splitext(path.strip())[1].lower()
+    if extension in {e.lower() for e in NOT_CAM_EXTENSIONS}:
+        raise ManagedBridgeError(409, {"error": {
+            "code": "CAM_INPUT_KIND_UNSUPPORTED",
+            "message": f"{action} needs a CAM file (Gerber, ODB++, NC drill), not an Altium design document "
+                       f"({extension}); no job submitted.",
+            "details": {"path": path}}})
+
+
 #: Longest single long-poll request (the host caps wait_ms at 25 s).
 LONG_POLL_S = 20.0
 #: Long-poll cap while a progress display (``on_poll``) is installed, so it sees ``progress`` about once a second.
@@ -890,6 +913,7 @@ class ManagedBridge:
             # One fresh key per submission: satisfies requireIdempotencyForMutations
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
+        refuse_non_cam_path(action, params)
         from .project_scaffold import expand_request
         request: dict = {"action": action, "params": expand_request(action, params) or {}}
         if self_test is not None:
