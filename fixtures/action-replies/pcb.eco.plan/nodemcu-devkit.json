@@ -1,0 +1,92 @@
+{
+ "_recording": {
+  "action": "pcb.eco.plan",
+  "args": {
+   "pcb_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "expected_pcb_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "expected_project_sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+   "plan_path": "out\\pcb.eco.plan\\eco.plan.json",
+   "report_path": "out\\pcb.eco.plan\\eco.report.json"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "a0351f24335049cd923b695a45c895ae",
+  "action": "pcb.eco.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:17.8092196+00:00",
+  "completedUtc": "2026-12-09T16:25:25.4613638+00:00",
+  "result": {
+   "status": "planned",
+   "plan_path": "out\\pcb.eco.plan\\eco.plan.json",
+   "plan_hash": "sha256:2a288581c5a65d9c1f780ec6223a480d1251364bc9bf2a728149de236cb7ae7c",
+   "operation_count": 8,
+   "selected_operation_count": 8,
+   "blocker_count": 0,
+   "required_tier": "elevated",
+   "report_path": "out\\pcb.eco.plan\\eco.report.json",
+   "native_timings_ms": {
+    "compare.resolve_project": 306,
+    "compare.compile": 99,
+    "compare.setup": 2,
+    "compare.do_compare": 6249,
+    "compare.check_support": 1,
+    "compare.describe": 27
+   },
+   "authority": "Altium ProjectHelper.DoCompare + Difference.CreateECO + ChangeManager.ExecuteChanges via DifferenceManager.Action_PerformECOs(true)",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=83f05ec800317b90;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=1a97b87edb97485e",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 1071,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param pcb_path is an old name, removed in the next minor release: use path",
+    "param": "pcb_path",
+    "replacement": "path",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 339.297,
+   "lifecycle_initial_census": 1.946,
+   "queue_wait": 28.085,
+   "dispatch_preflight": 15.059,
+   "native_action": 7282.108,
+   "main_thread_total": 7650.834,
+   "messages_after_and_diff": 1.043,
+   "lifecycle_finish_receipt": 2.892,
+   "lifecycle_finish": 350.726,
+   "lifecycle_finish_census_before_close": 8.446,
+   "messages_before": 0.348,
+   "action_total": 7650.834
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

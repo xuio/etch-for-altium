@@ -1,0 +1,289 @@
+{
+ "_recording": {
+  "action": "pcb.routing.context",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "nets": [
+    "GND"
+   ],
+   "max_rows": 20
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.connections.columns": 8,
+    "reply.result.obstacles.columns": 8,
+    "reply.result.obstacles.rows": 20,
+    "reply.result.obstacles.rows[]": 8,
+    "reply.result.pads.columns": 9,
+    "reply.result.pads.rows": 20,
+    "reply.result.pads.rows[]": 9,
+    "reply.result.rules.diff_pair.columns": 6,
+    "reply.result.rules.diff_pair.rows[]": 6,
+    "reply.result.rules.via.columns": 8,
+    "reply.result.rules.via.rows[]": 8,
+    "reply.result.rules.width.columns": 6,
+    "reply.result.rules.width.rows[]": 6
+   },
+   "array_count": 13
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "0aba53964a5a4b668685c937dd685ef7",
+  "action": "pcb.routing.context",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:24:08.8751446+00:00",
+  "completedUtc": "2026-12-09T16:24:17.3674957+00:00",
+  "result": {
+   "schema": "org.etch.pcb-routing-context",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "frame": "board",
+   "units": "mm",
+   "board_origin_nm": [
+    78230999,
+    89492501
+   ],
+   "nets": [
+    "GND"
+   ],
+   "layers": {
+    "columns": [
+     "name",
+     "kind"
+    ],
+    "rows": [
+     [
+      "Top Layer",
+      "signal"
+     ],
+     [
+      "Bottom Layer",
+      "signal"
+     ]
+    ]
+   },
+   "connections": {
+    "columns": [
+     "net",
+     "from",
+     "x1",
+     "y1",
+     "to"
+    ],
+    "rows": []
+   },
+   "pads": {
+    "columns": [
+     "pad",
+     "net",
+     "x",
+     "y",
+     "layer"
+    ],
+    "rows": [
+     [
+      "C1.2",
+      "GND",
+      -7.62,
+      -17.248,
+      "Top Layer"
+     ],
+     [
+      "C10.2",
+      "GND",
+      -3.114,
+      -13.208,
+      "Top Layer"
+     ],
+     [
+      "C11.2",
+      "GND",
+      -5.014,
+      -13.208,
+      "Top Layer"
+     ],
+     [
+      "C2.2",
+      "GND",
+      -9.9822,
+      5.9182,
+      "Top Layer"
+     ],
+     [
+      "C4.2",
+      "GND",
+      -2.032,
+      -13.208,
+      "Top Layer"
+     ]
+    ],
+    "total": 29
+   },
+   "rules": {
+    "width": {
+     "columns": [
+      "net",
+      "layer",
+      "min",
+      "preferred",
+      "max"
+     ],
+     "rows": [
+      [
+       "GND",
+       "*",
+       0.1778,
+       0.254,
+       7.62
+      ]
+     ]
+    },
+    "clearance": {
+     "columns": [
+      "net",
+      "gap",
+      "rule"
+     ],
+     "rows": [
+      [
+       "GND",
+       0.1778,
+       "Clearance"
+      ]
+     ]
+    },
+    "via": {
+     "columns": [
+      "net",
+      "min_d",
+      "preferred_d",
+      "max_d",
+      "min_hole"
+     ],
+     "rows": [
+      [
+       "GND",
+       1.27,
+       1.27,
+       1.27,
+       0.7112
+      ]
+     ]
+    },
+    "diff_pair": {
+     "columns": [
+      "net",
+      "min_width",
+      "preferred_width",
+      "min_gap",
+      "preferred_gap"
+     ],
+     "rows": [
+      [
+       "GND",
+       0.1778,
+       0.1778,
+       0.1778,
+       0.1778
+      ]
+     ]
+    }
+   },
+   "obstacles": {
+    "columns": [
+     "kind",
+     "net",
+     "layer",
+     "l",
+     "b"
+    ],
+    "rows": [
+     [
+      "arc",
+      "NRST",
+      "Top Layer",
+      -9.2217,
+      3.2766
+     ],
+     [
+      "arc",
+      "NRST",
+      "Top Layer",
+      -9.5504,
+      3.8232
+     ],
+     [
+      "arc",
+      "NRST",
+      "Top Layer",
+      -7.3246,
+      3.5096
+     ],
+     [
+      "arc",
+      "NRST",
+      "Top Layer",
+      -7.3246,
+      3.2189
+     ],
+     [
+      "arc",
+      "NRST",
+      "Top Layer",
+      -5.1562,
+      -29.1825
+     ]
+    ],
+    "total": 689
+   },
+   "obstacle_area_mm": [
+    -14.97,
+    -34.571,
+    14.97,
+    6.9182
+   ],
+   "authority": "IPCB_Board.Internal_FindDominantRuleForObject(Pair) on unattached probe primitives (PCBObjectFactory, never AddPCBObject); IPCB_Connection ratsnest after the in-memory connectivity refresh; GatedActualCheck (enabled + CheckBinaryScope + ActualCheck) for planned copper",
+   "read_only_unchanged": true,
+   "paging": {
+    "limit": 20,
+    "page": 0,
+    "truncated": true,
+    "next_page": null,
+    "hint": "more rows than limit: narrow the read with nets, net_class, components or area_mm or raise limit",
+    "aliases": {
+     "max_rows": "limit (the old name works for one release)"
+    }
+   }
+  },
+  "resultBytes": 4163,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 626.603,
+   "lifecycle_initial_census": 1.598,
+   "queue_wait": 67.874,
+   "dispatch_preflight": 14.643,
+   "native_action": 7842.204,
+   "main_thread_total": 8490.782,
+   "messages_after_and_diff": 0.173,
+   "lifecycle_finish_receipt": 1.552,
+   "lifecycle_finish": 633.268,
+   "lifecycle_finish_census_before_close": 5.064,
+   "messages_before": 0.22,
+   "action_total": 8490.782
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -1,0 +1,83 @@
+{
+ "_recording": {
+  "action": "system.worker.status",
+  "args": {},
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "c657d34e08ac4c1aa9384c4e4a742a8f",
+  "action": "system.worker.status",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:22:30.3865337+00:00",
+  "completedUtc": "2026-12-09T16:22:30.4308564+00:00",
+  "result": {
+   "ready": true,
+   "generation": 8,
+   "re_overlay": {
+    "present": true,
+    "version": "1.0.0",
+    "contract": 2,
+    "stamped": true
+   },
+   "sha256": "da66521dec5092c224e6ee3ec17538060c260a1f6dee431fc42f927352049ce2",
+   "version": "1.8.10.0",
+   "source_path": "<host>/Etch.Worker.dll",
+   "shadow_directory": "<host>/00000008-da66521dec50-c7029f96c5cc4b14bb04c84f55224a0c",
+   "loaded_utc": "2026-12-09T16:09:20.4658354+00:00",
+   "last_reload_utc": "2026-12-09T16:09:20.4946462+00:00",
+   "last_reload_error": null,
+   "last_unload_verified": false,
+   "collectible": true,
+   "unload_behavior": "ad26-sdk-context-retained-safe",
+   "retired_context_count": 7,
+   "retained_context_budget": 16,
+   "native_retained_context_hard_limit": 32,
+   "reloads_remaining": 9,
+   "reload_enabled": true,
+   "reload_ceiling_disabled": false,
+   "restart_required": false,
+   "process_id": 9860,
+   "instance_id": "par4",
+   "configuration_root": "<host>/par4",
+   "inflight_invocations": 0
+  },
+  "resultBytes": 996,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "system.worker.status is an old name, removed in the next minor release: use system.worker.inspect",
+    "replacement": "system.worker.inspect",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=system.worker.inspect",
+     "cli": "etch call system.worker.inspect"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 3.263,
+   "lifecycle_initial_census": 1.499,
+   "queue_wait": 17.694,
+   "dispatch_preflight": 15.406,
+   "native_action": 11.994,
+   "main_thread_total": 42.15,
+   "messages_after_and_diff": 0.467,
+   "lifecycle_finish_receipt": 2.793,
+   "lifecycle_finish": 14.274,
+   "lifecycle_finish_census_before_close": 8.137,
+   "messages_before": 0.001,
+   "action_total": 42.15
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

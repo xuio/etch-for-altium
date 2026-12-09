@@ -1,0 +1,60 @@
+{
+ "_recording": {
+  "action": "pcb.dfm_fix.plan",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "295f338319504768bcfc2c0ac18ff65c",
+  "action": "pcb.dfm_fix.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:03.0004683+00:00",
+  "completedUtc": "2026-12-09T16:25:08.960027+00:00",
+  "result": {
+   "schema": "org.etch.pcb-dfm-fix-plan",
+   "version": "1.0.0",
+   "fixes": [],
+   "refused": [],
+   "reported": [],
+   "plan_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+   "counts": {
+    "fixes": 0,
+    "refused": 0,
+    "reported": 0
+   },
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "apply": "Opt-in: review the fixes, then pcb.dfm_fix.apply with allow_copper_changes=true, expected_sha256, expected_plan_sha256 and optionally fixes=[ids].",
+   "authority": "typed IPCB_Via/IPCB_Track/IPCB_Pad/IPCB_Region state; IPCB_Board.Internal_FindDominantRuleForObject (MinimumAnnularRing, AcuteAngle, RoutingViaStyle) and Internal_FindDominantRuleForObjectPair (Clearance) with CheckUnaryScope/CheckBinaryScope"
+  },
+  "resultBytes": 792,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 537.377,
+   "lifecycle_initial_census": 1.671,
+   "queue_wait": 12.561,
+   "dispatch_preflight": 15.901,
+   "native_action": 5395.503,
+   "main_thread_total": 5957.396,
+   "messages_after_and_diff": 0.131,
+   "lifecycle_finish_receipt": 1.433,
+   "lifecycle_finish": 545.354,
+   "lifecycle_finish_census_before_close": 6.503,
+   "messages_before": 0.26,
+   "action_total": 5957.396
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

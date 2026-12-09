@@ -1,0 +1,523 @@
+{
+ "_recording": {
+  "action": "pcb.collision.check",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "max_pairs": 1000
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.pairs": 331
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "728354b19a004807a9784426be9cfddd",
+  "action": "pcb.collision.check",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:28:48.1062321+00:00",
+  "completedUtc": "2026-12-09T16:29:37.6717006+00:00",
+  "result": {
+   "schema": "org.etch.pcb-collision-check",
+   "version": "1.1.0",
+   "record_schema": {
+    "schema": "org.etch.object-record",
+    "version": "1.2.0"
+   },
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "source_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "mode": "aabb",
+   "verdict": "clear",
+   "component_count": 38,
+   "candidate_count": 331,
+   "aabb_pruned_count": 372,
+   "colliding_pair_count": 0,
+   "not_applicable_pair_count": 0,
+   "missing_rule_pair_count": 0,
+   "pairs": [
+    {
+     "first": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "UVAUVGPI",
+      "designator": "R15",
+      "physical_designator": "R15",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       66.34070043999999,
+       64.91800072,
+       74.31939924,
+       84.6912835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "UVAUVGPI",
+       "guid": "{E9C8C09B-A29D-4CC1-B38C-2A3CFC830B75}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "18600c0756c3a9db430aabb07668ff5c7719fdf9ce43778937dd0cc8e608fbaa"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "second": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "JUKOPWND",
+      "designator": "R7",
+      "physical_designator": "R7",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       69.58229924,
+       61.04140192,
+       75.86879924,
+       80.77988923999999
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "JUKOPWND",
+       "guid": "{646AD981-E0F9-413D-A6BE-24AA1FE6DB01}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "a2ab8a2bed1903eae842df0df7bc1b085ddadf501a6ad7a6e548c04acfdd91f7"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "rule": {
+      "name": "ComponentClearance",
+      "unique_id": "VGIYGUSS",
+      "enabled": true,
+      "scope1": "All",
+      "scope2": "All",
+      "gap_nm": 254000,
+      "horizontal_gap_nm": 254000,
+      "vertical_gap_nm": 254000,
+      "mode": 3,
+      "collision_mode": "component-body",
+      "check_component_boundary": false,
+      "do_not_check_without_3d_body": false,
+      "show_distances": false
+     },
+     "enabled": true,
+     "binary_scope": true,
+     "applicable": true,
+     "reason": null,
+     "verdict": "no_violation",
+     "violation": null,
+     "aabb_gap_lower_bound_mm": 0
+    },
+    {
+     "first": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "UVAUVGPI",
+      "designator": "R15",
+      "physical_designator": "R15",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       66.34070043999999,
+       64.91800072,
+       74.31939924,
+       84.6912835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "UVAUVGPI",
+       "guid": "{E9C8C09B-A29D-4CC1-B38C-2A3CFC830B75}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "18600c0756c3a9db430aabb07668ff5c7719fdf9ce43778937dd0cc8e608fbaa"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "second": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "VLHLIAHO",
+      "designator": "VT2",
+      "physical_designator": "VT2",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       72.46599934,
+       65.08390082,
+       79.67814138,
+       84.08205434
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "VLHLIAHO",
+       "guid": "{0FE0996A-9341-4656-A769-621C49669026}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "acb20d6ead427d8d372fef6cd9e85e06ce3468f79b1dd78b5283414d21e9ee6c"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "rule": {
+      "name": "ComponentClearance",
+      "unique_id": "VGIYGUSS",
+      "enabled": true,
+      "scope1": "All",
+      "scope2": "All",
+      "gap_nm": 254000,
+      "horizontal_gap_nm": 254000,
+      "vertical_gap_nm": 254000,
+      "mode": 3,
+      "collision_mode": "component-body",
+      "check_component_boundary": false,
+      "do_not_check_without_3d_body": false,
+      "show_distances": false
+     },
+     "enabled": true,
+     "binary_scope": true,
+     "applicable": true,
+     "reason": null,
+     "verdict": "no_violation",
+     "violation": null,
+     "aabb_gap_lower_bound_mm": 0
+    },
+    {
+     "first": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "UVAUVGPI",
+      "designator": "R15",
+      "physical_designator": "R15",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       66.34070043999999,
+       64.91800072,
+       74.31939924,
+       84.6912835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "UVAUVGPI",
+       "guid": "{E9C8C09B-A29D-4CC1-B38C-2A3CFC830B75}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "18600c0756c3a9db430aabb07668ff5c7719fdf9ce43778937dd0cc8e608fbaa"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "second": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "RCVXCWDC",
+      "designator": "VT1",
+      "physical_designator": "VT1",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       72.46599934,
+       60.105500819999996,
+       79.6782252,
+       80.52605433999999
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "RCVXCWDC",
+       "guid": "{682661DF-03AC-4992-8685-731A7F178651}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "8a89aaf3ae494e8fa93de99347b055d59d376933d2735e4ad649a3d94ab05019"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "rule": {
+      "name": "ComponentClearance",
+      "unique_id": "VGIYGUSS",
+      "enabled": true,
+      "scope1": "All",
+      "scope2": "All",
+      "gap_nm": 254000,
+      "horizontal_gap_nm": 254000,
+      "vertical_gap_nm": 254000,
+      "mode": 3,
+      "collision_mode": "component-body",
+      "check_component_boundary": false,
+      "do_not_check_without_3d_body": false,
+      "show_distances": false
+     },
+     "enabled": true,
+     "binary_scope": true,
+     "applicable": true,
+     "reason": null,
+     "verdict": "no_violation",
+     "violation": null,
+     "aabb_gap_lower_bound_mm": 0
+    },
+    {
+     "first": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "UVAUVGPI",
+      "designator": "R15",
+      "physical_designator": "R15",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       66.34070043999999,
+       64.91800072,
+       74.31939924,
+       84.6912835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "UVAUVGPI",
+       "guid": "{E9C8C09B-A29D-4CC1-B38C-2A3CFC830B75}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "18600c0756c3a9db430aabb07668ff5c7719fdf9ce43778937dd0cc8e608fbaa"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "second": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "XMSUFGJO",
+      "designator": "R14",
+      "physical_designator": "R14",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       72.00490044,
+       64.00360072,
+       78.40879924,
+       82.9386835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "XMSUFGJO",
+       "guid": "{8800FCBF-135B-4BFE-8017-93B42DFBECD0}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "97113d6958ec4e33d7f473f522e326e4187f63ae208701c3a4c1d843c9a2fadd"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "rule": {
+      "name": "ComponentClearance",
+      "unique_id": "VGIYGUSS",
+      "enabled": true,
+      "scope1": "All",
+      "scope2": "All",
+      "gap_nm": 254000,
+      "horizontal_gap_nm": 254000,
+      "vertical_gap_nm": 254000,
+      "mode": 3,
+      "collision_mode": "component-body",
+      "check_component_boundary": false,
+      "do_not_check_without_3d_body": false,
+      "show_distances": false
+     },
+     "enabled": true,
+     "binary_scope": true,
+     "applicable": true,
+     "reason": null,
+     "verdict": "no_violation",
+     "violation": null,
+     "aabb_gap_lower_bound_mm": 0
+    },
+    {
+     "first": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "UVAUVGPI",
+      "designator": "R15",
+      "physical_designator": "R15",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       66.34070043999999,
+       64.91800072,
+       74.31939924,
+       84.6912835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "UVAUVGPI",
+       "guid": "{E9C8C09B-A29D-4CC1-B38C-2A3CFC830B75}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "18600c0756c3a9db430aabb07668ff5c7719fdf9ce43778937dd0cc8e608fbaa"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "second": {
+      "document": "pcb",
+      "kind": "component",
+      "object_id": 9,
+      "unique_id": "HAMLXXSU",
+      "designator": "R13",
+      "physical_designator": "R13",
+      "owner": null,
+      "pad": null,
+      "net": null,
+      "layer": "Top Layer",
+      "bounds_mm": [
+       74.41790044,
+       64.00360072,
+       79.67879923999999,
+       82.9386835
+      ],
+      "locator": {
+       "document_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+       "document_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+       "identity": "unique_id",
+       "unique_id": "HAMLXXSU",
+       "guid": "{AB617A8C-EFE1-45C6-BF43-5FE1D3C0CCAC}",
+       "dimension_guid": null,
+       "fingerprint_sha256": "e725c7326df58c9dc423f6d3f7a1b6b6be1b87687e9770d2152916952cd64973"
+      },
+      "mapping": null,
+      "unavailable_fields": []
+     },
+     "rule": {
+      "name": "ComponentClearance",
+      "unique_id": "VGIYGUSS",
+      "enabled": true,
+      "scope1": "All",
+      "scope2": "All",
+      "gap_nm": 254000,
+      "horizontal_gap_nm": 254000,
+      "vertical_gap_nm": 254000,
+      "mode": 3,
+      "collision_mode": "component-body",
+      "check_component_boundary": false,
+      "do_not_check_without_3d_body": false,
+      "show_distances": false
+     },
+     "enabled": true,
+     "binary_scope": true,
+     "applicable": true,
+     "reason": null,
+     "verdict": "no_violation",
+     "violation": null,
+     "aabb_gap_lower_bound_mm": 0.0985012
+    }
+   ],
+   "free_body_count": null,
+   "free_body_candidate_count": null,
+   "free_body_pairs": null,
+   "free_body_collisions": null,
+   "rules": [
+    {
+     "name": "ComponentClearance",
+     "unique_id": "VGIYGUSS",
+     "enabled": true,
+     "scope1": "All",
+     "scope2": "All",
+     "gap_nm": 254000,
+     "horizontal_gap_nm": 254000,
+     "vertical_gap_nm": 254000,
+     "mode": 3,
+     "collision_mode": "component-body",
+     "check_component_boundary": false,
+     "do_not_check_without_3d_body": false,
+     "show_distances": false
+    }
+   ],
+   "warnings": [],
+   "planner": {
+    "aabb_source": "union of IPCB_PrimitiveHelper.BoundingRectangle over the component and its component bodies (XY only)",
+    "expansion_nm": 254000,
+    "slack_internal": 1000,
+    "role": "conservative pruning only; never a verdict"
+   },
+   "check_ms": 46781.2381,
+   "authority": "Internal_FindDominantRuleForObjectPair(eRule_ComponentClearance) + CheckBinaryScope; native ActualCheck only when the rule is enabled and in scope (shared GeometryDistanceActions.GatedActualCheck); the batch DRC collision pass of pcb.drc stays the board-level authority",
+   "units": {
+    "authority": "AD26 EDP.Utils",
+    "coordinate_per_mm": 393701,
+    "coordinate_per_100_mil": 1000000,
+    "scale_sample_coordinates": 1000000000,
+    "scale_sample_mm": 2540,
+    "millimeters_per_coordinate": 2.54e-06,
+    "one_mm_roundtrip_mm": 1,
+    "hundred_mil_roundtrip_mil": 100
+   },
+   "read_only": true,
+   "read_only_unchanged": true
+  },
+  "resultBytes": 603506,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1.744,
+   "lifecycle_initial_census": 1.78,
+   "queue_wait": 4.568,
+   "dispatch_preflight": 16.915,
+   "native_action": 49532.812,
+   "main_thread_total": 49561.882,
+   "messages_after_and_diff": 0.143,
+   "lifecycle_finish_receipt": 1.323,
+   "lifecycle_finish": 11.053,
+   "lifecycle_finish_census_before_close": 7.943,
+   "messages_before": 0.679,
+   "action_total": 49561.882
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
