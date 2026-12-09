@@ -69,6 +69,8 @@ internal static class PcbTopologyActions
         }
         var desired = new HashSet<int>();
         var drcBefore = checkDrc ? DrcRows(client, context.Path, "before") : null;
+        int[]? baselinePours = null;
+        JsonObject? baselineInfo = null;
         var backup = Backup(context.Path);
         var changes = new List<object>();
         var written = new List<RouteApplyGuard.Copper>();
@@ -77,6 +79,22 @@ internal static class PcbTopologyActions
         JsonObject? drcReceipt = null;
         try
         {
+            // Repoured baseline (as pcb.teardrops.apply): a repour refreshes every pour it touches, and a stale pour (poured
+            // under older rules) then shows violations the write did not cause. So the pours the write will touch (owned
+            // copper now + the planned copper) are repoured first and the DRC after the write is compared against that.
+            if (drcBefore is not null && repourMode != "none")
+            {
+                baselinePours = repourMode == "all" ? [] : TouchedPourIndexes(context, PlannedTouch(context, prefix, specs));
+                var baselineRepour = RepourForRoutes(context, repourMode, [], baselinePours);
+                var repoured = DrcRows(client, context.Path, "repoured-baseline");
+                var stale = RouteApplyGuard.Compare(drcBefore, repoured);
+                baselineInfo = new JsonObject
+                {
+                    ["violations_before"] = stale.Before, ["violations_repoured"] = stale.After, ["stale_pour_rows"] = stale.Added.Count,
+                    ["stale_by_rule"] = JsonSerializer.SerializeToNode(stale.AddedByRule), ["repoured_count"] = baselineRepour["repoured_count"]?.DeepClone()
+                };
+                drcBefore = repoured;
+            }
             var nets = Nets(context.Board);
             var initial = Objects(context.Board);
             if (removeIds is not null)
@@ -192,7 +210,11 @@ internal static class PcbTopologyActions
             }
             finally { context.Server.PostProcess(); }
             if (repourMode != "none")
-                repourReceipt = RepourForRoutes(context, repourMode, written);
+            {
+                repourReceipt = RepourForRoutes(context, repourMode, written, baselinePours);
+                if (baselineInfo is not null)
+                    repourReceipt["baseline"] = baselineInfo;
+            }
             SaveReopen(client, context);
             var readback = RoutingInspect(client, JsonSerializer.SerializeToElement(new
             {
@@ -1408,17 +1430,41 @@ internal static class PcbTopologyActions
     /// <summary>Repour for a route write. touched: only the poured, unshelved pours the written copper overlaps (its
     /// layer, or any layer for a Multi-Layer via; box + the board's largest clearance); all: the whole board. The
     /// receipt lists what was repoured and what was skipped, so "nothing touched, no repour" is visible.</summary>
-    internal static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written)
+    static PCB.IPCB_Primitive[] Polygons(Context context) =>
+        Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).ToArray();
+
+    internal static int[] TouchedPourIndexes(Context context, IReadOnlyList<RouteApplyGuard.Copper> copper, PCB.IPCB_Primitive[]? polygons = null)
     {
-        var polygons = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).ToArray();
+        polygons ??= Polygons(context);
+        var pours = polygons.Select((value, index) => new RouteApplyGuard.Pour(index, RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToArray();
+        return RouteApplyGuard.PoursToRepour(pours, copper, PcbRoutingPathActions.MaxClearanceNm(context.Board), RenderLayerResolver.SameLayerName);
+    }
+
+    // Copper a route write touches, known before the write: the prefix's owned route copper (kept, replaced or removed)
+    // plus every route spec's planned copper. A superset of what the write touches, so the baseline repours no fewer pours.
+    static List<RouteApplyGuard.Copper> PlannedTouch(Context context, string prefix, IEnumerable<JsonElement> specs)
+    {
+        var copper = Objects(context.Board).Where(value => Route(value) && OwnedBy(value, prefix))
+            .Select(value => new RouteApplyGuard.Copper(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToList();
+        foreach (var spec in specs)
+            if (RouteApplyGuard.PlannedCopper(JsonFields.String(spec, "family"), spec.TryGetProperty("properties", out var props) ? props : default) is { } piece)
+                copper.Add(piece);
+        return copper;
+    }
+
+    // also: pour indexes repoured as well (the repoured baseline's set), so the DRC after the write sees the same pours refreshed.
+    internal static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written, int[]? also = null)
+    {
+        var polygons = Polygons(context);
         object Row(PCB.IPCB_Primitive value, string? reason = null) => new { name = ((PCB.IPCB_Polygon)value).GetState_Name(), net = RoomActions.NetName(value), layer = RoomActions.LayerName(context.Board, value), reason };
         if (mode == "all")
         {
             ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
             return new JsonObject { ["mode"] = "all", ["repoured_count"] = polygons.Length };
         }
-        var pours = polygons.Select((value, index) => new RouteApplyGuard.Pour(index, RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToArray();
-        var hit = RouteApplyGuard.PoursToRepour(pours, written, PcbRoutingPathActions.MaxClearanceNm(context.Board), RenderLayerResolver.SameLayerName);
+        var hit = TouchedPourIndexes(context, written, polygons);
+        if (also is not null)
+            hit = hit.Union(also.Where(index => index >= 0 && index < polygons.Length)).OrderBy(index => index).ToArray();
         var repour = new List<PCB.IPCB_Primitive>();
         var skipped = new List<object>();
         foreach (var value in hit.Select(index => polygons[index]))
