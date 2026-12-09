@@ -88,6 +88,11 @@ which always share one version number.
 
 ### Fixed
 
+- `design.variant.pull`: the compiled multipart identity check folds a `<uid>@<variant>` row onto `<uid>` when the
+  suffix names a project variant (Altium lists an alternate's compiled copy that way; it is the same component). Two
+  different base uids or sheets still raise COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT; the base row is kept.
+- COMPONENT_VARIATION_ALTERNATE_INVALID detail names the failed condition (`alternate_part=empty|set
+  link=missing|invalid|valid`), since a rolled-back apply keeps only the loss report.
 - `design.variant.apply` writes an alternate variation's part name again after its library link (ALT-PART-NULL-READBACK).
   Writing the link left Altium's AlternatePart empty, so the reopened variation read back `alternate_part` null and
   the apply rolled back with COMPONENT_VARIATION_ALTERNATE_INVALID. The codec still fails closed on an empty part.

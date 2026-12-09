@@ -1700,6 +1700,18 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "compiled-identity-census":
+            {
+                // VariantMirrorCodec.CompiledIdentities over {variant_names, rows} (the H4 multipart guard in design.variant.pull).
+                var census = ProviderDocuments.Read(Required(options, "census"));
+                var names = census["variant_names"]!.AsArray().Select(value => value!.GetValue<string>());
+                var rows = census["rows"]!.AsArray().Select(value => value!.AsObject());
+                var identities = new JsonArray();
+                foreach (var identity in VariantMirrorCodec.CompiledIdentities(rows, names))
+                    identities.Add(identity);
+                Console.WriteLine(new JsonObject { ["identities"] = identities }.ToJsonString());
+                return 0;
+            }
             case "project-variant-snapshot":
             {
                 // Altium-free projection of a design.variant.pull native snapshot; prints the loss blockers.

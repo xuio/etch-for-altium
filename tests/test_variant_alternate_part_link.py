@@ -67,7 +67,7 @@ def _project(tmp_path: Path, snapshot: dict) -> dict:
 def test_live_alternate_with_valid_link_but_empty_part_still_fails_closed(tmp_path):
     projected = _project(tmp_path, _snapshot(dict(LIVE_R7)))
     assert projected["complete"] is False
-    assert [(b["code"], b["detail"]) for b in projected["blockers"]] == [("COMPONENT_VARIATION_ALTERNATE_INVALID", "Alt11:R7")]
+    assert [(b["code"], b["detail"]) for b in projected["blockers"]] == [("COMPONENT_VARIATION_ALTERNATE_INVALID", "Alt11:R7 alternate_part=empty link=valid")]
 
 
 @pytest.mark.skipif(not CLI.exists(), reason="ProviderDataCli not built")
@@ -90,6 +90,6 @@ def test_multipart_conflict_detail_lists_every_identity():
     start = MIRROR.index('"COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT"')
     statement = MIRROR[MIRROR.rindex("\n", 0, start) : MIRROR.index(";", start)]
     assert "group.Key" in statement and "identities" in statement, statement
-    # The H4 guard itself is unchanged: still one identity per designator, still the first row kept.
+    # The H4 guard stays: one identity per designator; the base (unsuffixed) row is kept, else the first row.
     assert "if (identities.Length != 1)" in MIRROR
-    assert "components.Add(group.First().DeepClone());" in MIRROR
+    assert "components.Add(kept.DeepClone());" in MIRROR and "?? group.First();" in MIRROR
