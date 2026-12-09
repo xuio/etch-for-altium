@@ -501,6 +501,9 @@ class ManagedBridge:
     cancel_on_interrupt: bool = False
     #: ``call_job`` raises :class:`JobDetached` right after submit instead of waiting.
     detach: bool = False
+    #: Called with (action, params) before every job is submitted (the MCP server clears its etch_code sessions
+    #: on a non-read action there, whatever route submitted it).
+    before_submit: Callable[[str, dict], Any] | None = field(default=None, compare=False, repr=False)
     on_submit: Callable[[dict], Any] | None = field(default=None, compare=False, repr=False)
     on_poll: Callable[[dict, float], Any] | None = field(default=None, compare=False, repr=False)
     #: PEM CA bundle for an https base_url (the host's self-signed host-only certificate).
@@ -890,6 +893,8 @@ class ManagedBridge:
             # One fresh key per submission: satisfies requireIdempotencyForMutations
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
+        if self.before_submit is not None:
+            self.before_submit(action, dict(params or {}))
         from .project_scaffold import expand_request
         request: dict = {"action": action, "params": expand_request(action, params) or {}}
         if self_test is not None:
