@@ -112,6 +112,11 @@ which always share one version number.
   request (one probe per folder on hosts without batch routes); if any is missing, all are staged again.
 - `etch dev install` / `etch dev reload`: a private overlay paired with an etch commit the tree does not contain now fails before anything is packed or sent (`OVERLAY_PAIR_MISMATCH`, naming both commits). The pair is the overlay checkout's latest `Pair etch <sha>` commit, which must be the tree's HEAD or an ancestor of it; before, a stale pair surfaced only as a host compiler error (CS0535). `ETCH_OVERLAY_PAIR_CHECK=0` skips the check.
 - `etch dev install` / `etch dev reload`: a failed plugin build on the host now names its first compiler errors (up to 20 lines) and the path of the kept build log (`last-build.log` in the host's receipts folder) instead of only "Managed plugin build failed with exit code 1". `windows/build-plugin.ps1` keeps the full dotnet output (`-BuildLog` / `ETCH_BUILD_LOG`, default `obj\build-plugin.log`).
+- Watchdog planned recycle closes Altium first: `run-managed-altium-watchdog.ps1` sends WM_CLOSE to X2 and
+  waits up to `-GracefulExitSeconds` (default 30) before the force-kill fallback, and logs `planned-recycle-stop`
+  (`close_sent`, `graceful`). After a force-kill the next X2 reopened a project closed before the recycle (Altium's
+  per-user `LastWorkspace` still listed it); a normal exit gives Altium the chance to update that state.
+
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
