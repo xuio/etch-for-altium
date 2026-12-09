@@ -3515,7 +3515,7 @@
     },
     {
       "action": "pcb.primitives.inspect",
-      "description": "List free PCB text, fills, regions and coordinates; on request (kind dimension) board dimensions with their measured value (layer/kind filters, compact rows, full=true for native detail; every row carries the stable_id that pcb.unions.create accepts); read-only.",
+      "description": "List free PCB text, fills, regions and coordinates; on request (kind dimension) board dimensions with their measured value (layer/kind filters, compact rows, full=true for native detail); read-only.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
