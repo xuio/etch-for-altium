@@ -62,6 +62,11 @@ CODES: dict[str, Entry] = {
                                               "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
+                               "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
+                               "offset_x_internal/offset_y_internal"),
+    "PAD_STACK_MID_LAYER1_IS_SUMMARY": (False, None, "in a full stack MidLayer1 is the mid summary: set "
+                                        "mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
