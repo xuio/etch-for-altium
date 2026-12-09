@@ -120,6 +120,53 @@ def re_overlay_root() -> Path | None:
     return parent if usable else None
 
 
+class OverlayPairMismatch(RuntimeError):
+    """OVERLAY_PAIR_MISMATCH: the private overlay is paired with an etch commit this tree does not contain."""
+
+
+_PAIR_SUBJECT = re.compile(r"^Pair etch ([0-9a-f]{7,40})\b")
+
+
+def _overlay_pair_tree() -> Path:
+    return TOOL_ROOT
+
+
+def _git_out(repo: Path, *args: str) -> tuple[int, str]:
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return -1, ""
+    return done.returncode, done.stdout.strip()
+
+
+def check_overlay_pair(overlay: Path, tree: Path) -> str | None:
+    """Fail fast when the private overlay does not match this etch tree (VM-BUILD-SILENT2).
+
+    The pair line lives in the overlay checkout's git history: the latest commit whose subject is
+    ``Pair etch <sha>`` names the etch commit the overlay was built against. That commit must be this tree's
+    HEAD or an ancestor of it; otherwise the host build fails late with interface errors (CS0535). Returns
+    the paired sha, or None when nothing can be checked (no git, overlay not a checkout, no Pair commit,
+    tree not a checkout) or ETCH_OVERLAY_PAIR_CHECK=0."""
+    if os.environ.get("ETCH_OVERLAY_PAIR_CHECK") == "0" or shutil.which("git") is None:
+        return None
+    rc, line = _git_out(overlay, "log", "-1", "--format=%h %s", "--grep=^Pair etch ", "HEAD")
+    match = _PAIR_SUBJECT.match(line.partition(" ")[2]) if rc == 0 and line else None
+    if match is None:
+        return None
+    paired, pair_commit = match.group(1), line.partition(" ")[0]
+    rc, head = _git_out(tree, "rev-parse", "--short=8", "HEAD")
+    if rc != 0 or not head:
+        return None
+    rc, _ = _git_out(tree, "merge-base", "--is-ancestor", paired, "HEAD")
+    if rc != 0:
+        why = "is not this etch tree's HEAD or an ancestor of it" if rc == 1 else "is unknown to this etch tree (fetch?)"
+        raise OverlayPairMismatch(
+            f"OVERLAY_PAIR_MISMATCH: the private overlay {overlay} is paired with etch {paired} (overlay commit "
+            f"{pair_commit} \"Pair etch {paired}\"), which {why}; etch tree {tree} is at {head}. Check out the overlay "
+            f"commit paired with this tree (git log --grep='^Pair etch'), or set ETCH_OVERLAY_PAIR_CHECK=0 to build anyway")
+    return paired
+
+
 def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "default",
                health: dict | None = None, previous: bool = False) -> dict:
     """Ship native/, windows/, config/ to the host and run the matching host script.
@@ -332,6 +379,9 @@ def _target_health() -> dict | None:
 
 def _dev_archive(archive: Path) -> None:
     """Pack DEV_SOURCES, plus the private RE overlay when one is found above the tree (remote and local deploy)."""
+    overlay = re_overlay_root()
+    if overlay is not None:  # a stale overlay only fails late on the host (CS0535): refuse before packing
+        check_overlay_pair(overlay, _overlay_pair_tree())
     with tarfile.open(archive, "w:gz") as tar:
         for name in DEV_SOURCES:
             tar.add(TOOL_ROOT / name, arcname=name,
@@ -341,7 +391,6 @@ def _dev_archive(archive: Path) -> None:
             if not keys.is_file():
                 raise RuntimeError(f"dev_server_keys file not found: {keys}")
             tar.add(keys, arcname="etch-dev-server-keys.json")
-        overlay = re_overlay_root()
         if overlay is not None:  # private overlay found above the tree: stage it so the host build includes it
             tar.add(overlay / "etch-overlay.props", arcname="etch-overlay/etch-overlay.props")
             tar.add(overlay / "etch-re-overlay", arcname="etch-overlay/etch-re-overlay",
