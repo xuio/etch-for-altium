@@ -466,6 +466,8 @@ def error_lines(payload: Any, hint: str | None = None, *, stream: TextIO | None 
     if error.get("details") not in (None, {}, [], ""):
         lines.append(paint("  (details: run again with --json)", "dim", stream))
     hint = hint or (error.get("hint") if isinstance(error.get("hint"), str) else None)
+    if not hint and isinstance(payload, dict) and isinstance(payload.get("hint"), str):
+        hint = payload["hint"]            # the shared registry hint (etch_errors.hint), as the MCP reply carries it
     details = error.get("details")
     if not hint and isinstance(details, dict) and isinstance(details.get("hint"), str):
         hint = details["hint"]            # a host error that carries its own hint (e.g. an unknown bundle schema)

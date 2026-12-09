@@ -221,14 +221,47 @@ def annotate_error(error: dict[str, Any], *, name: str = "", job: str = "") -> d
     return out
 
 
+#: Hash parameter a *_STALE refusal names (the plan input to refresh).
+STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
+#: Fixed fix-the-call hints for codes whose message alone does not say how; MCP and CLI replies use the same text.
+ERROR_HINTS = {
+    "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",
+    "UNKNOWN_FIELD": "a param name is not accepted: describe {name} lists them",
+    "INVALID_FIELD_TYPE": "a param has the wrong type: describe {name} lists the types",
+    "FIELD_REQUIRED": "params.{message} is required: describe {name} lists the params",
+}
+
+
+def hint(error: dict[str, Any], *, name: str = "") -> str | None:
+    """The one-line fix for a coded error (top-level ``hint`` of MCP and CLI replies), or None. A stale-hash hint
+    never repeats the refused value."""
+    code = str(error.get("code") or "")
+    name = name or "<action>"
+    if code.endswith("_STALE"):
+        key = STALE_KEYS.get(code)
+        what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
+        return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
+                f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
+                f"returned; never copy the refused value back")
+    if code in ERROR_HINTS:
+        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
+    if code.endswith("_EXTENSION_INVALID"):
+        return f"wrong file extension: describe {name}"
+    return None
+
+
 def annotate(value: Any, *, name: str = "") -> Any:
-    """A reply with its top-level ``error`` object annotated (job envelopes name their action and id)."""
+    """A reply with its top-level ``error`` object annotated (job envelopes name their action and id), plus a
+    top-level ``hint`` from :func:`hint` when the reply has none. MCP and CLI replies both come through here."""
     if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
         return value
     name = name or str(value.get("action") or "") or CALL_NAME.get()
     job = str(value.get("id") or value.get("job_id") or "")
     error = annotate_error(value["error"], name=name, job=job)
-    return value if error is value["error"] else {**value, "error": error}
+    fix = None if "hint" in value else hint(error, name=name)
+    if error is value["error"] and fix is None:
+        return value
+    return {**value, "error": error, **({"hint": fix} if fix else {})}
 
 
 #: The call that usually follows a successful pull / plan / review (IR flow: pull -> plan -> review -> apply).

@@ -1859,15 +1859,6 @@ def _preview_images(value: dict[str, Any]) -> list[dict[str, Any]]:
 #: Job envelope keys a compact etch_exec reply leaves out (verbose returns them): host bookkeeping, not the outcome.
 _JOB_NOISE = ("instance_id", "process_id", "startedUtc", "completedUtc", "timingsMs", "resultBytes",
               "cancellationRequested", "stream")
-#: Hash parameter a *_STALE refusal names (the plan input to refresh).
-_STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
-#: Fixed next steps for host error codes whose message alone does not say how to fix the call.
-_ERROR_HINTS = {
-    "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",
-    "UNKNOWN_FIELD": "a param name is not accepted: etch_describe name={name} lists them",
-    "INVALID_FIELD_TYPE": "a param has the wrong type: etch_describe name={name}",
-    "FIELD_REQUIRED": "params.{message} is required: etch_describe name={name} lists the params",
-}
 
 
 def _progress_line(line: str) -> bool:
@@ -1931,22 +1922,6 @@ def _select_fields(value: dict[str, Any], fields: list[str]) -> dict[str, Any]:
     return {**value, "result": chosen, "fields_omitted": omitted}
 
 
-def _error_hint(name: str, error: dict[str, Any]) -> str | None:
-    code = str(error.get("code") or "")
-    details = error.get("details") if isinstance(error.get("details"), dict) else {}
-    if code.endswith("_STALE"):
-        key = _STALE_KEYS.get(code)
-        what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
-        return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
-                f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
-                f"returned; never copy the refused value back")
-    if code in _ERROR_HINTS:
-        return _ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
-    if code.endswith("_EXTENSION_INVALID"):
-        return f"wrong file extension: etch_describe name={name}"
-    return None
-
-
 def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
     """Compact native job reply (default): no envelope bookkeeping or empty keys, a next-step hint on known
     errors, only `fields` of the result when given. verbose keeps the full job, exactly as `etch call` prints it."""
@@ -1955,12 +1930,7 @@ def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
                 if key not in _JOB_NOISE and not (item is None or (key in ("warnings", "progress") and not item))}
         dropped = sorted(key for key in value if key not in kept and value[key] not in (None, [], {}, ""))
         value = {**kept, **({"omitted": dropped, "more": "verbose=true"} if dropped else {})}
-    value = etch_errors.annotate(value, name=str(shape.get("name") or ""))
-    error = value.get("error")
-    if isinstance(error, dict) and "hint" not in value:
-        hint = _error_hint(str(shape.get("name") or ""), error)
-        if hint:
-            value["hint"] = hint
+    value = etch_errors.annotate(value, name=str(shape.get("name") or ""))     # + the shared hint (CLI twin)
     fields = list(shape.get("fields") or [])
     if not shape.get("verbose") and isinstance(value.get("result"), dict):
         # Big multi-row reads come back columnar, locators only when fields names them (etch_paging.COLUMNAR).

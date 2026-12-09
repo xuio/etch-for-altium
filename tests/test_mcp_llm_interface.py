@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from etch_for_altium import etch_daily, etch_mcp_catalog, etch_ops, mcp_server
+from etch_for_altium import etch_daily, etch_errors, etch_mcp_catalog, etch_ops, mcp_server
 from etch_for_altium.managed_bridge import ManagedBridgeError
 from etch_for_altium.mcp_server import McpServer
 from test_etch_daily_cli import env  # noqa: F401  (fixture)
@@ -95,7 +95,7 @@ def test_job_replies_are_compact_with_markers_hints_and_field_selection():
     stale = {"status": 500, "error": {"code": "NATIVE_STATE_STALE", "message": "p", "details": {"actual": "abc123"}}}
     hint = mcp_server._shape_job(stale, {"verbose": False, "fields": [], "name": "x"})["hint"]
     assert "abc123" not in hint and "expected_sha256" in hint and "re-plan" in hint
-    other = mcp_server._error_hint("x", {"code": "THING_STALE", "details": {"actual": "zz99"}})
+    other = etch_errors.hint({"code": "THING_STALE", "details": {"actual": "zz99"}}, name="x")
     assert "zz99" not in other and "the expected hash" in other
     ext = {"error": {"code": "RULES_FILE_EXTENSION_INVALID", "message": "r.json"}}
     assert mcp_server._shape_job(ext, {"name": "pcb.rules.export"})["hint"] == "rules_file must end in .RUL"
