@@ -26,10 +26,11 @@ which always share one version number.
   other warnings (child without connectors, kept board, overlap with unlisted modules). `multiboard.inspect` lists
   module entries and connection entry ends.
 - `schematic.plan` / `schematic.apply`: schematic directives and annotation graphics. No ERC markers take
-  suppress-all, active, symbol and rotation, and a suppressed error subset (stored and read back; selective ERC
-  effect not proven); new kinds `differential-pair` (a parameter set with `DifferentialPair=True`), `compile-mask`
+  suppress-all, active, symbol and rotation, and a suppressed error subset (stored and read back; ERC does not
+  suppress selectively, see docs/MANAGED-API.md); new kinds `differential-pair` (a parameter set with `DifferentialPair=True`), `compile-mask`
   and `note` (author, collapsed; always filled); blankets take collapsed and line style; text frames and notes take
-  alignment, text margin and clipping; images can be linked instead of embedded (not live-proven). Apply checks the
+  alignment, text margin and clipping; images can be linked instead of embedded (live: a linked image
+  keeps only its path in the sheet and reads back `embedded=false` after reload). Apply checks the
   written fields against a native readback after save and reopen. `schematic.plan` `compare: true` re-plans
   against the saved sheet and reports `noop` for operations that are already in place; it refuses a sheet with
   unsaved edits.

@@ -1401,7 +1401,10 @@ widen what a request may do.
   (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
   stored and read back exactly, but ERC was seen to suppress a floating net
   label under a non-matching subset, so do not rely on subsets for selective
-  suppression. A collapsed compile mask no longer masks its contents.
+  suppression. This holds for a No ERC created with the subset (never
+  suppress-all), and after the sheet is closed and loaded again from disk;
+  the typed error-kind set behind the string field is not part of the public
+  interface, so etch cannot read what ERC uses. A collapsed compile mask no longer masks its contents.
 - `schematic.plan` with `compare: true` reads the open sheet and gives every
   operation a `state`: `noop` (already in place), `pending`, `conflict`
   (create over a different object) or `missing` (update of an absent object),
