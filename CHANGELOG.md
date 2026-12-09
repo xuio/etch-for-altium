@@ -67,6 +67,12 @@ which always share one version number.
 
 ### Fixed
 
+- `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
+  required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
+  and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
+  refused the plan with `FIELD_REQUIRED` unless both were passed by hand.
+- A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
+  `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
 - `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
   likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps

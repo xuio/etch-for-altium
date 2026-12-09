@@ -813,7 +813,8 @@ def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
     if arguments["path"].lower().endswith(".pcbdoc"):
         from . import design_sparse
         desired, named = design_sparse.resolve(arguments["desired_bundle_path"], bridge)
-        value = bridge.plan_design_pcb(arguments["path"], desired, **options)
+        value = bridge.plan_design_pcb(arguments["path"], desired,
+                                       **design_sparse.plan_options(arguments["desired_bundle_path"], options))
         design_sparse.refuse_violations(value, named)
         return value
     if arguments["path"].lower().endswith(".outjob"):

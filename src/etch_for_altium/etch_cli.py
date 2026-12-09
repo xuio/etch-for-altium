@@ -2827,7 +2827,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.path.lower().endswith(".pcbdoc"):
                 desired, named = design_sparse.resolve(args.desired, bridge)
-                value = bridge.plan_design_pcb(args.path, desired, **options)
+                value = bridge.plan_design_pcb(args.path, desired, **design_sparse.plan_options(args.desired, options))
                 design_sparse.refuse_violations(value, named)
             else:
                 value = (bridge.plan_design_pcb(args.path, args.desired, **options)

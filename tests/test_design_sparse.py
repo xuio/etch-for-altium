@@ -140,8 +140,18 @@ class _Bridge:
         return {"status": "ok"}
 
     def plan_design_pcb(self, path, desired, **options):
+        _require_plan_fields(options)
         self.calls.append(("plan", desired))
+        self.options = options
         return self.plan
+
+
+def _require_plan_fields(options):
+    """The real host (DesignPcbStateActions.ReadPlanRequest) refuses a plan without these two fields."""
+    from etch_for_altium.managed_bridge import ManagedBridgeError
+    for field in ("observed_bundle_path", "migration_registry_fingerprint"):
+        if not options.get(field):
+            raise ManagedBridgeError(400, {"error": {"code": "FIELD_REQUIRED", "message": f"{field} is required"}})
 
 
 def _cli_code(argv, capsys) -> str | None:
@@ -221,7 +231,9 @@ class _RemoteHost:
         self.uploads.append(native)
 
     def plan_design_pcb(self, path, desired, **options):
+        _require_plan_fields(options)
         self.calls.append(("plan", desired))
+        self.options = options
         return self.plan
 
 
@@ -283,3 +295,48 @@ def test_remote_pull_without_only_mirrors_into_the_client_state_dir_and_local_mo
         mcp_server._etch_pull(host, {"path": "C:\\W\\B.PcbDoc", "bundle_path": str(tmp_path / "nowhere" / "o"),
                                      "select": ["pcb/dimension/*"]})
     assert caught.value.code == "PATCH_BASE_UNREADABLE" and host.calls == []
+
+
+def test_patch_plan_fills_the_observed_root_and_migration_fingerprint_for_the_host(tmp_path, monkeypatch, capsys):
+    from etch_for_altium.schema_migrations import REGISTRY_FINGERPRINT
+    # local mode: the observed root is the patch base the pull wrote
+    root = _pull(tmp_path / "board.observed")
+    first = _dimensions(root)[0]["address"]
+    bridge = _Bridge(plan={"operations": []})
+    mcp_server._etch_pull(bridge, {"path": "C:\\W\\B.PcbDoc", "bundle_path": str(root), "select": [first],
+                                   "only": str(tmp_path / "m.patch.json")})
+    mcp_server._etch_plan(bridge, {"path": "C:\\W\\B.PcbDoc", "desired_bundle_path": str(tmp_path / "m.patch.json")})
+    assert bridge.options == {"observed_bundle_path": str(root), "migration_registry_fingerprint": REGISTRY_FINGERPRINT}
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
+    assert _cli_code(["release", "plan", "C:\\W\\B.PcbDoc", str(tmp_path / "m.patch.json")], capsys) is None
+    assert bridge.options["observed_bundle_path"] == str(root)
+    # explicit options win
+    mcp_server._etch_plan(bridge, {"path": "C:\\W\\B.PcbDoc", "desired_bundle_path": str(tmp_path / "m.patch.json"),
+                                   "options": {"observed_bundle_path": "C:\\W\\other", "migration_registry_fingerprint": "sha256:" + "0" * 64}})
+    assert bridge.options == {"observed_bundle_path": "C:\\W\\other", "migration_registry_fingerprint": "sha256:" + "0" * 64}
+    # remote mode: the observed root is the host root the patch was pulled from (host_base), CLI and MCP alike
+    host = _remote(tmp_path / "r", monkeypatch)
+    host.plan = {"operations": []}
+    mcp_server._etch_pull(host, {"path": "C:\\W\\B.PcbDoc", "bundle_path": "C:\\W\\board.observed",
+                                 "select": ["pcb/dimension/*"], "only": str(tmp_path / "r.patch.json")})
+    mcp_server._etch_plan(host, {"path": "C:\\W\\B.PcbDoc", "desired_bundle_path": str(tmp_path / "r.patch.json")})
+    assert host.options == {"observed_bundle_path": "C:\\W\\board.observed", "migration_registry_fingerprint": REGISTRY_FINGERPRINT}
+    host.options = None
+    assert _cli_code(["release", "plan", "C:\\W\\B.PcbDoc", str(tmp_path / "r.patch.json")], capsys) is None
+    assert host.options["observed_bundle_path"] == "C:\\W\\board.observed"
+
+
+def test_pull_reply_hints_that_observed_resources_need_managed_ownership(tmp_path, monkeypatch, capsys):
+    assert design_sparse.ownership_hint([{"ownership": "managed"}]) is None
+    hint = design_sparse.ownership_hint([{"ownership": "observe"}, {"ownership": "managed"}])
+    assert "1 of 2" in hint and '"ownership": "managed"' in hint
+    root = _pull(tmp_path / "board.observed")
+    owners = [item["ownership"] for item in _dimensions(root)]
+    bridge = _Bridge()
+    value = mcp_server._etch_pull(bridge, {"path": "C:\\W\\B.PcbDoc", "bundle_path": str(root),
+                                           "select": ["pcb/dimension/*"], "only": str(tmp_path / "m.patch.json")})
+    assert value.get("hint") == design_sparse.ownership_hint([{"ownership": o} for o in owners])
+    assert "observe" in owners and "managed" in value["hint"]      # pulled dimensions come back observe
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
+    assert etch_cli._main(["pull", "C:\\W\\B.PcbDoc", "--bundle", str(root), "--select", "pcb/dimension/*", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out).get("hint") == value["hint"]
