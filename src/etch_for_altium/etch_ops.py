@@ -2484,6 +2484,18 @@ def reply_inline_max_bytes() -> int:
     return max(1024, int(raw)) if raw.isdigit() else REPLY_INLINE_MAX_BYTES
 
 
+def reply_inline_forced() -> bool:
+    """ETCH_REPLY_INLINE=1 (or `etch --inline`): print every reply in full, never the spill shape."""
+    return os.environ.get("ETCH_REPLY_INLINE", "").strip() == "1"
+
+
+def spill_hint(size: int) -> str:
+    """The one paging hint of a spilled reply (MCP, `etch call`, every CLI verb)."""
+    limit = reply_inline_max_bytes() if size <= INLINE_RESULT_MAX_BYTES else INLINE_RESULT_MAX_BYTES
+    return (f"the reply is {size} bytes (over {size_text(limit)}); page it with `etch result <result_file.local_path>`"
+            " (MCP: etch_exec_read name=result; key, cursor, limit) or rerun with --inline")
+
+
 def size_text(limit: int) -> str:
     return f"{limit // (1024 * 1024)} MiB" if limit % (1024 * 1024) == 0 else f"{limit // 1024} KiB"
 
@@ -2498,6 +2510,17 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
 
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
+    """One native job for MCP (etch_exec / etch_call) and `etch call`: the shared paging names (``limit``, ``page``)
+    are mapped to the action's own params first and the result gets ``paging`` (etch_paging); then
+    :func:`_call_job_file_result`."""
+    from . import etch_paging
+    params, paging = etch_paging.to_native(action, params)
+    return etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
+                                                      inline=inline), paging)
+
+
+def _call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
+                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
     """``bridge.call_job``; for :data:`FILE_RESULT_ACTIONS` the result comes back as a file, never in the job reply.
 
     Without a caller ``artifact_path`` the plugin writes the result to
@@ -2527,9 +2550,8 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
     if inline or size <= INLINE_RESULT_MAX_BYTES:
         return {**job, "result": json.loads(local.read_text(encoding="utf-8")), "result_file": result_file}
     rest = {name: value for name, value in job.items() if name != "result"}
-    return {**rest, "result_file": result_file, "result_inline": False,
-            "hint": f"the result is {size} bytes (over {INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB); "
-                    "read result_file.local_path, or ask for it inline (etch call --inline)"}
+    return {**rest, "result_file": result_file, "result_inline": False, "summary": {"bytes": size},
+            "hint": spill_hint(size)}
 
 
 def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, use_cache: bool = True) -> dict:

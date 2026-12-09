@@ -83,6 +83,10 @@ global options:
   --json                Print errors as the full JSON envelope (default on a terminal: one line +
                         hint; pipes, agents and scripts always get JSON; also
                         ETCH_ERRORS=json|human)
+  --inline              Print JSON replies in full; by default a reply over 32 KiB
+                        (ETCH_REPLY_INLINE_MAX_BYTES) is written to the etch state folder and the
+                        spill shape is printed (result_file, counts, first rows, paging hint; page
+                        it with `etch result`). Also ETCH_REPLY_INLINE=1
   --color {auto,always,never}
                         Colour on a terminal (default auto; honours NO_COLOR, FORCE_COLOR,
                         TERM=dumb)

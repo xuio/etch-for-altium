@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_platform
+from . import etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_paging, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -1485,33 +1485,36 @@ def _file_reference(text: str) -> dict[str, Any] | None:
     return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
 
 
-def capped_reply(value: Any) -> tuple[str, bool]:
-    """(JSON text, failed) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
-    becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
-    reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
-    failed = False
+def capped_value(value: Any) -> tuple[Any, bool, bool]:
+    """(reply, failed, spilled) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
+    becomes the spill shape (small outcome fields, result_file naming the full reply on disk, result_inline false,
+    summary with counts and the first rows of each list, paging hint). Every reply route shares it: MCP replies,
+    `etch call` / `etch host` output and every CLI verb's JSON output, so all of them behave the same."""
     value = etch_errors.annotate(value)          # retryable + next from the error registry (no-op on success)
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
     except (OSError, ValueError) as exc:          # fail closed: never send the over-size reply inline
-        reference, failed = None, True
-        value = {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
-                           f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())} and could not be written to the "
-                           f"etch state folder: {exc}"}}
-        text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
-    if reference is not None:
-        kept = {key: value[key] for key in _KEPT_FIELDS if isinstance(value, dict) and key in value}
-        for key in ("warnings", "failed_scopes", "log"):
-            if isinstance(kept.get(key), list):
-                kept[key] = kept[key][:_LIST_LIMIT]
-        text = json.dumps({**kept, "result_file": reference, "result_inline": False,
-                           "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
-                           "hint": f"the reply is {reference['bytes']} bytes (over "
-                                   f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())}); page it with "
-                                   "etch_exec_read name=result params={path: result_file.local_path} (`etch result "
-                                   "<path>`; key, cursor, limit) or read result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
-    return text, failed
+        return {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
+                          f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())} and could not be written to the "
+                          f"etch state folder: {exc}"}}, True, True
+    if reference is None:
+        return value, False, False
+    kept = {key: value[key] for key in _KEPT_FIELDS if isinstance(value, dict) and key in value}
+    for key in ("warnings", "failed_scopes", "log"):
+        if isinstance(kept.get(key), list):
+            kept[key] = kept[key][:_LIST_LIMIT]
+    return {**kept, "result_file": reference, "result_inline": False,
+            "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
+            "hint": etch_ops.spill_hint(reference["bytes"])}, False, True
+
+
+def capped_reply(value: Any) -> tuple[str, bool]:
+    """(JSON text, failed) of :func:`capped_value`: the MCP reply text."""
+    reply, failed, spilled = capped_value(value)
+    if not spilled:
+        return json.dumps(reply, separators=(",", ":"), default=str, ensure_ascii=False), False
+    return json.dumps(reply, separators=(",", ":"), default=str, ensure_ascii=False), failed
 
 
 def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1568,6 +1571,7 @@ def run_cli(argv: list[str], *, timeout_s: float | None = None) -> tuple[int, st
     env["PYTHONPATH"] = os.pathsep.join(item for item in (package_parent, env.get("PYTHONPATH")) if item)
     env["PYTHONIOENCODING"] = "utf-8"
     env["ETCH_ERRORS"] = "json"                         # the envelope, whatever the user's shell sets
+    env["ETCH_REPLY_INLINE"] = "1"                      # full child output: shaped, then capped once by this server
     env[etch_mcp_catalog.CONFINE_ENV] = "1"            # helpers that find extra local files confine them (assets)
     env[etch_mcp_catalog.READ_ONLY_RUN_ENV] = "1" if _READ_ONLY_RUN.get() else ""   # etch_exec_read: no writes beside user files
     if timeout_s is None:
@@ -1725,7 +1729,8 @@ def _compact_verb(value: dict[str, Any]) -> dict[str, Any]:
 
 #: Keys `fields` never removes, at the top level and inside result: the outcome, partial success, approval
 #: prompts and the receipts, backups and hashes that prove what was written.
-_ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline"}
+_ALWAYS_KEPT = frozenset(_KEPT_FIELDS) | {"hint", "command", "user_step", "reason", "result_file", "result_inline",
+                                         "paging", "columns_omitted"}
 
 
 def _safety_key(key: str) -> bool:
@@ -1774,8 +1779,16 @@ def _shape_job(value: dict[str, Any], shape: dict[str, Any]) -> dict[str, Any]:
         hint = _error_hint(str(shape.get("name") or ""), error)
         if hint:
             value["hint"] = hint
-    if shape.get("fields"):
-        value = _select_fields(value, list(shape["fields"]))
+    fields = list(shape.get("fields") or [])
+    if not shape.get("verbose") and isinstance(value.get("result"), dict):
+        # Big multi-row reads come back columnar, locators only when fields names them (etch_paging.COLUMNAR).
+        result, converted = etch_paging.columnar(value["result"], str(shape.get("name") or ""), fields)
+        if converted:
+            value = {**value, "result": result}
+            if any(name in etch_paging.LOCATOR_KEYS for name in fields):
+                fields += converted
+    if fields:
+        value = _select_fields(value, fields)
     return value
 
 

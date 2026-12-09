@@ -68,6 +68,27 @@ which always share one version number.
   which writes host state). `etch actions` uses the same effect for its r/w flag and `--read-only` filter.
 - `etch describe <action> --json` prints the `etch_describe` reply: `name`, `kind` and `read_only` replace `action`, and
   the error codes and source notes need `--verbose` (the text output is unchanged).
+- The inline reply cap now covers every CLI verb: the JSON a verb prints (`--json`, or any output on a pipe) over
+  32 KiB becomes the same spill shape as the MCP reply (`result_file`, `result_inline: false`, a `summary` with list
+  counts and the first rows, the paging hint for `etch result`). the global `--inline` flag or `ETCH_REPLY_INLINE=1`
+  prints it in full. A job result over 16 MiB now carries `summary.bytes` and the same hint. Migration: a script that
+  pipes a large reply (`etch export --json | jq .components`) gets the spill shape; add `--inline`, read
+  `result_file.local_path`, or page it with `etch result`.
+- One pagination shape on the native reads that page (`altium.selection.get`, `library.inspect`, `project.compile`,
+  `project.compile_diagnostics`, `schematic.inspect`, `workspace.messages`, `pcb.copper.inspect`, `pcb.query`,
+  `sch.query`, `pcb.routing.context`, `pcb.routing.quality`, `pcb.routing.paths.check`): `limit` (rows per page) and
+  `page` (0-based) on `etch call` and MCP, and the result carries `paging` (`limit`, `page`, `truncated`,
+  `next_page`, and a `hint` when rows were left out). Reads without a native offset take `limit` only; `page` above 0
+  is refused with a hint to narrow the read. The old names (`page_size`, `page_limit`, `page_offset`, `max_rows`,
+  `max_violations`) still work for one release and are named in `paging.aliases`; passing both names is
+  `ARGUMENT_INVALID`.
+- Compact replies (the MCP default, `etch call --compact` / `--fields`) of `pcb.query`, `sch.query`,
+  `altium.selection.get`, `project.compile`, `project.compile_diagnostics` and `pcb.routing.paths.check` return their
+  row lists as `{columns, rows}`, and object locators only when `fields` names `locator` (`columns_omitted` says
+  so). On representative replies this cuts 73 % (200 query matches, 125 154 -> 34 827 bytes), 33 % (400 compile
+  diagnostics, 72 629 -> 49 189) and 50 % (200 path violations, 31 545 -> 15 845). Migration: compact readers of
+  `matches[i].net` look up the column index in `matches.columns`; `verbose` (or plain `etch call`) keeps the row
+  objects and locators.
 
 ## 1.8.6 - 2026-12-09
 

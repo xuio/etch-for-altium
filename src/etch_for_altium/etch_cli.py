@@ -15,7 +15,7 @@ from typing import Any
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
 from . import etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
-from .etch_client import _print, url_given
+from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
 from .schematic_surfaces import DigestBudgetError
@@ -32,16 +32,32 @@ def _error_code(exc: BaseException) -> str:
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and code else type(exc).__name__.upper()
 
+#: `etch --inline` for this run (set by main); ETCH_REPLY_INLINE=1 does the same for every run.
+_INLINE_RUN = [False]
+
+
+def _print(value: object) -> None:
+    """Every CLI JSON reply under the one inline cap of the MCP replies (etch_ops.reply_inline_max_bytes()): over it
+    the spill shape is printed instead (result_file, counts and first rows, paging hint). `etch --inline` or
+    ETCH_REPLY_INLINE=1 prints it in full."""
+    if _INLINE_RUN[0] or etch_ops.reply_inline_forced() or not isinstance(value, (dict, list)):
+        _print_full(value)
+        return
+    from .mcp_server import capped_value
+    reply, _failed, _spilled = capped_value(value)
+    _print_full(reply)
+
+
 def _print_capped(value: object, inline: bool) -> int:
     """`etch call` / `etch host` output under the same inline cap as the MCP reply; --inline prints it all."""
     from . import etch_errors
     value = etch_errors.annotate(value)
-    if inline:
-        _print(value)
+    if inline or _INLINE_RUN[0] or etch_ops.reply_inline_forced():
+        _print_full(value)
         return 0
-    from .mcp_server import capped_reply
-    text, failed = capped_reply(value)
-    _print(json.loads(text))
+    from .mcp_server import capped_value
+    reply, failed, _spilled = capped_value(value)
+    _print_full(reply)
     return 1 if failed else 0
 
 
@@ -788,7 +804,9 @@ def main(argv: list[str] | None = None) -> int:
     selector.add_argument("--remote", action="store_true")
     selector.add_argument("--color", default=None)
     selector.add_argument("--json", dest="json_errors", action="store_true")
+    selector.add_argument("--inline", dest="reply_inline", action="store_true")
     selected, _ = selector.parse_known_args(argv)
+    _INLINE_RUN[0] = bool(selected.reply_inline)
     ux.Colour.configure(selected.color)
     ux.ErrorFormat.configure(selected)
     if selected.local or selected.remote:       # same as ETCH_MODE; wins over the config file
@@ -806,6 +824,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     finally:
         etch_errors.CALL_NAME.reset(token)        # in-process runs (etch_exec) never leak it into later replies
+        _INLINE_RUN[0] = False
 
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
@@ -868,6 +887,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     parser.add_argument("--json", dest="json_errors", action="store_true",
                         help="Print errors as the full JSON envelope (default on a terminal: one line + hint; "
                              "pipes, agents and scripts always get JSON; also ETCH_ERRORS=json|human)")
+    parser.add_argument("--inline", dest="reply_inline", action="store_true",
+                        help="Print JSON replies in full; by default a reply over 32 KiB (ETCH_REPLY_INLINE_MAX_BYTES) "
+                             "is written to the etch state folder and the spill shape is printed (result_file, counts, "
+                             "first rows, paging hint; page it with `etch result`). Also ETCH_REPLY_INLINE=1")
     parser.add_argument("--color", choices=("auto", "always", "never"), default=None,
                         help="Colour on a terminal (default auto; honours NO_COLOR, FORCE_COLOR, TERM=dumb)")
     parser.add_argument("--timeout", type=float, default=float(env_get("ETCH_TIMEOUT", "30")),
