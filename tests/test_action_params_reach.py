@@ -182,3 +182,27 @@ def test_an_old_param_name_is_marked_deprecated_in_the_schema() -> None:
     assert schema["properties"]["project_path"].get("deprecated") is True
     assert "project" in schema["properties"]["project_path"].get("description", "")
     assert "deprecated" not in schema["properties"]["compile"]
+
+
+def test_an_old_param_name_also_lists_the_canonical_name_which_takes_over_required() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from etch_for_altium import etch_schemas
+    schema = etch_schemas.param_schema("project.snapshot", {"params": {
+        "project_path": {"type": "string", "required": True},
+        "compile": {"type": "boolean"}}})
+    assert schema["properties"]["project"] == {"type": "string"}
+    assert schema["properties"]["project_path"].get("deprecated") is True
+    assert schema["required"] == ["project"]
+    assert {"not": {"required": ["project", "project_path"]}} in schema["allOf"]
+
+
+def test_conditions_on_an_old_param_name_move_to_the_canonical_name() -> None:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from etch_for_altium import etch_schemas
+    schema = etch_schemas.param_schema("project.snapshot", {"params": {
+        "project_path": {"type": "string", "required_unless": "compile"},
+        "compile": {"type": "string", "required_unless": "project_path"}}})
+    assert "required" not in schema
+    text = str(schema["allOf"][:2])
+    assert "'project'" in text and "'project_path'" not in text
+    assert schema["properties"]["compile"]["description"] == "required unless project"
