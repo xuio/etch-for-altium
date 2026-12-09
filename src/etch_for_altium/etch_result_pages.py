@@ -52,6 +52,12 @@ def _select(value: Any, key: str | None) -> tuple[str, list]:
 
 def page(path: str | Path, *, key: str | None = None, cursor: str | None = None, limit: int | None = None) -> dict:
     """One page of rows of a spilled result file under ``<state_dir>/results/``."""
+    if limit is None:
+        limit = DEFAULT_LIMIT
+    elif isinstance(limit, bool) or not isinstance(limit, int):
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"limit must be a whole number 1..{MAX_LIMIT}, not {limit!r}")
+    if not 1 <= limit <= MAX_LIMIT:
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"limit must be 1..{MAX_LIMIT}")
     root = results_root()
     local = Path(path).expanduser().resolve()
     if not local.is_relative_to(root):
@@ -68,9 +74,6 @@ def page(path: str | Path, *, key: str | None = None, cursor: str | None = None,
         if mark != sha[:12]:
             raise etch_daily.InputError("CURSOR_STALE", "the result file changed since this cursor; start again without cursor")
         offset = int(number)
-    limit = DEFAULT_LIMIT if limit is None else int(limit)
-    if not 1 <= limit <= MAX_LIMIT:
-        raise etch_daily.InputError("ARGUMENT_INVALID", f"limit must be 1..{MAX_LIMIT}")
     name, rows = _select(json.loads(data), key)
     # A page always fits inline: stop early when the rows reach half the reply cap (the first row always goes).
     budget, used, out = etch_ops.reply_inline_max_bytes() // 2, 0, []

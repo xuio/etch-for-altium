@@ -153,7 +153,10 @@ def _load_export(args: argparse.Namespace, project: str | None) -> dict:
 def _json_object(text: str, flag: str) -> dict:
     """A JSON object given inline or as a path to a JSON file."""
     path = Path(text).expanduser()
-    value = json.loads(path.read_text(encoding="utf-8-sig") if not text.lstrip().startswith("{") and path.is_file() else text)
+    inline = text.lstrip().startswith(("{", "["))
+    if not inline and not path.is_file() and (path.suffix.lower() == ".json" or "/" in text or "\\" in text):
+        raise ValueError(f"{flag}: file not found: {text}")
+    value = json.loads(path.read_text(encoding="utf-8-sig") if not inline and path.is_file() else text)
     if not isinstance(value, dict):
         raise ValueError(f"{flag} needs a JSON object")
     return value
