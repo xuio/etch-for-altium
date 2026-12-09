@@ -617,7 +617,7 @@ internal static class OutJobActions
                 name,
                 kind = DeclaredMediumKind(path, name),
                 output_path = raw.GetState_OutputPath(),
-                output_base_path = settings?.GetState_OutputBasePath(),
+                output_base_path = DeclaredOutputBasePath(path, name) ?? settings?.GetState_OutputBasePath(),
                 open_output = settings?.GetOpenOutput(),
                 targeted = string.Equals(group?.GetTargetOutputMediumName(), name, StringComparison.OrdinalIgnoreCase),
                 enabled_outputs = enabled
@@ -681,6 +681,8 @@ internal static class OutJobActions
             if (spec.TryGetProperty("page_options", out page))
                 JsonFields.Only(page, "outjob output page_options", "paper_kind", "fit_to_page");
         }
+        // A bad output folder (reserved device name, outside the allowed roots) refuses before any backup or write.
+        var outputPath = ResolveOutputBasePath(project, JsonFields.String(parameters, "output_path"));
         var backup = path + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
         File.Copy(path, backup, false);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_OPEN_FAILED", path);
@@ -713,7 +715,6 @@ internal static class OutJobActions
             // output_path is the container's output folder (Altium's OutputBasePath, read back by outjob.inspect as
             // output_base_path). A relative folder is relative to the project folder, as in Altium's own OutJobs; the
             // result reports the resolved full path. Writing IWSM_OutputMedium.SetState_OutputPath did not persist.
-            var outputPath = ResolveOutputBasePath(project, JsonFields.String(parameters, "output_path"));
             if (outputPath is not null)
                 (medium.Settings() ?? throw new ApiException(422, "OUTPUT_MEDIUM_SETTINGS_UNAVAILABLE", targetName)).SetState_OutputBasePath(outputPath);
             var all = Enumerable.Range(0, outputDocument.GetState_OutputerCount()).Select(i => EDP.IWSM_OutputJobDocumentHelper.GetState_Outputer(outputDocument, i)).Where(v => v is not null).Cast<EDP.IOutputer>().ToArray();
@@ -801,8 +802,11 @@ internal static class OutJobActions
             var boundProjectPath = persistedMedium is null ? "" : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).OutputGroup()?.ProjectPath() ?? "";
             if (outputPath is not null)
             {
-                var persistedBase = persistedMedium is null ? null : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).Settings()?.GetState_OutputBasePath();
-                if (!string.Equals(Etch.ProviderData.OutputFolderCore.NormalizeBase(persistedBase), Etch.ProviderData.OutputFolderCore.NormalizeBase(outputPath), StringComparison.OrdinalIgnoreCase))
+                var persistedBase = DeclaredOutputBasePath(path, targetName) ?? (persistedMedium is null ? null : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).Settings()?.GetState_OutputBasePath());
+                // Altium may store a folder under the project folder relative to it; compare the resolved full paths.
+                var projectFolder = Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? "";
+                var persistedFull = string.IsNullOrEmpty(persistedBase) || Path.IsPathRooted(persistedBase) ? persistedBase : Path.GetFullPath(Path.Combine(projectFolder, persistedBase));
+                if (!string.Equals(Etch.ProviderData.OutputFolderCore.NormalizeBase(persistedFull), Etch.ProviderData.OutputFolderCore.NormalizeBase(outputPath), StringComparison.OrdinalIgnoreCase))
                     throw new ApiException(422, "OUTJOB_OUTPUT_PATH_NOT_PERSISTED", "The container's output folder did not read back as written after save/reopen.", new { requested = outputPath, actual = persistedBase });
             }
             if (string.IsNullOrWhiteSpace(boundProjectPath) || !Path.GetFullPath(boundProjectPath).Equals(Path.GetFullPath(project.DM_ProjectFullPath()), StringComparison.OrdinalIgnoreCase))
@@ -965,7 +969,6 @@ internal static class OutJobActions
         if (!File.Exists(path) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var outputDirectory = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "output_directory"));
-        Directory.CreateDirectory(outputDirectory);
         var kind = (JsonFields.String(parameters, "output_kind") ?? "folder").ToLowerInvariant();
         if (kind is not ("folder" or "pdf" or "multimedia" or "hard-copy"))
             throw new ApiException(400, "OUTPUT_KIND_INVALID", kind);
@@ -1020,6 +1023,8 @@ internal static class OutJobActions
                 declared = declaredKind,
                 output_medium = medium
             });
+        // Created only after every refusal above (kind, medium, not-runnable output), so a refused run leaves no empty folder.
+        Directory.CreateDirectory(outputDirectory);
         var profBefore = Prof.Span("outjob.fingerprint_before");
         var before = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, path => FileFingerprint(path), StringComparer.OrdinalIgnoreCase);
@@ -1644,6 +1649,22 @@ internal static class OutJobActions
         .Select(match => match.Groups["name"].Value.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static string? DeclaredTargetMedium(string path) => Regex.Match(File.ReadAllText(path), @"(?im)^TargetOutputMedium=(?<name>[^\r\n]+)\r?$") is { Success: true } match ? match.Groups["name"].Value.Trim() : null;
+
+    /// <summary>The container's output folder as saved in the OutJob file ([PublishSettings] OutputBasePath{n} of the
+    /// medium's index). The native IWSM_OutputMediumSettings.GetState_OutputBasePath reads "" on a loaded OutJob even
+    /// when the file holds a folder, so the readback and inspect use the saved file.</summary>
+    internal static string? DeclaredOutputBasePath(string path, string medium)
+    {
+        var raw = File.ReadAllText(path);
+        foreach (Match match in Regex.Matches(raw, @"(?im)^OutputMedium(?<index>\d+)=(?<name>[^\r\n]+)\r?$"))
+        {
+            if (!string.Equals(match.Groups["name"].Value.Trim(), medium, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var value = Regex.Match(raw, $@"(?im)^OutputBasePath{match.Groups["index"].Value}=(?<value>[^\r\n]*)\r?$");
+            return value.Success ? value.Groups["value"].Value.Trim() : null;
+        }
+        return null;
+    }
 
     private static string? DeclaredMediumKind(string path, string medium)
     {

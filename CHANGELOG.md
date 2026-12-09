@@ -125,6 +125,12 @@ which always share one version number.
   the profile lacked them; `ask` and `erc-config` stay catalog verbs (`etch_exec_read name=ask`), as the docs now
   say. The full profile is about 14.7k tokens, not 13k (docs, `etch mcp install --all-tools` help). A test keeps
   the documented tool count and token figures within 10 % of the measured definitions.
+- `outjob.inspect` reports each container's output folder (`output_base_path`) from the saved OutJob; it read an
+  empty value before. `outjob.apply` reads the folder back the same way after save and reopen.
+- `outjob.apply` refuses a bad `output_path` (reserved device name, path outside the allowed roots) with its own code
+  (`OUTPUT_PATH_RESERVED_NAME`, `PATH_NOT_ALLOWED`) before any backup or write, instead of `OUTJOB_APPLY_ROLLED_BACK`.
+- `outjob.outputs.apply` no longer reports `UNEXPECTED_DOCUMENT_OPENED` when it adds a new OutJob to a project: the
+  project's `.Annotation` file that the native project save opens is closed as part of the job.
 
 ### Changed
 
@@ -145,6 +151,11 @@ which always share one version number.
 - `etch check --json` (and the JSON on a pipe) is the compact reply of MCP `etch_check`: the first 40 messages and
   20 DRC rows per board with `*_truncated` counts and `message_count`; `--limit N` changes the row count and the new
   `--full` prints every row. The table keeps its 40-row default.
+
+### Known issues
+- `outjob.apply` `output_path`: Altium's object API does not save a new container output folder (the saved OutJob
+  keeps Altium's own folder), so the apply fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the original.
+  Use `outjob.run` `output_directory` for a per-run folder.
 
 ## 1.8.5 - 2026-12-09
 
