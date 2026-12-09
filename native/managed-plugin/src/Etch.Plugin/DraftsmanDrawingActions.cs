@@ -8,6 +8,7 @@ using Etch.ProviderData;
 #if ETCH_DRAFTSMAN_TYPED
 using Altium.Designer.PcbDrawing;
 using Altium.Designer.PcbDrawing.Contracts;
+using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Dimensions.Ordinate;
 using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.BillOfMaterials;
 #endif
 
@@ -273,6 +274,8 @@ internal static class DraftsmanDrawingActions
         ("projection-view", "BoardProjectionView"),
         ("component-view", "ComponentView"),
         ("linear-dimension", "LinearDimension"),
+        ("ordinate-dimension", "OrdinateDimensions"),
+        ("radial-dimension", "RadialDimension"),
         ("center-mark", "CenterMark"),
         ("datum-feature", "DatumFeature"),
         ("surface-finish", "SurfaceFinish"),
@@ -334,7 +337,7 @@ internal static class DraftsmanDrawingActions
                         row["side"] = side;
                     if (item is NoteDocumentItem note)
                         row["width_mm"] = Math.Round(note.Width * 25.4d / 96d, 3);
-                    Annotation(item, row);
+                    Annotation(item, row, model.Ui, page);
                     if (item is NoteDocumentItem noteLines)
                         row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
                     items.Add(row);
@@ -362,8 +365,10 @@ internal static class DraftsmanDrawingActions
     };
 
     /// <summary>Readback of the fields the planner manages for component views and annotations. An annotation's at_mm is
-    /// its target anchor (a linear dimension: its dimension-line reference point), not its frame origin.</summary>
-    private static void Annotation(DrawingDocumentItem item, JsonObject row)
+    /// its target anchor (a linear dimension: its dimension-line text point on the page, which Altium stores as an offset
+    /// from the end anchor's page point), not its frame origin.</summary>
+    [AltiumSurface("RadialDimensionValueMode", "Diameter")]
+    private static void Annotation(DrawingDocumentItem item, JsonObject row, IDrawingDocumentUI ui, DrawingDocumentPage page)
     {
         switch (item)
         {
@@ -371,11 +376,27 @@ internal static class DraftsmanDrawingActions
                 row["designator"] = view.ComponentDesignator;
                 break;
             case LinearDimensionDocumentItem dimension:
-                row["at_mm"] = Mm(dimension.DimensionReferencePoint.X, dimension.DimensionReferencePoint.Y);
+                var reference = dimension.DimensionReferencePoint;
+                var origin = dimension.EndAnchor is { } endAnchor ? AnchorPointOnPage(ui, page, endAnchor) : default;
+                row["at_mm"] = Mm(origin.X + reference.X, origin.Y + reference.Y);
                 if (dimension.StartAnchor is { } start)
-                    row["start_mm"] = Mm(start.AnchorPoint.X, start.AnchorPoint.Y);
+                    row["start_mm"] = AnchorOnPage(ui, page, start);
                 if (dimension.EndAnchor is { } end)
-                    row["end_mm"] = Mm(end.AnchorPoint.X, end.AnchorPoint.Y);
+                    row["end_mm"] = AnchorOnPage(ui, page, end);
+                break;
+            case OrdinateDimensionsItem ordinate when ordinate.ZeroDimensionAnchor is { } zeroAnchor:
+                // The text line runs through origin + ZeroLineDirection * ZeroLineLength (Altium's ordinate placement).
+                var zero = AnchorPointOnPage(ui, page, zeroAnchor);
+                row["origin_mm"] = Mm(zero.X, zero.Y);
+                row["at_mm"] = Mm(zero.X + ordinate.ZeroLineDirection.X * ordinate.ZeroLineLength, zero.Y + ordinate.ZeroLineDirection.Y * ordinate.ZeroLineLength);
+                row["points_mm"] = new JsonArray(ordinate.DimensionAnchors.Select(anchor => (JsonNode?)AnchorOnPage(ui, page, anchor)).ToArray());
+                break;
+            case RadialDimensionDocumentItem radial when radial.TargetAnchor is { } radialAnchor:
+                // target_mm is the requested point on the arc; the leader runs from the arc centre to at_mm (Altium's placement).
+                row["target_mm"] = Mm(radialAnchor.AnchorPoint.X, radialAnchor.AnchorPoint.Y);
+                if (ArcOnPage(ui, page, radialAnchor) is { } arc)
+                    row["at_mm"] = Mm(arc.Center.X + radial.Leader.X, arc.Center.Y + radial.Leader.Y);
+                row["value"] = radial.ValueMode == AltiumEnum.Value<RadialDimensionValueMode>("Diameter") ? "diameter" : "radius";
                 break;
             case CenterMarkDocumentItem mark when mark.TargetAnchor is { } anchor:
                 row["at_mm"] = Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
@@ -392,6 +413,147 @@ internal static class DraftsmanDrawingActions
                 row["label"] = finish.FirstRequirement ?? "";
                 break;
         }
+    }
+
+    /// <summary>An anchor's page point: a snapped anchor through its target view's renderer (the point follows the view),
+    /// else the stored point.</summary>
+    private static JsonArray AnchorOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
+    {
+        var point = AnchorPointOnPage(ui, page, anchor);
+        return Mm(point.X, point.Y);
+    }
+
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    private static System.Windows.Point AnchorPointOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
+    {
+        if (anchor.AnchorType == AltiumEnum.Value<SnapAnchorType>("Snap") && page.Items.FirstOrDefault(value => value.Id == anchor.SnapTargetItemId) is { } target
+            && ui.GetPageRenderer(page)?.GetItemRenderer(target)?.GetTransformedSnapToPage(anchor) is { Points: { Length: > 0 } points })
+            return new System.Windows.Point(points[0].X + anchor.SnapPointOffset.X, points[0].Y + anchor.SnapPointOffset.Y);
+        return anchor.AnchorPoint;
+    }
+
+    /// <summary>Binds a linear dimension's page-point anchors to the closest point snap of a board view on its page, the
+    /// way Altium's own placement does (snap primitive in the view's content space, target item id, legacy snap id).
+    /// Altium renders and exports a dimension only between snapped anchors.
+    /// A requested text point (page frame) is stored the way Altium keeps it: as an offset from the end anchor's page point.</summary>
+    private static void SnapDimension(Model model, DrawingDocumentPage page, LinearDimensionDocumentItem dimension, System.Windows.Point? at)
+    {
+        var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = dimension.Id });
+        dimension.StartAnchor = Snapped(renderer, dimension.Id, dimension.StartAnchor, "start_mm");
+        dimension.EndAnchor = Snapped(renderer, dimension.Id, dimension.EndAnchor, "end_mm");
+        if (at is { } text && dimension.EndAnchor is { } end)
+        {
+            var origin = AnchorPointOnPage(model.Ui, page, end);
+            dimension.DimensionReferencePoint = new System.Windows.Point(text.X - origin.X, text.Y - origin.Y);
+        }
+    }
+
+    /// <summary>Binds an ordinate's origin and points to board-view point snaps (as <see cref="SnapDimension"/>) and lays
+    /// its zero line the way Altium's placement does: a unit direction from the origin and a length to the text line.</summary>
+    private static void SnapOrdinate(Model model, DrawingDocumentPage page, OrdinateDimensionsItem ordinate, System.Windows.Point? at, System.Windows.Point? requestedOrigin)
+    {
+        var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = ordinate.Id });
+        ordinate.ZeroDimensionAnchor = Snapped(renderer, ordinate.Id, ordinate.ZeroDimensionAnchor, "origin_mm");
+        var anchors = ordinate.DimensionAnchors.ToList();
+        // Snapped() returns an anchor that is already a snap unchanged, so a changed reference means a fresh page point.
+        var snapped = new List<SnapAnchor>(anchors.Count);
+        var changed = false;
+        for (var k = 0; k < anchors.Count; k++)
+        {
+            snapped.Add(Snapped(renderer, ordinate.Id, anchors[k], $"points_mm[{k}]"));
+            changed |= !ReferenceEquals(snapped[k], anchors[k]);
+        }
+        if (changed)
+        {
+            ClearAnchors(ordinate);
+            foreach (var anchor in snapped)
+                ordinate.AddAnchor(anchor);
+        }
+        var origin = AnchorPointOnPage(model.Ui, page, ordinate.ZeroDimensionAnchor);
+        if (at is { } text)
+        {
+            var from = requestedOrigin ?? origin;
+            var direction = new System.Windows.Vector(text.X - from.X, text.Y - from.Y);
+            if (direction.Length < 1e-9)
+                direction = ordinate.ZeroLineDirection.Length > 1e-9 ? ordinate.ZeroLineDirection : new System.Windows.Vector(1, 0);
+            direction.Normalize();
+            ordinate.ZeroLineDirection = direction;
+            ordinate.ZeroLineLength = (text.X - origin.X) * direction.X + (text.Y - origin.Y) * direction.Y;
+        }
+        else if (ordinate.ZeroLineDirection.Length < 1e-9)
+            ordinate.ZeroLineDirection = new System.Windows.Vector(1, 0);
+    }
+
+    /// <summary>Binds a radial dimension's target to the closest arc or circle snap (hole, round pad, arc edge) of a board
+    /// view, as Altium's RadialDimensionDrawingItemCreator does, and lays its leader from the arc centre (the anchor's
+    /// middle point in Altium's SnapAnchorService) to the requested text point, elbow on the side the leader points to.</summary>
+    [AltiumSurface("RadialDimensionElbowPosition", "Right")]
+    [AltiumSurface("RadialDimensionElbowPosition", "Left")]
+    private static void SnapRadial(Model model, DrawingDocumentPage page, RadialDimensionDocumentItem radial, System.Windows.Point? at)
+    {
+        var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = radial.Id });
+        radial.TargetAnchor = Snapped(renderer, radial.Id, radial.TargetAnchor, "target_mm", "Arc");
+        if (at is not { } text)
+            return;
+        var arc = ArcOnPage(model.Ui, page, radial.TargetAnchor) ?? throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", "The radial dimension's arc snap has no arc on the page.", new { item = radial.Id });
+        var leader = new System.Windows.Vector(text.X - arc.Center.X, text.Y - arc.Center.Y);
+        radial.Leader = leader;
+        radial.ElbowPosition = (leader.X >= 0 ? AltiumEnum.Value<RadialDimensionElbowPosition>("Right") : AltiumEnum.Value<RadialDimensionElbowPosition>("Left"));
+    }
+
+    /// <summary>The page arc of an arc-snapped anchor (through its target view's renderer), else null.</summary>
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    private static DrawingSnapPrimitiveArc? ArcOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
+    {
+        if (anchor.AnchorType != AltiumEnum.Value<SnapAnchorType>("Snap") || page.Items.FirstOrDefault(value => value.Id == anchor.SnapTargetItemId) is not { } target)
+            return null;
+        return ui.GetPageRenderer(page)?.GetItemRenderer(target)?.GetTransformedSnapToPage(anchor)?.Arc;
+    }
+
+    /// <summary>Altium's RemoveAnchor never removes the first anchor (index > 0 check); RemoveDuplicatedAnchors drops every
+    /// anchor equal to the zero anchor at any index, so each anchor is cleared through it and the zero anchor restored.</summary>
+    private static void ClearAnchors(OrdinateDimensionsItem ordinate)
+    {
+        var zero = ordinate.ZeroDimensionAnchor;
+        foreach (var anchor in ordinate.DimensionAnchors.ToList())
+        {
+            ordinate.ZeroDimensionAnchor = anchor;
+            ordinate.RemoveDuplicatedAnchors();
+        }
+        ordinate.ZeroDimensionAnchor = zero;
+    }
+
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    [AltiumSurface("DrawingSnapType", "Point")]
+    [AltiumSurface("DrawingSnapType", "Arc")]
+    private static SnapAnchor Snapped(IDrawingPageRenderer renderer, int id, SnapAnchor? anchor, string field, string snapType = "Point")
+    {
+        if (anchor is null || anchor.AnchorType == AltiumEnum.Value<SnapAnchorType>("Snap"))
+            return anchor!;
+        var pointType = snapType == "Arc" ? AltiumEnum.Value<DrawingSnapType>("Arc") : AltiumEnum.Value<DrawingSnapType>("Point");
+        var isPoint = snapType == "Point";
+        var at = anchor.AnchorPoint;
+        var snap = renderer.GetClosestSnap(at, Dip(JsonValue.Create(DraftsmanDrawingCore.SnapDistanceMm)!), item => item is BoardViewBase, (_, value) => value.SnapType == pointType, _ => 0, out var target, out var result);
+        var onPage = result?.ExtendedResult ?? snap;
+        if (onPage is null || (isPoint && onPage.Points is not { Length: > 0 }) || target?.DrawingItem is null)
+        {
+            // The closest point snap anywhere on the sheet, so the caller can correct the point in one step.
+            var nearest = renderer.GetClosestSnap(at, Dip(JsonValue.Create(1000d)!), item => item is BoardViewBase, (_, value) => value.SnapType == pointType, _ => 0, out _, out var nearestResult);
+            var nearestOnPage = nearestResult?.ExtendedResult ?? nearest;
+            var what = isPoint ? "snap point (outline vertex, pad or hole centre)" : "arc or circle edge (hole, round pad, arc outline)";
+            throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", $"No board-view {what} within {DraftsmanDrawingCore.SnapDistanceMm} mm of the dimension's {field}; place it on a board view on the same sheet.",
+                new { item = id, field, at_mm = Mm(at.X, at.Y), nearest_mm = nearestOnPage is { Points.Length: > 0 } ? Mm(nearestOnPage.Points[0].X, nearestOnPage.Points[0].Y) : null });
+        }
+        var content = target.GetTransformedSnapToItemContent(onPage);
+        return new SnapAnchor
+        {
+            AnchorType = AltiumEnum.Value<SnapAnchorType>("Snap"),
+            Snap = content,
+            SnapTargetItemId = target.DrawingItem.Id,
+            UnparsedSnapId = target.GetOldSnapId(content),
+            // An arc anchor keeps the requested point on the arc (Altium measures from the arc, not from this point).
+            AnchorPoint = isPoint ? onPage.Points[0] : at,
+        };
     }
 
     [AltiumSurface("SnapAnchorType", "PointOnPage")]
@@ -411,6 +573,9 @@ internal static class DraftsmanDrawingActions
         }
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
+        var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
+        var ordinates = new List<(DrawingDocumentPage Page, OrdinateDimensionsItem Item, System.Windows.Point? At, System.Windows.Point? Origin)>();
+        var radials = new List<(DrawingDocumentPage Page, RadialDimensionDocumentItem Item, System.Windows.Point? At)>();
         foreach (var operation in operations.OfType<JsonObject>())
         {
             var op = operation["op"]!.GetValue<string>();
@@ -452,6 +617,12 @@ internal static class DraftsmanDrawingActions
                         // A projection view has no ProjectionInfo before UpdateBoard: never read its bounds directly here.
                         unset.Add(Frame(boardView) is { } frame ? $"frame: {frame} size {item.Size}" : $"frame: set after UpdateBoard, size {item.Size}");
                     page.Items.Add(item);
+                    if (item is LinearDimensionDocumentItem addedDimension)
+                        dimensions.Add((page, addedDimension, TextPoint(operation)));
+                    if (item is OrdinateDimensionsItem addedOrdinate)
+                        ordinates.Add((page, addedOrdinate, TextPoint(operation), OriginPoint(operation)));
+                    if (item is RadialDimensionDocumentItem addedRadial)
+                        radials.Add((page, addedRadial, TextPoint(operation)));
                     var entry = operation.DeepClone().AsObject();
                     entry["unset_public_properties"] = unset;
                     applied.Add(entry);
@@ -465,6 +636,12 @@ internal static class DraftsmanDrawingActions
                     var id = operation["id"]!.GetValue<int>();
                     var item = page.Items.FirstOrDefault(value => value.Id == id) ?? throw new ApiException(409, "DRAFTSMAN_ITEM_NOT_FOUND", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     Set(item, operation["set"]!.AsObject());
+                    if (item is LinearDimensionDocumentItem updatedDimension && (operation["set"]!["start_mm"] is not null || operation["set"]!["end_mm"] is not null || operation["set"]!["at_mm"] is not null))
+                        dimensions.Add((page, updatedDimension, TextPoint(operation["set"]!.AsObject())));
+                    if (item is OrdinateDimensionsItem updatedOrdinate)
+                        ordinates.Add((page, updatedOrdinate, TextPoint(operation["set"]!.AsObject()), OriginPoint(operation["set"]!.AsObject())));
+                    if (item is RadialDimensionDocumentItem updatedRadial)
+                        radials.Add((page, updatedRadial, TextPoint(operation["set"]!.AsObject())));
                     break;
                 }
                 default:
@@ -483,7 +660,24 @@ internal static class DraftsmanDrawingActions
                 new { source = model.Document.SourceDocumentName, native = error.Message });
         }
         foreach (var (item, entry) in added)
+        {
             Finish(model.Document, item, entry);
+            // Altium's own placement gives a new component view its display settings (shown, colour, geometry source,
+            // reference marker) from the Draftsman preferences once the view knows its component; without them it draws nothing.
+            if (item is ComponentView component)
+                component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>());
+        }
+        if (dimensions.Count > 0 || ordinates.Count > 0 || radials.Count > 0)
+        {
+            // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
+            System.Windows.Forms.Application.DoEvents();
+            foreach (var (page, dimension, at) in dimensions)
+                SnapDimension(model, page, dimension, at);
+            foreach (var (page, ordinate, at, origin) in ordinates)
+                SnapOrdinate(model, page, ordinate, at, origin);
+            foreach (var (page, radial, at) in radials)
+                SnapRadial(model, page, radial, at);
+        }
         // The document opens on its first sheet again.
         Current(model, model.Document.Pages[0]);
         model.Document.IsModified = true;
@@ -593,9 +787,7 @@ internal static class DraftsmanDrawingActions
     {
         if (!File.Exists(template))
             throw new ApiException(422, "DRAFTSMAN_TEMPLATE_NOT_FOUND", "The sheet template file does not exist on the Altium host.", new { template });
-        var module = client.GetServerModuleByName("PcbDrawing") as DrawingServerModule
-            ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server module is not loaded.");
-        var services = module.ComponentCompositionService ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server has no composition service.");
+        var services = DraftsmanServices(client);
         var templates = services.Resolve<ITemplateService>();
         var properties = templates.GetSheetPropertiesFromTemplate(template)
             ?? throw new ApiException(422, "DRAFTSMAN_TEMPLATE_INVALID", "Altium could not read a sheet from the template.", new { template });
@@ -640,6 +832,8 @@ internal static class DraftsmanDrawingActions
             "projection-view" => new BoardProjectionView(document, board!),
             "component-view" => new ComponentView(document, board!),
             "linear-dimension" => new LinearDimensionDocumentItem(document),
+            "ordinate-dimension" => new OrdinateDimensionsItem(document),
+            "radial-dimension" => new RadialDimensionDocumentItem(document),
             "center-mark" => new CenterMarkDocumentItem(document),
             "datum-feature" => new DatumFeatureDocumentItem(document),
             "surface-finish" => new SurfaceFinishDocumentItem(document),
@@ -701,6 +895,11 @@ internal static class DraftsmanDrawingActions
                 dimension.UseDocumentFont = true;
                 if (dimension.TextColor == default)
                     dimension.TextColor = System.Windows.Media.Colors.Black;
+                // The ordinate renderer measures every value's tolerance text with the tolerance font: none throws on apply.
+                dimension.ToleranceFontStyle ??= document.DocumentOptions.FontStyle;
+                dimension.ToleranceUseDocumentFont = true;
+                if (dimension.ToleranceTextColor == default)
+                    dimension.ToleranceTextColor = System.Windows.Media.Colors.Black;
                 break;
             case CenterMarkDocumentItem mark:
                 mark.LineStyle ??= DefaultLine(document);
@@ -732,6 +931,14 @@ internal static class DraftsmanDrawingActions
             item.Size = item is BoardViewBase board && Frame(board) is { } frame ? frame : new System.Windows.Size(80d * 96d / 25.4d, 60d * 96d / 25.4d);
     }
 
+    /// <summary>The Draftsman server's composition service (template and preference services).</summary>
+    private static IComponentCompositionService DraftsmanServices(IClient client)
+    {
+        var module = client.GetServerModuleByName("PcbDrawing") as DrawingServerModule
+            ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server module is not loaded.");
+        return module.ComponentCompositionService ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server has no composition service.");
+    }
+
     /// <summary>After UpdateBoard has measured the board: a new board view without a spec size takes the frame of the
     /// board side it shows.</summary>
     private static void Finish(DrawingDocument document, DrawingDocumentItem item, JsonObject entry)
@@ -743,20 +950,34 @@ internal static class DraftsmanDrawingActions
         }
     }
 
-    /// <summary>The view frame: the bounds of the board side the view shows at the view's scale, when they are finite.</summary>
+    /// <summary>The view frame at the view's scale, when finite: a component view's own part extent (as Altium's
+    /// component view renderer measures it), every other board view the bounds of the board side it shows.</summary>
     private static System.Windows.Size? Frame(BoardViewBase view)
     {
         try
         {
-            var bounds = view.GetViewSideBounds();
+            var bounds = view is ComponentView component ? ComponentExtent(component) : view.GetViewSideBounds();
             var scale = view.EffectiveScaleValue;
             if (bounds.IsEmpty || !double.IsFinite(bounds.Width) || !double.IsFinite(bounds.Height) || !double.IsFinite(scale) || scale <= 0)
                 return null;
             var size = new System.Windows.Size(bounds.Width * scale, bounds.Height * scale);
             var mm = 96d / 25.4d;
-            return size.Width >= mm && size.Height >= mm && size.Width <= 2000 * mm && size.Height <= 2000 * mm ? size : null;
+            // Small parts (0402, SOT) are below 1 mm on a side: a component view only needs a positive extent.
+            var least = view is ComponentView ? 0.01 * mm : mm;
+            return size.Width >= least && size.Height >= least && size.Width <= 2000 * mm && size.Height <= 2000 * mm ? size : null;
         }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>A component view's extent as Altium's ComponentViewRenderer measures it: the component projection's
+    /// bound, else (top/bottom views) the bounds of the assembly's designated component; empty when unknown.</summary>
+    private static System.Windows.Rect ComponentExtent(ComponentView view)
+    {
+        if (view.ProjectionData?.Bound is { } projected)
+            return projected;
+        if (string.IsNullOrWhiteSpace(view.ComponentDesignator) || view.ComponentInfo?.GetVariantDecoratedDesignator() is not { } designator)
+            return System.Windows.Rect.Empty;
+        return view.BoardData?.Assembly?.DesignatedComponents is { } parts && parts.TryGetValue(designator, out var part) && part is not null ? part.Bounds : System.Windows.Rect.Empty;
     }
 
     /// <summary>A new arrow style with the values of Altium's own rendering default.</summary>
@@ -794,6 +1015,8 @@ internal static class DraftsmanDrawingActions
         return note;
     }
 
+    [AltiumSurface("RadialDimensionValueMode", "Diameter")]
+    [AltiumSurface("RadialDimensionValueMode", "Radius")]
     private static void Set(DrawingDocumentItem item, JsonObject values)
     {
         if (values["side"]?.GetValue<string>() is { } side)
@@ -836,12 +1059,30 @@ internal static class DraftsmanDrawingActions
             ((LinearDimensionDocumentItem)item).StartAnchor = PagePoint(start);
         if (values["end_mm"] is JsonArray end)
             ((LinearDimensionDocumentItem)item).EndAnchor = PagePoint(end);
+        if (values["origin_mm"] is JsonArray zeroAt)
+            ((OrdinateDimensionsItem)item).ZeroDimensionAnchor = PagePoint(zeroAt);
+        if (values["points_mm"] is JsonArray points)
+        {
+            var ordinate = (OrdinateDimensionsItem)item;
+            ClearAnchors(ordinate);
+            foreach (var point in points.OfType<JsonArray>())
+                ordinate.AddAnchor(PagePoint(point));
+        }
+        if (values["target_mm"] is JsonArray targetAt)
+            ((RadialDimensionDocumentItem)item).TargetAnchor = PagePoint(targetAt);
+        if (values["value"]?.GetValue<string>() is { } valueMode)
+            ((RadialDimensionDocumentItem)item).ValueMode = (valueMode == "diameter" ? AltiumEnum.Value<RadialDimensionValueMode>("Diameter") : AltiumEnum.Value<RadialDimensionValueMode>("Radius"));
         if (values["at_mm"] is JsonArray anchorAt)
         {
             // An annotation is placed by its anchor; Altium derives its frame from it.
             switch (item)
             {
-                case LinearDimensionDocumentItem dimension: dimension.DimensionReferencePoint = new System.Windows.Point(Dip(anchorAt[0]!), Dip(anchorAt[1]!)); return;
+                // Its text point is an offset from the snapped end anchor: written after snapping (SnapDimension).
+                case LinearDimensionDocumentItem: return;
+                // Its zero line (direction + length from the snapped origin) is laid after snapping (SnapOrdinate).
+                case OrdinateDimensionsItem: return;
+                // Its leader runs from the snapped arc's centre: laid after snapping (SnapRadial).
+                case RadialDimensionDocumentItem: return;
                 case CenterMarkDocumentItem mark: mark.TargetAnchor = PagePoint(anchorAt); return;
                 case DatumFeatureDocumentItem datumAt: datumAt.TargetAnchor = PagePoint(anchorAt); datumAt.FreePoint = datumAt.TargetAnchor.AnchorPoint; return;
                 case SurfaceFinishDocumentItem finishAt: finishAt.TargetAnchor = PagePoint(anchorAt); finishAt.FreePoint = finishAt.TargetAnchor.AnchorPoint; return;
@@ -869,6 +1110,9 @@ internal static class DraftsmanDrawingActions
         if (File.Exists(input.Path))
             File.Delete(input.Path);
     }
+
+    private static System.Windows.Point? OriginPoint(JsonObject values) => values["origin_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
+    private static System.Windows.Point? TextPoint(JsonObject values) => values["at_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
 
     private static double Dip(JsonNode mm) => mm.GetValue<double>() * 96d / 25.4d;
     private static JsonArray Mm(double x, double y) => new(JsonValue.Create(Math.Round(x * 25.4d / 96d, 3)), JsonValue.Create(Math.Round(y * 25.4d / 96d, 3)));

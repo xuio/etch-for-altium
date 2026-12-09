@@ -1871,11 +1871,26 @@ widen what a request may do.
   so `size_mm` is refused. The planner refuses realistic-view and projection-view
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
-  drawing does not save) and linear-dimension (`DRAFTSMAN_ITEM_KIND_UNSUPPORTED`:
-  between free sheet points Altium cannot render or export it); existing items of
-  these kinds are still read back. Live on 26.12.2.9: plan, apply and an empty
-  second plan for assembly-view, component-view, note, center-mark,
-  datum-feature and surface-finish.
+  drawing does not save); existing items of these kinds are still read back.
+  A linear-dimension (`start_mm`, `end_mm`, optional `at_mm` for the text) is
+  snapped to board geometry: apply anchors each end to the closest point snap of a
+  board view on the same sheet (outline vertex, pad or hole centre) within 0.5 mm,
+  so Altium renders and exports it; with no such point apply fails with 422
+  `DRAFTSMAN_ANCHOR_NOT_FOUND` (details: `item`, `field`, `at_mm`, `nearest_mm`,
+  the closest point snap anywhere on the sheet). The plan compares the ends within
+  the same 0.5 mm, so a snapped dimension converges. `at_mm` is the sheet point the
+  dimension line passes through (the text sits on the line, centred on `at_mm`'s x for
+  a horizontal dimension); Altium stores it relative to the end anchor, so a plan that
+  moves an end also re-sends `at_mm`. An ordinate-dimension (`origin_mm`,
+  `points_mm` with 1-64 distinct points other than the origin, optional `at_mm`) is
+  snapped the same way (fields `origin_mm`, `points_mm[k]` in the 422 details); its
+  values are measured along the zero line, which runs from the origin towards `at_mm`
+  (a 0, 45 or 90 degree direction; default along +x); `at_mm` is read back as
+  origin + direction x zero-line length, and a plan that moves the origin re-sends it.
+  Live on 26.12.2.9: plan,
+  apply and an empty second plan for assembly-view, component-view, note,
+  center-mark, datum-feature, surface-finish, linear-dimension, ordinate-dimension and
+  radial-dimension (`target_mm` on an arc or circle edge, `at_mm`, `value` radius | diameter).
   Section, detail and region views, callouts, radial/diametral/angular
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,

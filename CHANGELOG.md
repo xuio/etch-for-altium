@@ -76,6 +76,16 @@ which always share one version number.
   setters; a hole-size rule in percent mode is refused (`CONSTRAINT_RULE_MODE_UNSUPPORTED`).
 - `pcb.constraints.inspect` gains opt-in `open_schematic_manager` (needs `project_path`, Constraint Manager projects only): opens the schematic-side Constraint Manager with Altium's registered `ConstraintsManager2:OpenSchConstraintsManager`, reads every logical document's constraint manager again (`schematic_manager.readback`), closes the views it opened and fails with `READ_ONLY_INSPECTION_MUTATED_FILE` if any project-folder file changed. No dialog is admitted.
 - `pcb.constraints.rule.plan/apply` take `op: "create"`: adds a missing Constraint Manager rule of the given `kind` (for example `minimum-annular-ring`, `matched-lengths`, `max-min-length`) through Altium's public rule factory, with the same backup, save, Constraint Manager sync, fresh-open readback and stale-hash refusal as an edit. A repeated create with the same values is `unchanged`; an existing rule with other values is refused (`CONSTRAINT_RULE_EXISTS`), never replaced. Classic boards keep using `pcb.rules.apply`.
+- `design.draftsman.drawing.plan`/`apply`: `radial-dimension` items (`target_mm` on a hole,
+  round pad or arc edge of a board view, `at_mm` text point, `value` `radius` | `diameter`).
+  The target snaps to the closest arc within the snap distance as Altium's own placement does;
+  the leader runs from the arc centre to `at_mm`.
+- `design.draftsman.drawing.plan/apply` offers `ordinate-dimension` (`origin_mm`,
+  `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
+  point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the
+  zero line from the origin towards `at_mm` (0, 45 or 90 degree directions). The plan
+  matches origin, points and `at_mm` within the same 0.5 mm. New dimensions also get
+  the document font and black text for tolerances (the ordinate renderer needs both).
 
 ### Fixed
 
@@ -88,17 +98,14 @@ which always share one version number.
 - Content store: lone surrogates in IR text are refused with `INVALID_UNICODE_CODE_POINTS` (InvalidUnicodeError),
   like U+FFFE, instead of a bare UnicodeEncodeError.
 - `etch_compat.run_cli` drops its unused `ask` parameter.
-
 - Python content store (`design_merkle`) refuses text containing U+FFFE with `INVALID_UNICODE_CODE_POINTS`,
   like the C# store (whose NFC step throws "invalid Unicode code points"; both accept U+FFFF), instead of
   writing objects C# cannot write.
 - `multiboard.system.plan`: a failing module-outline read now leaves the
   overlap check with unlisted modules "not checked" (warning with the reason)
   instead of failing the plan.
-
 - Tests: the `etch trace` / `etch spice` CLI subprocess tests import etch from
   the checkout (`PYTHONPATH=src`), so they pass without an installed package.
-
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
@@ -132,6 +139,18 @@ which always share one version number.
   escaped as the System.Text.Json default encoder does (non-ASCII, `"&'+<>` and backtick as uppercase `\uXXXX`). Rows
   with umlauts, CJK or HTML-sensitive text (e.g. net `+3V3`) now get the same address in both engines. Plugin
   addresses are unchanged; plain printable-ASCII rows keep their address in both.
+- `design.draftsman.drawing.apply`: a `linear-dimension`'s `at_mm` now places its
+  dimension line and text at that sheet point. Altium keeps the point as an offset from
+  the end anchor; apply wrote it as an absolute point, so the text rendered far off the
+  sheet position while the readback reported `at_mm` unchanged. Apply writes the offset
+  after snapping, the readback adds it back, and a plan that moves an end re-sends `at_mm`.
+- `design.draftsman.drawing.apply`: a new `component-view` now draws its component. Apply
+  converged but the view rendered empty in the drawing and its PDF export; apply now gives
+  each new component view Altium's display settings from the Draftsman preferences, as
+  Altium's own placement does.
+- `design.draftsman.drawing.apply`: a new `component-view` without `size_mm` now takes its
+  part's own extent (as Altium's component view renderer measures it); it took the whole
+  board frame before, so the readback `size_mm` was the board size.
 
 ### Changed
 
@@ -141,7 +160,6 @@ which always share one version number.
   the records it would remove and keep; the interactive prompt is gone. A scoped
   revoke reaches the plugin as op `revoke-manual-families` (older plugins refuse
   it instead of removing every family).
-
 - `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
   is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
 - `design.annotation_swap.inspect` (and plan/apply, which read the same state) reads board-wide pad ownership in one
@@ -149,6 +167,10 @@ which always share one version number.
   unchanged, and boards with empty or duplicate pad/component unique ids keep the per-component scan.
 - `design.annotation_swap.inspect` no longer caches board pad ownership across calls (the cache was keyed on the saved
   PcbDoc hash and missed unsaved edits); every inspect reads the open board, and plans drop `pad_state_cache_key`.
+- `design.draftsman.drawing.plan/apply` offers `linear-dimension` again: apply snaps
+  each end to the closest board-view point (outline vertex, pad or hole centre) within
+  0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
+  same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
 
 ## 1.8.8 - 2026-12-09
 

@@ -2,6 +2,8 @@
 Altium-free drawing planner (DraftsmanDrawingCore.cs)."""
 from __future__ import annotations
 
+import pytest
+
 from pathlib import Path
 
 from providerdata_cli import run_json
@@ -193,10 +195,32 @@ def test_more_views_and_annotations_plan_and_converge():
 
 def test_kinds_that_do_not_export_cleanly_are_refused_by_the_planner():
     for item, code in ((({"kind": "realistic-view", "side": "top"}), "DRAFTSMAN_VIEW_KIND_UNSUPPORTED"),
-                       ({"kind": "projection-view", "side": "isotop"}, "DRAFTSMAN_VIEW_KIND_UNSUPPORTED"),
-                       ({"kind": "linear-dimension", "start_mm": [0, 0], "end_mm": [10, 0], "at_mm": [5, 5]}, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED")):
+                       ({"kind": "projection-view", "side": "isotop"}, "DRAFTSMAN_VIEW_KIND_UNSUPPORTED")):
         result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
         assert result.get("code") == code, result
+
+
+def test_linear_dimension_snaps_to_a_view_point_and_converges_within_the_snap_distance():
+    spec = {**SPEC, "pages": [{"items": [{"kind": "linear-dimension", "start_mm": [40, 80], "end_mm": [90, 80], "at_mm": [65, 70]}]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    plan = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert [(op["op"], op["kind"], op["start_mm"], op["end_mm"]) for op in plan["operations"]] == [("add_item", "linear-dimension", [40.0, 80.0], [90.0, 80.0])]
+    # Altium snapped both ends to view points 0.3 mm away: the readback reports the snapped points, the re-plan is a no-op.
+    observed["pages"][0]["items"] = [{"id": 7, "kind": "linear-dimension", "at_mm": [65.0, 70.0], "size_mm": [0.0, 0.0],
+                                      "start_mm": [40.3, 79.7], "end_mm": [90.0, 80.3]}]
+    assert _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"] == []
+    observed["pages"][0]["items"][0]["end_mm"] = [91.0, 80.0]
+    # Altium keeps the text point as an offset from the end anchor: a moved end re-sends the text point too.
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"]] == [{"end_mm": [90.0, 80.0], "at_mm": [65.0, 70.0]}]
+    assert "GetClosestSnap(" in ACTIONS and '"DRAFTSMAN_ANCHOR_NOT_FOUND"' in ACTIONS and "SnapDimension(model, page, dimension, at)" in ACTIONS
+
+
+def test_linear_dimension_text_point_is_stored_relative_to_the_end_anchor():
+    # Altium's renderer places the dimension line at EndAnchor(on page) + DimensionReferencePoint, so etch writes the
+    # offset after snapping and reads the page point back through the same sum (the IR keeps page coordinates).
+    assert "dimension.DimensionReferencePoint = new System.Windows.Point(text.X - origin.X, text.Y - origin.Y)" in ACTIONS
+    assert "row[\"at_mm\"] = Mm(origin.X + reference.X, origin.Y + reference.Y)" in ACTIONS
+    assert "case LinearDimensionDocumentItem: return;" in ACTIONS
 
 
 def test_export_refuses_unanchored_dimensions_and_keeps_no_partial_pdf():
@@ -214,6 +238,12 @@ def test_new_kind_fields_are_validated():
         {"kind": "center-mark", "size_mm": [5, 5]},
         {"kind": "note", "label": "A"},
         {"kind": "realistic-view", "side": "left"},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0]},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": []},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": [[1, 1], [1, 1]]},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": [[0, 0]]},
+        {"kind": "ordinate-dimension", "origin_mm": [0, 0], "points_mm": [[5, 0]], "at_mm": [3, 7]},
+        {"kind": "linear-dimension", "start_mm": [0, 0], "end_mm": [1, 1], "points_mm": [[1, 0]]},
     ]
     results = run_json("draftsman-drawing-plan", [{"desired": {**SPEC, "pages": [{"items": [item]}]}} for item in bad])
     assert all("error" in result for result in results), results
@@ -221,8 +251,87 @@ def test_new_kind_fields_are_validated():
 
 def test_new_kinds_are_typed_public_constructors():
     for constructor in ("new BoardRealisticView(document, board!)", "new BoardProjectionView(document, board!)",
-                        "new ComponentView(document, board!)", "new LinearDimensionDocumentItem(document)",
+                        "new ComponentView(document, board!)", "new LinearDimensionDocumentItem(document)", "new OrdinateDimensionsItem(document)",
                         "new CenterMarkDocumentItem(document)", "new DatumFeatureDocumentItem(document)",
                         "new SurfaceFinishDocumentItem(document)"):
         assert constructor in ACTIONS
     assert '[AltiumSurface("SnapAnchorType", "PointOnPage")]' in ACTIONS
+
+
+def test_ordinate_dimension_snaps_lays_its_zero_line_and_converges():
+    item = {"kind": "ordinate-dimension", "origin_mm": [40, 80], "points_mm": [[55, 80], [70.684, 80]], "at_mm": [40, 72]}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["origin_mm"], op["points_mm"], op["at_mm"]) for op in plan["operations"]] == [
+        ("add_item", [40.0, 80.0], [[55.0, 80.0], [70.684, 80.0]], [40.0, 72.0])]
+    # Snapped 0.3 mm away: origin, points and the text line it carries converge within the snap distance.
+    observed["pages"][0]["items"] = [{"id": 9, "kind": "ordinate-dimension", "at_mm": [40.3, 72.0], "size_mm": [0.0, 0.0],
+                                      "origin_mm": [40.3, 80.0], "points_mm": [[55.0, 79.7], [70.684, 80.0]]}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    observed["pages"][0]["items"][0]["origin_mm"] = [42.0, 80.0]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"origin_mm": [40.0, 80.0], "at_mm": [40.0, 72.0]}]
+    observed["pages"][0]["items"][0]["origin_mm"] = [40.0, 80.0]
+    observed["pages"][0]["items"][0]["points_mm"] = [[55.0, 80.0]]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"points_mm": [[55.0, 80.0], [70.684, 80.0]]}]
+    # Live: origin + zero-line direction * length is the text line; anchors are cleared through RemoveDuplicatedAnchors
+    # because Altium's RemoveAnchor never removes the first one.
+    assert "SnapOrdinate(model, page, ordinate, at, origin)" in ACTIONS and "ordinate.RemoveDuplicatedAnchors()" in ACTIONS
+    assert "zero.X + ordinate.ZeroLineDirection.X * ordinate.ZeroLineLength" in ACTIONS
+
+
+def test_component_view_frame_is_the_part_extent_not_the_board():
+    # Altium's ComponentViewRenderer sizes a component view from ProjectionData.Bound, else the component's own bounds
+    # (top/bottom: the assembly's designated component), at the view's scale; the board side is only the fallback for
+    # the other board views. DRAFT14 read back the board frame (30.684 x 46.997 mm) for a 16 x 24 mm module.
+    frame = ACTIONS[ACTIONS.index("private static System.Windows.Size? Frame(BoardViewBase view)"):]
+    frame = frame[:frame.index("catch (Exception)")]
+    assert "view is ComponentView component ? ComponentExtent(component) : view.GetViewSideBounds()" in frame
+    extent = ACTIONS[ACTIONS.index("private static System.Windows.Rect ComponentExtent(ComponentView view)"):]
+    extent = extent[:extent.index("\n    }\n")]
+    assert "view.ProjectionData?.Bound" in extent and "Assembly?.DesignatedComponents" in extent and "TryGetValue(designator" in extent
+    assert "GetViewSideBounds" not in extent
+
+
+def test_new_component_views_get_altium_display_settings_after_finish():
+    # Altium's ComponentViewCreator initialises a new component view from the Draftsman preferences once it knows its
+    # component; a view constructed without that draws nothing (DR2).
+    body = ACTIONS[ACTIONS.index("foreach (var (item, entry) in added)"):]
+    body = body[:body.index("if (dimensions.Count > 0")]
+    assert "Finish(model.Document, item, entry);" in body
+    assert "component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>())" in body
+    assert body.index("Finish(model.Document") < body.index("InitializeComponentSettings")
+
+
+def test_radial_dimension_plans_target_text_point_and_value_and_snaps_to_an_arc():
+    item = {"kind": "radial-dimension", "target_mm": [60, 40], "at_mm": [70, 30]}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["target_mm"], op["at_mm"], op["value"]) for op in plan["operations"]] == [
+        ("add_item", [60.0, 40.0], [70.0, 30.0], "radius")]
+    # Snapped within the snap distance: converged.
+    observed["pages"][0]["items"] = [{"id": 4, "kind": "radial-dimension", "at_mm": [70.0, 30.0], "size_mm": [0.0, 0.0],
+                                      "target_mm": [60.3, 40.0], "value": "radius"}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    item["value"] = "diameter"
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"value": "diameter"}]
+    # Live wiring: Altium's radial creator snaps to DrawingSnapType.Arc; the leader runs from the arc centre.
+    assert 'Snapped(renderer, radial.Id, radial.TargetAnchor, "target_mm", "Arc")' in ACTIONS
+    assert "radial.Leader = leader" in ACTIONS and "SnapRadial(model, page, radial, at)" in ACTIONS
+    assert '("radial-dimension", "RadialDimension")' in ACTIONS
+
+
+@pytest.mark.parametrize("item", [
+    {"kind": "radial-dimension", "target_mm": [60, 40]},
+    {"kind": "radial-dimension", "at_mm": [70, 30]},
+    {"kind": "radial-dimension", "target_mm": [60, 40], "at_mm": [70, 30], "value": "area"},
+    {"kind": "center-mark", "at_mm": [60, 40], "target_mm": [60, 40]},
+])
+def test_radial_dimension_spec_errors(item):
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    result = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert (result.get("code") == "INVALID_DESIRED" or "error" in result) and "radial-dimension" in str(result), result
