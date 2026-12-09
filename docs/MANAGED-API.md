@@ -1462,8 +1462,8 @@ widen what a request may do.
   for managed changes) sets an authored OutJob's native target medium, output folder (`output_path`: the container's
   `OutputBasePath`, read back by `outjob.inspect` as `output_base_path`; a relative folder is under the project
   folder and the result reports the resolved full path; the folder is read back from the saved OutJob; a folder that
-  does not read back after save and reopen fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` (currently always: Altium's
-  object API does not save a new container folder, see CHANGELOG known issues; use `outjob.run` `output_directory`); refused with 400 and `details.field: output_path` before anything is
+  does not read back after save and reopen fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the
+  original (a guard: in 1.8.7 the folder persisted in live checks); refused with 400 and `details.field: output_path` before anything is
   written: a relative folder whose `..` leaves the project folder, `OUTPUT_PATH_OUTSIDE_PROJECT`; a folder rooted
   without a drive such as `\out`, `OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`; a drive-relative folder such as `C:out` or `C:`,
   `OUTPUT_PATH_DRIVE_RELATIVE`; a `\\?\` or `\\.\` device path, `OUTPUT_PATH_DEVICE_NAMESPACE`; a UNC folder without

@@ -179,9 +179,9 @@ which always share one version number.
 
 ### Known issues
 
-- `outjob.apply` `output_path`: on some OutJobs Altium does not save a new container output folder (the saved
-  OutJob keeps Altium's own folder); the apply then fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the
-  original. Use `outjob.run` `output_directory` for a per-run folder.
+- `project.documents.compare` can report "Changed Simulation Model" differences
+  (`ComponentSimulationModel`) between schematics that are identical, so a compare of two copies of the same
+  project is not reported as identical. Check other difference kinds before trusting the result.
 - `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
   tests but not yet proven live in Altium.
 - Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
