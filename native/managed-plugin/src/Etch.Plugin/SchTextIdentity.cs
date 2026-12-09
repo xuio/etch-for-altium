@@ -15,7 +15,7 @@ internal static class SchTextIdentity
     {
         if (rawText is null)
             return spec;
-        spec["identifier"] = rawText;
+        spec["identifier"] = ScriptReceiptCore.SchIdentity(spec["identifier"]?.ToString(), rawText);
         spec.Remove("description");
         return spec;
     }
@@ -29,6 +29,10 @@ internal static class SchTextIdentity
     /// <summary>Every kind whose SCH IR spec carries raw text: labels, frames and parameters (parameters are where
     /// the SCHIR-LIVE2 clock race showed up: =CurrentTime evaluated differently gave two addresses).</summary>
     internal static readonly string[] TextKinds = [.. LabelKinds, .. FrameKinds, "eParameter"];
+
+    /// <summary>Kinds whose script receipt key (ScriptReceiptCore.SchKey) uses the raw stored text: every text kind plus
+    /// designators and off-sheet connectors (ISch_Label family). Was SystemScriptActions.RawTextKinds (same set).</summary>
+    internal static readonly string[] KeyKinds = [.. TextKinds, "eDesignator", "eCrossSheetConnector"];
 
     /// <summary>Applies <see cref="Stabilize"/> only to text kinds. The kind must come from Altium's object id:
     /// a .NET type test on an Altium COM object is always true (see AltiumCast).</summary>

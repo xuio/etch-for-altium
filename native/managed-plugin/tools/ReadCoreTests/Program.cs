@@ -116,6 +116,22 @@ foreach (var kind in new[] { "eWire", "eRectangle", "ePin", "eJunction" })
     Case($"sch ir: non-text kind {kind} keeps identifier and description",
         kept["identifier"]?.GetValue<string>() == "Wire 12" && kept["description"]?.GetValue<string>() == "Wire from 1 to 2", kept.ToJsonString());
 }
+// INT-PREP1: SchTextIdentity and ScriptReceiptCore.SchKey share one raw-text rule; old callers get identical results.
+Case("sch key: raw text key unchanged", ScriptReceiptCore.SchKey("eLabel", "AB12", 10, -20, "9:31:58 AM", "=CurrentTime") == "eLabel|AB12|10,-20|=CurrentTime");
+Case("sch key: identifier key unchanged", ScriptReceiptCore.SchKey("eWire", "CD34", 0, 5, "Wire 12", null, "v=0,5;10,5") == "eWire|CD34|0,5|Wire 12|v=0,5;10,5");
+Case("sch key: null text and identifier unchanged", ScriptReceiptCore.SchKey("eJunction", "EF56", 1, 2, null, null) == "eJunction|EF56|1,2|");
+foreach (var (identifier, raw) in new (string?, string?)[] { ("9:31:58 AM", "=CurrentTime"), ("Wire", null), ("x", ""), (null, "*") })
+{
+    var seeded = Obj("""{"identifier":"seed","description":"d"}""");
+    seeded["identifier"] = identifier;
+    var spec = SchTextIdentity.Stabilize(seeded, raw);
+    var key = ScriptReceiptCore.SchKey("eLabel", "U", 0, 0, identifier, raw);
+    Case($"sch key and sch ir agree on identity ({identifier ?? "null"}/{raw ?? "null"})",
+        spec["identifier"]?.ToString() == ScriptReceiptCore.SchIdentity(identifier, raw) && key == "eLabel|U|0,0|" + (raw ?? identifier), spec.ToJsonString() + " / " + key);
+}
+Case("sch key: receipt raw-text kinds are the old RawTextKinds set",
+    SchTextIdentity.KeyKinds.Order(StringComparer.Ordinal).SequenceEqual(new[] { "eLabel", "eNetLabel", "ePowerObject", "eParameter", "eDesignator", "eCrossSheetConnector", "eTextFrame", "eNote" }.Order(StringComparer.Ordinal)),
+    string.Join(",", SchTextIdentity.KeyKinds));
 foreach (var kind in SchTextIdentity.TextKinds)
 {
     var text = SchTextIdentity.StabilizeKind(Obj("""{"identifier":"9:31:58 AM","description":"Label 9:31:58 AM"}"""), kind, "=CurrentTime");

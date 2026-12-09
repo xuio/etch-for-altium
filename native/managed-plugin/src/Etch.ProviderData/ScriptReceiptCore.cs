@@ -30,7 +30,12 @@ public static class ScriptReceiptCore
     /// arc radii and angles): the location alone misses a count-preserving vertex move. Null keeps the key unchanged.
     /// </summary>
     public static string SchKey(string objectId, string uniqueId, int x, int y, string? identifier, string? rawText, string? geometry = null) =>
-        FormattableString.Invariant($"{objectId}|{uniqueId}|{x},{y}|{rawText ?? identifier}") + (geometry is null ? "" : "|" + geometry);
+        FormattableString.Invariant($"{objectId}|{uniqueId}|{x},{y}|{SchIdentity(identifier, rawText)}") + (geometry is null ? "" : "|" + geometry);
+
+    /// <summary>The one raw-text identity rule for schematic records, shared by <see cref="SchKey"/> (script receipts)
+    /// and the SCH IR spec (Etch.Plugin SchTextIdentity.Stabilize): the raw stored text wins over the evaluated
+    /// identifier; a record without stored text keeps its identifier.</summary>
+    public static string? SchIdentity(string? identifier, string? rawText) => rawText ?? identifier;
 
     /// <summary>Raw geometry field of a non-text SCH key: "v=x,y;x,y" (vertices or corner) and "s=a,b" (radii, angles).</summary>
     public static string SchGeometry(IEnumerable<(int X, int Y)> points, params double[] scalars)

@@ -208,8 +208,7 @@ internal static class SystemScriptActions
     // Kinds keyed by raw stored text: the ISch_Label family (labels, net labels, power ports, parameters,
     // designators, off-sheet connectors) and the ISch_TextFrame family (text frames, notes). Object id check,
     // not a type test: Altium COM objects answer every type test with yes.
-    private static readonly string[] RawTextKinds =
-        ["eLabel", "eNetLabel", "ePowerObject", "eParameter", "eDesignator", "eCrossSheetConnector", "eTextFrame", "eNote"];
+    private static readonly string[] RawTextKinds = SchTextIdentity.KeyKinds;
 
     /// <summary>
     /// Raw geometry of a non-text SCH object for its receipt key (SCRIPT-FP-GEOM): vertex list of wires, buses,
