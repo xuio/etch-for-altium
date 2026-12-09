@@ -1851,7 +1851,10 @@ widen what a request may do.
   so Altium renders and exports it; with no such point apply fails with 422
   `DRAFTSMAN_ANCHOR_NOT_FOUND` (details: `item`, `field`, `at_mm`, `nearest_mm`,
   the closest point snap anywhere on the sheet). The plan compares the ends within
-  the same 0.5 mm, so a snapped dimension converges. Live on 26.12.2.9: plan,
+  the same 0.5 mm, so a snapped dimension converges. `at_mm` is the sheet point the
+  dimension line passes through (the text sits on the line, centred on `at_mm`'s x for
+  a horizontal dimension); Altium stores it relative to the end anchor, so a plan that
+  moves an end also re-sends `at_mm`. Live on 26.12.2.9: plan,
   apply and an empty second plan for assembly-view, component-view, note,
   center-mark, datum-feature, surface-finish and linear-dimension.
   Section, detail and region views, callouts, radial/diametral/angular

@@ -12,6 +12,14 @@ which always share one version number.
   0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
   same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
 
+### Fixed
+
+- `design.draftsman.drawing.apply`: a `linear-dimension`'s `at_mm` now places its
+  dimension line and text at that sheet point. Altium keeps the point as an offset from
+  the end anchor; apply wrote it as an absolute point, so the text rendered far off the
+  sheet position while the readback reported `at_mm` unchanged. Apply writes the offset
+  after snapping, the readback adds it back, and a plan that moves an end re-sends `at_mm`.
+
 ## 1.8.8 - 2026-12-09
 
 ### Added

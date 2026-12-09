@@ -208,8 +208,17 @@ def test_linear_dimension_snaps_to_a_view_point_and_converges_within_the_snap_di
                                       "start_mm": [40.3, 79.7], "end_mm": [90.0, 80.3]}]
     assert _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"] == []
     observed["pages"][0]["items"][0]["end_mm"] = [91.0, 80.0]
-    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"]] == [{"end_mm": [90.0, 80.0]}]
-    assert "GetClosestSnap(" in ACTIONS and '"DRAFTSMAN_ANCHOR_NOT_FOUND"' in ACTIONS and "SnapDimension(model, page, dimension)" in ACTIONS
+    # Altium keeps the text point as an offset from the end anchor: a moved end re-sends the text point too.
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"]] == [{"end_mm": [90.0, 80.0], "at_mm": [65.0, 70.0]}]
+    assert "GetClosestSnap(" in ACTIONS and '"DRAFTSMAN_ANCHOR_NOT_FOUND"' in ACTIONS and "SnapDimension(model, page, dimension, at)" in ACTIONS
+
+
+def test_linear_dimension_text_point_is_stored_relative_to_the_end_anchor():
+    # Altium's renderer places the dimension line at EndAnchor(on page) + DimensionReferencePoint, so etch writes the
+    # offset after snapping and reads the page point back through the same sum (the IR keeps page coordinates).
+    assert "dimension.DimensionReferencePoint = new System.Windows.Point(text.X - origin.X, text.Y - origin.Y)" in ACTIONS
+    assert "row[\"at_mm\"] = Mm(origin.X + reference.X, origin.Y + reference.Y)" in ACTIONS
+    assert "case LinearDimensionDocumentItem: return;" in ACTIONS
 
 
 def test_export_refuses_unanchored_dimensions_and_keeps_no_partial_pdf():

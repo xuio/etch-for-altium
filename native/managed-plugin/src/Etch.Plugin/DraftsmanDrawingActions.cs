@@ -362,7 +362,8 @@ internal static class DraftsmanDrawingActions
     };
 
     /// <summary>Readback of the fields the planner manages for component views and annotations. An annotation's at_mm is
-    /// its target anchor (a linear dimension: its dimension-line reference point), not its frame origin.</summary>
+    /// its target anchor (a linear dimension: its dimension-line text point on the page, which Altium stores as an offset
+    /// from the end anchor's page point), not its frame origin.</summary>
     private static void Annotation(DrawingDocumentItem item, JsonObject row, IDrawingDocumentUI ui, DrawingDocumentPage page)
     {
         switch (item)
@@ -371,7 +372,9 @@ internal static class DraftsmanDrawingActions
                 row["designator"] = view.ComponentDesignator;
                 break;
             case LinearDimensionDocumentItem dimension:
-                row["at_mm"] = Mm(dimension.DimensionReferencePoint.X, dimension.DimensionReferencePoint.Y);
+                var reference = dimension.DimensionReferencePoint;
+                var origin = dimension.EndAnchor is { } endAnchor ? AnchorPointOnPage(ui, page, endAnchor) : default;
+                row["at_mm"] = Mm(origin.X + reference.X, origin.Y + reference.Y);
                 if (dimension.StartAnchor is { } start)
                     row["start_mm"] = AnchorOnPage(ui, page, start);
                 if (dimension.EndAnchor is { } end)
@@ -396,23 +399,35 @@ internal static class DraftsmanDrawingActions
 
     /// <summary>An anchor's page point: a snapped anchor through its target view's renderer (the point follows the view),
     /// else the stored point.</summary>
-    [AltiumSurface("SnapAnchorType", "Snap")]
     private static JsonArray AnchorOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
+    {
+        var point = AnchorPointOnPage(ui, page, anchor);
+        return Mm(point.X, point.Y);
+    }
+
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    private static System.Windows.Point AnchorPointOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
     {
         if (anchor.AnchorType == AltiumEnum.Value<SnapAnchorType>("Snap") && page.Items.FirstOrDefault(value => value.Id == anchor.SnapTargetItemId) is { } target
             && ui.GetPageRenderer(page)?.GetItemRenderer(target)?.GetTransformedSnapToPage(anchor) is { Points: { Length: > 0 } points })
-            return Mm(points[0].X + anchor.SnapPointOffset.X, points[0].Y + anchor.SnapPointOffset.Y);
-        return Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
+            return new System.Windows.Point(points[0].X + anchor.SnapPointOffset.X, points[0].Y + anchor.SnapPointOffset.Y);
+        return anchor.AnchorPoint;
     }
 
     /// <summary>Binds a linear dimension's page-point anchors to the closest point snap of a board view on its page, the
     /// way Altium's own placement does (snap primitive in the view's content space, target item id, legacy snap id).
-    /// Altium renders and exports a dimension only between snapped anchors.</summary>
-    private static void SnapDimension(Model model, DrawingDocumentPage page, LinearDimensionDocumentItem dimension)
+    /// Altium renders and exports a dimension only between snapped anchors.
+    /// A requested text point (page frame) is stored the way Altium keeps it: as an offset from the end anchor's page point.</summary>
+    private static void SnapDimension(Model model, DrawingDocumentPage page, LinearDimensionDocumentItem dimension, System.Windows.Point? at)
     {
         var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = dimension.Id });
         dimension.StartAnchor = Snapped(renderer, dimension.Id, dimension.StartAnchor, "start_mm");
         dimension.EndAnchor = Snapped(renderer, dimension.Id, dimension.EndAnchor, "end_mm");
+        if (at is { } text && dimension.EndAnchor is { } end)
+        {
+            var origin = AnchorPointOnPage(model.Ui, page, end);
+            dimension.DimensionReferencePoint = new System.Windows.Point(text.X - origin.X, text.Y - origin.Y);
+        }
     }
 
     [AltiumSurface("SnapAnchorType", "Snap")]
@@ -461,7 +476,7 @@ internal static class DraftsmanDrawingActions
         }
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
-        var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item)>();
+        var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
         foreach (var operation in operations.OfType<JsonObject>())
         {
             var op = operation["op"]!.GetValue<string>();
@@ -504,7 +519,7 @@ internal static class DraftsmanDrawingActions
                         unset.Add(Frame(boardView) is { } frame ? $"frame: {frame} size {item.Size}" : $"frame: set after UpdateBoard, size {item.Size}");
                     page.Items.Add(item);
                     if (item is LinearDimensionDocumentItem addedDimension)
-                        dimensions.Add((page, addedDimension));
+                        dimensions.Add((page, addedDimension, TextPoint(operation)));
                     var entry = operation.DeepClone().AsObject();
                     entry["unset_public_properties"] = unset;
                     applied.Add(entry);
@@ -518,8 +533,8 @@ internal static class DraftsmanDrawingActions
                     var id = operation["id"]!.GetValue<int>();
                     var item = page.Items.FirstOrDefault(value => value.Id == id) ?? throw new ApiException(409, "DRAFTSMAN_ITEM_NOT_FOUND", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     Set(item, operation["set"]!.AsObject());
-                    if (item is LinearDimensionDocumentItem updatedDimension && (operation["set"]!["start_mm"] is not null || operation["set"]!["end_mm"] is not null))
-                        dimensions.Add((page, updatedDimension));
+                    if (item is LinearDimensionDocumentItem updatedDimension && (operation["set"]!["start_mm"] is not null || operation["set"]!["end_mm"] is not null || operation["set"]!["at_mm"] is not null))
+                        dimensions.Add((page, updatedDimension, TextPoint(operation["set"]!.AsObject())));
                     break;
                 }
                 default:
@@ -543,8 +558,8 @@ internal static class DraftsmanDrawingActions
         {
             // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
             System.Windows.Forms.Application.DoEvents();
-            foreach (var (page, dimension) in dimensions)
-                SnapDimension(model, page, dimension);
+            foreach (var (page, dimension, at) in dimensions)
+                SnapDimension(model, page, dimension, at);
         }
         // The document opens on its first sheet again.
         Current(model, model.Document.Pages[0]);
@@ -903,7 +918,8 @@ internal static class DraftsmanDrawingActions
             // An annotation is placed by its anchor; Altium derives its frame from it.
             switch (item)
             {
-                case LinearDimensionDocumentItem dimension: dimension.DimensionReferencePoint = new System.Windows.Point(Dip(anchorAt[0]!), Dip(anchorAt[1]!)); return;
+                // Its text point is an offset from the snapped end anchor: written after snapping (SnapDimension).
+                case LinearDimensionDocumentItem: return;
                 case CenterMarkDocumentItem mark: mark.TargetAnchor = PagePoint(anchorAt); return;
                 case DatumFeatureDocumentItem datumAt: datumAt.TargetAnchor = PagePoint(anchorAt); datumAt.FreePoint = datumAt.TargetAnchor.AnchorPoint; return;
                 case SurfaceFinishDocumentItem finishAt: finishAt.TargetAnchor = PagePoint(anchorAt); finishAt.FreePoint = finishAt.TargetAnchor.AnchorPoint; return;
@@ -931,6 +947,8 @@ internal static class DraftsmanDrawingActions
         if (File.Exists(input.Path))
             File.Delete(input.Path);
     }
+
+    private static System.Windows.Point? TextPoint(JsonObject values) => values["at_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
 
     private static double Dip(JsonNode mm) => mm.GetValue<double>() * 96d / 25.4d;
     private static JsonArray Mm(double x, double y) => new(JsonValue.Create(Math.Round(x * 25.4d / 96d, 3)), JsonValue.Create(Math.Round(y * 25.4d / 96d, 3)));

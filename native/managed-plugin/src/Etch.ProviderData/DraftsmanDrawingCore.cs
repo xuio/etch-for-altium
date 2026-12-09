@@ -189,6 +189,10 @@ public static class DraftsmanDrawingCore
                 foreach (var field in ItemFields.Skip(1))
                     if (want[field] is not null && !Same(field, want[field]!, match[field]))
                         set[field] = want[field]!.DeepClone();
+                // Altium keeps a dimension's text point as an offset from its end anchor: moving an end moves the text,
+                // so a re-anchored dimension carries its page point again.
+                if (kind == "linear-dimension" && (set["start_mm"] is not null || set["end_mm"] is not null) && set["at_mm"] is null && want["at_mm"] is not null)
+                    set["at_mm"] = want["at_mm"]!.DeepClone();
                 if (set.Count > 0)
                     operations.Add(new JsonObject { ["op"] = "update_item", ["page"] = p + 1, ["kind"] = kind, ["occurrence"] = occurrence, ["id"] = match["id"]!.DeepClone(), ["set"] = set });
             }
