@@ -325,6 +325,7 @@ which always share one version number.
 
 ### Fixed
 
+- `etch model apply`: a repeat apply that the host reports as `unchanged` (every body already holds its previewed transform) no longer downloads the library again; the local file keeps its bytes, the result now carries `status` (`applied` or `unchanged`), and an `unchanged` reply whose library hash moved is refused with a pull hint.
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 - design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.
 - Design content store (Python twin): object bytes now equal the plugin's for escaped text (controls, DEL and C1, non-BMP as uppercase surrogate pairs, unassigned and private-use code points, U+2028/2029, U+FEFF, non-ASCII spaces); keys sort in UTF-16 order like the plugin. Bundles holding such text get the plugin's object hashes.

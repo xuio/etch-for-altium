@@ -188,8 +188,19 @@ def apply(bridge: ManagedBridge, library: Path, picks: list[dict]) -> dict:
             receipt = json.loads(Path(receipt).read_text(encoding="utf-8"))["receipt_path"]
         items.append({"preview_receipt_path": receipt, "preview_id": pick["id"]})
     result = bridge.call("library.model_transform.apply", {"path": staged.native, "expected_sha256": staged.sha256, "items": items})
-    written = stager.write_back(staged, result["native_sha256_after"])
-    return {"changes": [{"footprint": row["component"], "preview_id": row["preview_id"], "before": row["before_transform"],
+    status = result.get("status", "applied")
+    if status == "unchanged":
+        # Repeat apply: every body already held its previewed transform and the host saved nothing, so there is
+        # nothing to download; the local library keeps its bytes (no rewrite, no new mtime).
+        if not (result["native_sha256_before"] == result["native_sha256_after"] == staged.sha256):
+            raise etch_daily.SlotConflict(
+                f"host reported 'unchanged' but its library hash moved ({result['native_sha256_before']} -> "
+                f"{result['native_sha256_after']}, staged {staged.sha256}); pull before applying again")
+        written = {"path": str(staged.local), "sha256": staged.sha256, "unchanged": True}
+    else:
+        written = stager.write_back(staged, result["native_sha256_after"])
+    return {"status": status,
+            "changes": [{"footprint": row["component"], "preview_id": row["preview_id"], "before": row["before_transform"],
                          "after": row["after_transform"]} for row in result["changes"]],
             "receipt": result["receipt_path"], "local": written}
 
