@@ -17,6 +17,115 @@ which always share one version number.
   `design.snippet.create.apply` / `design.snippet.place.apply`, so a passing family receipt now covers these writes.
   `system.script.apply` has no route case: it always needs a sealed approval and the host script allowlist, which
   the self test never creates.
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply` also write hole size (absolute mode), plane connect and
+  polygon connect reliefs, plane clearance, solder and paste mask expansion (zero and negative values allowed), length,
+  matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask and silk-to-silk rules through their public
+  setters; a hole-size rule in percent mode is refused (`CONSTRAINT_RULE_MODE_UNSUPPORTED`).
+- `pcb.constraints.inspect` gains opt-in `open_schematic_manager` (needs `project_path`, Constraint Manager projects only): opens the schematic-side Constraint Manager with Altium's registered `ConstraintsManager2:OpenSchConstraintsManager`, reads every logical document's constraint manager again (`schematic_manager.readback`), closes the views it opened and fails with `READ_ONLY_INSPECTION_MUTATED_FILE` if any project-folder file changed. No dialog is admitted.
+- `pcb.constraints.rule.plan/apply` take `op: "create"`: adds a missing Constraint Manager rule of the given `kind` (for example `minimum-annular-ring`, `matched-lengths`, `max-min-length`) through Altium's public rule factory, with the same backup, save, Constraint Manager sync, fresh-open readback and stale-hash refusal as an edit. A repeated create with the same values is `unchanged`; an existing rule with other values is refused (`CONSTRAINT_RULE_EXISTS`), never replaced. Classic boards keep using `pcb.rules.apply`.
+- `design.draftsman.drawing.plan`/`apply`: `radial-dimension` items (`target_mm` on a hole,
+  round pad or arc edge of a board view, `at_mm` text point, `value` `radius` | `diameter`).
+  The target snaps to the closest arc within the snap distance as Altium's own placement does;
+  the leader runs from the arc centre to `at_mm`.
+- `design.draftsman.drawing.plan/apply` offers `ordinate-dimension` (`origin_mm`,
+  `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
+  point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the
+  zero line from the origin towards `at_mm` (0, 45 or 90 degree directions). The plan
+  matches origin, points and `at_mm` within the same 0.5 mm. New dimensions also get
+  the document font and black text for tolerances (the ordinate renderer needs both).
+- Sparse library edits: `etch pull <lib> --select ADDR|NAME|GLOB` (repeatable; MCP `etch_pull`
+  `select`) lists just the named resources of the pulled bundle, with unique ids shortened to an
+  unambiguous prefix; `--only FILE` (MCP `only`) writes them as a patch file bound to the pull
+  (bundle hash + library sha256). `etch apply` / `etch_apply` with a patch file merges it onto its base:
+  unnamed resources plan as no-op, never delete; it always plans before it applies and refuses a stale
+  base (`PATCH_BASE_STALE`, `PATCH_BASE_NOT_FOUND`) or a plan that touches an unnamed resource
+  (`PATCH_SCOPE_VIOLATION`). The plain pull and its bundle bytes are unchanged.
+- Sparse PcbDoc edits: `etch pull <host PcbDoc> --bundle DIR --select ADDR|NAME|GLOB [--only FILE]` (MCP `etch_pull`
+  `select`/`only`) lists dimensions, keepouts/text/fill/region, board-setup layers and rules/classes/xsignals by
+  resource address and writes a patch bound to the pulled root (manifest hash + native sha256). In remote mode the
+  pull mirrors the host root into `<patch stem>.base/` beside the patch (without `--only`: the client state dir,
+  `pcb-roots/`) over the artifact route, reply key `mirror: {objects, downloaded}`: the first pull of a board fetches
+  every object, later pulls only the changed ones. Local mode still needs a readable `DIR` (`PATCH_BASE_UNREADABLE`).
+  `etch release plan` / `etch_plan` (and apply) with the patch merge it onto that root into `<patch stem>.desired/`
+  (unnamed resources plan as no-op, never delete); a remote-mode patch also checks the host root is unchanged and
+  uploads the merged root to `<DIR>.<patch stem>.<hash>.desired` on the host (unchanged files are not re-sent). Both
+  refuse a stale base or a plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
+  other resource types is `SELECT_FAMILY_UNSUPPORTED`.
+- `design.annotation_swap`: differential pair-to-pair swaps (`mode: "pair"`) run on the `typed-pad-net` route too,
+  with `routed_copper: "unroute"`, the DRC gate, sheet readback and byte-exact rollback of pin swaps. The pair
+  contract is unchanged (two compiled pairs, one Pair Group, polarity kept). Part swaps stay on `native-normalize`.
+- `design.annotation_swap.apply`: the receipt and the reply carry a top-level `unroute` block (`nets`, `removed`
+  per object kind, `removed_total`); before, the counts were only in the journal's execution evidence.
+- Library pull and converge round-trip pad stacks: `pad_mode` 1 and 2, full-stack inner layers
+  (`stack_layers`, size and shape) and the pad's offset from the hole. Altium saves one offset per pad in every
+  pad mode, so differing mid/bottom or per-layer offsets are refused (`PAD_OFFSET_ONE_PER_PAD`) instead of lost.
+- Library pull and converge round-trip a pad's separate bottom solder mask expansion
+  (`solder_mask_bottom_expansion_internal`) and paste sized by percent (`paste_mask_percent`). Before, pull dropped
+  both silently. An absent field means off; the expansion Altium derives from a paste percent is not compared.
+
+### Fixed
+
+- docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
+  as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
+  It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
+- Tests always run the checkout's own code: `tests/conftest.py` puts `src` and `tests` first on `sys.path` and on
+  `PYTHONPATH`, so CLI subprocess tests no longer import an installed etch and pass on stale code
+  (`tests/test_src_first.py`).
+- Content store: lone surrogates in IR text are refused with `INVALID_UNICODE_CODE_POINTS` (InvalidUnicodeError),
+  like U+FFFE, instead of a bare UnicodeEncodeError.
+- `etch_compat.run_cli` drops its unused `ask` parameter.
+- Python content store (`design_merkle`) refuses text containing U+FFFE with `INVALID_UNICODE_CODE_POINTS`,
+  like the C# store (whose NFC step throws "invalid Unicode code points"; both accept U+FFFF), instead of
+  writing objects C# cannot write.
+- `multiboard.system.plan`: a failing module-outline read now leaves the
+  overlap check with unlisted modules "not checked" (warning with the reason)
+  instead of failing the plan.
+- Tests: the `etch trace` / `etch spice` CLI subprocess tests import etch from
+  the checkout (`PYTHONPATH=src`), so they pass without an installed package.
+- `design.draftsman.drawing.apply`: a `linear-dimension`'s `at_mm` now places its
+  dimension line and text at that sheet point. Altium keeps the point as an offset from
+  the end anchor; apply wrote it as an absolute point, so the text rendered far off the
+  sheet position while the readback reported `at_mm` unchanged. Apply writes the offset
+  after snapping, the readback adds it back, and a plan that moves an end re-sends `at_mm`.
+- `design.draftsman.drawing.apply`: a new `component-view` now draws its component. Apply
+  converged but the view rendered empty in the drawing and its PDF export; apply now gives
+  each new component view Altium's display settings from the Draftsman preferences, as
+  Altium's own placement does.
+- `design.draftsman.drawing.apply`: a new `component-view` without `size_mm` now takes its
+  part's own extent (as Altium's component view renderer measures it); it took the whole
+  board frame before, so the readback `size_mm` was the board size.
+- `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
+  likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
+- `design.annotation_swap`: part swaps (`mode: "part"`) gather the pins of every gate of a multipart component.
+  Each gate has its own unique id, so the plan target, the PCB pad map and the native writer used to see only
+  one gate. Gates are joined by component designator (the gate suffix of the part id is stripped: U11A and U11B
+  are U11, U1AA is part 27 of U1); the same key maps a gate without a PCB link to its PCB component.
+- `design.pin_swap_option.set` accepts the same candidate targets as `design.pcb.apply` (`IsCandidateOrDaily`):
+  the anchored canaries root or the instance's own work root, never a release root or a path through a reparse
+  point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
+  could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
+- `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
+- `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
+  `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
+  (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
+
+### Changed
+
+- `etch upgrade qualify --manual --revoke` names its scope: `--family F`
+  (repeatable; removes only your records whose families are all named, never a
+  wildcard record) or `--all`. Without `--yes` it is a dry run that lists exactly
+  the records it would remove and keep; the interactive prompt is gone. A scoped
+  revoke reaches the plugin as op `revoke-manual-families` (older plugins refuse
+  it instead of removing every family).
+- `design.draftsman.drawing.plan/apply` offers `linear-dimension` again: apply snaps
+  each end to the closest board-view point (outline vertex, pad or hole centre) within
+  0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
+  same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
+
+## 1.8.9 - 2026-12-09
+
+### Added
+
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
   (length per layer, counts, hash). Editor-only changes (a split track or arc,
@@ -80,74 +189,12 @@ which always share one version number.
   receipt holds the script hash, the entry and a diff of the open documents.
   Hidden from a default MCP search; refused in read-only access; the user's
   step in restricted access.
-- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply` also write hole size (absolute mode), plane connect and
-  polygon connect reliefs, plane clearance, solder and paste mask expansion (zero and negative values allowed), length,
-  matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask and silk-to-silk rules through their public
-  setters; a hole-size rule in percent mode is refused (`CONSTRAINT_RULE_MODE_UNSUPPORTED`).
-- `pcb.constraints.inspect` gains opt-in `open_schematic_manager` (needs `project_path`, Constraint Manager projects only): opens the schematic-side Constraint Manager with Altium's registered `ConstraintsManager2:OpenSchConstraintsManager`, reads every logical document's constraint manager again (`schematic_manager.readback`), closes the views it opened and fails with `READ_ONLY_INSPECTION_MUTATED_FILE` if any project-folder file changed. No dialog is admitted.
-- `pcb.constraints.rule.plan/apply` take `op: "create"`: adds a missing Constraint Manager rule of the given `kind` (for example `minimum-annular-ring`, `matched-lengths`, `max-min-length`) through Altium's public rule factory, with the same backup, save, Constraint Manager sync, fresh-open readback and stale-hash refusal as an edit. A repeated create with the same values is `unchanged`; an existing rule with other values is refused (`CONSTRAINT_RULE_EXISTS`), never replaced. Classic boards keep using `pcb.rules.apply`.
-- `design.draftsman.drawing.plan`/`apply`: `radial-dimension` items (`target_mm` on a hole,
-  round pad or arc edge of a board view, `at_mm` text point, `value` `radius` | `diameter`).
-  The target snaps to the closest arc within the snap distance as Altium's own placement does;
-  the leader runs from the arc centre to `at_mm`.
-- `design.draftsman.drawing.plan/apply` offers `ordinate-dimension` (`origin_mm`,
-  `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
-  point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the
-  zero line from the origin towards `at_mm` (0, 45 or 90 degree directions). The plan
-  matches origin, points and `at_mm` within the same 0.5 mm. New dimensions also get
-  the document font and black text for tolerances (the ordinate renderer needs both).
-- Sparse library edits: `etch pull <lib> --select ADDR|NAME|GLOB` (repeatable; MCP `etch_pull`
-  `select`) lists just the named resources of the pulled bundle, with unique ids shortened to an
-  unambiguous prefix; `--only FILE` (MCP `only`) writes them as a patch file bound to the pull
-  (bundle hash + library sha256). `etch apply` / `etch_apply` with a patch file merges it onto its base:
-  unnamed resources plan as no-op, never delete; it always plans before it applies and refuses a stale
-  base (`PATCH_BASE_STALE`, `PATCH_BASE_NOT_FOUND`) or a plan that touches an unnamed resource
-  (`PATCH_SCOPE_VIOLATION`). The plain pull and its bundle bytes are unchanged.
-- Sparse PcbDoc edits: `etch pull <host PcbDoc> --bundle DIR --select ADDR|NAME|GLOB [--only FILE]` (MCP `etch_pull`
-  `select`/`only`) lists dimensions, keepouts/text/fill/region, board-setup layers and rules/classes/xsignals by
-  resource address and writes a patch bound to the pulled root (manifest hash + native sha256). In remote mode the
-  pull mirrors the host root into `<patch stem>.base/` beside the patch (without `--only`: the client state dir,
-  `pcb-roots/`) over the artifact route, reply key `mirror: {objects, downloaded}`: the first pull of a board fetches
-  every object, later pulls only the changed ones. Local mode still needs a readable `DIR` (`PATCH_BASE_UNREADABLE`).
-  `etch release plan` / `etch_plan` (and apply) with the patch merge it onto that root into `<patch stem>.desired/`
-  (unnamed resources plan as no-op, never delete); a remote-mode patch also checks the host root is unchanged and
-  uploads the merged root to `<DIR>.<patch stem>.<hash>.desired` on the host (unchanged files are not re-sent). Both
-  refuse a stale base or a plan beyond the patch, like the library path. Copper nets keep `--select pcb.copper.net[...]`; a selection of
-  other resource types is `SELECT_FAMILY_UNSUPPORTED`.
-- `design.annotation_swap`: differential pair-to-pair swaps (`mode: "pair"`) run on the `typed-pad-net` route too,
-  with `routed_copper: "unroute"`, the DRC gate, sheet readback and byte-exact rollback of pin swaps. The pair
-  contract is unchanged (two compiled pairs, one Pair Group, polarity kept). Part swaps stay on `native-normalize`.
-- `design.annotation_swap.apply`: the receipt and the reply carry a top-level `unroute` block (`nets`, `removed`
-  per object kind, `removed_total`); before, the counts were only in the journal's execution evidence.
-- Library pull and converge round-trip pad stacks: `pad_mode` 1 and 2, full-stack inner layers
-  (`stack_layers`, size and shape) and the pad's offset from the hole. Altium saves one offset per pad in every
-  pad mode, so differing mid/bottom or per-layer offsets are refused (`PAD_OFFSET_ONE_PER_PAD`) instead of lost.
-- Library pull and converge round-trip a pad's separate bottom solder mask expansion
-  (`solder_mask_bottom_expansion_internal`) and paste sized by percent (`paste_mask_percent`). Before, pull dropped
-  both silently. An absent field means off; the expansion Altium derives from a paste percent is not compared.
 
 ### Fixed
 
-- docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
-  as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
-  It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 - design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.
 - Design content store (Python twin): object bytes now equal the plugin's for escaped text (controls, DEL and C1, non-BMP as uppercase surrogate pairs, unassigned and private-use code points, U+2028/2029, U+FEFF, non-ASCII spaces); keys sort in UTF-16 order like the plugin. Bundles holding such text get the plugin's object hashes.
-- Tests always run the checkout's own code: `tests/conftest.py` puts `src` and `tests` first on `sys.path` and on
-  `PYTHONPATH`, so CLI subprocess tests no longer import an installed etch and pass on stale code
-  (`tests/test_src_first.py`).
-- Content store: lone surrogates in IR text are refused with `INVALID_UNICODE_CODE_POINTS` (InvalidUnicodeError),
-  like U+FFFE, instead of a bare UnicodeEncodeError.
-- `etch_compat.run_cli` drops its unused `ask` parameter.
-- Python content store (`design_merkle`) refuses text containing U+FFFE with `INVALID_UNICODE_CODE_POINTS`,
-  like the C# store (whose NFC step throws "invalid Unicode code points"; both accept U+FFFF), instead of
-  writing objects C# cannot write.
-- `multiboard.system.plan`: a failing module-outline read now leaves the
-  overlap check with unlisted modules "not checked" (warning with the reason)
-  instead of failing the plan.
-- Tests: the `etch trace` / `etch spice` CLI subprocess tests import etch from
-  the checkout (`PYTHONPATH=src`), so they pass without an installed package.
 - `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
@@ -181,41 +228,9 @@ which always share one version number.
   escaped as the System.Text.Json default encoder does (non-ASCII, `"&'+<>` and backtick as uppercase `\uXXXX`). Rows
   with umlauts, CJK or HTML-sensitive text (e.g. net `+3V3`) now get the same address in both engines. Plugin
   addresses are unchanged; plain printable-ASCII rows keep their address in both.
-- `design.draftsman.drawing.apply`: a `linear-dimension`'s `at_mm` now places its
-  dimension line and text at that sheet point. Altium keeps the point as an offset from
-  the end anchor; apply wrote it as an absolute point, so the text rendered far off the
-  sheet position while the readback reported `at_mm` unchanged. Apply writes the offset
-  after snapping, the readback adds it back, and a plan that moves an end re-sends `at_mm`.
-- `design.draftsman.drawing.apply`: a new `component-view` now draws its component. Apply
-  converged but the view rendered empty in the drawing and its PDF export; apply now gives
-  each new component view Altium's display settings from the Draftsman preferences, as
-  Altium's own placement does.
-- `design.draftsman.drawing.apply`: a new `component-view` without `size_mm` now takes its
-  part's own extent (as Altium's component view renderer measures it); it took the whole
-  board frame before, so the readback `size_mm` was the board size.
-- `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`
-  likewise) silently ignored the selection; it is now refused with `SELECT_UNSUPPORTED`.
-- `design.annotation_swap`: part swaps (`mode: "part"`) gather the pins of every gate of a multipart component.
-  Each gate has its own unique id, so the plan target, the PCB pad map and the native writer used to see only
-  one gate. Gates are joined by component designator (the gate suffix of the part id is stripped: U11A and U11B
-  are U11, U1AA is part 27 of U1); the same key maps a gate without a PCB link to its PCB component.
-- `design.pin_swap_option.set` accepts the same candidate targets as `design.pcb.apply` (`IsCandidateOrDaily`):
-  the anchored canaries root or the instance's own work root, never a release root or a path through a reparse
-  point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
-  could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
-- `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
-- `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
-  `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
-  (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
 
 ### Changed
 
-- `etch upgrade qualify --manual --revoke` names its scope: `--family F`
-  (repeatable; removes only your records whose families are all named, never a
-  wildcard record) or `--all`. Without `--yes` it is a dry run that lists exactly
-  the records it would remove and keep; the interactive prompt is gone. A scoped
-  revoke reaches the plugin as op `revoke-manual-families` (older plugins refuse
-  it instead of removing every family).
 - `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
   is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
 - `design.annotation_swap.inspect` (and plan/apply, which read the same state) reads board-wide pad ownership in one
@@ -223,10 +238,36 @@ which always share one version number.
   unchanged, and boards with empty or duplicate pad/component unique ids keep the per-component scan.
 - `design.annotation_swap.inspect` no longer caches board pad ownership across calls (the cache was keyed on the saved
   PcbDoc hash and missed unsaved edits); every inspect reads the open board, and plans drop `pad_state_cache_key`.
-- `design.draftsman.drawing.plan/apply` offers `linear-dimension` again: apply snaps
-  each end to the closest board-view point (outline vertex, pad or hole centre) within
-  0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
-  same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
+
+### Known issues
+
+- `project.documents.compare` can report "Changed Simulation Model" differences
+  (`ComponentSimulationModel`) between schematics that are identical, so a compare of two copies of the same
+  project is not reported as identical. Check other difference kinds before trusting the result.
+  `pcb.eco.describe` lists the same simulation-model differences on an unmodified copy.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
+- `etch_cancel` stops a job only while its host job is still queued; a running job is refused with
+  `JOB_NOT_CANCELLABLE`.
+- `multiboard.assembly.export` writes a 3D PDF only through Altium's 'Export File' save dialog, so `format: pdf3d`
+  is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND`. Use STEP or Parasolid.
+- `multiboard.erc.check` on Altium's Mini PC multi-board example returns status `errors`: the example's child
+  projects use net names that do not match across boards (for example the DDR4 data nets). These are findings in the
+  example, not a fault of the action.
+- `multiboard.erc.check` can leave Altium's modified flag set on the system document (`modified_flag_restored: false`
+  in the reply). The file on disk is unchanged; close the document without saving.
 
 ## 1.8.8 - 2026-12-09
 
