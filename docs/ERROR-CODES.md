@@ -28,6 +28,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |

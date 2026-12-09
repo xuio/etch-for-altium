@@ -54,6 +54,8 @@ CODES: dict[str, Entry] = {
     "ETCH_PAUSED": (True, "wait", ""),
     "HOST_SLOT_OCCUPIED": (True, "wait", ""),
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
+    "FENCE_SITES_SKIPPED": (False, None, "strict: some fence sites fail the clearance or outline check; read details.changes, "
+                            "or call without strict to place only the passing sites"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
 }
