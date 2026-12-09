@@ -2,6 +2,9 @@
 action, and every job a case submits validates against the generated param schema and catalogue param keys."""
 from __future__ import annotations
 
+import tempfile
+from pathlib import Path
+
 import jsonschema
 import pytest
 
@@ -35,6 +38,14 @@ class FakeRun:
         self.results, self.unchanged = {**RESULTS, **(results or {})}, unchanged
         self.hashes: dict[str, str] = {}
         self.jobs: list[tuple[str, str, dict, str | None, bool]] = []
+        self.local = Path(tempfile.mkdtemp(prefix="fake-run-"))
+        self.staged: list[tuple[str, int]] = []  # (host path, number of jobs submitted before the upload)
+
+    def stage(self, source, relative):
+        native = rf"{self.root}\{relative}"
+        assert Path(source).is_file()
+        self.staged.append((native, len(self.jobs)))
+        return native
 
     def folder(self, name):
         return rf"{self.root}\{name}"
@@ -118,3 +129,15 @@ def test_snippet_case_refuses_a_second_create_and_needs_a_noop_replan():
         _route("snippet").run(FakeRun({"snippet_place_replan": {"status": "planned"}}))
     with pytest.raises(RuntimeError, match="source changed"):
         _route("snippet").run(FakeRun({"snippet_create": {**RESULTS["snippet_create"], "source_sha256_after": NEW}}))
+
+
+def test_snippet_case_creates_the_snippet_folder_before_the_first_snippet_job():
+    """The plugin requires an existing snippet folder (SNIPPET_FOLDER_NOT_FOUND otherwise); the case must create it
+    with the run's own upload path before design.snippet.create.plan, and the placeholder is no snippet (.txt)."""
+    run = FakeRun()
+    _route("snippet").run(run)
+    folder = run.folder("route-snippet") + "\\snippets\\"
+    before = [path for path, jobs in run.staged if path.startswith(folder) and jobs == 0]
+    assert before, f"nothing staged into {folder} before the first job: {run.staged}"
+    assert all(not path.lower().endswith((".schdoc", ".pcbdoc")) for path in before)
+    assert next(job for job in run.jobs if job[0] == "snippet_create_plan")[2]["snippet_dir"] == folder.rstrip("\\")

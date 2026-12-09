@@ -656,7 +656,12 @@ def _route_snippet(run: "Run") -> dict[str, dict]:
     re-plan after save/reopen must be noop and the snippet file stays unchanged."""
     sheet = run.project("route-snippet")["sch"]
     folder = rf"{run.folder('route-snippet')}\snippets"
-    create = {"path": sheet, "designators": ["C1"], "snippet_dir": folder, "name": ROUTE_SNIPPET}
+    # The snippet actions need an existing folder (SNIPPET_FOLDER_NOT_FOUND otherwise): create it with the run's own
+    # upload path. The placeholder is a .txt file, so it never counts as a snippet (only SchDoc/PcbDoc files do).
+    marker = run.local / "route-snippet-folder.txt"
+    marker.write_text("etch upgrade check: snippet folder of the self-test snippet case\n", encoding="utf-8")
+    run.stage(marker, r"route-snippet\snippets\ETCH-SELFTEST-FOLDER.txt")
+    create ={"path": sheet, "designators": ["C1"], "snippet_dir": folder, "name": ROUTE_SNIPPET}
     run.job("snippet_create_plan", "design.snippet.create.plan", create)
     made, created = run.job("snippet_create", "design.snippet.create.apply",
                             {**create, "expected_sha256": run.hashes[sheet]}, write=True)

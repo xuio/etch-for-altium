@@ -233,9 +233,6 @@ which always share one version number.
 - Copper apply (`etch apply-copper`, `design.pcb.copper.apply`) is not yet proven live: on Altium's Mini PC WiFi
   example, widening one track of a three-track net failed the re-pull check (`COPPER_APPLY_VERIFY_FAILED`) and the
   board was restored byte-exact. Use `design.pcb.apply` for PCB state changes until copper apply is proven.
-- `etch upgrade check` reports the `project` family as failed on Altium 26.12: its new snippet self-test case
-  (create a snippet from a sheet, place it back) stops with `SNIPPET_FOLDER_NOT_FOUND` because the check's canary
-  has no snippet folder.
 
 ## 1.8.9 - 2026-12-09
 
