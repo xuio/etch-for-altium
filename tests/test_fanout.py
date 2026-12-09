@@ -70,3 +70,17 @@ def test_plan_is_read_only():
 def test_other_net_copper_is_filtered_and_reported():
     run = _body(ROUTE, "internal static object Run(", "internal static string ItemId(")
     assert "fanout is { Nets.Length: > 0 }" in run and "removed_other_net_items" in run
+
+
+def test_router_failures_carry_the_dialog_events():
+    run = _body(ROUTE, "internal static object Run(", "internal static string ItemId(")
+    for code in ("ROUTER_CREATED_NO_COPPER", "ROUTER_CHANGED_OTHER_COPPER"):
+        line = next(l for l in run.splitlines() if f'"{code}"' in l)
+        assert "fanout_dialog = fanoutDialog" in line and "fanout_filter = fanoutFilter" in line
+
+
+def test_plan_counts_poured_pads_apart_from_pending():
+    plan = _body(FANOUT, "internal static object Plan(", "internal static PCB.IPCB_Component Component(")
+    assert '"polygon" or "region" or "fill"' in plan and "eV6_MultiLayer" in plan
+    assert "else if (inPour) { counts[2]++; poured++; } else pending++;" in plan
+    assert "pads_poured = poured" in plan and "poured = p.Value[2]" in plan

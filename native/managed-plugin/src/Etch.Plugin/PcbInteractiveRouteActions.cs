@@ -357,9 +357,9 @@ internal static class PcbInteractiveRouteActions
                 created_already_owned = created.Count(c => c.Union != 0 && (c.Union & unchecked((int)0x7FFF0000)) == PcbTopologyActions.OwnershipNamespace(prefix))
             };
             if (created.Count == 0)
-                throw new ApiException(422, "ROUTER_CREATED_NO_COPPER", "The router command finished without new copper.", new { dispatch, change });
+                throw new ApiException(422, "ROUTER_CREATED_NO_COPPER", "The router command finished without new copper.", new { dispatch, change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
             if ((foreignCreated.Count > 0 || foreignRemoved.Count > 0) && !JsonFields.Bool(parameters, "allow_other_copper_changes", false))
-                throw new ApiException(409, "ROUTER_CHANGED_OTHER_COPPER", "The router changed copper outside the selection's nets or owned copper of another prefix.", new { change });
+                throw new ApiException(409, "ROUTER_CHANGED_OTHER_COPPER", "The router changed copper outside the selection's nets or owned copper of another prefix.", new { change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
             var ordered = created.Where(c => c.Union == 0 || (c.Union & unchecked((int)0x7FFF0000)) != PcbTopologyActions.OwnershipNamespace(prefix))
                 .OrderBy(c => c.Family, StringComparer.Ordinal).ThenBy(c => c.Net, StringComparer.Ordinal).ThenBy(c => c.Key, StringComparer.Ordinal).ToList();
             var taken = PcbTopologyActions.Objects(current).Select(v => v.GetState_UnionIndex()).Where(v => v != 0).ToHashSet();

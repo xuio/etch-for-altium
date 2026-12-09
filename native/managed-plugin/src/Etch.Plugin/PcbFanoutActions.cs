@@ -108,6 +108,10 @@ internal static class PcbFanoutActions
         var objects = PcbTopologyActions.Objects(board);
         var wanted = spec.Nets.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var copper = objects.Where(v => RoomActions.Family(v) is "track" or "arc" or "via").Select(v => (Net: RoomActions.NetName(v), Box: Box(v))).ToList();
+        // same-net pours (polygon, its solid regions, fills) on the pad layer connect a pad too: such pads count as poured, not pending
+        var multiLayer = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+        var pours = objects.Where(v => RoomActions.Family(v) is "polygon" or "region" or "fill").Select(v => (Net: RoomActions.NetName(v), Layer: (int)v.Internal_GetState_Layer(), Box: Box(v))).Where(p => p.Net is not null).ToList();
+        var poured = 0;
         var rows = new List<object>();
         var pending = 0;
         foreach (var designator in spec.Components)
@@ -122,11 +126,13 @@ internal static class PcbFanoutActions
                     continue;
                 var box = Box(pad);
                 var connected = copper.Any(c => c.Net == net && Overlaps(c.Box, box));
-                var counts = nets.TryGetValue(net, out var existing) ? existing : nets[net] = new int[2];
+                var padLayer = (int)pad.Internal_GetState_Layer();
+                var inPour = !connected && pours.Any(p => p.Net == net && (padLayer == multiLayer || p.Layer == padLayer) && Overlaps(p.Box, box));
+                var counts = nets.TryGetValue(net, out var existing) ? existing : nets[net] = new int[3];
                 counts[0]++;
-                if (connected) counts[1]++; else pending++;
+                if (connected) counts[1]++; else if (inPour) { counts[2]++; poured++; } else pending++;
             }
-            rows.Add(new { component = designator, pads = pads.Count, nets = nets.Select(p => new { net = p.Key, pads = p.Value[0], with_copper = p.Value[1] }).ToArray() });
+            rows.Add(new { component = designator, pads = pads.Count, nets = nets.Select(p => new { net = p.Key, pads = p.Value[0], with_copper = p.Value[1], poured = p.Value[2] }).ToArray() });
         }
         var rules = PcbRuleActions.Rules(board).Where(r => PCB.IPCB_RuleHelper.GetState_RuleKind(r) == AltiumEnum.Value<PCB.TRuleKind>("eRule_FanoutControl"))
             .Select(r => new { name = r.GetState_Name(), priority = r.Priority(), scope = r.GetState_Scope1Expression(), enabled = r.GetState_DRCEnabled() }).OrderBy(r => r.priority).ToArray();
@@ -141,6 +147,7 @@ internal static class PcbFanoutActions
             path = context.Path,
             input_sha256 = input,
             pads_without_copper = pending,
+            pads_poured = poured,
             components = rows,
             fanout_rules = rules,
             options = spec.Receipt,
