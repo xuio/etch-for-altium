@@ -18,7 +18,9 @@ Sanitized: strings and object keys that hold a user/home/drive path, an e-mail a
 full name or a ``--deny`` term become ``<redacted>``; values of host/user/machine fields too. Trimmed (the schema
 generator reads no further): lists capped at MAX_ITEMS, containers below MAX_DEPTH emptied, strings over
 MAX_STRING characters cut. The output is a pure function of the source files and the deny terms: a rerun over the
-same files is byte-identical (compact JSON, sorted keys); fixtures of an imported label whose source is gone are removed.
+same files is byte-identical (compact JSON, sorted keys). Fixtures of an imported label whose source is gone are removed
+only with ``--prune``, and ``--prune`` refuses (rc 2, nothing deleted) when the log directory yielded no fixture at all:
+an empty or wrong ``--logs`` must never wipe the committed recordings (IMPORT-PRUNE-EMPTY).
 
 Second guard (``--leak-patterns``, required): a Python file outside the repo that defines compiled regexes ``LEAK`` and
 ``NEVER`` (the leak scanner's private term list). It is read at runtime only, its terms are never written anywhere; a
@@ -279,10 +281,12 @@ def dump(doc: dict[str, Any]) -> str:
     return json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n"
 
 
-def write(docs: dict[str, dict[str, Any]], out_dir: Path, labels: set[str]) -> None:
+def write(docs: dict[str, dict[str, Any]], out_dir: Path, labels: set[str], prune: bool = False) -> None:
     for rel, doc in sorted(docs.items()):
         path = out_dir / rel
         write_if_changed(path, dump(doc), newline="\n")
+    if not prune:
+        return
     for stale in sorted(out_dir.glob("*/*.json")):
         rel = stale.relative_to(out_dir).as_posix()
         if rel not in docs and stale.name.split("-", 1)[0] in labels:
@@ -302,6 +306,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="extra private term to redact (repeatable; local user/host/full name always)")
     parser.add_argument("--skip", action="append", default=[], metavar="DIR", help="directory name to skip")
     parser.add_argument("--out", type=Path, default=OUT_DIR)
+    parser.add_argument("--prune", action="store_true",
+                        help="also remove fixtures of the imported label whose source is gone (refused on 0 fixtures)")
     args = parser.parse_args(argv)
     if not args.logs or not Path(args.logs).expanduser().is_dir():
         parser.error("--logs (or $ETCH_GATE_LOGS) must name the live sweep log directory")
@@ -311,7 +317,11 @@ def main(argv: list[str] | None = None) -> int:
     roots = [(LABEL, logs)]
     docs = build(roots, gen._actions(), Sanitizer(local_terms() + args.deny), set(args.skip),
                  allowlist(), load_guard(args.leak_patterns))
-    write(docs, args.out, {label for label, _ in roots})
+    if args.prune and not docs:
+        print(f"action-replies: refusing --prune: {logs} yielded 0 fixtures; nothing was deleted "
+              "(check --logs; IMPORT-PRUNE-EMPTY)", file=sys.stderr)
+        return 2
+    write(docs, args.out, {label for label, _ in roots}, prune=args.prune)
     print(f"action-replies: {len(docs)} fixtures, {len({d['header']['action'] for d in docs.values()})} actions, "
           f"{sum(d['header']['replies'] for d in docs.values())} replies -> {args.out}")
     return 0
