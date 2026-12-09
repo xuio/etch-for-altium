@@ -129,6 +129,23 @@ def test_select_parsing_and_scoped_rows():
     assert "members" not in copper_ir.compact_pull(scoped)["resources"][0]
 
 
+def test_select_is_case_insensitive_with_canonical_names_and_ambiguity():
+    # Altium net names are case-insensitive: select resolves to the board's canonical spelling.
+    assert parse_select(['pcb.copper.net["gnd"]', 'pcb.copper.net["GND"]']) == ["gnd"]
+    rows = [{"net": "GND", "segments": [track(0, 0, NM, 0)]}, {"net": "Vcc", "segments": [track(0, NM, NM, NM)]}]
+    scoped = copper_ir.from_route_rows(rows, ['pcb.copper.net["gnd"]', 'pcb.copper.net["VCC"]', 'pcb.copper.net["nope"]'])
+    assert [(r["net"], r["address"]) for r in scoped["resources"]] == [("GND", 'pcb.copper.net["GND"]'),
+                                                                        ("Vcc", 'pcb.copper.net["Vcc"]')]
+    assert scoped["missing"] == ['pcb.copper.net["nope"]']
+    clash = rows + [{"net": "gnd", "segments": [track(0, 2 * NM, NM, 2 * NM)]}]
+    with pytest.raises(CopperInputError) as error:
+        copper_ir.from_route_rows(clash, ['pcb.copper.net["Gnd"]'])
+    assert error.value.code == "SELECT_AMBIGUOUS" and "GND, gnd" in str(error.value)
+    # the whole scope keeps both case variants as separate resources; an unrelated select is unaffected
+    assert [r["net"] for r in copper_ir.from_route_rows(clash)["resources"]] == ["GND", "Vcc", "gnd"]
+    assert [r["net"] for r in copper_ir.from_route_rows(clash, ['pcb.copper.net["vcc"]'])["resources"]] == ["Vcc"]
+
+
 def test_from_collections_maps_route_to_net_name():
     collections = {"nets": [{"address": "pcb/net/n-1", "spec": {"net_name": "SDA"}}],
                    "routes": [{"address": "pcb/route/n-1", "segments": [{**track(0, 0, NM, 0), "net_address": "pcb/net/n-1"}]}]}

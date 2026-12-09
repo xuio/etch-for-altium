@@ -58,11 +58,38 @@ def parse_select(select: Iterable[str] | str | None) -> list[str] | None:
     if any(isinstance(item, str) and item.strip() == SCOPE for item in items):
         return None
     names: list[str] = []
+    seen: set[str] = set()
     for item in items:
         name = parse_address(item)
-        if name not in names:
+        if _fold(name) not in seen:  # Altium net names are case-insensitive
+            seen.add(_fold(name))
             names.append(name)
     return names
+
+
+def _fold(net: str) -> str:
+    return net.upper()
+
+
+def resolve_nets(names: Iterable[str], available: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Map selected net names onto the board's canonical names case-insensitively: (canonical, missing).
+
+    Two board nets that differ only by case make a selection that hits both ambiguous (SELECT_AMBIGUOUS)."""
+    by_fold: dict[str, set[str]] = defaultdict(set)
+    for net in available:
+        by_fold[_fold(net)].add(net)
+    canonical: list[str] = []
+    missing: list[str] = []
+    for name in names:
+        matches = sorted(by_fold.get(_fold(name), ()))
+        if len(matches) > 1:
+            raise CopperInputError("SELECT_AMBIGUOUS", f"net names differ only by case: {', '.join(matches)}")
+        if matches:
+            if matches[0] not in canonical:
+                canonical.append(matches[0])
+        else:
+            missing.append(name)
+    return canonical, missing
 
 
 def _round(value: float, grid: int) -> int:
@@ -218,10 +245,9 @@ def from_route_rows(rows: Iterable[dict[str, Any]], select: Iterable[str] | str 
     by_net: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         by_net[row.get("net") or row.get("net_name") or ""].extend(row.get("segments") or [])
-    wanted = sorted(by_net) if names is None else names
-    resources = [net_resource(name, by_net[name], grid_nm) for name in wanted if name in by_net]
-    return {"scope": SCOPE, "resources": resources,
-            "missing": [address(name) for name in (names or []) if name not in by_net]}
+    wanted, missing = (sorted(by_net), []) if names is None else resolve_nets(names, by_net)
+    resources = [net_resource(name, by_net[name], grid_nm) for name in wanted]
+    return {"scope": SCOPE, "resources": resources, "missing": [address(name) for name in missing]}
 
 
 def from_collections(collections: dict[str, list[dict[str, Any]]], select: Iterable[str] | str | None = None,

@@ -163,12 +163,13 @@ internal static class PcbMirrorActions
         var items = JsonFields.Strings(parameters, "select");
         if (items.Length == 0)
             throw new ApiException(400, "SELECT_EMPTY", "select needs at least one address: pcb.copper or pcb.copper.net[\"<net>\"].");
-        var nets = new HashSet<string>(StringComparer.Ordinal);
+        // Altium net names are case-insensitive: "gnd" selects the net GND (replies carry the canonical name).
+        var nets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var item in items)
         {
             var text = item.Trim();
             if (text == "pcb.copper")
-                return new HashSet<string>(StringComparer.Ordinal);
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var match = CopperAddress.Match(text);
             string? name = null;
             if (match.Success)
@@ -197,8 +198,15 @@ internal static class PcbMirrorActions
             if (net?["address"]?.GetValue<string>() is string netAddress && net["spec"]?["net_name"]?.GetValue<string>() is string netName)
                 names[netAddress] = netName;
         }
+        foreach (var wanted in select)
+        {
+            var matches = names.Values.Where(name => string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+            if (matches.Length > 1)
+                throw new ApiException(400, "SELECT_AMBIGUOUS", "Net names differ only by case: " + string.Join(", ", matches), new { net = wanted, matches });
+        }
         var rows = new JsonArray();
-        var found = new HashSet<string>(StringComparer.Ordinal);
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var route in collections["routes"]?.AsArray() ?? new JsonArray())
         {
             var routeAddress = route?["address"]?.GetValue<string>() ?? "";
