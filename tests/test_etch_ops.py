@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tarfile
 
 import pytest
@@ -806,3 +807,40 @@ def test_stale_hash_line_says_the_local_file_is_unchanged(tmp_path):
     line = etch_ops._stale_hash_line(tmp_path / "conn.desired.json", "sha256:" + "a1" * 32, "sha256:" + "34" * 32)
     assert line == ("restamped conn.desired.json: content_hash a1a1a1a1a1a1… is stale after an edit; "
                     "sent a copy with 343434343434… (your file is unchanged)")
+
+
+def test_dev_deploy_build_failure_carries_the_first_compiler_errors_and_the_log_path(monkeypatch):
+    # VM-BUILD-SILENT: a host-side build failure used to reach the client as "Managed plugin build failed with exit
+    # code 1" only. build-plugin.ps1 prints ETCH_BUILD_ERROR / ETCH_BUILD_LOG lines; the reply must carry them,
+    # bounded, even when the host output is long.
+    errors = [f"ETCH_BUILD_ERROR: etch-overlay\\src\\A{i}.cs(1,1): error CS0535: 'A{i}' does not implement 'I.M()'"
+              for i in range(30)]
+    output = "\n".join(["x" * 200] * 40 + errors + errors[:3] + [
+        "ETCH_BUILD_LOG: C:\\ProgramData\\Etch\\receipts\\etch-dev\\instances\\par2\\last-build.log",
+        "Managed plugin build failed with exit code 1", "At line:1 char:1"] + ["y" * 200] * 40)
+
+    def fake_subprocess_run(command, **_):   # the real _run (its truncation) stays in the path
+        if command[0] == "ssh" and "ETCH_STAGING" in command[-1]:
+            return subprocess.CompletedProcess(command, 0, "ETCH_STAGING=D:\\Home\\op\\.etch-dev-staging\\ab", "")
+        if command[0] == "ssh" and "-File" in command[-1]:
+            return subprocess.CompletedProcess(command, 1, output, "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(etch_ops.subprocess, "run", fake_subprocess_run)
+    with pytest.raises(RuntimeError) as failure:
+        etch_ops.dev_deploy("install", target="admin@10.0.0.5", instance_id="par2", health={})
+    message = str(failure.value)
+    assert "build failed on the host" in message
+    assert "A0.cs(1,1): error CS0535" in message and "A19.cs(1,1)" in message and "A20.cs" not in message
+    assert message.count("A1.cs(1,1)") == 1
+    assert "C:\\ProgramData\\Etch\\receipts\\etch-dev\\instances\\par2\\last-build.log" in message
+    assert len(message) < 4000
+
+
+def test_build_plugin_keeps_the_log_and_names_the_errors():
+    root = Path(etch_ops.__file__).resolve().parents[2] / "windows"
+    build = (root / "build-plugin.ps1").read_text(encoding="utf-8")
+    assert "ETCH_BUILD_ERROR: " in build and "ETCH_BUILD_LOG: " in build and "Tee-Object" in build
+    for script in ("etch-dev-install-host.ps1", "etch-dev-reload.ps1"):
+        text = (root / script).read_text(encoding="utf-8")
+        assert "$env:ETCH_BUILD_LOG" in text and "last-build.log" in text, script

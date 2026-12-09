@@ -110,6 +110,8 @@ which always share one version number.
   model it had staged before without asking the host, so after a scratch folder was removed nothing was sent and
   the next library apply failed `MODEL_NOT_FOUND`. Models the manifest trusts are now checked with one batch hash
   request (one probe per folder on hosts without batch routes); if any is missing, all are staged again.
+- `etch dev install` / `etch dev reload`: a private overlay paired with an etch commit the tree does not contain now fails before anything is packed or sent (`OVERLAY_PAIR_MISMATCH`, naming both commits). The pair is the overlay checkout's latest `Pair etch <sha>` commit, which must be the tree's HEAD or an ancestor of it; before, a stale pair surfaced only as a host compiler error (CS0535). `ETCH_OVERLAY_PAIR_CHECK=0` skips the check.
+- `etch dev install` / `etch dev reload`: a failed plugin build on the host now names its first compiler errors (up to 20 lines) and the path of the kept build log (`last-build.log` in the host's receipts folder) instead of only "Managed plugin build failed with exit code 1". `windows/build-plugin.ps1` keeps the full dotnet output (`-BuildLog` / `ETCH_BUILD_LOG`, default `obj\build-plugin.log`).
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
