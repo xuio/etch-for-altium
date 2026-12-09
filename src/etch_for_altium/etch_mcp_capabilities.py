@@ -251,8 +251,9 @@ ACTIONS: dict[str, dict] = {
     }),
     'design.pin_swap_option.set': _d('write-design', {
         "artifact_path": "output-path", "checked": "value", "component_designators": "value",
-        "pcb_path": "design-doc", "preference_dialog_phase": "value", "preference_dialog_probe": "value",
-        "preference_result_path": "output-path", "project_path": "design-doc", "source_unique_ids": "handle",
+        "pad_swap_ids": "value", "pcb_path": "design-doc", "plan_only": "value", "preference_dialog_phase": "value",
+        "preference_dialog_probe": "value", "preference_result_path": "output-path", "project_path": "design-doc",
+        "source_unique_ids": "handle",
     }),
     'design.show': _d('write-host', {
         "document_path": "design-doc", "retain_document_path": "design-doc", "selection": "value", "target": "value",

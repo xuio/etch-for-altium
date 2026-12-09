@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
+  `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
+  native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
+  pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
+  the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
+
 ### Fixed
 
 - `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`

@@ -2204,6 +2204,18 @@ widen what a request may do.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
+- `design.pin_swap_option.set`: sets the PCB component's native
+  `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`
+  (`[{designator, pad, swap_id_pad?, swap_id_part?}]`), the per-pad swap IDs
+  through `IPCB_Pad.SetState_SwapID_Pad` / `SetState_SwapID_Part` in the same
+  native PreProcess/PostProcess transaction. Every requested pad is resolved
+  first; a pad that does not exist refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND`
+  (duplicates of one pad name: `PCB_PAD_SWAP_PAD_AMBIGUOUS`) before any write.
+  `plan_only: true` returns the per-pad from/to plan and writes nothing. After
+  save the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED` on drift) and the
+  receipt lists `pad_swap_changes`. An omitted id keeps its value; an empty
+  string clears it. This makes a candidate eligible for
+  `design.swap_optimizer.run` without UI input.
 - Daily write gate (per feature, version-agnostic): one build compiled against
   26.10.1.5 runs on 26.10, 26.12 and later. Enum members are looked up by name at
   run time, and the Altium surface probe (see "Altium surface probe" below) hides

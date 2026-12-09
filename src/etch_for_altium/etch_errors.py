@@ -72,6 +72,14 @@ CODES: dict[str, Entry] = {
                                               "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "PCB_PAD_SWAP_IDS_INVALID": (False, None, "send pad_swap_ids as [{designator, pad, swap_id_pad?, swap_id_part?}], "
+                                 "each pad once and with at least one swap id"),
+    "PCB_PAD_SWAP_PAD_NOT_FOUND": (False, None, "the named pad does not exist on exactly one PCB component; nothing was "
+                                   "written (details.designator, details.pad); check the footprint pad names"),
+    "PCB_PAD_SWAP_PAD_AMBIGUOUS": (False, None, "several pads of the component share that name; nothing was written "
+                                   "(details.pad_matches)"),
+    "PCB_PAD_SWAP_READBACK_FAILED": (False, None, "a pad did not keep its swap ids after save; inspect the candidate "
+                                     "(details.pads) before retrying"),
     "SWAP_OPTIMIZER_NO_SWAP_INFO": (False, None, "no PCB component has pin swapping enabled and pad swap IDs, so the optimizer "
                                     "was not run (no native call); configure swap information first (details lists the counts)"),
     "SWAP_OPTIMIZER_CONFIGURATION_DIALOG": (False, None, "Altium opened its pin-swap configuration dialog; etch cancelled it and "
