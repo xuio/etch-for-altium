@@ -9,8 +9,8 @@ from typing import Any, Literal
 def pcb_board_regions_apply(
     *,
     expected_sha256: str,
+    path: str,
     layer_stacks: list[Any] = ...,
-    path: str = ...,
     regions: list[Any] = ...,
     split_lines: list[Any] = ...,
 ) -> dict[str, Any]:
@@ -34,7 +34,7 @@ def pcb_board_regions_plan(
 
 
 # pcb.counterholes.apply  effect=write-design
-def pcb_counterholes_apply(*, expected_sha256: str, path: str = ..., targets: list[Any] = ...) -> dict[str, Any]:
+def pcb_counterholes_apply(*, expected_sha256: str, path: str, targets: list[Any] = ...) -> dict[str, Any]:
     """Hash-bound apply of the pcb.counterholes.plan request on plated or non-plated pad holes, then save, reopen, re-plan..."""
 
 
@@ -69,11 +69,11 @@ def pcb_holes_inspect(*, path: str, artifact_path: str = ...) -> dict[str, Any]:
 def pcb_via_types_apply(
     *,
     expected_sha256: str,
+    path: str,
     assign: list[Any] = ...,
     create: list[Any] = ...,
     from_used: bool = ...,
     from_used_kind: str = ...,
-    path: str = ...,
 ) -> dict[str, Any]:
     """Hash-bound apply of the pcb.via_types.plan request: creates drill pairs and sets via low/high layers, then saves..."""
 

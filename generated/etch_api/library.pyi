@@ -76,7 +76,7 @@ def library_apply(
 
 
 # library.component_rule_check  effect=read
-def library_component_rule_check(*, mode: str = ..., path: str = ...) -> dict[str, Any]:
+def library_component_rule_check(*, path: str, mode: str = ...) -> dict[str, Any]:
     """Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented..."""
 
 
@@ -100,7 +100,7 @@ def library_inspect(
 
 
 # library.make_from_board  effect=write-design
-def library_make_from_board(*, mode: str = ..., overwrite: bool = False, path: str = ...) -> dict[str, Any]:
+def library_make_from_board(*, path: str, mode: str = ..., overwrite: bool = False) -> dict[str, Any]:
     """Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an..."""
 
 
@@ -205,10 +205,10 @@ def library_pad_mask_probe(*, source_path: str = ...) -> dict[str, Any]:
 # library.report  effect=write-artifact
 def library_report(
     *,
+    path: str,
     mode: str = ...,
     output_path: str = ...,
     overwrite: bool = False,
-    path: str = ...,
     style: str = ...,
 ) -> dict[str, Any]:
     """Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style..."""
@@ -220,10 +220,10 @@ def library_schema_apply(
     destination_path: str,
     expected_plan_hash: str,
     expected_source_sha256: str,
+    source_path: str,
     expected_destination_sha256: str = ...,
     expected_receipt_sha256: str = ...,
     receipt_path: str = ...,
-    source_path: str = ...,
     target_version: str = ...,
 ) -> dict[str, Any]:
     """Atomically publish a hash-bound library IR migration with rollback and target-schema readback."""
@@ -232,9 +232,9 @@ def library_schema_apply(
 # library.schema.plan  effect=read
 def library_schema_plan(
     *,
+    source_path: str,
     expected_plan_output_sha256: str = ...,
     plan_path: str = ...,
-    source_path: str = ...,
     target_version: str = ...,
 ) -> dict[str, Any]:
     """Plan an explicit lossless versioned symbol/component/release IR migration."""
@@ -244,20 +244,20 @@ def library_schema_plan(
 def library_template_apply(
     *,
     expected_plan_hash: str,
+    instance_path: str,
     output_path: str,
     expected_output_sha256: str = ...,
-    instance_path: str = ...,
 ) -> dict[str, Any]:
     """Atomically publish a planned canonical Component IR manifest with stale-state guards, backup, rollback and readback."""
 
 
 # library.template.plan  effect=read
-def library_template_plan(*, instance_path: str = ..., observed_path: str = ...) -> dict[str, Any]:
+def library_template_plan(*, instance_path: str, observed_path: str = ...) -> dict[str, Any]:
     """Resolve a component template into canonical Component IR and produce a hash-bound create/update/no-op plan."""
 
 
 # library.template.validate  effect=read
-def library_template_validate(*, path: str = ...) -> dict[str, Any]:
+def library_template_validate(*, path: str) -> dict[str, Any]:
     """Validate hash-pinned, inheritable local component templates and typed parameter policies."""
 
 

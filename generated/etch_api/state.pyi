@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 
 # schema.inspect  effect=read
-def schema_inspect(*, path: str = ...) -> dict[str, Any]:
+def schema_inspect(*, path: str) -> dict[str, Any]:
     """Strictly load a current IR schema or refuse outdated input with an explicit migration command; never auto-upgrade."""
 
 
