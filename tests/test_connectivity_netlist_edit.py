@@ -179,3 +179,8 @@ def test_merge_replan_uses_the_receipt_members_and_apply_skips_merged_nets() -> 
     assert "MemberKey(v.GetState_UniqueId(), PcbConvertActions.GeoKey(v))" in SOURCE
     assert '"former_members"' in SOURCE and "NetEditRulesCore.Replan(false, into" in SOURCE
     assert 'former_members = phase == "merge-nets"' in SOURCE and "already_merged = " in SOURCE
+
+
+def test_convert_execute_never_type_tests_a_new_object_against_another_interface() -> None:
+    # live 2026-12-09: `case PCB.IPCB_Via` on a new pad raised "Interface not supported" and rolled via-to-pad back
+    assert "case PCB.IPCB_Via" not in CONVERT and "switch (family)" in CONVERT

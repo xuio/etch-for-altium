@@ -150,7 +150,7 @@ internal static class PcbConvertActions
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Convert apply failed and rollback verification failed.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "CONVERT_APPLY_ROLLED_BACK", "Convert apply failed; original PcbDoc restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            throw new ApiException(422, "CONVERT_APPLY_ROLLED_BACK", "Convert apply failed; original PcbDoc restored.", new { phase, error = error.Message, error_type = error.GetType().Name, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
         }
     }
 
@@ -242,15 +242,19 @@ internal static class PcbConvertActions
             var value = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, objectId, AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default"))
                 ?? throw new ApiException(422, "CONVERT_CREATE_FAILED", family);
             int X(string k) => NativeUnits.NanometersToCoord(c.GetProperty(k).GetInt64());
-            switch (value)
+            // Dispatch on the planned family with direct casts: an interface type test of a new pad against IPCB_Via raises
+            // "Interface not supported" in AD26 (live: via-to-pad rolled back) instead of failing the test.
+            switch (family)
             {
-                case PCB.IPCB_Via via:
+                case "via":
+                    var via = (PCB.IPCB_Via)value;
                     via.SetState_XLocation(X("x_nm"));
                     via.SetState_YLocation(X("y_nm"));
                     via.SetState_Size(X("size_nm"));
                     via.SetState_HoleSize(X("hole_nm"));
                     break;
-                case PCB.IPCB_Pad pad:
+                case "pad":
+                    var pad = (PCB.IPCB_Pad)value;
                     pad.SetState_Layer((int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer"));
                     pad.SetState_XLocation(X("x_nm"));
                     pad.SetState_YLocation(X("y_nm"));
@@ -264,7 +268,8 @@ internal static class PcbConvertActions
                     pad.SetState_HoleSize(X("hole_nm"));
                     pad.SetState_Plated(true);
                     break;
-                case PCB.IPCB_Arc arc:
+                case "arc":
+                    var arc = (PCB.IPCB_Arc)value;
                     RoomActions.SetLayer(board, arc, c.GetProperty("layer").GetString()!);
                     arc.SetState_CenterX(X("x_nm"));
                     arc.SetState_CenterY(X("y_nm"));
@@ -273,7 +278,8 @@ internal static class PcbConvertActions
                     arc.SetState_StartAngle(0);
                     arc.SetState_EndAngle(360);
                     break;
-                case PCB.IPCB_Track track:
+                default:
+                    var track = (PCB.IPCB_Track)value;
                     RoomActions.SetLayer(board, track, c.GetProperty("layer").GetString()!);
                     track.SetState_X1(X("x_nm"));
                     track.SetState_Y1(X("y_nm"));
