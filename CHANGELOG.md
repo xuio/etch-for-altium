@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- Maintainer list: the `system` family has a hand-proof entry (`etch_upgrade_families.MAINTAINER_PROVEN`) for
+  `system.script.plan` / `system.script.apply`. The self test never runs scripts (script apply always needs a sealed
+  approval), so the proof is a live sealed-approval run on the release build. `make_altium_compat_list.py --proven
+  system` is refused until that run's job id is recorded in `proof_job`; the entry then lists it under
+  `hand_proven.system.proof_job`.
 - `etch upgrade check`: self-test route cases `xsignals`, `fanout` and `snippet` (families routing and project)
   cover `pcb.xsignals.apply`, `pcb.routing.fanout.apply` (its no-copper refusal, board unchanged) and
   `design.snippet.create.apply` / `design.snippet.place.apply`, so a passing family receipt now covers these writes.
@@ -82,6 +87,9 @@ which always share one version number.
 
 ### Fixed
 
+- docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
+  as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
+  It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 - design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.
 - Design content store (Python twin): object bytes now equal the plugin's for escaped text (controls, DEL and C1, non-BMP as uppercase surrogate pairs, unassigned and private-use code points, U+2028/2029, U+FEFF, non-ASCII spaces); keys sort in UTF-16 order like the plugin. Bundles holding such text get the plugin's object hashes.

@@ -19,8 +19,10 @@ One entry per Altium build, for one etch version and one etch build (its Altium 
   built etch's Altium surface, the same value ``GET /v1/altium-compat`` reports as ``surface_sha256``. That is the
   worker's manifest (``Etch.Worker`` build output), not the plugin project's.
 - ``--proven FAMILIES``: families the maintainers proved by hand on this build (comma list; only names in
-  ``etch_upgrade_families.MAINTAINER_PROVEN``: harness-multiboard, draftsman). They are added to every entry built in
-  this run, and the entry records them with their documented limits under ``hand_proven``.
+  ``etch_upgrade_families.MAINTAINER_PROVEN``: harness-multiboard, draftsman, connectivity, pcb-state, system). They
+  are added to every entry built in this run, and the entry records them with their documented limits under
+  ``hand_proven``. A family whose proof names a live job (``proof_job``, e.g. system's sealed-approval script run) is
+  refused until that job id is filled in; the entry then carries it.
 - ``--previous``: the last published list. The new serial is one above its serial, and its entries for other
   etch versions or Altium builds are carried over (``--no-carry`` drops them). Without it the serial is 1.
 
@@ -125,9 +127,17 @@ def with_proven(entry: dict, proven: list[str]) -> dict:
                         "documented hand proof (etch_upgrade_families.MAINTAINER_PROVEN)")
     if not proven:
         return entry
-    return {**entry, "families": sorted(set(entry["families"]) | set(proven)),
-            "hand_proven": {name: {"routes": list(MAINTAINER_PROVEN[name]["routes"]),
-                                   "limits": list(MAINTAINER_PROVEN[name]["limits"])} for name in sorted(set(proven))}}
+    hand_proven = {}
+    for name in sorted(set(proven)):
+        proof = MAINTAINER_PROVEN[name]
+        hand_proven[name] = {"routes": list(proof["routes"]), "limits": list(proof["limits"])}
+        if "proof_job" in proof:
+            job = proof["proof_job"]
+            if not isinstance(job, str) or not job.strip():
+                raise ListError(f"--proven {name}: its live proof job is not recorded yet "
+                                f"(etch_upgrade_families.MAINTAINER_PROVEN['{name}']['proof_job'] is empty)")
+            hand_proven[name]["proof_job"] = job.strip()
+    return {**entry, "families": sorted(set(entry["families"]) | set(proven)), "hand_proven": hand_proven}
 
 
 def build_list(*, etch_version: str, surface_sha256: str, sources: list[tuple], module_names: list[str] | None = None,

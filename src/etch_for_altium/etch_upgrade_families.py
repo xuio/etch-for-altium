@@ -61,6 +61,17 @@ MAINTAINER_PROVEN = {
         "limits": ["the self test has no runner for design.pcb.apply (it needs a desired-bundle edit); the hand proof "
                    "is a live pull, plan and apply on a scratch board copy"],
     },
+    # The self test NEVER runs scripts. Its canary exception for self-test writes does not cover scripts, and
+    # system.script.apply always needs a sealed approval (there is no canary shortcut) plus an allowlist in the
+    # instance root, so no route case exists for it. The evidence is a live plan, approval and apply on the
+    # release build; ``proof_job`` holds that job id, and make_altium_compat_list.py refuses ``--proven system``
+    # while it is empty. Never put a made-up id here.
+    "system": {
+        "routes": ["system.script.plan", "system.script.apply"],
+        "limits": ["the self test never runs scripts: system.script.apply always needs a sealed approval and an "
+                   "allowlisted script, so the hand proof is a live plan, approval and apply on the release build"],
+        "proof_job": None,
+    },
 }
 
 class CaseSkipped(RuntimeError):
