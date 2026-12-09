@@ -88,6 +88,8 @@ internal static class DraftsmanDrawingActions
         // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
         // existing drawing fails "Board ... is not available". Open the given project for the update and close it again
         // afterwards (success or rollback) when this apply opened it.
+        if (!creating && input.ProjectPath is not null)
+            Step("open_project", "opening the project for the update");
         var projectOpenedHere = !creating && input.ProjectPath is not null && OpenProjectForUpdate(client, input.ProjectPath);
         try
         {
@@ -96,6 +98,7 @@ internal static class DraftsmanDrawingActions
             journal["status"] = "mutating";
             Stamp(journalPath, journal);
             var applied = Mutate(client, input, operations, JsonFields.Int(parameters, "fault_after", -1));
+            Step("readback", "reopening the drawing: readback and second plan");
             var second = BuildPlan(client, input);
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "DRAFTSMAN_DRAWING_CONVERGENCE_FAILED", "Save, reopen and readback did not give an empty second plan.", new { operations = second["operations"]!.DeepClone(), readback = second["observed"]!.DeepClone() });
@@ -104,6 +107,7 @@ internal static class DraftsmanDrawingActions
             var receipt = new JsonObject { { "schema", "org.etch.draftsman-drawing-receipt" }, { "version", Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "second_plan_hash", second["content_hash"]!.DeepClone() }, { "second_plan_empty", true }, { "source_document_churn", false }, { "approval", candidate ? "candidate-target" : "sealed" }, { "readback", second["observed"]!.DeepClone() }, { "applied", applied.DeepClone() }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
             if (attribution is not null)
                 ApprovalAttributionActions.Attach(receipt, attribution);
+            Step("receipt", "writing the receipt");
             Stamp(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
@@ -152,9 +156,16 @@ internal static class DraftsmanDrawingActions
         finally
         {
             if (projectOpenedHere)
+            {
+                Step("close_project", "closing the project opened for the update");
                 CloseProjectOpenedHere(client, input.ProjectPath!);
+            }
         }
     }
+
+    /// <summary>One step of apply after (or around) the per-operation loop, as job progress, so a slow step names
+    /// itself in the progress line and in the job's activity trail (draftsman.&lt;step&gt;).</summary>
+    private static void Step(string step, string message) => AutomationModule.ReportActivity("draftsman." + step, "Draftsman: " + message);
 
     /// <summary>Opens the drawing's project for an update; true when it was not open before (the caller closes it again).</summary>
     private static bool OpenProjectForUpdate(IClient client, string projectPath)
@@ -571,6 +582,7 @@ internal static class DraftsmanDrawingActions
             applied.Add(new JsonObject { { "op", "create_document" } });
             Fault(++count, faultAfter);
         }
+        Step("open", "opening the drawing");
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
@@ -651,14 +663,18 @@ internal static class DraftsmanDrawingActions
             Fault(++count, faultAfter);
         }
         // UpdateBoard reads the bound board from its open PCB document.
+        Step("open_pcb", "opening the bound PCB");
         if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source))
             _ = IClientHelper.GetDocumentByPath(client, source) ?? IClientHelper.OpenDocument(client, "PCB", source) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", source);
+        Step("update_board", "UpdateBoard");
         try { model.Actions.UpdateBoard(); }
         catch (Exception error) when (error.GetType().Name == "InformationMessageException" && error.Message.Contains("is not available", StringComparison.OrdinalIgnoreCase))
         {
             throw new ApiException(409, "DRAFTSMAN_BOARD_PROJECT_NOT_OPEN", "Draftsman cannot reach the bound board because the drawing's project is not open; pass project_path (apply opens it) or call workspace.open_project first.",
                 new { source = model.Document.SourceDocumentName, native = error.Message });
         }
+        if (added.Count > 0)
+            Step("finish_items", $"finishing {added.Count} new item(s)");
         foreach (var (item, entry) in added)
         {
             Finish(model.Document, item, entry);
@@ -670,6 +686,7 @@ internal static class DraftsmanDrawingActions
         if (dimensions.Count > 0 || ordinates.Count > 0 || radials.Count > 0)
         {
             // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
+            Step("snap_dimensions", "snapping dimensions");
             System.Windows.Forms.Application.DoEvents();
             foreach (var (page, dimension, at) in dimensions)
                 SnapDimension(model, page, dimension, at);
@@ -682,8 +699,10 @@ internal static class DraftsmanDrawingActions
         Current(model, model.Document.Pages[0]);
         model.Document.IsModified = true;
         model.ServerDocument.SetModified(true);
+        Step("save", "saving the drawing");
         if (!model.ServerDocument.DoSafeFileSave(""))
             throw new ApiException(422, "DRAFTSMAN_SAVE_REJECTED", input.Path);
+        Step("close", "closing the drawing");
         Close(client, input.Path);
         return applied;
     }

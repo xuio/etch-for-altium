@@ -467,6 +467,7 @@ internal sealed class MainThreadDispatcher
             // Progress: the action reports through JobProgress (host and worker copies); the panel repaints on publish.
             job.Progress = new JobProgressTracker
             {
+                Trail = JobActivityLog.Start(job.Id),   // logs\jobs\job-<id>-activity.jsonl: every step, survives restarts
                 Published = () =>
                 {
                     job.Changes.Bump();
@@ -637,6 +638,7 @@ internal sealed class MainThreadDispatcher
                 // returns to Altium (or starts the next job of the visit).
                 var mutating = capability?.Mutating == true;
                 var finalOutcome = outcome;
+                job.Progress?.Trail?.End(finalOutcome);
                 var result = finalOutcome == "succeeded" ? nativeResult : null;
                 // A post-job check failed after a writing action returned: the result is kept in the error, not dropped.
                 var preserved = finalOutcome != "succeeded" && Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned) ? nativeResult : null;
