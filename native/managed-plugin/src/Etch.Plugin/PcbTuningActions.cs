@@ -107,9 +107,9 @@ internal static class PcbTuningActions
             if (before is not null)
             {
                 var after = DrcCounts(client, context.Path, "after");
-                var added = after.Rules.Where(pair => pair.Value > before.Rules.GetValueOrDefault(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value - before.Rules.GetValueOrDefault(pair.Key));
+                var (added, regressed) = DrcDelta(before, after);
                 drc = new JsonObject { ["violations_before"] = before.Total, ["violations_after"] = after.Total, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
-                if (added.Count > 0 || after.Total > before.Total)
+                if (regressed)
                     throw new ApiException(422, "TUNING_DRC_REGRESSION", "The tuned board has DRC violations the original did not have.", new { drc });
             }
             return new
@@ -147,6 +147,15 @@ internal static class PcbTuningActions
                 total++;
             }
         return new(total, rules);
+    }
+
+    /// <summary>Shared DRC delta of the guarded writes (tuning, teardrops, hole actions): violation kinds whose count grew
+    /// against the baseline, and whether the write regressed (a grown kind or a higher total).</summary>
+    internal static (Dictionary<string, int> Added, bool Regressed) DrcDelta(DrcSummary baseline, DrcSummary after)
+    {
+        var added = after.Rules.Where(pair => pair.Value > baseline.Rules.GetValueOrDefault(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value - baseline.Rules.GetValueOrDefault(pair.Key));
+        return (added, added.Count > 0 || after.Total > baseline.Total);
     }
 
     static Target[] Targets(PCB.IPCB_Board board, JsonElement parameters, Dictionary<string, PCB.IPCB_Net> nets)

@@ -73,3 +73,17 @@ def test_counterhole_apply_guards_drc_repours_and_records_the_list_source():
 def test_hole_actions_use_casts_not_type_tests_on_altium_objects():
     body = re.sub(r"//[^\n]*", "", HOLES)
     assert not re.search(r"\b(is|as)\s+(not\s+)?RT_PCB\.I\w+", body)
+
+
+def test_counterhole_guard_compares_against_a_repoured_baseline():
+    core = HOLES[HOLES.index("static object ApplyCore("):HOLES.index("static object Json(Change change)")]
+    repour = core.index("RepourAllPolygons()")
+    assert repour < core.index('"repoured-baseline"') < core.index("write(context, plan)")
+    assert core.index("PcbTopologyActions.Backup(context.Path)") < repour
+    assert "PcbTuningActions.DrcDelta(drcRepoured ?? drcBefore, drcAfter)" in core
+    assert "violations_repoured_baseline" in core and "repour_only_by_violation" in core and "compared_against" in core
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    tuning = (plugin / "PcbTuningActions.cs").read_text(encoding="utf-8")
+    topology = (plugin / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    assert "internal static (Dictionary<string, int> Added, bool Regressed) DrcDelta(DrcSummary baseline, DrcSummary after)" in tuning
+    assert "DrcDelta(before, after)" in tuning and "PcbTuningActions.DrcDelta(before, after)" in topology

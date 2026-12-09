@@ -657,9 +657,10 @@ internal static class PcbTopologyActions
             if (before is not null)
             {
                 var after = PcbTuningActions.DrcCounts(client, context.Path, "after", "teardrops");
-                var added = after.Rules.Where(pair => pair.Value > before.Rules.GetValueOrDefault(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value - before.Rules.GetValueOrDefault(pair.Key));
+                var (added, regressed) = PcbTuningActions.DrcDelta(before, after);
                 drc = new JsonObject { ["violations_before"] = before.Total, ["violations_after"] = after.Total, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
-                if (added.Count > 0 || after.Total > before.Total)
+                // Baseline = the unrepoured original: the repour set (pours on touched layers) is known only after the write.
+                if (regressed)
                     throw new ApiException(422, "TEARDROP_DRC_REGRESSION", "The board with these teardrops has DRC violations the original did not have; the original was restored.", new { drc });
             }
             var readback = TeardropsInspect(client, JsonSerializer.SerializeToElement(new

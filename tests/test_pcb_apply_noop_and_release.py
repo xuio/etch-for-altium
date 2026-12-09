@@ -46,7 +46,7 @@ def test_teardrops_drc_guard_rolls_back_after_repour_and_save():
     # Repour first (the DRC must see the real pour clearance), then save, then DRC, all inside the rollback try.
     assert try_at < repour < save < after < regression < catch
     # Any new rule or a higher total refuses; the throw sits inside the try so Rollback restores the original.
-    assert "added.Count > 0 || after.Total > before.Total" in TEARDROPS
+    assert "var (added, regressed) = PcbTuningActions.DrcDelta(before, after);" in TEARDROPS and "if (regressed)" in TEARDROPS
     assert TEARDROPS.rindex("return new", 0, catch) > regression
 
 

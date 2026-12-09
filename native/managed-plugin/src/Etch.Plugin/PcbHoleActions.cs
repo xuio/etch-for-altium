@@ -509,11 +509,20 @@ internal static class PcbHoleActions
         var backup = PcbTopologyActions.Backup(context.Path);
         try
         {
+            // A through-hole pad touches every copper layer, so every pour may need to clear the new geometry.
+            var repoured = repourPours && PcbTopologyActions.Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"));
+            // Repoured baseline: a repour alone can add violations when the board's pour settings flood pads, so the guard
+            // compares against the same board repoured (all pours, as the apply does) before the edit. The repour is in memory;
+            // the file on disk stays the backup until the save below, and any failure rolls back to it.
+            PcbTuningActions.DrcSummary? drcRepoured = null;
+            if (repoured && drcBefore is not null)
+            {
+                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
+                drcRepoured = PcbTuningActions.DrcCounts(client, context.Path, "repoured-baseline", code.ToLowerInvariant());
+            }
             context.Server.PreProcess();
             try { write(context, plan); }
             finally { context.Server.PostProcess(); }
-            // A through-hole pad touches every copper layer, so every pour may need to clear the new geometry.
-            var repoured = repourPours && PcbTopologyActions.Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"));
             if (repoured)
                 ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
             PcbTopologyActions.SaveReopen(client, context);
@@ -525,10 +534,17 @@ internal static class PcbHoleActions
             if (drcBefore is not null)
             {
                 var drcAfter = PcbTuningActions.DrcCounts(client, context.Path, "after", code.ToLowerInvariant());
-                var added = drcAfter.Rules.Where(pair => pair.Value > drcBefore.Rules.GetValueOrDefault(pair.Key))
-                    .ToDictionary(pair => pair.Key, pair => pair.Value - drcBefore.Rules.GetValueOrDefault(pair.Key));
-                drc = new { violations_before = drcBefore.Total, violations_after = drcAfter.Total, new_by_violation = added };
-                if (added.Count > 0 || drcAfter.Total > drcBefore.Total)
+                var (added, regressed) = PcbTuningActions.DrcDelta(drcRepoured ?? drcBefore, drcAfter);
+                drc = new
+                {
+                    violations_before = drcBefore.Total,
+                    violations_repoured_baseline = drcRepoured?.Total,
+                    violations_after = drcAfter.Total,
+                    compared_against = drcRepoured is null ? "before" : "repoured-baseline",
+                    repour_only_by_violation = drcRepoured is null ? null : PcbTuningActions.DrcDelta(drcBefore, drcRepoured).Added,
+                    new_by_violation = added
+                };
+                if (regressed)
                     throw new ApiException(422, code.TrimEnd('S') + "_DRC_REGRESSION", "The changed board has DRC violations the original did not have; the board was rolled back.", new { drc, repoured });
             }
             return new
