@@ -2442,7 +2442,7 @@
     },
     {
       "action": "pcb.counterholes.plan",
-      "description": "Plan pad counterholes: targets [{pad (designator-pad) or at {x_nm, y_nm}, counterholes [{type counterbore|countersink, side top|bottom, diameter_nm, depth_nm or angle_degrees}]}]; read-only.",
+      "description": "Plan pad counterholes: targets [{pad (designator-pad) or at_mm [x, y] (board mm from the board origin), counterholes [{type counterbore|countersink, side top|bottom, diameter_nm, depth_nm or angle_degrees}]}]; read-only.",
       "effect": "read",
       "family": "pcb-construction",
       "maturity": "available",
@@ -3663,7 +3663,7 @@
     },
     {
       "action": "pcb.via_types.plan",
-      "description": "Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at {x_nm, y_nm}) to a span; read-only.",
+      "description": "Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at_mm [x, y], board millimetres from the board origin) to a span; read-only.",
       "effect": "read",
       "family": "pcb-construction",
       "maturity": "available",

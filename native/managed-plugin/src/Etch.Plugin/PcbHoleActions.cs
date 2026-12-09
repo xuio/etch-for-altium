@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using DXP;
 
 namespace Etch.Plugin;
@@ -125,7 +126,7 @@ internal static class PcbHoleActions
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var spec in Items(parameters, "assign"))
         {
-            JsonFields.Only(spec, "via assignment", "net", "at", "start_layer", "stop_layer");
+            JsonFields.Only(spec, "via assignment", "net", "at_mm", "start_layer", "stop_layer");
             var start = PcbTopologyActions.Required(spec, "start_layer");
             var stop = PcbTopologyActions.Required(spec, "stop_layer");
             CheckLayer(board, start, blockers);
@@ -140,7 +141,7 @@ internal static class PcbHoleActions
                 var (currentStart, currentStop) = (ViaStart(board, via), ViaStop(board, via));
                 if (SpanKey(currentStart, currentStop).Equals(SpanKey(start, stop), StringComparison.OrdinalIgnoreCase))
                     continue;
-                changes.Add(new("assign_via", ViaAddress(via), new { from = SpanKey(currentStart, currentStop), to = SpanKey(start, stop), start_layer = start, stop_layer = stop }));
+                changes.Add(new("assign_via", ViaAddress(board, via), new { from = SpanKey(currentStart, currentStop), to = SpanKey(start, stop), start_layer = start, stop_layer = stop }));
             }
         }
         return new([.. changes], [.. blockers.Distinct()]);
@@ -167,7 +168,7 @@ internal static class PcbHoleActions
             PcbDrillActions.Configure(created, spec);
             PcbDrillActions.Manager(board).Add(created);
         }
-        var vias = Vias(board).ToDictionary(ViaAddress);
+        var vias = Vias(board).ToDictionary(via => ViaAddress(board, via));
         foreach (var change in plan.Changes.Where(value => value.Op == "assign_via"))
         {
             var detail = JsonSerializer.SerializeToElement(change.Detail, JsonOptions.Default);
@@ -218,13 +219,13 @@ internal static class PcbHoleActions
                 {
                     backdrillCount++;
                     if (backdrills.Count < ListLimit)
-                        backdrills.Add(BackdrillRow("via", ViaAddress(via), NetName(primitive), via, names));
+                        backdrills.Add(BackdrillRow("via", ViaAddress(board, via), NetName(primitive), via, names));
                 }
                 if (raw is not null && Probe(probeErrors, "via.IsCounterHole", () => raw.IsCounterHole(), false))
                 {
                     counterholeCount++;
                     if (counterholes.Count < ListLimit)
-                        counterholes.Add(new { kind = "via", target = ViaAddress(via), counterholes = Probe(probeErrors, "via.GetCounterHole_Params", () => Params(raw.GetCounterHole_Params()), null) is { } one ? new[] { one } : [], writable = false });
+                        counterholes.Add(new { kind = "via", target = ViaAddress(board, via), counterholes = Probe(probeErrors, "via.GetCounterHole_Params", () => Params(raw.GetCounterHole_Params()), null) is { } one ? new[] { one } : [], writable = false });
                 }
             }
             else if (kind == "ePadObject")
@@ -237,14 +238,14 @@ internal static class PcbHoleActions
                 {
                     backdrillCount++;
                     if (backdrills.Count < ListLimit)
-                        backdrills.Add(BackdrillRow("pad", PadAddress(pad), NetName(primitive), pad, names));
+                        backdrills.Add(BackdrillRow("pad", PadAddress(board, pad), NetName(primitive), pad, names));
                 }
                 var rows = Probe(probeErrors, "pad.GetProperty_CounterHoles", () => PadCounterholes(pad), []);
                 if (rows.Length > 0)
                 {
                     counterholeCount++;
                     if (counterholes.Count < ListLimit)
-                        counterholes.Add(new { kind = "pad", target = PadAddress(pad), counterholes = rows, writable = true });
+                        counterholes.Add(new { kind = "pad", target = PadAddress(board, pad), counterholes = rows, writable = true });
                 }
             }
         }
@@ -313,7 +314,14 @@ internal static class PcbHoleActions
             "AD26 IPCB_Pad3.GetProperty_CounterHoles().Replicate/Clear/AddNew + IPCB_CounterHoleParams setters + SetProperty_CounterHoles/UpdateCounterHoles; safe-save/close/reopen, re-plan to empty");
     }
 
-    sealed record HoleSpec(string Type, string Side, long DiameterNm, long DepthNm, double AngleDegrees);
+    /// <summary>AD26 stores counterhole sizes with a small unit-conversion loss (live 2026-12-09: 4.5 mm reads back as
+    /// 4499991 nm, about 2e-6 relative), so sizes match within 1 um and angles within 0.01 degree.</summary>
+    static bool SameHoles(HoleSpec[] current, HoleSpec[] desired) => current.Length == desired.Length && current.Zip(desired).All(pair =>
+        pair.First.Type == pair.Second.Type && pair.First.Side == pair.Second.Side
+        && Math.Abs(pair.First.DiameterNm - pair.Second.DiameterNm) <= 1000 && Math.Abs(pair.First.DepthNm - pair.Second.DepthNm) <= 1000
+        && Math.Abs(pair.First.AngleDegrees - pair.Second.AngleDegrees) <= 0.01);
+
+    sealed record HoleSpec([property: JsonPropertyName("type")] string Type, [property: JsonPropertyName("side")] string Side, [property: JsonPropertyName("diameter_nm")] long DiameterNm, [property: JsonPropertyName("depth_nm")] long DepthNm, [property: JsonPropertyName("angle_degrees")] double AngleDegrees);
 
     static Plan ComputeCounterholes(PCB.IPCB_Board board, JsonElement parameters)
     {
@@ -324,7 +332,7 @@ internal static class PcbHoleActions
             throw new ApiException(400, "COUNTERHOLE_TARGETS_REQUIRED", "Give targets: [{pad|at, counterholes: [...]}].");
         foreach (var target in targets)
         {
-            JsonFields.Only(target, "counterhole target", "pad", "at", "counterholes");
+            JsonFields.Only(target, "counterhole target", "pad", "at_mm", "counterholes");
             var desired = Items(target, "counterholes").Select(HoleSpecOf).ToArray();
             var pads = SelectPads(board, target);
             if (pads.Length != 1)
@@ -335,31 +343,31 @@ internal static class PcbHoleActions
             var pad = pads[0];
             if (pad.GetState_HoleSize() <= 0)
             {
-                blockers.Add("COUNTERHOLE_PAD_HAS_NO_HOLE " + PadAddress(pad));
+                blockers.Add("COUNTERHOLE_PAD_HAS_NO_HOLE " + PadAddress(board, pad));
                 continue;
             }
             if ((object)pad is not RT_PCB.IPCB_Pad3)
             {
-                blockers.Add("COUNTERHOLE_PAD_API_UNAVAILABLE " + PadAddress(pad));
+                blockers.Add("COUNTERHOLE_PAD_API_UNAVAILABLE " + PadAddress(board, pad));
                 continue;
             }
             var current = PadCounterholeSpecs(pad);
-            if (!current.SequenceEqual(desired))
-                changes.Add(new("set_counterholes", PadAddress(pad), new { from = current, to = desired }));
+            if (!SameHoles(current, desired))
+                changes.Add(new("set_counterholes", PadAddress(board, pad), new { from = current, to = desired }));
         }
         return new([.. changes], [.. blockers]);
     }
 
     static void WriteCounterholes(PcbTopologyActions.Context context, Plan plan)
     {
-        var pads = Pads(context.Board).ToDictionary(PadAddress);
+        var pads = Pads(context.Board).ToDictionary(pad => PadAddress(context.Board, pad));
         foreach (var change in plan.Changes)
         {
             var pad = pads[change.Target];
             var pad3 = (RT_PCB.IPCB_Pad3)(object)pad;
             var desired = JsonSerializer.SerializeToElement(change.Detail, JsonOptions.Default).GetProperty("to").EnumerateArray()
                 .Select(value => JsonSerializer.Deserialize<HoleSpec>(value.GetRawText(), JsonOptions.Default)!).ToArray();
-            var list = pad3.GetProperty_CounterHoles()?.Replicate() ?? throw new ApiException(422, "COUNTERHOLE_LIST_UNAVAILABLE", change.Target);
+            var list = pad3.GetProperty_CounterHoles()?.Replicate() ?? NewCounterholeList(context, pad, change.Target);
             list.Clear();
             foreach (var spec in desired)
             {
@@ -381,8 +389,34 @@ internal static class PcbHoleActions
         }
     }
 
+    /// <summary>A pad without counterholes returns no list to replicate; AD26 creates one through IPCB_CounterHoleFactory
+    /// (no typed accessor in the SDK, so each likely host is asked by QueryInterface). Fails with every attempt listed.</summary>
+    static RT_PCB.IPCB_CounterHoleParamsList NewCounterholeList(PcbTopologyActions.Context context, PCB.IPCB_Pad pad, string target)
+    {
+        var tried = new List<string>();
+        foreach (var (name, host) in new (string, object?)[] { ("pcb-server", context.Server), ("document", context.Document), ("board", context.Board), ("pad", pad) })
+        {
+            if (host is not RT_PCB.IPCB_CounterHoleFactory factory)
+            {
+                tried.Add(name + ":no-interface");
+                continue;
+            }
+            try
+            {
+                if (factory.CreateCounterHoleParamsList() is { } list)
+                    return list;
+                tried.Add(name + ":null");
+            }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException)
+            {
+                tried.Add(name + ":" + error.GetType().Name);
+            }
+        }
+        throw new ApiException(422, "COUNTERHOLE_FACTORY_UNAVAILABLE", $"{target}: the pad has no counterhole list and no IPCB_CounterHoleFactory host answered ({string.Join(", ", tried)}).");
+    }
+
     static object TargetReport(PCB.IPCB_Board board, JsonElement parameters) => Items(parameters, "targets")
-        .SelectMany(target => SelectPads(board, target)).Select(pad => new { target = PadAddress(pad), counterholes = PadCounterholes(pad) }).ToArray();
+        .SelectMany(target => SelectPads(board, target)).Select(pad => new { target = PadAddress(board, pad), counterholes = PadCounterholes(pad) }).ToArray();
 
     static HoleSpec HoleSpecOf(JsonElement spec)
     {
@@ -503,33 +537,47 @@ internal static class PcbHoleActions
     static PCB.IPCB_Via[] SelectVias(PCB.IPCB_Board board, JsonElement spec)
     {
         var net = JsonFields.String(spec, "net");
-        var at = spec.TryGetProperty("at", out var point) && point.ValueKind == JsonValueKind.Object ? point : (JsonElement?)null;
+        var at = AtMm(board, spec);
         if (net is null && at is null)
-            throw new ApiException(400, "VIA_SELECTOR_REQUIRED", "Give net or at {x_nm, y_nm}.");
-        return Vias(board).Where(via => (net is null || NetName(via).Equals(net, StringComparison.OrdinalIgnoreCase)) && (at is null || Near(via.GetState_XLocation(), via.GetState_YLocation(), at.Value))).ToArray();
+            throw new ApiException(400, "VIA_SELECTOR_REQUIRED", "Give net or at_mm [x, y] (board millimetres from the board origin, as pcb.copper.inspect reports).");
+        return Vias(board).Where(via => (net is null || NetName(via).Equals(net, StringComparison.OrdinalIgnoreCase)) && (at is null || Near(via.GetState_XLocation(), via.GetState_YLocation(), at))).ToArray();
     }
 
     static PCB.IPCB_Pad[] SelectPads(PCB.IPCB_Board board, JsonElement spec)
     {
         var name = JsonFields.String(spec, "pad");
-        var at = spec.TryGetProperty("at", out var point) && point.ValueKind == JsonValueKind.Object ? point : (JsonElement?)null;
+        var at = AtMm(board, spec);
         if (name is null && at is null)
-            throw new ApiException(400, "PAD_SELECTOR_REQUIRED", "Give pad (designator-pad, e.g. J1-1) or at {x_nm, y_nm}.");
-        return Pads(board).Where(pad => (name is null || PadName(pad).Equals(name, StringComparison.OrdinalIgnoreCase)) && (at is null || Near(pad.GetState_XLocation(), pad.GetState_YLocation(), at.Value))).ToArray();
+            throw new ApiException(400, "PAD_SELECTOR_REQUIRED", "Give pad (designator-pad, e.g. J1-1) or at_mm [x, y] (board millimetres from the board origin, as pcb.copper.inspect reports).");
+        return Pads(board).Where(pad => (name is null || PadName(pad).Equals(name, StringComparison.OrdinalIgnoreCase)) && (at is null || Near(pad.GetState_XLocation(), pad.GetState_YLocation(), at))).ToArray();
     }
 
-    static bool Near(int x, int y, JsonElement at)
+    /// <summary>at_mm [x, y] in board millimetres from the board origin (the pcb.copper.inspect / pcb.routing frame), as absolute nm; null when absent.</summary>
+    static long[]? AtMm(PCB.IPCB_Board board, JsonElement spec)
     {
-        var wantX = at.GetProperty("x_nm").GetInt64();
-        var wantY = at.GetProperty("y_nm").GetInt64();
-        return Math.Abs(NativeUnits.CoordToNanometers(x) - wantX) <= 1000 && Math.Abs(NativeUnits.CoordToNanometers(y) - wantY) <= 1000;
+        var point = JsonFields.Numbers(spec, "at_mm", 2, 2, "POINT_INVALID");
+        if (point is null)
+            return null;
+        var origin = RoomActions.BoardOriginNm(board);
+        return [(long)Math.Round(point[0] * 1_000_000) + origin[0], (long)Math.Round(point[1] * 1_000_000) + origin[1]];
     }
 
-    static string ViaAddress(PCB.IPCB_Via via) => $"via@{NativeUnits.CoordToNanometers(via.GetState_XLocation())},{NativeUnits.CoordToNanometers(via.GetState_YLocation())}";
+    static bool Near(int x, int y, long[] at) =>
+        Math.Abs(NativeUnits.CoordToNanometers(x) - at[0]) <= 1000 && Math.Abs(NativeUnits.CoordToNanometers(y) - at[1]) <= 1000;
 
-    static string PadAddress(PCB.IPCB_Pad pad) => PadName(pad) is { Length: > 0 } name && !name.StartsWith("-", StringComparison.Ordinal)
-        ? $"pad:{name}@{NativeUnits.CoordToNanometers(pad.GetState_XLocation())},{NativeUnits.CoordToNanometers(pad.GetState_YLocation())}"
-        : $"pad@{NativeUnits.CoordToNanometers(pad.GetState_XLocation())},{NativeUnits.CoordToNanometers(pad.GetState_YLocation())}";
+    /// <summary>Board-origin millimetres (nm exact), the same frame as at_mm and pcb.copper.inspect.</summary>
+    static string BoardMm(PCB.IPCB_Board board, int x, int y)
+    {
+        var origin = RoomActions.BoardOriginNm(board);
+        static string F(long nm) => (nm / 1_000_000m).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+        return F(NativeUnits.CoordToNanometers(x) - origin[0]) + "," + F(NativeUnits.CoordToNanometers(y) - origin[1]);
+    }
+
+    static string ViaAddress(PCB.IPCB_Board board, PCB.IPCB_Via via) => "via@" + BoardMm(board, via.GetState_XLocation(), via.GetState_YLocation());
+
+    static string PadAddress(PCB.IPCB_Board board, PCB.IPCB_Pad pad) => PadName(pad) is { Length: > 0 } name && !name.StartsWith("-", StringComparison.Ordinal)
+        ? $"pad:{name}@{BoardMm(board, pad.GetState_XLocation(), pad.GetState_YLocation())}"
+        : "pad@" + BoardMm(board, pad.GetState_XLocation(), pad.GetState_YLocation());
 
     static string PadName(PCB.IPCB_Pad pad)
     {
