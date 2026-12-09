@@ -2609,6 +2609,24 @@ Governed candidate paths are below `C:\Etch\canaries\` or `C:\Etch\candidates\`,
 own `<work root>\canaries\`. That last form must be a plain absolute path with no `..`, and no folder on the way may
 be a junction or symbolic link. Every other path is refused with `GOVERNED_INTERACTIVE_CANDIDATE_REQUIRED`.
 
+`pcb.xsignals.plan/apply` read and write native xSignals (Altium's board pin pairs, `IPCB_PinPairsManager`).
+`pcb.xsignals.plan` without a request lists every xSignal (name, pins as `designator-pad`, nets, routed length,
+broken flag) and every xSignal class, plus the board's rule system (`classic` or `constraint_manager`); `limit`
+(200) caps the list and sets `truncated`. A request is any mix of:
+`xsignals: [{name, pins: ["U1-5", "X1-133", ...], present (true)}]` (a known pin set under a new name is a
+rename; a known name with other pins is a replace; `present: false` deletes),
+`between_components: [{source, destinations, nets, name_template ("{source}_{destination}_{net}")}]` (one xSignal
+per net joining exactly one source pad to exactly one destination pad; nets with more pins on either side are
+listed under `skipped` with reason `multi_pin_net`) and `classes: [{name, members, present (true)}]` (exact member
+sets of xSignal classes). A pin may belong to several xSignals (fly-by buses). The plan lists
+create/rename/replace/delete/noop per xSignal and create/update/delete/noop per class, with `blockers` (unknown
+pins, duplicates). `pcb.xsignals.apply` takes the same request plus `expected_sha256` of the PcbDoc
+(`409 NATIVE_STATE_STALE` otherwise), backs the file up, applies, saves, reopens and re-plans to empty
+(`replan_change_count: 0`), else restores the file. It works on classic and Constraint Manager boards and never
+converts between them. Paths through series parts (Altium's xSignal wizard) are not created: `between_components`
+follows direct nets only. The `design.pcb` resource `from-to` (formerly `xsignal`) is a different object: a
+native From-To.
+
 `pcb.diff_pairs.plan/apply` make native differential pairs from nets.
 `patterns: ["_P/_N", "+/-", "_DP/_DN", ...]` (any two different suffixes joined by
 `/`) pair every net that ends with the first suffix with the same stem plus the

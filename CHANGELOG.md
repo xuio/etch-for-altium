@@ -3,6 +3,17 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `pcb.xsignals.plan` / `pcb.xsignals.apply`: list native xSignals and xSignal classes; create xSignals from
+  explicit pins or between two components, rename, replace or delete them and set xSignal class members, hash-bound
+  with save, reopen and re-plan. Classic and Constraint Manager boards, never converted.
+
+### Changed
+- `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
+  is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added
