@@ -553,12 +553,17 @@ session-0 launches are rejected.
 ## API and CLI
 
 `etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary).
-`etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes] [--include-hidden]` finds verbs,
+`etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes] [--include-legacy] [--include-hidden]`
+finds verbs,
 native actions and raw host tools: the same rows as MCP `etch_search`. Each row carries `sig`, the name with its
 required params (`pcb.query(expression, path)`); a pull/plan/apply set is one row (the prefix named once, `members`
 such as `plan(path, plan_path)`). Rows not callable here (not promoted, or needing the private overlay in a build
-without it) are left out and counted in `hidden` unless `--include-hidden`. A reply stays under the 32 KiB inline
-cap: rows beyond it count in `truncated` with `truncated_by`. `etch describe <name> [<name> ...] [--sections KEY ...]
+without it) and legacy aliases are left out and counted per reason in `hidden` (`not_promoted`, `overlay_absent`,
+`legacy`); `--include-legacy` shows the legacy aliases, `--include-hidden` every row. Legacy aliases (`outjob.apply`,
+`variant.apply`, `draftsman.apply`, `library.plan`) still run for one release: `etch call` prints an
+`ACTION_DEPRECATED` warning (also first in the job's `warnings`, with `replacement` and `next`), and describe shows
+`deprecated: {replacement, then, removal}`. Use `design.outjob.plan`/`apply`, `design.variant.plan`/`apply`,
+`design.draftsman.plan`/`apply` and `library.state.plan`/`apply`. A reply stays under the 32 KiB inline cap: rows beyond it count in `truncated` with `truncated_by`. `etch describe <name> [<name> ...] [--sections KEY ...]
 [--verbose]` takes any of those names, a set's prefix (its members) or a direct tool (`etch_open`); several names
 give `{count, results}`. With `--json` it prints exactly the `etch_describe` reply. The short form clips
 descriptions and param help to 120 characters; `--verbose` adds the full texts, error codes and guarantees, and an

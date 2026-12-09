@@ -12,6 +12,10 @@ unpromoted and overlay-only rows need `include_hidden`; a reply over the 32 KiB 
 instructions); a verbose entry over about 4 KB names what it left out in `omitted`. Summaries of user steps start
 with `user step:`.
 
+Migration (legacy direct writers): `outjob.apply`, `variant.apply`, `draftsman.apply` and `library.plan` are legacy
+aliases until the next minor release. Move to `design.outjob.plan`/`apply`, `design.variant.plan`/`apply`,
+`design.draftsman.plan`/`apply` and `library.state.plan`/`apply`. `harness.apply` stays as it is for now.
+
 ### Added
 
 - `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
@@ -162,6 +166,11 @@ with `user step:`.
 
 ### Changed
 
+- Search hides the legacy direct writers (`outjob.apply`, `variant.apply`, `draftsman.apply`, `library.plan`) unless
+  `include_legacy` (CLI `etch search --include-legacy`); `hidden` is now a count per reason (`not_promoted`,
+  `overlay_absent`, `legacy`) instead of one number. A call of a legacy alias still works and its reply starts
+  `warnings` with `ACTION_DEPRECATED` (`replacement`, `removal`, `next`), on MCP and `etch call` alike (the CLI also
+  prints it on stderr); describe shows `deprecated: {replacement, then, removal: "next minor"}`.
 - The direct MCP tools' param types (type, items, enum) come from the matching `etch` verb's argparse: one source,
   a test fails when a hand-written type returns. Params whose MCP shape differs on purpose (inline object, JSON
   array, switch) are listed with a reason. `etch_mcad` `only` now lists the accepted sections, as the CLI does.
