@@ -46,8 +46,12 @@ public static class DraftsmanDrawingCore
     {
         ["realistic-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a realistic-view is not placed by this route: Altium reports an error for it after the save."),
         ["projection-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a projection-view is not placed by this route: its projection is not computed, so the drawing does not save."),
-        ["linear-dimension"] = ("DRAFTSMAN_ITEM_KIND_UNSUPPORTED", "a linear-dimension is not placed by this route: between free sheet points it cannot be rendered or exported by Altium; it needs view snap points, which this route does not offer."),
     };
+
+    /// <summary>A linear dimension's start_mm/end_mm snap to the closest point snap (outline vertex, pad or hole centre)
+    /// of a board view within this distance; the readback reports the snapped points, and the planner treats points
+    /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
+    public const double SnapDistanceMm = 0.5;
 
     private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm"];
 
@@ -216,7 +220,9 @@ public static class DraftsmanDrawingCore
             return false;
         if (field == "width_mm")
             return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
-        if (field is "at_mm" or "size_mm" or "start_mm" or "end_mm")
+        if (field is "start_mm" or "end_mm")
+            return have is JsonArray end && end.Count == 2 && Math.Abs(end[0]!.GetValue<double>() - want[0]!.GetValue<double>()) <= SnapDistanceMm && Math.Abs(end[1]!.GetValue<double>() - want[1]!.GetValue<double>()) <= SnapDistanceMm;
+        if (field is "at_mm" or "size_mm")
             return have is JsonArray pair && pair.Count == 2 && Math.Abs(pair[0]!.GetValue<double>() - want[0]!.GetValue<double>()) < 0.001 && Math.Abs(pair[1]!.GetValue<double>() - want[1]!.GetValue<double>()) < 0.001;
         if (field == "side")
             return string.Equals(Text(have), Text(want), StringComparison.OrdinalIgnoreCase);

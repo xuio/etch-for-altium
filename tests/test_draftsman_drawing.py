@@ -193,10 +193,23 @@ def test_more_views_and_annotations_plan_and_converge():
 
 def test_kinds_that_do_not_export_cleanly_are_refused_by_the_planner():
     for item, code in ((({"kind": "realistic-view", "side": "top"}), "DRAFTSMAN_VIEW_KIND_UNSUPPORTED"),
-                       ({"kind": "projection-view", "side": "isotop"}, "DRAFTSMAN_VIEW_KIND_UNSUPPORTED"),
-                       ({"kind": "linear-dimension", "start_mm": [0, 0], "end_mm": [10, 0], "at_mm": [5, 5]}, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED")):
+                       ({"kind": "projection-view", "side": "isotop"}, "DRAFTSMAN_VIEW_KIND_UNSUPPORTED")):
         result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
         assert result.get("code") == code, result
+
+
+def test_linear_dimension_snaps_to_a_view_point_and_converges_within_the_snap_distance():
+    spec = {**SPEC, "pages": [{"items": [{"kind": "linear-dimension", "start_mm": [40, 80], "end_mm": [90, 80], "at_mm": [65, 70]}]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    plan = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert [(op["op"], op["kind"], op["start_mm"], op["end_mm"]) for op in plan["operations"]] == [("add_item", "linear-dimension", [40.0, 80.0], [90.0, 80.0])]
+    # Altium snapped both ends to view points 0.3 mm away: the readback reports the snapped points, the re-plan is a no-op.
+    observed["pages"][0]["items"] = [{"id": 7, "kind": "linear-dimension", "at_mm": [65.0, 70.0], "size_mm": [0.0, 0.0],
+                                      "start_mm": [40.3, 79.7], "end_mm": [90.0, 80.3]}]
+    assert _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"] == []
+    observed["pages"][0]["items"][0]["end_mm"] = [91.0, 80.0]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)["operations"]] == [{"end_mm": [90.0, 80.0]}]
+    assert "GetClosestSnap(" in ACTIONS and '"DRAFTSMAN_ANCHOR_NOT_FOUND"' in ACTIONS and "SnapDimension(model, page, dimension)" in ACTIONS
 
 
 def test_export_refuses_unanchored_dimensions_and_keeps_no_partial_pdf():

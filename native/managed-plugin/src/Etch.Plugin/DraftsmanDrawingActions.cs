@@ -334,7 +334,7 @@ internal static class DraftsmanDrawingActions
                         row["side"] = side;
                     if (item is NoteDocumentItem note)
                         row["width_mm"] = Math.Round(note.Width * 25.4d / 96d, 3);
-                    Annotation(item, row);
+                    Annotation(item, row, model.Ui, page);
                     if (item is NoteDocumentItem noteLines)
                         row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
                     items.Add(row);
@@ -363,7 +363,7 @@ internal static class DraftsmanDrawingActions
 
     /// <summary>Readback of the fields the planner manages for component views and annotations. An annotation's at_mm is
     /// its target anchor (a linear dimension: its dimension-line reference point), not its frame origin.</summary>
-    private static void Annotation(DrawingDocumentItem item, JsonObject row)
+    private static void Annotation(DrawingDocumentItem item, JsonObject row, IDrawingDocumentUI ui, DrawingDocumentPage page)
     {
         switch (item)
         {
@@ -373,9 +373,9 @@ internal static class DraftsmanDrawingActions
             case LinearDimensionDocumentItem dimension:
                 row["at_mm"] = Mm(dimension.DimensionReferencePoint.X, dimension.DimensionReferencePoint.Y);
                 if (dimension.StartAnchor is { } start)
-                    row["start_mm"] = Mm(start.AnchorPoint.X, start.AnchorPoint.Y);
+                    row["start_mm"] = AnchorOnPage(ui, page, start);
                 if (dimension.EndAnchor is { } end)
-                    row["end_mm"] = Mm(end.AnchorPoint.X, end.AnchorPoint.Y);
+                    row["end_mm"] = AnchorOnPage(ui, page, end);
                 break;
             case CenterMarkDocumentItem mark when mark.TargetAnchor is { } anchor:
                 row["at_mm"] = Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
@@ -392,6 +392,56 @@ internal static class DraftsmanDrawingActions
                 row["label"] = finish.FirstRequirement ?? "";
                 break;
         }
+    }
+
+    /// <summary>An anchor's page point: a snapped anchor through its target view's renderer (the point follows the view),
+    /// else the stored point.</summary>
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    private static JsonArray AnchorOnPage(IDrawingDocumentUI ui, DrawingDocumentPage page, SnapAnchor anchor)
+    {
+        if (anchor.AnchorType == AltiumEnum.Value<SnapAnchorType>("Snap") && page.Items.FirstOrDefault(value => value.Id == anchor.SnapTargetItemId) is { } target
+            && ui.GetPageRenderer(page)?.GetItemRenderer(target)?.GetTransformedSnapToPage(anchor) is { Points: { Length: > 0 } points })
+            return Mm(points[0].X + anchor.SnapPointOffset.X, points[0].Y + anchor.SnapPointOffset.Y);
+        return Mm(anchor.AnchorPoint.X, anchor.AnchorPoint.Y);
+    }
+
+    /// <summary>Binds a linear dimension's page-point anchors to the closest point snap of a board view on its page, the
+    /// way Altium's own placement does (snap primitive in the view's content space, target item id, legacy snap id).
+    /// Altium renders and exports a dimension only between snapped anchors.</summary>
+    private static void SnapDimension(Model model, DrawingDocumentPage page, LinearDimensionDocumentItem dimension)
+    {
+        var renderer = model.Ui.GetPageRenderer(page) ?? throw new ApiException(422, "DRAFTSMAN_PAGE_RENDERER_UNAVAILABLE", "Draftsman has no renderer for the dimension's sheet.", new { dimension = dimension.Id });
+        dimension.StartAnchor = Snapped(renderer, dimension.Id, dimension.StartAnchor, "start_mm");
+        dimension.EndAnchor = Snapped(renderer, dimension.Id, dimension.EndAnchor, "end_mm");
+    }
+
+    [AltiumSurface("SnapAnchorType", "Snap")]
+    [AltiumSurface("DrawingSnapType", "Point")]
+    private static SnapAnchor Snapped(IDrawingPageRenderer renderer, int id, SnapAnchor? anchor, string field)
+    {
+        if (anchor is null || anchor.AnchorType == AltiumEnum.Value<SnapAnchorType>("Snap"))
+            return anchor!;
+        var pointType = AltiumEnum.Value<DrawingSnapType>("Point");
+        var at = anchor.AnchorPoint;
+        var snap = renderer.GetClosestSnap(at, Dip(JsonValue.Create(DraftsmanDrawingCore.SnapDistanceMm)!), item => item is BoardViewBase, (_, value) => value.SnapType == pointType, _ => 0, out var target, out var result);
+        var onPage = result?.ExtendedResult ?? snap;
+        if (onPage is not { Points.Length: > 0 } || target?.DrawingItem is null)
+        {
+            // The closest point snap anywhere on the sheet, so the caller can correct the point in one step.
+            var nearest = renderer.GetClosestSnap(at, Dip(JsonValue.Create(1000d)!), item => item is BoardViewBase, (_, value) => value.SnapType == pointType, _ => 0, out _, out var nearestResult);
+            var nearestOnPage = nearestResult?.ExtendedResult ?? nearest;
+            throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", $"No board-view snap point (outline vertex, pad or hole centre) within {DraftsmanDrawingCore.SnapDistanceMm} mm of the dimension's {field}; place it on a point of a board view on the same sheet.",
+                new { item = id, field, at_mm = Mm(at.X, at.Y), nearest_mm = nearestOnPage is { Points.Length: > 0 } ? Mm(nearestOnPage.Points[0].X, nearestOnPage.Points[0].Y) : null });
+        }
+        var content = target.GetTransformedSnapToItemContent(onPage);
+        return new SnapAnchor
+        {
+            AnchorType = AltiumEnum.Value<SnapAnchorType>("Snap"),
+            Snap = content,
+            SnapTargetItemId = target.DrawingItem.Id,
+            UnparsedSnapId = target.GetOldSnapId(content),
+            AnchorPoint = onPage.Points[0],
+        };
     }
 
     [AltiumSurface("SnapAnchorType", "PointOnPage")]
@@ -411,6 +461,7 @@ internal static class DraftsmanDrawingActions
         }
         var model = Open(client, input.Path);
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
+        var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item)>();
         foreach (var operation in operations.OfType<JsonObject>())
         {
             var op = operation["op"]!.GetValue<string>();
@@ -452,6 +503,8 @@ internal static class DraftsmanDrawingActions
                         // A projection view has no ProjectionInfo before UpdateBoard: never read its bounds directly here.
                         unset.Add(Frame(boardView) is { } frame ? $"frame: {frame} size {item.Size}" : $"frame: set after UpdateBoard, size {item.Size}");
                     page.Items.Add(item);
+                    if (item is LinearDimensionDocumentItem addedDimension)
+                        dimensions.Add((page, addedDimension));
                     var entry = operation.DeepClone().AsObject();
                     entry["unset_public_properties"] = unset;
                     applied.Add(entry);
@@ -465,6 +518,8 @@ internal static class DraftsmanDrawingActions
                     var id = operation["id"]!.GetValue<int>();
                     var item = page.Items.FirstOrDefault(value => value.Id == id) ?? throw new ApiException(409, "DRAFTSMAN_ITEM_NOT_FOUND", id.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     Set(item, operation["set"]!.AsObject());
+                    if (item is LinearDimensionDocumentItem updatedDimension && (operation["set"]!["start_mm"] is not null || operation["set"]!["end_mm"] is not null))
+                        dimensions.Add((page, updatedDimension));
                     break;
                 }
                 default:
@@ -484,6 +539,13 @@ internal static class DraftsmanDrawingActions
         }
         foreach (var (item, entry) in added)
             Finish(model.Document, item, entry);
+        if (dimensions.Count > 0)
+        {
+            // Board views draw their geometry (and so their snap points) once the board is loaded and laid out.
+            System.Windows.Forms.Application.DoEvents();
+            foreach (var (page, dimension) in dimensions)
+                SnapDimension(model, page, dimension);
+        }
         // The document opens on its first sheet again.
         Current(model, model.Document.Pages[0]);
         model.Document.IsModified = true;
