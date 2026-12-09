@@ -281,6 +281,10 @@ internal static class DraftsmanDrawingActions
         ("drill-table", "DrillTable"),
         ("drill-view", "BoardDrillView"),
         ("layer-stack-legend", "LayerStackLegend"),
+        ("transmission-line-table", "TransmissionLineTable"),
+        ("wiring-list", "WiringList"),
+        ("connection-table", "ConnectionTable"),
+        ("table", "Table"),
         ("realistic-view", "BoardRealisticView"),
         ("projection-view", "BoardProjectionView"),
         ("component-view", "ComponentView"),
@@ -911,7 +915,7 @@ internal static class DraftsmanDrawingActions
     private static DrawingDocumentItem Construct(DrawingDocument document, string kind)
     {
         var board = document.BoardReference;
-        if (kind != "note" && !DraftsmanDrawingCore.Annotations.Contains(kind) && board is null)
+        if (kind is not ("note" or "table") && !DraftsmanDrawingCore.Annotations.Contains(kind) && board is null)
             throw new ApiException(422, "DRAFTSMAN_BOARD_REFERENCE_UNAVAILABLE", "A board view needs a bound source PCB.", new { kind });
         DrawingDocumentItem item = kind switch
         {
@@ -922,6 +926,10 @@ internal static class DraftsmanDrawingActions
             "drill-table" => new DrillTableBoardView(document, board!),
             "drill-view" => new DrillViewView(document, board!),
             "layer-stack-legend" => new LayerStackLegendView(document, board!),
+            "transmission-line-table" => new TransmissionLineTable(document, board!),
+            "wiring-list" => new WiringList(document, board!),
+            "connection-table" => new ConnectionTable(document, board!),
+            "table" => new TableItem(document),
             "realistic-view" => new BoardRealisticView(document, board!),
             "projection-view" => new BoardProjectionView(document, board!),
             "component-view" => new ComponentView(document, board!),
