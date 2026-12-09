@@ -52,7 +52,7 @@ def test_apply_rechecks_hashes_and_allowlist_then_requires_the_sealed_approval_b
     allow = APPLY.index("RequireAllowlisted(actual);")
     seal = APPLY.index("ApprovalAttributionActions.Require(parameters, plan);")
     run = APPLY.index('NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript"')
-    assert stale < mismatch < allow < seal < APPLY.index("var before = Pull(client);") < run
+    assert stale < mismatch < allow < seal < APPLY.index("var (before, othersBefore) = Pull(client, config, project, target);") < run
     assert APPLY.index('"SCRIPT_PROJECT_HASH_MISMATCH"') < seal
     assert "Canary" not in APPLY and "canary" not in APPLY.replace("no canary shortcut", "")
     assert APPLY.index("ApprovalAttributionActions.Attach(receipt, attribution);") \
@@ -78,3 +78,32 @@ def test_catalogue_and_params_list_both_actions_with_the_sealed_codes():
     errors = hints["system.script.apply"]["errors"]
     assert errors["APPROVAL_DECISION_UNSEALED"] == 403 and errors["APPROVAL_REPLAYED"] == 409
     assert {"approval_path", "attribution_ledger_path"} <= set(hints["system.script.apply"]["params"])
+
+
+PULL = SOURCE[SOURCE.index("private static (JsonArray Rows, int OtherOpenProjects) Pull("):SOURCE.index("internal static JsonObject Diff(")]
+
+
+def test_pull_covers_only_targeted_projects_and_never_records_another_open_project():
+    """SCRIPT4 defect: Pull hashed every document of EVERY open workspace project into the plan and receipt, so a
+    second (non-etch) project open on a shared instance was named and hashed. Now a non-targeted project is only
+    counted: its documents are never enumerated, hashed or named, and a covered document outside every allowed
+    root refuses before any native step."""
+    loop = PULL[PULL.index("for (var i = 0;"):]
+    skip = loop.index("if (target is null) { others++; continue; }")
+    assert loop.index("SamePath(project.DM_ProjectFullPath(), c)") < skip < loop.index("DM_LogicalDocumentCount()")
+    assert skip < loop.index("Sha256(path)") and skip < loop.index("rows.Add(")
+    guard = loop.index("config.RequireAllowedPath(path)")
+    assert guard < loop.index('"SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS"') < loop.index("rows.Add(")
+    refusal = loop[loop.index('"SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS"'):loop.index("rows.Add(")]
+    assert "new { project = target, document_index = j }" in refusal and "path" not in refusal.split("new {")[1]
+    # Plan and apply pass only the plan's own targets; the plan pull happens after the allowlist check.
+    assert PLAN.index("RequireAllowlisted(hash);") < PLAN.index("Pull(client, config, project, target)")
+    assert '["documents_before"] = before, ["other_open_projects"] = others' in PLAN
+    assert APPLY.count("Pull(client, config, project, target)") == 2
+    assert "Pull(client)" not in SOURCE and "DM_ProjectFullPath()" not in SOURCE.replace(PULL, "")
+    receipt = APPLY[APPLY.index("var receipt = new JsonObject"):APPLY.index("ApprovalAttributionActions.Attach(")]
+    assert '["other_open_projects"] = new JsonObject { ["before"] = othersBefore, ["after"] = othersAfter }' in receipt
+    # The optional target project is an allowed path in both steps.
+    assert 'config.RequireAllowedPath(t.GetString()!)' in PLAN and "config.RequireAllowedPath(plannedTarget)" in APPLY
+    assert '"target_project_path"' in PLAN.split("JsonFields.Only(")[1].split(");")[0]
+    assert "private static bool SamePath(" in SOURCE and "Path.IsPathFullyQualified(candidate)" in SOURCE
