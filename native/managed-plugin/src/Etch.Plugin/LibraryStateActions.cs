@@ -779,6 +779,24 @@ internal static class LibraryStateActions
             Freeze(verified);
             Mark("readback");
             profStage = Prof.Span("library.apply.verify_close_publish");
+            // Untouched-resource guard: every resource the plan did not change must read back with the
+            // same semantic hash as before the apply. Any difference refuses before publish; the catch
+            // below restores the original byte-exact (hash-checked against the pre-apply native sha).
+            var collateral = LibraryApplyGuards.UntouchedChanges(Resources(observed), Resources(verified), changes, (before, after) => EffectiveSpecHash(before, after), value => CanonicalHash(value));
+            if (collateral.Count > 0)
+            {
+                var collateralObservedPath = journalPath + ".observed.json";
+                WriteCanonical(collateralObservedPath, verified);
+                journal["failed_observed_path"] = collateralObservedPath;
+                WriteJson(journalPath, journal);
+                throw new ApiException(422, "LIBRARY_COLLATERAL_CHANGE", "The native save changed resources the plan did not touch; nothing was published and the original library is restored unchanged.", new
+                {
+                    count = collateral.Count,
+                    resources = collateral,
+                    failed_observed_path = collateralObservedPath,
+                    hint = "Usually a legacy-format library that Altium upgrades on save (extruded 3D body outlines are re-tessellated). Re-save the library in Altium once, pull again, then converge."
+                });
+            }
             var drift = ResourceDiff(desired, verified, requiredAbsent);
             if (drift.Count > 0)
             {
@@ -790,24 +808,6 @@ internal static class LibraryStateActions
                 {
                     drift,
                     failed_observed_path = failedObservedPath
-                });
-            }
-            // Untouched-resource guard: every resource the plan did not change must read back with the
-            // same semantic hash as before the apply. Any difference refuses before publish; the catch
-            // below restores the original byte-exact (hash-checked against the pre-apply native sha).
-            var collateral = LibraryApplyGuards.UntouchedChanges(Resources(observed), Resources(verified), changes, (before, after) => EffectiveSpecHash(before, after), value => CanonicalHash(value));
-            if (collateral.Count > 0)
-            {
-                var failedObservedPath = journalPath + ".observed.json";
-                WriteCanonical(failedObservedPath, verified);
-                journal["failed_observed_path"] = failedObservedPath;
-                WriteJson(journalPath, journal);
-                throw new ApiException(422, "LIBRARY_COLLATERAL_CHANGE", "The native save changed resources the plan did not touch; nothing was published and the original library is restored unchanged.", new
-                {
-                    count = collateral.Count,
-                    resources = collateral,
-                    failed_observed_path = failedObservedPath,
-                    hint = "Usually a legacy-format library that Altium upgrades on save (extruded 3D body outlines are re-tessellated). Re-save the library in Altium once, pull again, then converge."
                 });
             }
             Close(client, staging);
