@@ -76,6 +76,11 @@ which always share one version number.
 
 ### Fixed
 
+- PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
+  ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
+  places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
+  ownership is declared by the desired state, never stored (the pull reads every component as `observe`); both
+  planner twins agree. Other families that cannot store ownership still plan the blocker.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

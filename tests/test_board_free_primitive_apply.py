@@ -36,10 +36,13 @@ def _row(family: str, x_nm: int, *, union_index: int = 0, unique_id: str = "", n
             "geometry": _geometry(family, x_nm)}
 
 
-def _snapshot(rows: list[dict]) -> dict:
-    return {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "path": "C:/lab/board.PcbDoc", "document_id": "lab-board",
-            "native_sha256": qualified_hash({"rows": rows}), "provider_fingerprint": qualified_hash({"provider": 1}),
-            "free_primitives": rows}
+def _snapshot(rows: list[dict], components: list[dict] | None = None) -> dict:
+    snapshot = {"schema": SNAPSHOT_SCHEMA, "version": VERSION, "path": "C:/lab/board.PcbDoc", "document_id": "lab-board",
+                "native_sha256": qualified_hash({"rows": rows, "components": components}),
+                "provider_fingerprint": qualified_hash({"provider": 1}), "free_primitives": rows}
+    if components:
+        snapshot["components"] = components
+    return snapshot
 
 
 def _written(resource: dict, unique_id: str) -> dict:
@@ -60,16 +63,16 @@ class Twin:
         self.count += 1
         return self.tmp / f"{self.count:02d}-{name}"
 
-    def pull(self, rows: list[dict], prior: Path | None = None) -> Path:
+    def pull(self, rows: list[dict], prior: Path | None = None, components: list[dict] | None = None) -> Path:
         out = self._dir("observed")
         if not self.cli:
             prior_collections = json.loads((prior / "source.json").read_text())["collections"] if prior is not None else None
-            source = project(_snapshot(rows), prior_collections)["bundle_input"]
+            source = project(_snapshot(rows, components), prior_collections)["bundle_input"]
             build_bundle(source, out)
             (out / "source.json").write_text(json.dumps(source))
             return out
         snapshot = self.tmp / f"snapshot-{self.count}.json"
-        snapshot.write_text(json.dumps(_snapshot(rows)))
+        snapshot.write_text(json.dumps(_snapshot(rows, components)))
         args = ["project-pcb-snapshot", "--snapshot", snapshot, "--output", out]
         if prior is not None:
             args += ["--prior-manifest", prior / "manifest.json", "--prior-objects", prior]
@@ -200,6 +203,36 @@ def test_ownership_only_adopt_plans_one_metadata_adopt_op(twin: Twin):
         == [(address, "adopt", ["/ownership"])]
     assert plan["operations"][0]["changes"][0]["before"] == "observe"
     assert [row["reason"] for row in plan["blockers"]] == ["exact approval tuple is absent"]
+
+
+_COMPONENT = {"correlation_key": "source:U1", "source_unique_id": "U1SRC", "source_designator": "U1", "designator": "U1",
+              "library_address": "pcb-lib/footprint/SOIC8", "comment": "OPA1656", "side": "top", "at_nm": [10_000_000, 5_000_000],
+              "rotation_udeg": 0, "locked": False}
+
+
+def test_a_declared_managed_component_with_no_change_is_converged_not_an_adopt(twin: Twin):
+    # ADOPT-COMPONENT-NOT-STORABLE: a component's ownership is declared per plan (the pull reads every component as
+    # observe; no native field stores it), so after a placement apply the second plan must stay empty.
+    observed = twin.pull([], components=[_COMPONENT])
+    assert twin.collections(observed)["components"][0]["ownership"] == "observe"
+
+    def edit(collections):
+        collections["components"][0]["ownership"] = "managed"
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert (plan["operations"], plan["blockers"]) == ([], [])
+
+
+def test_a_declared_managed_component_move_is_an_update_not_an_adopt_blocker(twin: Twin):
+    observed = twin.pull([], components=[_COMPONENT])
+    address = twin.collections(observed)["components"][0]["address"]
+
+    def edit(collections):
+        collections["components"][0]["ownership"] = "managed"
+        collections["components"][0]["spec"]["at_nm"] = [20_000_000, 5_000_000]
+    plan = twin.plan(twin.desired(observed, edit), observed)
+    assert [(op["address"], op["action"], [c["path"] for c in op["changes"]]) for op in plan["operations"]] \
+        == [(address, "update", ["/spec/at_nm/0"])]
+    assert not any("ADOPT_NOT_STORABLE" in row["reason"] for row in plan["blockers"])
 
 
 def test_adopt_writes_only_the_union_index_not_the_geometry():

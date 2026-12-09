@@ -4676,7 +4676,10 @@ Nothing here writes Altium yet; apply comes later.
   keepout or dimension that already belongs to a union etch does not own (a
   user union) is refused with `ADOPT_UNION_FOREIGN` (nothing is written). Other
   families cannot store an adopt and plan a blocker `ADOPT_NOT_STORABLE`, whose
-  message names the family and the reason.
+  message names the family and the reason. Components are the exception: their
+  ownership is declared, not stored (the pull reads every component as
+  `observe`), so `managed` on a component only lets the writer change it, and a
+  component with no other change plans nothing (converged, no blocker).
   A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
   then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
   when it changed) and upload the merged root (objects first, manifest last,
