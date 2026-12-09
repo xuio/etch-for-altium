@@ -70,6 +70,10 @@ which always share one version number.
   receipt holds the script hash, the entry and a diff of the open documents.
   Hidden from a default MCP search; refused in read-only access; the user's
   step in restricted access.
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply` also write hole size (absolute mode), plane connect and
+  polygon connect reliefs, plane clearance, solder and paste mask expansion (zero and negative values allowed), length,
+  matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask and silk-to-silk rules through their public
+  setters; a hole-size rule in percent mode is refused (`CONSTRAINT_RULE_MODE_UNSUPPORTED`).
 
 ### Fixed
 

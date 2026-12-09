@@ -137,16 +137,40 @@ def test_rule_kinds_are_checked_with_the_rule_helper_and_write_only_public_sette
                    "SetState_PreferedWidth(v)", "SetState_MinHoleWidth(v)", "SetState_PreferedHoleWidth(v)", "SetState_MaxHoleWidth(v)",
                    "SetState_MinGap(l!, v)", "SetState_PreferedGap(l!, v)", "SetState_MaxGap(l!, v)", "SetState_MaxUncoupledLength(v)"):
         assert setter in KINDS, setter
-    assert "SetState_ViaStyle" not in KINDS and "Impedance" not in KINDS  # not millimetre values: out of this slice
+    assert "SetState_ViaStyle" not in KINDS and "Impedance" not in KINDS and "ConnectStyle(" not in KINDS  # enums/ohms: not millimetre values
 
 
-def test_every_min_field_has_preferred_and_max_partners_for_the_order_check():
+def test_every_min_field_has_a_max_partner_for_the_order_check():
+    # CMWRITE9: min <= max also for kinds without a preferred value (hole size, length); a lone min_ field is never named.
     import re
-    keys = re.findall(r'new\("([a-z_]+_mm)"', KINDS)
+    keys = set(re.findall(r'new\("([a-z_]+_mm)"', KINDS))
     for key in keys:
         if key.startswith("min_"):
-            assert "preferred_" + key[4:] in keys and "max_" + key[4:] in keys, key
+            assert "max_" + key[4:] in keys, key
+    order = _between(SOURCE, "private static void CheckOrder(", "private static string NmKey(")
+    assert ".Where(state.ContainsKey)" in order and "keys.Length < 2" in order and "values.Zip(values.Skip(1))" in order
     assert '"CONSTRAINT_VALUES_ORDER"' in SOURCE and '"CONSTRAINT_VALUES_REQUIRED"' in SOURCE
+
+
+def test_cmwrite9_kinds_write_public_setters_mask_expansions_are_signed_and_hole_percent_mode_is_refused():
+    for native in ("eRule_MaxMinHoleSize", "eRule_PowerPlaneConnectStyle", "eRule_PowerPlaneClearance", "eRule_PolygonConnectStyle",
+                   "eRule_SolderMaskExpansion", "eRule_PasteMaskExpansion", "eRule_MaxMinLength", "eRule_MatchedLengths",
+                   "eRule_HoleToHoleClearance", "eRule_MinimumAnnularRing", "eRule_MinimumSolderMaskSliver",
+                   "eRule_SilkToSolderMaskClearance", "eRule_SilkToSilkClearance"):
+        assert f'AltiumEnum.Value<PCB.TRuleKind>("{native}")' in KINDS, native
+    for setter in ("H(r).SetState_MinLimit(v)", "H(r).SetState_MaxLimit(v)", "PC(r).SetState_ReliefExpansion(v)", "PL(r).SetState_Clearance(v)",
+                   "PG(r).SetState_ReliefAirGap(v)", "SM(r).SetState_Expansion(v)", "PM(r).SetState_Expansion(v)", "ML(r).SetState_Tolerance(v)",
+                   "SV(r).SetState_MinSolderMaskSliver(v)", "SS(r).SetState_SilkToMaskGap(v)", "SK(r).SetState_SilkToSilkClearance(v)"):
+        assert setter in KINDS, setter
+    import re
+    signed = re.findall(r'new\("([a-z_]+_mm)"[^\n]*Signed: true', KINDS)
+    assert signed == ["expansion_mm", "expansion_mm"]  # only the two mask expansions take zero or negative values
+    find = _between(SOURCE, "private static (PCB.IPCB_Rule Rule, Kind Kind) FindRule(", "private static Dictionary<string, long[]> ReadValues(")
+    assert "!field.Signed" in find and '"CONSTRAINT_VALUE_INVALID"' in find
+    assert "kind.Refuse?.Invoke(rule)" in find and '"CONSTRAINT_RULE_MODE_UNSUPPORTED"' in find
+    assert "GetState_AbsoluteValues() ? null" in KINDS
+    # Refusals run in FindRule, i.e. before plan output and before the apply's backup.
+    assert "signed: true" in _between(SOURCE, "private static Request ReadRule(", "private static (string Path")
 
 
 def test_clearance_pair_keeps_its_params_and_output_and_the_generic_pair_binds_its_own_dialog_session():
