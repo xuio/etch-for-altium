@@ -5215,3 +5215,30 @@ Only sheets with a pending change are backed up and saved; then every sheet is c
 returns `status: noop`. Refusals: `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES` (table-tested, not live),
 `SHEET_ORDER_MISMATCH`, `SHEET_ORDER_CONFLICT`, `INVALID_SHEET_ORDER`, `NUMBERING_FIELD_CONFLICT`,
 `DOCUMENT_NUMBER_NEEDS_ORDER`, `SHEET_TEMPLATE_NOT_FOUND`, `EMPTY_SHEET_SPEC`.
+
+### Mechanical layers and component layer pairs (`pcb.mechanical_layers.inspect`, `pcb.mechanical_layers.apply`)
+
+`inspect` (read-only, hash-guarded) lists the board's mechanical layers (`layer` = native identity `Mechanical N`,
+`name`, `enabled`, `kind`) and the component layer pairs (`top`, `bottom`, `kind`); `all: true` also lists unchanged
+default layers. The identity comes from the V7 layer id (`0x0102nnnn` = Mechanical n, 1..1024), so a legacy layer
+reports its user-visible number (Mechanical 15), not the V6 number (71).
+
+`apply` takes `path`, `expected_sha256` and any of `layers` (`{layer, enabled?, name?, kind?}`), `pairs`
+(`{top, bottom, kind?}`) and `remove_pairs` (`{top, bottom}`); a layer is addressed by identity or current name. A
+`Mechanical N` that the mechanical iterator does not list (disabled) is resolved through the layer stack (legacy
+Mechanical 1..16 by V6 layer, others by `LayerObject_V7`), so it can be enabled, named, given a kind and paired in one
+call. A Mechanical N above 16 that the board has never had comes back as a plain layer object that refuses the
+mechanical interface: refused with `MECHANICAL_LAYER_NOT_CREATABLE` (add it in the Layer Stack Manager first).
+`dry_run: true` returns the plan (`changes: []` when converged); a converged spec applied returns `status: unchanged`.
+A Top/Bottom layer kind (for example `mlAssemblyTop`, `mlComponentOutlineBottom`) persists only on a layer that is in a
+component layer pair (live, AD26): give the pair in the same call; a kind change to a Top/Bottom kind on a layer that
+is not paired after the call is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`, nothing written). A converged
+spec plans `status: "unchanged"` with `change_count: 0`. Setting an assembly kind may rename the layer to Altium's default (`Top Assembly`). Writes use the object API
+(`SetState_MechLayerEnabled`, `SetState_LayerName`, `IPCB_MechanicalLayerHelper.SetState_Kind`,
+`IPCB_MechanicalLayerPairs.AddPair/RemovePair/SetState_LayerPairKind`) inside PreProcess/PostProcess, then save,
+close, reopen and re-plan (`MECHANICAL_LAYERS_READBACK_MISMATCH` + rollback inside `PCB_MECHANICAL_LAYERS_ROLLED_BACK`
+if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CREATABLE`, `MECHANICAL_LAYER_KIND_NEEDS_PAIR`, `MECHANICAL_LAYER_UNREADABLE`, `MECHANICAL_PAIR_SAME_LAYER`, `MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR`
+(remove the other pair first), `MECHANICAL_PAIR_ADD_FAILED`, `MECHANICAL_LAYERS_NOTHING_REQUESTED`. Layer sets (view
+configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
+given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /
+`layer_bottom` is named.
