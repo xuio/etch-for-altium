@@ -7,6 +7,9 @@ which always share one version number.
 
 ### Added
 
+- `design.draftsman.drawing.plan/apply` place the remaining Draftsman tables:
+  `transmission-line-table`, `wiring-list` and `connection-table` (bound to the
+  source board through their public constructors) and the generic `table`.
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and

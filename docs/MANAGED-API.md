@@ -1919,11 +1919,15 @@ widen what a request may do.
   `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
   fabrication-view, component-view, bom, note, drill-table, drill-view,
-  layer-stack-legend, center-mark, datum-feature or surface-finish, and optional
+  layer-stack-legend, transmission-line-table, wiring-list, connection-table,
+  table, center-mark, datum-feature or surface-finish, and optional
   `side`, `at_mm`, `size_mm`; for a note `lines` and `width_mm` (Altium numbers
   note lines itself); for a component-view the required `designator`; for a
   datum-feature its `label` and for a surface-finish its first requirement as
-  `label`). The annotation kinds (center-mark, datum-feature, surface-finish) are
+  `label`). transmission-line-table, wiring-list and connection-table are bound
+  to the source board through their public (document, board) constructors;
+  `table` is Altium's generic table (public (document) constructor, no board
+  needed). None of the four takes a `side`. The annotation kinds (center-mark, datum-feature, surface-finish) are
   placed by page-point anchors: `at_mm` is the target anchor; Altium sizes them,
   so `size_mm` is refused. The planner refuses realistic-view and projection-view
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
