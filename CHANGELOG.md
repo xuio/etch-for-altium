@@ -78,6 +78,11 @@ which always share one version number.
   from the layer stack on save/reopen, is refused before any write with `PCB_LAYER_SET_BUILTIN_READONLY` (live: the
   in-place update did not survive reopen and failed late with `DESIGN_CONVERGENCE_FAILED`). Both codes are in
   ERROR-CODES.
+- PCB layer-set resources no longer carry `active_layer_id`. Altium reads no per-set active layer back
+  (`IPCB_BoardLayerSet` has only a name and a layer list); the host reported the board's current layer on every
+  row, so an edit of that field could never read back. Pull drops it (also from older hosts' snapshots), and a
+  desired spec that still sets it is refused with `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE`. The write argument is
+  derived: the board's current layer when the set includes it, else the set's first layer.
 - A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
   `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
 - `etch pull <local SchDoc> --select` (and `--select`/`--only` on host pulls other than a PcbDoc, MCP `etch_pull`

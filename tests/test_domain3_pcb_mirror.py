@@ -414,6 +414,22 @@ def test_m13_document_resources_are_canonical_and_cross_language_matched():
     assert resources["pcb/grid/fine~20parts"]["spec"]["kind"] == "cartesian"
     assert len([r for r in resources.values() if r.get("resource_type") == "guide"]) == 2
     assert resources["pcb/layer-set/signal"]["spec"]["active"] is True
+    # Altium has no per-set active-layer read (IPCB_BoardLayerSet: GetName + GetLayers only); hosts up to 1.8.9 sent
+    # the board's current layer on every row, so the field is not projected and never becomes an editable spec.
+    assert "active_layer_id" not in resources["pcb/layer-set/signal"]["spec"]
+
+
+def test_layer_set_rows_carry_no_per_set_active_layer_and_the_writer_refuses_one():
+    reader = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbDocumentResources.cs").read_text()
+    assert '["active_layer_id"] =' not in reader
+    assert "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE" in reader
+    assert "GetState_CurrentLayerV7(board).ID })" not in reader
+    codec = (ROOT / "native/managed-plugin/src/Etch.ProviderData/PcbMirrorCodec.cs").read_text()
+    assert 'Remove("active_layer_id")' in codec
+    mirror = (ROOT / "src/etch_for_altium/pcb_mirror.py").read_text()
+    assert 'spec.pop("active_layer_id", None)' in mirror
+    from etch_for_altium import etch_errors
+    assert "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE" in etch_errors.CODES
 
 
 def test_from_to_resource_keeps_the_xsignal_alias_for_one_release():

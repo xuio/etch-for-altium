@@ -68,6 +68,8 @@ CODES: dict[str, Entry] = {
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
     "PCB_LAYER_SET_BUILTIN_READONLY": (False, None, "Altium regenerates its built-in layer sets (names starting "
                                        "with '&') from the layer stack; edit the layer stack or a user layer set"),
+    "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE": (False, None, "Altium reads no per-set active layer back, so it cannot be "
+                                              "a desired value; drop active_layer_id from the layer-set spec"),
     "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
                                          "cannot delete one; keep every set in the desired root (an observe set "
                                          "is kept as is), delete it in Altium by hand"),
