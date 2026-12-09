@@ -47,7 +47,7 @@ def pcb_board_shape_apply(
     segments_nm: Any = ...,
     vertices_nm: Any = ...,
 ) -> dict[str, Any]:
-    """Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back..."""
+    """Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with..."""
 
 
 # pcb.collision.check  effect=read

@@ -2449,7 +2449,7 @@
     },
     {
       "action": "pcb.board_shape.apply",
-      "description": "Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
+      "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",

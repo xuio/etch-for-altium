@@ -1124,7 +1124,7 @@
       },
       {
         "action": "pcb.board_shape.apply",
-        "description": "Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
+        "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -2929,7 +2929,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:7ff7772594e61967e6f2df7ea88d6a1228e1ab4cb6ed9114daf3dc0993e3469e",
+    "content_hash": "sha256:909ced4898c46d0a08ff37aa699f921c59e4c9d053890fbc3e578a691768ed51",
     "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
     "native_modules": [
       {
@@ -2988,12 +2988,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:7fa4585e5c9ddadd50cac0ce79a1f3d1d2432dbfd14d8908bf003969978a0332",
+    "provider_data_sha256": "sha256:84a2f44672511736c8f1dc77eb3a2448074bae1c04fe6053fa96543f4f7f8aea",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:21757cce3dc21373971c8a7e7f1703f54aa779c59f354500f20de6d8be48de02"
+    "worker_sha256": "sha256:91e0cd2ba2da55b49c548289813c2a665de058463850c1e6a56cd820e6072452"
   },
-  "provider_fingerprint": "sha256:7ff7772594e61967e6f2df7ea88d6a1228e1ab4cb6ed9114daf3dc0993e3469e",
+  "provider_fingerprint": "sha256:909ced4898c46d0a08ff37aa699f921c59e4c9d053890fbc3e578a691768ed51",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
