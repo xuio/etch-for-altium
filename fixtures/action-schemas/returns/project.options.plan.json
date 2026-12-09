@@ -1,0 +1,445 @@
+{
+ "action": "project.options.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "blockers": {
+    "type": "array"
+   },
+   "content_hash": {
+    "type": "string"
+   },
+   "desired_hash": {
+    "type": "string"
+   },
+   "desired_path": {
+    "type": "string"
+   },
+   "desired_state": {
+    "properties": {
+     "comparison_options": {
+      "items": {
+       "properties": {
+        "include_all_rules": {
+         "type": "boolean"
+        },
+        "min_match_count": {
+         "type": "integer"
+        },
+        "min_match_percentage": {
+         "type": "integer"
+        },
+        "object_kind": {
+         "type": "string"
+        },
+        "object_kind_value": {
+         "type": "integer"
+        },
+        "show_match_dialog": {
+         "type": "boolean"
+        },
+        "use_name_matching": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "include_all_rules",
+        "min_match_count",
+        "min_match_percentage",
+        "object_kind",
+        "object_kind_value",
+        "show_match_dialog",
+        "use_name_matching"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "connection_matrix": {
+      "items": {
+       "properties": {
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        },
+        "source": {
+         "type": "string"
+        },
+        "source_value": {
+         "type": "integer"
+        },
+        "target": {
+         "type": "string"
+        },
+        "target_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "level",
+        "level_value",
+        "source",
+        "source_value",
+        "target",
+        "target_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "difference_levels": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "eco_generation": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "erc_severity": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "net_identifier": {
+      "properties": {
+       "allow_port_net_names": {
+        "type": "boolean"
+       },
+       "allow_sheet_entry_net_names": {
+        "type": "boolean"
+       },
+       "append_sheet_number_to_local_nets": {
+        "type": "boolean"
+       },
+       "scope": {
+        "type": "string"
+       },
+       "scope_value": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "allow_port_net_names",
+       "allow_sheet_entry_net_names",
+       "append_sheet_number_to_local_nets",
+       "scope",
+       "scope_value"
+      ],
+      "type": "object"
+     },
+     "options": {
+      "properties": {
+       "class_generation": {
+        "properties": {
+         "component_manual": {
+          "type": "boolean"
+         },
+         "component_manual_room": {
+          "type": "boolean"
+         },
+         "net_auto_bus": {
+          "type": "boolean"
+         },
+         "net_auto_component": {
+          "type": "boolean"
+         },
+         "net_auto_named_harness": {
+          "type": "boolean"
+         },
+         "net_manual": {
+          "type": "boolean"
+         },
+         "net_separate_bus_sections": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "component_manual",
+         "component_manual_room",
+         "net_auto_bus",
+         "net_auto_component",
+         "net_auto_named_harness",
+         "net_manual",
+         "net_separate_bus_sections"
+        ],
+        "type": "object"
+       },
+       "default_pcb_pcad": {
+        "type": "boolean"
+       },
+       "default_pcb_protel": {
+        "type": "boolean"
+       },
+       "log_folder_path": {
+        "type": "string"
+       },
+       "name_nets_hierarchically": {
+        "type": "boolean"
+       },
+       "netlist_single_pin_nets": {
+        "type": "boolean"
+       },
+       "open_outputs": {
+        "type": "boolean"
+       },
+       "output_path": {
+        "type": "string"
+       },
+       "pin_swap_by_net_label": {
+        "type": "boolean"
+       },
+       "pin_swap_by_pin_position": {
+        "type": "boolean"
+       },
+       "power_port_names_take_priority": {
+        "type": "boolean"
+       },
+       "push_eco_to_annotation_file": {
+        "type": "boolean"
+       },
+       "relative_output_path": {
+        "type": "string"
+       },
+       "release_folder_path": {
+        "type": "string"
+       },
+       "release_zip_path": {
+        "type": "string"
+       },
+       "reorder_documents_on_compile": {
+        "type": "boolean"
+       },
+       "report_suppressed_errors_in_messages": {
+        "type": "boolean"
+       },
+       "separate_folder_for_each_output": {
+        "type": "boolean"
+       },
+       "timestamp_output_folder": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "class_generation",
+       "default_pcb_pcad",
+       "default_pcb_protel",
+       "log_folder_path",
+       "name_nets_hierarchically",
+       "netlist_single_pin_nets",
+       "open_outputs",
+       "output_path",
+       "pin_swap_by_net_label",
+       "pin_swap_by_pin_position",
+       "power_port_names_take_priority",
+       "push_eco_to_annotation_file",
+       "relative_output_path",
+       "release_folder_path",
+       "release_zip_path",
+       "reorder_documents_on_compile",
+       "report_suppressed_errors_in_messages",
+       "separate_folder_for_each_output",
+       "timestamp_output_folder"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "comparison_options",
+     "connection_matrix",
+     "difference_levels",
+     "eco_generation",
+     "erc_severity",
+     "net_identifier",
+     "options"
+    ],
+    "type": "object"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "observed_hash": {
+    "type": "string"
+   },
+   "operations": {
+    "type": "array"
+   },
+   "policy_hash": {
+    "type": "string"
+   },
+   "project_options_hash": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "provider_fingerprint": {
+    "type": "string"
+   },
+   "required_tier": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "summary": {
+    "properties": {
+     "empty": {
+      "type": "boolean"
+     },
+     "operation_count": {
+      "type": "integer"
+     },
+     "required_tier": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "empty",
+     "operation_count",
+     "required_tier"
+    ],
+    "type": "object"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "blockers",
+   "content_hash",
+   "desired_hash",
+   "desired_path",
+   "desired_state",
+   "native_sha256",
+   "observed_hash",
+   "operations",
+   "policy_hash",
+   "project_options_hash",
+   "project_path",
+   "provider_fingerprint",
+   "required_tier",
+   "resource_actuals",
+   "schema",
+   "summary",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:project.options.plan/nodemcu-devkit.json",
+    "sha256": "9f39d4212b1cf4b61aac4ef85c5f0644772b7df919a22b5bf945238981781ce1"
+   }
+  ],
+  "replies": 1,
+  "sha256": "e433174aa194311e294e9fbb1272953ff6fe443565e9b2943400e0565e6ad24c"
+ },
+ "version": "1.0.0"
+}

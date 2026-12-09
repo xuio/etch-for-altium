@@ -49,7 +49,6 @@ which always share one version number.
   to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
   `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
   at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
-
 - Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
   still accepts 1..200. The tool description and `etch run --help` give both numbers.
 - The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process

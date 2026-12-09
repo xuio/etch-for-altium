@@ -2324,6 +2324,104 @@
    },
    "source": "a8fc3c927c2542a1b0791afdb9f4ee3e24f2314cb83d9bdee57fe83716615945"
   },
+  "design.snippet.create.plan": {
+   "result": {
+    "properties": {
+     "blockers": {
+      "type": "array"
+     },
+     "designators": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "object_count": {
+      "type": "integer"
+     },
+     "path": {
+      "type": "string"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "target": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "blockers",
+     "designators",
+     "kind",
+     "object_count",
+     "path",
+     "read_only_unchanged",
+     "schema",
+     "sha256",
+     "status",
+     "target",
+     "version",
+     "warnings"
+    ],
+    "type": "object"
+   },
+   "source": "d69c595a7805cde37c9e7fed49310fb026a780a3a56af230e1efa6a7153b2b2a"
+  },
+  "design.snippet.inspect": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "folder": {
+      "type": "string"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "snippets": {
+      "type": "array"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "count",
+     "folder",
+     "schema",
+     "snippets",
+     "version"
+    ],
+    "type": "object"
+   },
+   "source": "c36a84637d59358489a61d794017359ceaa03bbd7c2e4c12a684197b8c4f0ca8"
+  },
   "design.state.inspect": {
    "result": {
     "properties": {
@@ -3683,6 +3781,115 @@
     "type": "object"
    },
    "source": "e24e4718b6c85bee2ab211220090c2d86d636fc035dda2d58d75dbe1151ebd2f"
+  },
+  "design.workspace.pull": {
+   "result": {
+    "properties": {
+     "altium_object_model_touched": {
+      "type": "boolean"
+     },
+     "authority": {
+      "type": "string"
+     },
+     "dirty_addresses": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "dirty_resource_count": {
+      "type": "integer"
+     },
+     "loss_blocker_count": {
+      "type": "integer"
+     },
+     "loss_complete": {
+      "type": "boolean"
+     },
+     "manifest_hash": {
+      "type": "string"
+     },
+     "native_sha256": {
+      "type": "string"
+     },
+     "object_count": {
+      "type": "integer"
+     },
+     "output_directory": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     },
+     "provider_fingerprint": {
+      "type": "string"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     },
+     "removed_addresses": {
+      "type": "array"
+     },
+     "removed_resource_count": {
+      "type": "integer"
+     },
+     "reused_addresses": {
+      "type": "array"
+     },
+     "reused_resource_count": {
+      "type": "integer"
+     },
+     "status": {
+      "type": "string"
+     },
+     "verified": {
+      "properties": {
+       "authority": {
+        "type": "string"
+       },
+       "manifest_hash": {
+        "type": "string"
+       },
+       "object_count": {
+        "type": "integer"
+       },
+       "status": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "authority",
+       "manifest_hash",
+       "object_count",
+       "status"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "altium_object_model_touched",
+     "authority",
+     "dirty_addresses",
+     "dirty_resource_count",
+     "loss_blocker_count",
+     "loss_complete",
+     "manifest_hash",
+     "native_sha256",
+     "object_count",
+     "output_directory",
+     "path",
+     "provider_fingerprint",
+     "read_only_unchanged",
+     "removed_addresses",
+     "removed_resource_count",
+     "reused_addresses",
+     "reused_resource_count",
+     "status",
+     "verified"
+    ],
+    "type": "object"
+   },
+   "source": "d7d11de28095a83cd2803d86902df85ec688a380122979013657014adf7e9131"
   },
   "etch_ask": {
    "result": {
@@ -7681,6 +7888,240 @@
    },
    "source": "2459eff6b295a70416c53141ceee7399403dbf89d315bc75c2975959bcbc69bc"
   },
+  "pcb.diff_pairs.plan": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "pairs": {
+      "properties": {
+       "classes": {
+        "type": "array"
+       },
+       "differential_impedance_profiles": {
+        "type": "array"
+       },
+       "pairs": {
+        "items": {
+         "properties": {
+          "classes": {
+           "type": "array"
+          },
+          "findings": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "name": {
+           "type": "string"
+          },
+          "negative_net": {
+           "type": "string"
+          },
+          "positive_net": {
+           "type": "string"
+          },
+          "rule": {
+           "properties": {
+            "enabled": {
+             "type": "boolean"
+            },
+            "name": {
+             "type": "string"
+            },
+            "properties": {
+             "properties": {
+              "impedance_driven": {
+               "type": "boolean"
+              },
+              "max_gap_nm": {
+               "type": "integer"
+              },
+              "max_ohm": {
+               "type": "integer"
+              },
+              "max_uncoupled_nm": {
+               "type": "integer"
+              },
+              "max_width_nm": {
+               "type": "integer"
+              },
+              "min_gap_nm": {
+               "type": "integer"
+              },
+              "min_ohm": {
+               "type": "integer"
+              },
+              "min_width_nm": {
+               "type": "integer"
+              },
+              "preferred_gap_nm": {
+               "type": "integer"
+              },
+              "preferred_ohm": {
+               "type": "integer"
+              },
+              "preferred_width_nm": {
+               "type": "integer"
+              }
+             },
+             "required": [
+              "impedance_driven",
+              "max_gap_nm",
+              "max_ohm",
+              "max_uncoupled_nm",
+              "max_width_nm",
+              "min_gap_nm",
+              "min_ohm",
+              "min_width_nm",
+              "preferred_gap_nm",
+              "preferred_ohm",
+              "preferred_width_nm"
+             ],
+             "type": "object"
+            },
+            "scope1": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "enabled",
+            "name",
+            "properties",
+            "scope1"
+           ],
+           "type": "object"
+          }
+         },
+         "required": [
+          "classes",
+          "findings",
+          "name",
+          "negative_net",
+          "positive_net",
+          "rule"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "rule_finding_count": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "classes",
+       "differential_impedance_profiles",
+       "pairs",
+       "rule_finding_count"
+      ],
+      "type": "object"
+     },
+     "path": {
+      "type": "string"
+     },
+     "patterns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "plan": {
+      "properties": {
+       "blockers": {
+        "type": "array"
+       },
+       "change_count": {
+        "type": "integer"
+       },
+       "changes": {
+        "items": {
+         "properties": {
+          "existing_name": {
+           "type": "string"
+          },
+          "name": {
+           "type": "string"
+          },
+          "negative_net": {
+           "type": "string"
+          },
+          "op": {
+           "type": "string"
+          },
+          "positive_net": {
+           "type": "string"
+          },
+          "reasons": {
+           "type": "array"
+          },
+          "source": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "existing_name",
+          "name",
+          "negative_net",
+          "op",
+          "positive_net",
+          "reasons",
+          "source"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "class": {
+        "type": "null"
+       },
+       "single_legs": {
+        "type": "array"
+       },
+       "unpaired_candidates": {
+        "type": "array"
+       }
+      },
+      "required": [
+       "blockers",
+       "change_count",
+       "changes",
+       "class",
+       "single_legs",
+       "unpaired_candidates"
+      ],
+      "type": "object"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "pairs",
+     "path",
+     "patterns",
+     "plan",
+     "schema",
+     "sha256",
+     "status",
+     "version"
+    ],
+    "type": "object"
+   },
+   "source": "e51d0ff70b681fa05eb8ee0e0412cc946e4a573f694d7a87cf4e7b03951352a8"
+  },
   "pcb.drill_pairs.inspect": {
    "result": {
     "properties": {
@@ -10296,6 +10737,250 @@
    },
    "source": "45bbdbb0fdcc5a293808addcbcdabcaf800d076d9f356dba20da0908de02fab3"
   },
+  "pcb.room.inspect": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "class_count": {
+      "type": "integer"
+     },
+     "classes": {
+      "type": "array"
+     },
+     "component_count": {
+      "type": "integer"
+     },
+     "components": {
+      "items": {
+       "properties": {
+        "bottom_side": {
+         "type": "boolean"
+        },
+        "channel_offset": {
+         "type": "integer"
+        },
+        "component_kind": {
+         "enum": [
+          "standard"
+         ],
+         "type": "string"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "locked": {
+         "type": "boolean"
+        },
+        "overlay": {
+         "properties": {
+          "comment": {
+           "properties": {
+            "at_nm": {
+             "items": {
+              "type": "integer"
+             },
+             "type": "array"
+            },
+            "layer": {
+             "type": "string"
+            },
+            "mirror": {
+             "type": "boolean"
+            },
+            "rotation_udeg": {
+             "type": "integer"
+            },
+            "stroke_width_nm": {
+             "type": "integer"
+            },
+            "text_height_nm": {
+             "type": "integer"
+            },
+            "visible": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "at_nm",
+            "layer",
+            "mirror",
+            "rotation_udeg",
+            "stroke_width_nm",
+            "text_height_nm",
+            "visible"
+           ],
+           "type": "object"
+          },
+          "designator": {
+           "properties": {
+            "at_nm": {
+             "items": {
+              "type": "integer"
+             },
+             "type": "array"
+            },
+            "layer": {
+             "type": "string"
+            },
+            "mirror": {
+             "type": "boolean"
+            },
+            "rotation_udeg": {
+             "type": "integer"
+            },
+            "stroke_width_nm": {
+             "type": "integer"
+            },
+            "text_height_nm": {
+             "type": "integer"
+            },
+            "visible": {
+             "type": "boolean"
+            }
+           },
+           "required": [
+            "at_nm",
+            "layer",
+            "mirror",
+            "rotation_udeg",
+            "stroke_width_nm",
+            "text_height_nm",
+            "visible"
+           ],
+           "type": "object"
+          }
+         },
+         "required": [
+          "comment",
+          "designator"
+         ],
+         "type": "object"
+        },
+        "rotation_deg": {
+         "type": "integer"
+        },
+        "source_designator": {
+         "type": "string"
+        },
+        "source_hierarchical_path": {
+         "type": "string"
+        },
+        "source_unique_id": {
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "string"
+        },
+        "x_nm": {
+         "type": "integer"
+        },
+        "y_nm": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "bottom_side",
+        "channel_offset",
+        "component_kind",
+        "designator",
+        "locked",
+        "overlay",
+        "rotation_deg",
+        "source_designator",
+        "source_hierarchical_path",
+        "source_unique_id",
+        "unique_id",
+        "x_nm",
+        "y_nm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "geometry": {
+      "type": "array"
+     },
+     "managed_address_count": {
+      "type": "null"
+     },
+     "managed_geometry_count": {
+      "type": "integer"
+     },
+     "managed_prefix": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     },
+     "sha256": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "class_count",
+     "classes",
+     "component_count",
+     "components",
+     "geometry",
+     "managed_address_count",
+     "managed_geometry_count",
+     "managed_prefix",
+     "path",
+     "read_only_unchanged",
+     "sha256"
+    ],
+    "type": "object"
+   },
+   "source": "a0ed0ab7a5a7a43bc5923018ed6a6df11aa956c6ebfccb48e1edba42693cc514"
+  },
+  "pcb.rooms.inspect": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "native_sha256": {
+      "type": "string"
+     },
+     "oddities": {
+      "type": "array"
+     },
+     "path": {
+      "type": "string"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     },
+     "room_count": {
+      "type": "integer"
+     },
+     "rooms": {
+      "type": "array"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "native_sha256",
+     "oddities",
+     "path",
+     "read_only_unchanged",
+     "room_count",
+     "rooms",
+     "status"
+    ],
+    "type": "object"
+   },
+   "source": "a066c9060da0dc6d8e111cf42f00c7454985e62d58bbae50b6b9e76d05dce382"
+  },
   "pcb.routing.context": {
    "result": {
     "properties": {
@@ -12512,6 +13197,975 @@
    },
    "source": "15c565c92418d864ea6bca0606e38656d70d0b48dd6dbd272762f52d1739f2de"
   },
+  "project.options.plan": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "blockers": {
+      "type": "array"
+     },
+     "content_hash": {
+      "type": "string"
+     },
+     "desired_hash": {
+      "type": "string"
+     },
+     "desired_path": {
+      "type": "string"
+     },
+     "desired_state": {
+      "properties": {
+       "comparison_options": {
+        "items": {
+         "properties": {
+          "include_all_rules": {
+           "type": "boolean"
+          },
+          "min_match_count": {
+           "type": "integer"
+          },
+          "min_match_percentage": {
+           "type": "integer"
+          },
+          "object_kind": {
+           "type": "string"
+          },
+          "object_kind_value": {
+           "type": "integer"
+          },
+          "show_match_dialog": {
+           "type": "boolean"
+          },
+          "use_name_matching": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "include_all_rules",
+          "min_match_count",
+          "min_match_percentage",
+          "object_kind",
+          "object_kind_value",
+          "show_match_dialog",
+          "use_name_matching"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "connection_matrix": {
+        "items": {
+         "properties": {
+          "level": {
+           "type": "string"
+          },
+          "level_value": {
+           "type": "integer"
+          },
+          "source": {
+           "type": "string"
+          },
+          "source_value": {
+           "type": "integer"
+          },
+          "target": {
+           "type": "string"
+          },
+          "target_value": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "level",
+          "level_value",
+          "source",
+          "source_value",
+          "target",
+          "target_value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "difference_levels": {
+        "items": {
+         "properties": {
+          "kind": {
+           "type": "string"
+          },
+          "kind_value": {
+           "type": "integer"
+          },
+          "level": {
+           "type": "string"
+          },
+          "level_value": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "kind",
+          "kind_value",
+          "level",
+          "level_value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "eco_generation": {
+        "items": {
+         "properties": {
+          "kind": {
+           "type": "string"
+          },
+          "kind_value": {
+           "type": "integer"
+          },
+          "level": {
+           "type": "string"
+          },
+          "level_value": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "kind",
+          "kind_value",
+          "level",
+          "level_value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "erc_severity": {
+        "items": {
+         "properties": {
+          "kind": {
+           "type": "string"
+          },
+          "kind_value": {
+           "type": "integer"
+          },
+          "level": {
+           "type": "string"
+          },
+          "level_value": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "kind",
+          "kind_value",
+          "level",
+          "level_value"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "net_identifier": {
+        "properties": {
+         "allow_port_net_names": {
+          "type": "boolean"
+         },
+         "allow_sheet_entry_net_names": {
+          "type": "boolean"
+         },
+         "append_sheet_number_to_local_nets": {
+          "type": "boolean"
+         },
+         "scope": {
+          "type": "string"
+         },
+         "scope_value": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "allow_port_net_names",
+         "allow_sheet_entry_net_names",
+         "append_sheet_number_to_local_nets",
+         "scope",
+         "scope_value"
+        ],
+        "type": "object"
+       },
+       "options": {
+        "properties": {
+         "class_generation": {
+          "properties": {
+           "component_manual": {
+            "type": "boolean"
+           },
+           "component_manual_room": {
+            "type": "boolean"
+           },
+           "net_auto_bus": {
+            "type": "boolean"
+           },
+           "net_auto_component": {
+            "type": "boolean"
+           },
+           "net_auto_named_harness": {
+            "type": "boolean"
+           },
+           "net_manual": {
+            "type": "boolean"
+           },
+           "net_separate_bus_sections": {
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "component_manual",
+           "component_manual_room",
+           "net_auto_bus",
+           "net_auto_component",
+           "net_auto_named_harness",
+           "net_manual",
+           "net_separate_bus_sections"
+          ],
+          "type": "object"
+         },
+         "default_pcb_pcad": {
+          "type": "boolean"
+         },
+         "default_pcb_protel": {
+          "type": "boolean"
+         },
+         "log_folder_path": {
+          "type": "string"
+         },
+         "name_nets_hierarchically": {
+          "type": "boolean"
+         },
+         "netlist_single_pin_nets": {
+          "type": "boolean"
+         },
+         "open_outputs": {
+          "type": "boolean"
+         },
+         "output_path": {
+          "type": "string"
+         },
+         "pin_swap_by_net_label": {
+          "type": "boolean"
+         },
+         "pin_swap_by_pin_position": {
+          "type": "boolean"
+         },
+         "power_port_names_take_priority": {
+          "type": "boolean"
+         },
+         "push_eco_to_annotation_file": {
+          "type": "boolean"
+         },
+         "relative_output_path": {
+          "type": "string"
+         },
+         "release_folder_path": {
+          "type": "string"
+         },
+         "release_zip_path": {
+          "type": "string"
+         },
+         "reorder_documents_on_compile": {
+          "type": "boolean"
+         },
+         "report_suppressed_errors_in_messages": {
+          "type": "boolean"
+         },
+         "separate_folder_for_each_output": {
+          "type": "boolean"
+         },
+         "timestamp_output_folder": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "class_generation",
+         "default_pcb_pcad",
+         "default_pcb_protel",
+         "log_folder_path",
+         "name_nets_hierarchically",
+         "netlist_single_pin_nets",
+         "open_outputs",
+         "output_path",
+         "pin_swap_by_net_label",
+         "pin_swap_by_pin_position",
+         "power_port_names_take_priority",
+         "push_eco_to_annotation_file",
+         "relative_output_path",
+         "release_folder_path",
+         "release_zip_path",
+         "reorder_documents_on_compile",
+         "report_suppressed_errors_in_messages",
+         "separate_folder_for_each_output",
+         "timestamp_output_folder"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "comparison_options",
+       "connection_matrix",
+       "difference_levels",
+       "eco_generation",
+       "erc_severity",
+       "net_identifier",
+       "options"
+      ],
+      "type": "object"
+     },
+     "native_sha256": {
+      "type": "string"
+     },
+     "observed_hash": {
+      "type": "string"
+     },
+     "operations": {
+      "type": "array"
+     },
+     "policy_hash": {
+      "type": "string"
+     },
+     "project_options_hash": {
+      "type": "string"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "provider_fingerprint": {
+      "type": "string"
+     },
+     "required_tier": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "summary": {
+      "properties": {
+       "empty": {
+        "type": "boolean"
+       },
+       "operation_count": {
+        "type": "integer"
+       },
+       "required_tier": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "empty",
+       "operation_count",
+       "required_tier"
+      ],
+      "type": "object"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "blockers",
+     "content_hash",
+     "desired_hash",
+     "desired_path",
+     "desired_state",
+     "native_sha256",
+     "observed_hash",
+     "operations",
+     "policy_hash",
+     "project_options_hash",
+     "project_path",
+     "provider_fingerprint",
+     "required_tier",
+     "resource_actuals",
+     "schema",
+     "summary",
+     "version"
+    ],
+    "type": "object"
+   },
+   "source": "e433174aa194311e294e9fbb1272953ff6fe443565e9b2943400e0565e6ad24c"
+  },
+  "project.options.pull": {
+   "result": {
+    "properties": {
+     "comparison_options": {
+      "items": {
+       "properties": {
+        "include_all_rules": {
+         "type": "boolean"
+        },
+        "min_match_count": {
+         "type": "integer"
+        },
+        "min_match_percentage": {
+         "type": "integer"
+        },
+        "object_kind": {
+         "type": "string"
+        },
+        "object_kind_value": {
+         "type": "integer"
+        },
+        "show_match_dialog": {
+         "type": "boolean"
+        },
+        "use_name_matching": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "include_all_rules",
+        "min_match_count",
+        "min_match_percentage",
+        "object_kind",
+        "object_kind_value",
+        "show_match_dialog",
+        "use_name_matching"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "connection_matrix": {
+      "items": {
+       "properties": {
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        },
+        "source": {
+         "type": "string"
+        },
+        "source_value": {
+         "type": "integer"
+        },
+        "target": {
+         "type": "string"
+        },
+        "target_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "level",
+        "level_value",
+        "source",
+        "source_value",
+        "target",
+        "target_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "content_hash": {
+      "type": "string"
+     },
+     "difference_levels": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "eco_generation": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "erc_severity": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "native_sha256": {
+      "type": "string"
+     },
+     "net_identifier": {
+      "properties": {
+       "allow_port_net_names": {
+        "type": "boolean"
+       },
+       "allow_sheet_entry_net_names": {
+        "type": "boolean"
+       },
+       "append_sheet_number_to_local_nets": {
+        "type": "boolean"
+       },
+       "scope": {
+        "type": "string"
+       },
+       "scope_value": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "allow_port_net_names",
+       "allow_sheet_entry_net_names",
+       "append_sheet_number_to_local_nets",
+       "scope",
+       "scope_value"
+      ],
+      "type": "object"
+     },
+     "options": {
+      "properties": {
+       "class_generation": {
+        "properties": {
+         "component_manual": {
+          "type": "boolean"
+         },
+         "component_manual_room": {
+          "type": "boolean"
+         },
+         "net_auto_bus": {
+          "type": "boolean"
+         },
+         "net_auto_component": {
+          "type": "boolean"
+         },
+         "net_auto_named_harness": {
+          "type": "boolean"
+         },
+         "net_manual": {
+          "type": "boolean"
+         },
+         "net_separate_bus_sections": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "component_manual",
+         "component_manual_room",
+         "net_auto_bus",
+         "net_auto_component",
+         "net_auto_named_harness",
+         "net_manual",
+         "net_separate_bus_sections"
+        ],
+        "type": "object"
+       },
+       "default_pcb_pcad": {
+        "type": "boolean"
+       },
+       "default_pcb_protel": {
+        "type": "boolean"
+       },
+       "log_folder_path": {
+        "type": "string"
+       },
+       "name_nets_hierarchically": {
+        "type": "boolean"
+       },
+       "netlist_single_pin_nets": {
+        "type": "boolean"
+       },
+       "open_outputs": {
+        "type": "boolean"
+       },
+       "output_path": {
+        "type": "string"
+       },
+       "pin_swap_by_net_label": {
+        "type": "boolean"
+       },
+       "pin_swap_by_pin_position": {
+        "type": "boolean"
+       },
+       "power_port_names_take_priority": {
+        "type": "boolean"
+       },
+       "push_eco_to_annotation_file": {
+        "type": "boolean"
+       },
+       "relative_output_path": {
+        "type": "string"
+       },
+       "release_folder_path": {
+        "type": "string"
+       },
+       "release_zip_path": {
+        "type": "string"
+       },
+       "reorder_documents_on_compile": {
+        "type": "boolean"
+       },
+       "report_suppressed_errors_in_messages": {
+        "type": "boolean"
+       },
+       "separate_folder_for_each_output": {
+        "type": "boolean"
+       },
+       "timestamp_output_folder": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "class_generation",
+       "default_pcb_pcad",
+       "default_pcb_protel",
+       "log_folder_path",
+       "name_nets_hierarchically",
+       "netlist_single_pin_nets",
+       "open_outputs",
+       "output_path",
+       "pin_swap_by_net_label",
+       "pin_swap_by_pin_position",
+       "power_port_names_take_priority",
+       "push_eco_to_annotation_file",
+       "relative_output_path",
+       "release_folder_path",
+       "release_zip_path",
+       "reorder_documents_on_compile",
+       "report_suppressed_errors_in_messages",
+       "separate_folder_for_each_output",
+       "timestamp_output_folder"
+      ],
+      "type": "object"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "provider_fingerprint": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "semantic_hash": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "comparison_options",
+     "connection_matrix",
+     "content_hash",
+     "difference_levels",
+     "eco_generation",
+     "erc_severity",
+     "native_sha256",
+     "net_identifier",
+     "options",
+     "project_path",
+     "provider_fingerprint",
+     "resource_actuals",
+     "schema",
+     "semantic_hash",
+     "version"
+    ],
+    "type": "object"
+   },
+   "source": "d43fb5013a7116ae6677b9280f0bda0f60d8cd75eb83e3e5213efe2125c629ad"
+  },
+  "project.parameters.inspect": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "project": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "variables": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "authority",
+     "count",
+     "project",
+     "resource_actuals",
+     "sha256",
+     "variables"
+    ],
+    "type": "object"
+   },
+   "source": "b8e7ab0f4092f6c2d8b2003e550ad9fc267a0c49d47a48946a758974f73e2a85"
+  },
+  "project.review": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "baseline_total_ms": {
+      "type": "null"
+     },
+     "compile_count": {
+      "type": "integer"
+     },
+     "measured_total_ms": {
+      "type": "integer"
+     },
+     "project_resolution_count": {
+      "type": "integer"
+     },
+     "report_hash": {
+      "type": "string"
+     },
+     "report_path": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "document_paths": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "native_passes": {
+        "type": "integer"
+       },
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "render_count": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "document_paths",
+       "native_passes",
+       "opened_modified_documents",
+       "render_count"
+      ],
+      "type": "object"
+     },
+     "review_queue_hash": {
+      "type": "string"
+     },
+     "source_unchanged": {
+      "type": "boolean"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "baseline_total_ms",
+     "compile_count",
+     "measured_total_ms",
+     "project_resolution_count",
+     "report_hash",
+     "report_path",
+     "resource_actuals",
+     "review_queue_hash",
+     "source_unchanged",
+     "status"
+    ],
+    "type": "object"
+   },
+   "source": "a482c328120394e324d5e45e2b3d9179d8ce2d842494f54ba2ac52d26247cd46"
+  },
   "project.snapshot": {
    "result": {
     "properties": {
@@ -14194,6 +15848,327 @@
     "type": "object"
    },
    "source": "ec9944d7ca17617ad91a5dc5459986f45442e0864b16541bd1280645c380c185"
+  },
+  "vcs.inspect": {
+   "result": {
+    "properties": {
+     "ahead": {
+      "type": "integer"
+     },
+     "authority": {
+      "type": "string"
+     },
+     "behind": {
+      "type": "integer"
+     },
+     "connected": {
+      "type": "boolean"
+     },
+     "current_revision": {
+      "type": "string"
+     },
+     "files": {
+      "items": {
+       "properties": {
+        "location": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        },
+        "revision": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "status": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "location",
+        "path",
+        "revision",
+        "status"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "git_refs": {
+      "properties": {
+       "ahead": {
+        "type": "null"
+       },
+       "behind": {
+        "type": "null"
+       },
+       "branch": {
+        "type": "string"
+       },
+       "branches": {
+        "items": {
+         "properties": {
+          "commit": {
+           "type": "string"
+          },
+          "current": {
+           "type": "boolean"
+          },
+          "name": {
+           "type": "string"
+          },
+          "upstream": {
+           "type": "null"
+          }
+         },
+         "required": [
+          "commit",
+          "current",
+          "name",
+          "upstream"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "clean": {
+        "type": "boolean"
+       },
+       "credentials_redacted": {
+        "type": "boolean"
+       },
+       "detached": {
+        "type": "boolean"
+       },
+       "head": {
+        "type": "string"
+       },
+       "remotes": {
+        "type": "array"
+       },
+       "tags": {
+        "type": "array"
+       },
+       "upstream": {
+        "type": "null"
+       },
+       "working_copy_root": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "ahead",
+       "behind",
+       "branch",
+       "branches",
+       "clean",
+       "credentials_redacted",
+       "detached",
+       "head",
+       "remotes",
+       "tags",
+       "upstream",
+       "working_copy_root"
+      ],
+      "type": "object"
+     },
+     "linked": {
+      "type": "boolean"
+     },
+     "project": {
+      "type": "string"
+     },
+     "provider": {
+      "type": "string"
+     },
+     "repository_root": {
+      "type": "null"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "working_copy_root": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ahead",
+     "authority",
+     "behind",
+     "connected",
+     "current_revision",
+     "files",
+     "git_refs",
+     "linked",
+     "project",
+     "provider",
+     "repository_root",
+     "resource_actuals",
+     "working_copy_root"
+    ],
+    "type": "object"
+   },
+   "source": "605071e5a5c78f219de4542fac4fdfb98c222fdecf8397f27fc96708926b15bc"
+  },
+  "vcs.refs.plan": {
+   "result": {
+    "properties": {
+     "applicable": {
+      "type": "boolean"
+     },
+     "plan": {
+      "properties": {
+       "branch": {
+        "type": "string"
+       },
+       "changed_files": {
+        "type": "array"
+       },
+       "effects": {
+        "properties": {
+         "creates": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "creates"
+        ],
+        "type": "object"
+       },
+       "head": {
+        "type": "string"
+       },
+       "message": {
+        "type": "null"
+       },
+       "name": {
+        "type": "string"
+       },
+       "never": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "operation": {
+        "type": "string"
+       },
+       "schema": {
+        "type": "string"
+       },
+       "target_commit": {
+        "type": "string"
+       },
+       "version": {
+        "type": "string"
+       },
+       "working_copy_root": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "branch",
+       "changed_files",
+       "effects",
+       "head",
+       "message",
+       "name",
+       "never",
+       "operation",
+       "schema",
+       "target_commit",
+       "version",
+       "working_copy_root"
+      ],
+      "type": "object"
+     },
+     "plan_hash": {
+      "type": "string"
+     },
+     "refusal": {
+      "type": "null"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "applicable",
+     "plan",
+     "plan_hash",
+     "refusal",
+     "resource_actuals"
+    ],
+    "type": "object"
+   },
+   "source": "adf6a08a63f7cb701bd9fc77ea9148a8d4fe0ac89a4605de84e2ca806a20af0c"
   },
   "work.inventory": {
    "result": {
