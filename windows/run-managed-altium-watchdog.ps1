@@ -7,7 +7,8 @@ param(
     [ValidatePattern('^(default|[a-z][a-z0-9-]{0,31})$')][string]$InstanceId='default',
     [int]$MaximumRestarts=3,
     [int]$RestartWindowMinutes=10,
-    [int]$ReadyWaitSeconds=120
+    [int]$ReadyWaitSeconds=120,
+    [int]$GracefulExitSeconds=30
 )
 $ErrorActionPreference='Stop'
 if($InstanceId-ne'default'){
@@ -74,7 +75,14 @@ while($true){
                 $readyProbe=Invoke-RestMethod -Uri "$BaseUri/v1/ready" -TimeoutSec 2
                 if($readyProbe.status -eq 'ready'-and$readyProbe.process_id-eq$process.Id-and($readyProbe.instance_id-eq$InstanceId-or($InstanceId-eq'default'-and-not$readyProbe.instance_id))){
                     Write-Event 'planned-recycle-requested' @{altium_process_id=$process.Id}
-                    Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+                    # WM_CLOSE first (this task runs in X2's interactive session): Altium writes its LastWorkspace state on a
+                    # normal exit, so a project closed before the recycle stays closed. A force-kill keeps the old state and the
+                    # next X2 reopens it. A modal that blocks the exit (failed closed by the dialog monitor) or a hang ends in
+                    # the force-kill after the bounded wait; nothing is ever saved by this path.
+                    $closeSent=$false;try{$process.Refresh();$closeSent=$process.CloseMainWindow()}catch{}
+                    $graceful=$closeSent -and $process.WaitForExit($GracefulExitSeconds*1000)
+                    if(-not $graceful){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue}
+                    Write-Event 'planned-recycle-stop' @{altium_process_id=$process.Id;close_sent=$closeSent;graceful=$graceful;wait_seconds=$GracefulExitSeconds}
                     break
                 }
             }catch{}

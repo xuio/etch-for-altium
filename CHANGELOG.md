@@ -76,6 +76,11 @@ which always share one version number.
 
 ### Fixed
 
+- Watchdog planned recycle closes Altium first: `run-managed-altium-watchdog.ps1` sends WM_CLOSE to X2 and
+  waits up to `-GracefulExitSeconds` (default 30) before the force-kill fallback, and logs `planned-recycle-stop`
+  (`close_sent`, `graceful`). After a force-kill the next X2 reopened a project closed before the recycle (Altium's
+  per-user `LastWorkspace` still listed it); a normal exit gives Altium the chance to update that state.
+
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`
