@@ -79,6 +79,7 @@ which always share one version number.
   pair (arcs, vias, any pad shape, fills, regions) and point targets (`{point_nm: [x, y]}`); `auto` falls back to it
   when the native route rejects the pair. Output is compact by default with `elapsed_ms`; `full: true` restores the
   object records and authority labels.
+- Library pull and converge round-trip custom pad shapes: pull writes a `custom_shapes` list (layer, shape kind, main contour and holes in the pad's own frame) on pads that have one, and converge writes free-polygon custom shapes and checks every point after save. Parametric custom kinds are read but refused on write (`PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED`). Ordinary pads have no `custom_shapes` key, so their hashes are unchanged.
 
 ### Fixed
 
@@ -94,6 +95,8 @@ which always share one version number.
   nested object changed (for example the ERC severity table): changed families are now hashed as a neutral node,
   key-order independent.
 - `bom.plan` no longer lists `expected_plan_hash` among its parameters; `bom.apply` has its own parameter list.
+- Library converge: a footprint with a primitive at rotation 360 no longer ends in `LIBRARY_STATE_DRIFT_REMAINS`. Altium reads a stored 360 back as 0 after any save; plan, drift and untouched-resource checks now compare rotations modulo 360 (also -90 = 270). Pulled bundles and their content hashes are unchanged.
+- Library converge: a footprint with an etch-written custom pad shape no longer makes a later converge of another footprint fail with `LIBRARY_COLLATERAL_CHANGE`. Altium resets the x/y size of a custom-shape pad layer on a later library save; plan, drift and untouched-resource checks now leave those size fields out for custom-shape layers and still compare the outline, position, layer and shape.
 - Library pull and plan: a footprint 3D body pulled into a bundle no longer shows up as a model change in the next plan. Two exports of the same embedded STEP model differed in the writer's per-process product counter (`Open CASCADE STEP translator <version> <n>`), so the STEP model identity changed whenever pull and plan exported separately. The identity now ignores that counter (identity v2; the observed-state, model-checksum and identity caches move to new versions). Bundles pulled with the old identity still validate; their first plan after the upgrade lists each such body once as a model update.
 - Library converge: an apply now refuses with `LIBRARY_COLLATERAL_CHANGE` when a footprint or symbol the plan did not touch reads back differently, and restores the original library byte-exact. The native save rewrites the whole library; on a legacy-format PcbLib (no `Library/Models` storage, e.g. older Altium examples) Altium upgrades every footprint and re-tessellates the arc outlines of extruded 3D bodies, which silently changed 3 untouched footprints of the Spirit Level example. The apply readback now observes the whole staged library instead of reusing the pre-apply state for untouched resources, so this is caught and the observed cache is never stale. Applies on large libraries take one full observation longer. Workaround for a legacy library: re-save it once in Altium, pull, then converge. The check is semantic: Altium assigns extruded 3D bodies a new model id and checksum on every save, so untouched footprints are never byte-identical in the file.
 - Library converge: a footprint 3D body no longer fails `MODEL_HASH_MISMATCH` when the apply's own observation re-exported its STEP asset (same model, different writer counter). The raw asset hash now follows the file that was verified by its semantic identity.
@@ -280,6 +283,7 @@ which always share one version number.
   Angular dimensions carry their arc `radius_nm` and `sector`. The PcbDoc codec version is now 2.6.0.
 
 ### Fixed
+
 
 - `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
   hash stays unchanged.
