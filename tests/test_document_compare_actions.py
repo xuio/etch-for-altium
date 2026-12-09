@@ -1,0 +1,53 @@
+"""Source assertions for project.documents.compare (DocumentCompareActions.cs)."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+SOURCE = (PLUGIN / "DocumentCompareActions.cs").read_text()
+
+
+def test_contract_params_and_codes():
+    assert ('JsonFields.Only(parameters, "project.documents.compare params", "first_path", "second_path", '
+            '"first_project_path", "second_project_path", "report_path", "detail", "max_rows")') in SOURCE
+    assert 'JsonFields.Require(parameters, "first_path", "second_path", "first_project_path")' in SOURCE
+    for code in ["COMPARE_MAX_ROWS_INVALID", "COMPARE_DOCUMENT_KIND_UNSUPPORTED", "COMPARE_SAME_DOCUMENT",
+                 "COMPARE_DOCUMENT_NOT_IN_PROJECT", "COMPARE_MUTATED_FILE", "PROJECT_COMPILE_FAILED", "FILE_NOT_FOUND"]:
+        assert f'"{code}"' in SOURCE, code
+
+
+def test_native_comparator_compare_only_and_no_eco():
+    # The two-document overload of Altium's comparator, compare-only; never the ECO executor or a UI chooser.
+    assert "new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB," in SOURCE
+    assert 'AltiumEnum.Value<TCompareMode>("eCompareOnly")' in SOURCE
+    for banned in ["ExecuteSelected", "Action_PerformECOs", "SetSynchronizeDecision", "RunProcess", "ShowDifferences"]:
+        assert banned not in SOURCE, banned
+    # Typed records come from the one shared describer (pcb.eco.preview / design.sync.check).
+    assert "PcbEcoActions.Describe(differences, service)" in SOURCE
+
+
+def test_read_only_hash_guard_covers_documents_and_projects():
+    assert "new[] { firstPath, secondPath, firstProjectPath, secondProjectPath }.Distinct(" in SOURCE
+    guard_before = SOURCE.index("var before = guarded.ToDictionary(")
+    compare = SOURCE.index("new ProjectHelper().DoCompare(")
+    guard_after = SOURCE.index("var changed = guarded.Where(")
+    assert guard_before < compare < guard_after
+    assert "OutputFolderCore.RefuseDesignFile(reportPath, \"report_path\")" in SOURCE
+
+
+def test_compact_rows_default_and_detail_switch():
+    assert 'columns = new[] { "id", "kind", "first", "second", "descriptor" }' in SOURCE
+    assert "rows = detail ? null : rows" in SOURCE and "differences = detail ? items : null" in SOURCE
+    assert "DefaultMaxRows = 200" in SOURCE and "truncated = !detail && records.Length > maxRows" in SOURCE
+    # object1_* is the first document's side, object2_* the second's.
+    assert 'Name(fields, "object1_"), Name(fields, "object2_")' in SOURCE
+
+
+def test_registered_everywhere():
+    assert '"project.documents.compare" => DocumentCompareActions.Compare(client, parameters)' in (PLUGIN / "ManagedActions.cs").read_text()
+    assert 'new("project.documents.compare", "project", "available", false,' in (PLUGIN / "CapabilityCatalog.cs").read_text()
+    assert 'Include="..\\Etch.Plugin\\DocumentCompareActions.cs"' in (PLUGIN.parent / "Etch.Worker/Etch.Worker.csproj").read_text()
+    actions = json.loads((ROOT / "generated/actions.json").read_text())
+    assert "project.documents.compare" in json.dumps(actions)
+    from etch_for_altium.etch_mcp_capabilities import ACTIONS  # noqa: PLC0415
+    assert "read" in json.dumps(ACTIONS["project.documents.compare"])

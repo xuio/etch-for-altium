@@ -2126,6 +2126,20 @@ widen what a request may do.
   Messages state, then report stable-ID changes to buses, entries, connectors,
   connector entries and signal harnesses independently from compiled net/pin
   impact. Ordering and timestamps cannot create false changes.
+- `project.documents.compare`: Altium's own document comparator between two
+  documents of one kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc), each in its own
+  project (`first_project_path`, optional `second_project_path`, default the
+  first). Route: compile both projects, then
+  `IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2,
+  eCompareOnly)`; the Show Physical Differences chooser is never opened and no
+  ECO is created. Sides: `first` is the name of object1 (present in the first
+  document), `second` of object2. Compact rows `[id, kind, first, second,
+  descriptor]` with `by_kind` counts and `max_rows` (default 200, `truncated`
+  when cut); `detail=true` gives the typed records of `pcb.eco.preview`.
+  Read-only: every document and project file is hashed before and after
+  (`COMPARE_MUTATED_FILE`). Which tool for which question: two documents ->
+  this action; project vs its PCB -> `design.sync.check` / `pcb.eco.preview`;
+  one project over time from etch snapshots -> `project.semantic_diff`.
 - `project.compile_incremental`: hashes logical documents against a prior
   snapshot, invokes Altium `DM_CompileProjectOrDocument` for changed documents,
   falls back to a full native compile for structural/project-only changes, and

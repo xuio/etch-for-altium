@@ -420,6 +420,7 @@ internal static class ManagedActions
         "project.compile_diagnostics" => WorkspaceActions.Compile(client, parameters, includeDiagnostics: true),
         "project.snapshot" => ProjectSnapshotActions.Snapshot(client, parameters),
         "project.semantic_diff" => ProjectSnapshotActions.Diff(parameters),
+        "project.documents.compare" => DocumentCompareActions.Compare(client, parameters),
         "project.compile_incremental" => ProjectSnapshotActions.CompileIncremental(client, parameters),
         "project.compile.explain" => CompileExplainActions.Explain(client, parameters),
         "design.state.inspect" => DesignStateActions.Inspect(client, parameters),
