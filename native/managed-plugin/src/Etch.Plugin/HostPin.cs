@@ -9,7 +9,9 @@ namespace Etch.Plugin;
 /// <summary>Per-instance host build. Altium loads the registered (shared) build of every instance; when this instance
 /// has a host pin (<see cref="HostPinCore"/>), the registered build loads the pinned build from the admin-only
 /// host-builds folder into its own load context and hands Altium that build's server module. Altium and .NET
-/// assemblies resolve from the default context, so DXP types keep one identity. No pin: nothing changes. A pin that
+/// assemblies resolve from the registered build's own context (the default one, or whichever context Altium loaded the
+/// registered build into), so DXP types keep one identity. Only the copy in the <see cref="HostPinCore.PinContextName"/>
+/// context is the pinned copy (HOSTPIN-NONDEFAULT). No pin: nothing changes. A pin that
 /// cannot be loaded leaves the registered build running and is reported by <c>/v1/health</c> <c>host_build</c>
 /// (doctor fails), never silently.</summary>
 internal static class HostPin
@@ -19,13 +21,15 @@ internal static class HostPin
 
     private static string? _error;
 
-    private static bool InDefaultContext => AssemblyLoadContext.GetLoadContext(typeof(HostPin).Assembly) == AssemblyLoadContext.Default;
+    private static AssemblyLoadContext OwnContext => AssemblyLoadContext.GetLoadContext(typeof(HostPin).Assembly) ?? AssemblyLoadContext.Default;
+
+    private static string? OwnContextName => OwnContext.Name;
 
     /// <summary>The pinned build's server module, or null to run this (registered) build.</summary>
     internal static object? Redirect(IClient client)
     {
-        if (!InDefaultContext)
-            return null;   // this is already a pinned build: never chain
+        if (!HostPinCore.ShouldRedirect(OwnContextName))
+            return null;   // this is the pinned copy: never chain
         string id;
         Assembly? pinned = null;
         try { id = ServerConfig.InstanceId; }
@@ -34,7 +38,7 @@ internal static class HostPin
         {
             if (HostPinCore.Resolve(id, HostPinCore.PinRoot, HostPinCore.BuildRoot) is not { } resolved)
                 return null;
-            pinned = new PinLoadContext(resolved.Folder).LoadFromAssemblyPath(resolved.HostPath);
+            pinned = new PinLoadContext(resolved.Folder, OwnContext).LoadFromAssemblyPath(resolved.HostPath);
             var factory = pinned.GetType(EntryType, throwOnError: true)!; // etch-self-reflection
             var invoke = factory.GetMethod("InvokePluginFactory", BindingFlags.Instance | BindingFlags.Public) // etch-self-reflection
                 ?? throw new InvalidOperationException("the pinned build has no PluginFactory.InvokePluginFactory");
@@ -82,7 +86,7 @@ internal static class HostPin
             catch (Exception) { return null; }
         }
         var registered = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(value =>
-            value.GetName().Name == DialogRegistryLocator.HostAssemblyName && AssemblyLoadContext.GetLoadContext(value) == AssemblyLoadContext.Default);
+            value.GetName().Name == DialogRegistryLocator.HostAssemblyName && !HostPinCore.IsPinnedCopy(AssemblyLoadContext.GetLoadContext(value)?.Name));
         var pins = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         string? pinError = null;
         try
@@ -104,27 +108,34 @@ internal static class HostPin
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { pinError = ex.Message; }
         var hasPin = pins.TryGetValue(ServerConfig.InstanceId, out var ownPin);
         var loaded = Folder(typeof(HostPin).Assembly);
+        var context = OwnContextName;
+        var (pinLoaded, error) = HostPinCore.PinState(ownPin, loaded, context, pinError ?? _error);
         return new
         {
             release_id = loaded,
             version = typeof(HostPin).Assembly.GetName().Version?.ToString(),
-            source = InDefaultContext ? "shared" : "instance-pin",
+            source = HostPinCore.HostSource(context),
+            load_context = context,
             registered_release_id = Folder(registered),
             pin = hasPin || _error is not null
-                ? new { release_id = ownPin, loaded = !InDefaultContext && ownPin == loaded, error = pinError ?? _error }
+                ? new { release_id = ownPin, loaded = pinLoaded, error }
                 : null,
             instance_pins = pins
         };
     }
 
     /// <summary>Resolves the pinned build's own assemblies (Etch.Plugin, Etch.ProviderData) from its folder; everything
-    /// else (Altium, .NET) from the default context.</summary>
-    private sealed class PinLoadContext(string folder) : AssemblyLoadContext(HostPinCore.PinContextName, isCollectible: false)
+    /// else (Altium, .NET) as the registered build sees it: from its own context, which falls back to the default one.</summary>
+    private sealed class PinLoadContext(string folder, AssemblyLoadContext parent) : AssemblyLoadContext(HostPinCore.PinContextName, isCollectible: false)
     {
+        private readonly AssemblyLoadContext _parent = parent;
+
         protected override Assembly? Load(AssemblyName name)
         {
             var file = Path.Combine(folder, name.Name + ".dll");
-            return name.Name is "Etch.Plugin" or "Etch.ProviderData" && File.Exists(file) ? LoadFromAssemblyPath(file) : null;
+            if (name.Name is "Etch.Plugin" or "Etch.ProviderData")
+                return File.Exists(file) ? LoadFromAssemblyPath(file) : null;
+            return _parent == Default ? null : _parent.LoadFromAssemblyName(name);
         }
     }
 }

@@ -1138,6 +1138,30 @@ static int Run(string[] args)
                 catch(Exception ex) when(ex is InvalidDataException or IOException or UnauthorizedAccessException){Console.WriteLine(new JsonObject{{"error",ex.Message}}.ToJsonString());}
                 return 0;
             }
+            case "host-pin-context":
+            {
+                // Input: {context, is_default} -> {redirect, source}: only the etch-host-pin context is the pinned copy (HOSTPIN-NONDEFAULT).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var context=raw["context"]?.GetValue<string>();
+                Console.WriteLine(new JsonObject{{"redirect",HostPinCore.ShouldRedirect(context)},{"source",HostPinCore.HostSource(context)}}.ToJsonString());
+                return 0;
+            }
+            case "host-pin-worker-resolve":
+            {
+                // Input: {name, host_context, host_is_default} -> {source}: shadow | default | host (HOSTPIN-FIX3 worker context rule).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{{"source",HostPinCore.WorkerResolve(raw["name"]?.GetValue<string>(),raw["host_is_default"]?.GetValue<bool>()??false)}}.ToJsonString());
+                return 0;
+            }
+            case "host-pin-state":
+            {
+                // Input: {own_pin, loaded_release, context, error} -> {loaded, error}: host_build.pin, never not-loaded without an error.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string? Value(string key)=>raw[key]?.GetValue<string>();
+                var (loaded,error)=HostPinCore.PinState(Value("own_pin"),Value("loaded_release"),Value("context"),Value("error"));
+                Console.WriteLine(new JsonObject{{"loaded",loaded},{"error",error}}.ToJsonString());
+                return 0;
+            }
             case "host-pin-parse":
             {
                 // Input: {instance_id, pin:{...}} -> {release_id} or {error}; the rule the registered build applies at Altium start.

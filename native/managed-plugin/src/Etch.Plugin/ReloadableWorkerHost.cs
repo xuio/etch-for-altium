@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows.Threading;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -528,11 +529,23 @@ internal static class ReloadableWorkerHost
         // private System.Text.Json per retained AD26 worker generation eventually
         // cross-wires generic anonymous-type metadata (JsonTypeInfo<T>) after hot
         // reloads. Only the worker assembly itself is shadow-loaded here.
+        // A host outside the default context (registered build in a plugin context, or the etch-host-pin copy) resolves
+        // everything else through its own context, so the worker binds the same Etch.Plugin/Altium/DXP copies as the host.
+        private static readonly AssemblyLoadContext HostContext =
+            AssemblyLoadContext.GetLoadContext(typeof(ReloadableWorkerHost).Assembly) ?? Default;
+
         protected override Assembly? Load(AssemblyName assemblyName)
         {
-            if (assemblyName.Name == Path.GetFileNameWithoutExtension(ProviderDataFileName))
-                return LoadFromAssemblyPath(Path.Combine(shadowRoot, ProviderDataFileName));
-            return null;
+            switch (HostPinCore.WorkerResolve(assemblyName.Name, HostContext == Default))
+            {
+                case "shadow":
+                    return LoadFromAssemblyPath(Path.Combine(shadowRoot, ProviderDataFileName));
+                case "host":
+                    try { return HostContext.LoadFromAssemblyName(assemblyName); }
+                    catch (FileNotFoundException) { return null; }   // not resolvable there: fall back to Default
+                default:
+                    return null;
+            }
         }
     }
 
