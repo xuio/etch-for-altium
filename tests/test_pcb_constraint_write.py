@@ -37,7 +37,7 @@ def test_apply_guards_run_before_the_backup_and_any_change():
 def test_plan_is_read_only_and_reports_unchanged_or_planned():
     assert '"PCB_CONSTRAINTS_PLAN_MUTATED_FILE"' in PLAN
     assert 'Holds(current, request.Values) ? "unchanged" : "planned"' in PLAN
-    assert PLAN.index("CheckOrder(kind, current, request.Values);") < PLAN.index('"PCB_CONSTRAINTS_PLAN_MUTATED_FILE"')
+    assert PLAN.index("CheckOrder(kind, current, request.Values);") < PLAN.rindex('"PCB_CONSTRAINTS_PLAN_MUTATED_FILE"')
     for write in ("ConstraintsManager", "SetModified", "Dispatch("):
         assert write not in PLAN, write
 
@@ -204,10 +204,10 @@ def test_op_create_adds_a_missing_rule_through_the_public_factory_inside_preproc
 def test_op_create_never_replaces_an_existing_rule_and_is_idempotent():
     refuse = _between(SOURCE, "private static void RefuseExisting(", "private static Dictionary<string, long[]> ReadValues(")
     assert "CONSTRAINT_RULE_EXISTS" in refuse and "!Holds(state, request.Values)" in refuse
-    assert "RemovePCBObject" not in SOURCE
+    assert SOURCE.count("RemovePCBObject") == 1  # only op delete removes a rule
     # Guards run before the backup; an existing rule with the requested values answers unchanged.
     assert CREATE_APPLY.index("RefuseExisting(request, creating, before);") < CREATE_APPLY.index("Directory.CreateDirectory(backup);")
-    assert "!creating && Holds(before, request.Values)" in CREATE_APPLY
+    assert "!creating && !request.Delete && Holds(before, request.Values)" in CREATE_APPLY
 
 
 def test_op_is_accepted_by_mcp_for_both_rule_actions():
@@ -217,3 +217,41 @@ def test_op_is_accepted_by_mcp_for_both_rule_actions():
     for action in ("pcb.constraints.rule.plan", "pcb.constraints.rule.apply"):
         entry = text[text.index(f"'{action}'"):]
         assert '"op": "value"' in entry[: entry.index("}") + 1]
+
+
+DELETE_APPLY = _between(SOURCE, "private static object ApplyCore(", "private static void Pump(")
+
+
+def test_op_delete_is_parsed_takes_no_values_and_keeps_kind_optional():
+    read_rule = _between(SOURCE, "private static Request ReadRule(", "private static (string Path, string ProjectPath, string RuleName) ReadTarget(")
+    assert '"delete"' in read_rule and "CONSTRAINT_DELETE_VALUES_FORBIDDEN" in read_rule
+    assert "Delete: op == \"delete\"" in read_rule or "op == \"delete\"" in read_rule
+    assert "bool Delete = false" in SOURCE
+
+
+def test_op_delete_removes_the_rule_inside_preprocess_after_the_backup_and_reads_back_absence():
+    pre = DELETE_APPLY.index("pcbServer.PreProcess();")
+    remove = DELETE_APPLY.index("board.RemovePCBObject(rule);")
+    post = DELETE_APPLY.index("pcbServer.PostProcess();")
+    assert pre < remove < post
+    assert DELETE_APPLY.index("Directory.CreateDirectory(backup);") < remove < DELETE_APPLY.index('phase = "sync-cm-open";')
+    # Fresh-open readback and the Constraint Manager sync both check that the rule is gone.
+    assert DELETE_APPLY.count("Present(") >= 3
+    assert "the rule is still on the board after a fresh open" in DELETE_APPLY
+    assert "the rule came back after the Constraint Manager sync" in DELETE_APPLY
+
+
+def test_op_delete_of_a_missing_rule_is_unchanged_and_plan_stays_read_only():
+    assert "request.Delete && found is null" in DELETE_APPLY
+    assert DELETE_APPLY.index("request.Delete && found is null") < DELETE_APPLY.index("Directory.CreateDirectory(backup);")
+    # An empty value set must not make an existing rule look already done.
+    assert "!creating && !request.Delete && Holds(before, request.Values)" in DELETE_APPLY
+    plan = _between(SOURCE, "private static object PlanCore(", "internal static object Apply(")
+    assert "request.Delete" in plan and "RemovePCBObject" not in plan
+    assert "Operation(request)" in plan and "Operation(request)" in DELETE_APPLY
+
+
+def test_op_delete_is_documented_in_the_catalogue():
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    entry = catalog[catalog.index('new("pcb.constraints.rule.apply"'):]
+    assert "op delete" in entry[: entry.index("\n")]
