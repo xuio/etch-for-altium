@@ -3,6 +3,13 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `schematic.sheets.inspect/apply` `template_mode: "redraw"`: set, replace or remove a sheet's local `.SchDot` template so
+  the drawn title block and sheet size follow (Altium's `Sch:ChangeCurrentTemplate`, silent, this document; removal through
+  the object API). Inspect reports `template_objects`; default `reference` keeps the old file-reference-only behaviour.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

@@ -5104,7 +5104,7 @@
     },
     {
       "action": "schematic.sheets.apply",
-      "description": "Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot template file reference (reference only: the drawn template is not refreshed) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch.",
+      "description": "Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot sheet template (template_mode=reference: file reference only; redraw: Altium redraws/replaces the template via Sch:ChangeCurrentTemplate, removal through the object API) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch.",
       "effect": "write-design",
       "family": "schematic",
       "maturity": "available",
@@ -5116,6 +5116,7 @@
         "parameters": "value",
         "project_path": "design-doc",
         "sheet_order": "value",
+        "template_mode": "value",
         "template_path": "design-doc"
       }
     },
@@ -5132,6 +5133,7 @@
         "parameters": "value",
         "project_path": "design-doc",
         "sheet_order": "value",
+        "template_mode": "value",
         "template_path": "design-doc"
       }
     },
