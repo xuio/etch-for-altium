@@ -117,3 +117,29 @@ def test_cli_run_is_the_twin(monkeypatch, tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] and out["result"][1] == "CODE_WRITE_REFUSED" and out["stdout"].strip() == "hi"
     assert out["caps"]["max_calls"] == 4 and seen == [READ]
+
+
+def test_large_host_reply_reaches_the_script_in_full_only_the_result_is_capped(srv, monkeypatch, tmp_path):
+    """F1: inside code mode a proxied reply is never spilled to a cache file the sandbox cannot read; the script's
+    own result still follows the normal reply cap (spill shape), and so does every reply outside code mode."""
+    from types import SimpleNamespace
+    monkeypatch.setenv("ETCH_REPLY_INLINE_MAX_BYTES", "1024")
+    monkeypatch.setattr(etch_daily, "load_settings", lambda: SimpleNamespace(state_dir=str(tmp_path)))
+    rows = [{"net": f"N{i}", "pins": i} for i in range(200)]
+    monkeypatch.setattr(srv, "_exec", lambda arguments, *, read_only: mcp_server._text_result({"rows": rows}))
+    _, value = code(srv, {"script": f"import etch_api\nr = etch_api.{STUB[READ]}()\nresult = len(r['rows'])"})
+    assert value["ok"] and value["result"] == 200
+    _, value = code(srv, {"script": f"import etch_api\nresult = etch_api.{STUB[READ]}()['rows']"})
+    assert value["result_inline"] is False and value["result_file"]["bytes"] > 1024
+    assert json.loads(mcp_server._text_result({"rows": rows})["content"][0]["text"])["result_inline"] is False
+
+
+def test_canonical_param_names_resolve_before_the_guard(srv):
+    """F2: a renamed param (project -> project_path) is resolved to the wire name first, then authorized (both walls),
+    exactly like etch_exec_read; the wire call reaches the route."""
+    seen = []
+    srv._exec = lambda arguments, *, read_only: (seen.append(arguments), mcp_server._text_result({"ok": 1}))[1]
+    stub = STUB["project.compile_diagnostics"]
+    _, value = code(srv, {"script": f"import etch_api\nresult = etch_api.{stub}(project='x.PrjPcb')"})
+    assert value["ok"], value.get("error")
+    assert seen == [{"name": "project.compile_diagnostics", "params": {"project_path": "x.PrjPcb"}}]

@@ -450,9 +450,11 @@ through `etch_exec` / `etch call`. Load the stub of the names you need, not the 
 
 `ETCH_MCP_PROFILE=hybrid+code` adds one tool to the hybrid surface: `etch_code {script, max_calls?}` (CLI twin:
 `etch run <script|-> [--max-calls N] [--json]`). The script is Python run in Pyodide on Deno with no network, file,
-process or environment access; `etch_api.<family>.<function>(**params)` (the names of the typed stubs) runs one
-read-only catalogue action and returns its compact reply, a refused or failed call raises `etch_api.EtchCallError`
-with the etch code. Set `result` to answer. Write effects are refused (`CODE_WRITE_REFUSED`); writes stay direct
+process or environment access; `etch_api` is pre-bound (no import needed) and
+`etch_api.<family>.<function>(**params)` (the names of the typed stubs, canonical param names accepted) runs one
+read-only catalogue action and returns its compact reply in full: a large reply is never replaced by a
+`result_file` inside the sandbox; only the script's own reply follows the normal inline cap. A refused or failed
+call raises `etch_api.EtchCallError` with the etch code. Set `result` to answer. Write effects are refused (`CODE_WRITE_REFUSED`); writes stay direct
 plan/apply calls. Caps: `max_calls` (default 32), 120 s wall clock, 64 KB script and output. The reply is
 `{ok, result, stdout, error, calls, trace, safety?}`.
 

@@ -579,9 +579,11 @@ META_TOOLS = [
 #: Code mode preview (ETCH_MCP_PROFILE=hybrid+code, H116 D5): one read-only sandboxed script per call.
 CODE_TOOLS = [
     {"name": "etch_code", "description": "Preview: run a short Python script in a sandbox (Pyodide on Deno; no network, "
-                                         "files or processes). etch_api.<family>.<function>(**params) runs one read-only "
-                                         "catalogue action (names as etch_describe sections=[\"stub\"]) and returns its "
-                                         "compact reply; set `result` to answer. Writes are refused (CODE_WRITE_REFUSED). "
+                                         "files or processes). etch_api is pre-bound (no import needed): "
+                                         "etch_api.<family>.<function>(**params) runs one read-only catalogue action "
+                                         "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
+                                         "full (never a result_file); set `result` to answer. Writes are refused "
+                                         "(CODE_WRITE_REFUSED). "
                                          "Caps: max_calls (default 32), 120 s, 64 KB output; reply: ok, result, stdout, "
                                          "error, calls, trace.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
@@ -1580,12 +1582,19 @@ def _file_reference(text: str) -> dict[str, Any] | None:
     return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
 
 
+#: Set while etch_code proxies one host call: that reply goes to the script in full (the sandbox cannot read a spill
+#: file); only the script's own envelope then passes the normal cap.
+_CODE_HOST_CALL = contextvars.ContextVar("etch_code_host_call", default=False)
+
+
 def capped_value(value: Any) -> tuple[Any, bool, bool]:
     """(reply, failed, spilled) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
     becomes the spill shape (small outcome fields, result_file naming the full reply on disk, result_inline false,
     summary with counts and the first rows of each list, paging hint). Every reply route shares it: MCP replies,
     `etch call` / `etch host` output and every CLI verb's JSON output, so all of them behave the same."""
     value = etch_errors.annotate(value)          # retryable + next from the error registry (no-op on success)
+    if _CODE_HOST_CALL.get():
+        return value, False, False
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
@@ -2291,12 +2300,18 @@ class McpServer:
         from . import etch_code
 
         def call_host(action: str, params: dict[str, Any]) -> Any:
-            decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call(etch_mcp_catalog.kind_of(action) or "action",
-                                                                        action, params), "read-only",
+            # canonical names/params map to the wire call first (as etch_exec_read does); the guard sees wire names
+            wire, params, _notices = etch_naming.resolve(action, params)
+            decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call(etch_mcp_catalog.kind_of(wire) or "action",
+                                                                        wire, params), "read-only",
                                                   read_only_route=True)
             if isinstance(decision, etch_mcp_catalog.Refusal):
                 raise etch_code.CodeCallRefused(decision.code, decision.message)
-            return _code_reply(self._exec({"name": action, "params": decision.params}, read_only=True))
+            token = _CODE_HOST_CALL.set(True)
+            try:
+                return _code_reply(self._exec({"name": wire, "params": decision.params}, read_only=True))
+            finally:
+                _CODE_HOST_CALL.reset(token)
 
         envelope = etch_code.run_script(arguments.get("script"), call_host=call_host,
                                         max_calls=etch_code.DEFAULT_MAX_CALLS if arguments.get("max_calls") is None

@@ -127,3 +127,10 @@ def test_real_pyodide_runner():
     out = etch_code.run_script(script, call_host=host, surface_map=SURFACE, effects=EFFECTS)
     assert out["ok"], out
     assert out["result"] == [{"a": 1}, "CODE_WRITE_REFUSED", False] and out["runtime"].startswith("pyodide")
+
+
+def test_etch_api_is_pre_bound_without_an_import():
+    """F3: the script namespace already holds etch_api (the tool description promises etch_api.<family>.<fn>)."""
+    out, host = run("result = etch_api.board.read_thing(x=1)['echo']")
+    assert out["ok"], out.get("error")
+    assert out["result"] == {"x": 1} and host.calls == [("board.read_thing", {"x": 1})]

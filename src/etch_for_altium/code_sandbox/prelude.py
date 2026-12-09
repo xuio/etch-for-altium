@@ -54,7 +54,7 @@ for _family, _fns in sorted(_msg.get("surface", {}).items()):
 _out = _io.StringIO()
 _saved = (_sys.stdout, _sys.stderr)
 _sys.stdout = _sys.stderr = _out
-_ns = {"__name__": "__main__"}
+_ns = {"__name__": "__main__", "etch_api": _root}   # pre-bound; `import etch_api` still works
 _error = None
 try:
     exec(compile(_msg["script"], "<script>", "exec"), _ns)
