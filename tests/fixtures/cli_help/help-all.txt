@@ -77,6 +77,7 @@ Release and evidence:
 Lab and internal:
   ibis-check        Check an IBIS file on this machine: components, models,...
   describe-warning  Full text of a warning printed as a short code
+  host              Run one raw host tool
   cam               CAM checks over the board's copper or its fab package
   update            Updates of the Windows installer install: check, install
   log               Show the plugin's access log

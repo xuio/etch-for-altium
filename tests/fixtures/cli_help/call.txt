@@ -1,4 +1,6 @@
-usage: etch call [-h] [--params PARAMS] [--params-file PARAMS_FILE] [--inline] ACTION
+usage: etch call [-h] [--params PARAMS] [--params-file PARAMS_FILE] [--inline] [--read-only]
+                 [--idempotency-key IDEMPOTENCY_KEY] [--fields KEY [KEY ...]] [--compact]
+                 ACTION
 
 Run any managed action and print its job result
 
@@ -12,6 +14,14 @@ options:
                         Action parameters from a JSON file (portable across shells)
   --inline              print a file result in full even when it is over 16 MiB (default: print
                         its reference)
+  --read-only           refuse unless the action is read-only and writes no file (MCP
+                        etch_exec_read)
+  --idempotency-key IDEMPOTENCY_KEY
+                        makes a retry of the same call safe (MCP idempotency_key)
+  --fields KEY [KEY ...]
+                        keep only these result keys (implies --compact; MCP fields)
+  --compact             the MCP reply shape: no envelope bookkeeping or empty keys (default: the
+                        full job, MCP verbose)
 
 examples:
   etch call design.state.export --params-file params.json

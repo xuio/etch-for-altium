@@ -905,6 +905,20 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     call_p.add_argument("--params-file", type=Path)
     call_p.add_argument("--inline", action="store_true",
                         help="print a file result in full even when it is over 16 MiB (default: print its reference)")
+    call_p.add_argument("--read-only", action="store_true",
+                        help="refuse unless the action is read-only and writes no file (MCP etch_exec_read)")
+    call_p.add_argument("--idempotency-key", help="makes a retry of the same call safe (MCP idempotency_key)")
+    call_p.add_argument("--fields", nargs="+", metavar="KEY",
+                        help="keep only these result keys (implies --compact; MCP fields)")
+    call_p.add_argument("--compact", action="store_true",
+                        help="the MCP reply shape: no envelope bookkeeping or empty keys (default: the full job, "
+                             "MCP verbose)")
+    from .etch_mcp_catalog import RAW_TOOLS
+    host_p = sub.add_parser("host", help="Run one raw host tool (health, activity, artifacts, ...) with the MCP tool's "
+                                         "parameters; prints its JSON result")
+    host_p.add_argument("tool", choices=sorted(name.removeprefix("etch_").replace("_", "-") for name in RAW_TOOLS))
+    host_p.add_argument("--args", help="JSON object of the tool's parameters (as etch_describe etch_<tool> lists)")
+    host_p.add_argument("--args-file", type=Path)
     find_p = sub.add_parser("find", help="Find objects in a host PcbDoc/SchDoc with Altium's own query language (pcb.query/sch.query)")
     find_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
     find_p.add_argument("expression", help="e.g. \"InNet('GND') and IsPad\" or IsSchComponent")
@@ -2083,7 +2097,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+        if args.command in {"dialog", "call", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
@@ -2307,9 +2321,28 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 else:
                     print(etch_upgrade.format_summary(result))
                 return 0 if result["status"] == "passed" else 1
+            if args.command == "host":
+                from .mcp_server import McpServer
+                _print(McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"),
+                                                       _options(args.args, args.args_file)))
+                return 0
             if args.command == "call":
-                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
-                                                    _options(args.params, args.params_file), inline=args.inline)
+                params = _options(args.params, args.params_file)
+                if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
+                    from . import etch_mcp_catalog
+                    try:
+                        params = etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", args.action, params), "full",
+                                                          read_only_route=True)
+                    except etch_mcp_catalog.PolicyRefusal as exc:
+                        _print({"error": {"code": exc.code, "message": exc.text.replace("call etch_exec instead",
+                                                                                       "run it without --read-only")},
+                                "exit_code": 2})
+                        return 2
+                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action, params,
+                                                    inline=args.inline, idempotency_key=args.idempotency_key)
+                if args.compact or args.fields:
+                    from .mcp_server import _shape_job
+                    job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
                 _print(job)

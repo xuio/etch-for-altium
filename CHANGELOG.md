@@ -5,6 +5,16 @@ which always share one version number.
 
 ## Unreleased
 
+### Added
+
+- CLI parity (H115): `etch host <tool> --args '{...}'` runs each of the 18 raw MCP host tools (health, activity,
+  wait-idle, recovery, replay, artifacts, upload/download-artifact, capture-ui, converge, recover, ...) with the MCP
+  tool's exact parameters through the same handler. `etch call` gains `--read-only` (the etch_exec_read guard),
+  `--idempotency-key`, `--compact` and `--fields` (the MCP reply shape); the default output is unchanged.
+- `tests/test_cli_mcp_parity.py`: every MCP tool (all profiles) and param, every raw host tool and every catalogue
+  action must have a CLI twin, and every CLI command must be a catalogue verb or listed CLI-only. Today's gaps are
+  listed with a reason; the test fails on a new gap and on a listed gap that has been closed.
+
 ### Fixed
 
 - MCP hybrid surface: `etch_summary` is now a direct tool of the default profile (14 tools, about 1.9k tokens of

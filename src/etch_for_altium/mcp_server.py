@@ -1833,6 +1833,20 @@ class McpServer:
         route=DAILY_ROUTES.get(name)
         if route is not None and route[0](arguments):
             return self._call_daily(route[1], arguments)
+        handlers = self._host_handlers(arguments)
+        if name not in handlers:
+            raise KeyError(f"unknown tool {name}")
+        try:
+            return _text_result(handlers[name]())
+        except etch_mcp_catalog.PolicyRefusal as exc:
+            return _refused(exc)
+        except etch_daily.InputError as exc:
+            return _refusal_result(exc.code, str(exc))
+        except ManagedBridgeError as exc:
+            return _text_result({"status": exc.status, **exc.payload}, failed=True)
+
+    def _host_handlers(self, arguments: dict[str, Any]) -> dict[str, Callable[[], Any]]:
+        """Handlers of the hand-written tools; MCP (_call_tool) and `etch host` (run_host_tool) share them."""
         def compile_release():
             from .library_release import compile_manifest
             from .library_state import dump
@@ -1841,7 +1855,7 @@ class McpServer:
             from .library_release import execute
             from .library_state import load
             return execute(load(arguments["manifest"]),self.bridge.call_job,journal_path=Path(arguments["journal"]))
-        handlers: dict[str, Callable[[], Any]]={
+        return {
             "etch_health": self.bridge.health,
             "etch_profile": lambda: self.bridge.profile_status(top=int(arguments.get("top") or 30), jobs=arguments.get("job") or None),
             "etch_profile_control": lambda: (self.bridge.profile_start(scope=arguments.get("scope"), max_events=arguments.get("max_events"),
@@ -1889,16 +1903,20 @@ class McpServer:
             "etch_release": compile_release,
             "etch_apply_release": apply_release,
         }
-        if name not in handlers:
-            raise KeyError(f"unknown tool {name}")
-        try:
-            return _text_result(handlers[name]())
-        except etch_mcp_catalog.PolicyRefusal as exc:
-            return _refused(exc)
-        except etch_daily.InputError as exc:
-            return _refusal_result(exc.code, str(exc))
-        except ManagedBridgeError as exc:
-            return _text_result({"status": exc.status, **exc.payload}, failed=True)
+
+    def run_host_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        """`etch host <tool>`: one raw host tool with the MCP tool's exact parameters (H115 CLI twin). The CLI user
+        is the person, so the MCP access mode does not apply; unknown or missing arguments fail as over MCP."""
+        tool = next((tool for tool in PROFILES["all"] if tool["name"] == name), None)
+        if tool is None or name not in etch_mcp_catalog.RAW_TOOLS:
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"unknown host tool {name}")
+        schema = tool.get("inputSchema") or {}
+        unknown = sorted(set(arguments) - set(schema.get("properties") or {}))
+        missing = sorted(set(schema.get("required") or []) - set(arguments))
+        if unknown or missing:
+            raise etch_daily.InputError("ARGUMENT_INVALID", f"{name}: unknown {', '.join(unknown) or '-'}; missing "
+                                        f"{', '.join(missing) or '-'}; accepted: {', '.join(sorted(schema.get('properties') or {}))}")
+        return self._host_handlers(arguments)[name]()
 
     def _guarded_replay(self, arguments: dict[str, Any]) -> Any:
         """A replay re-runs the journal's action: the same authorize as submitting it."""
