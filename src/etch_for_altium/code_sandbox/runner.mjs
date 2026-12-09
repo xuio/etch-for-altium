@@ -1,0 +1,66 @@
+// etch code mode (preview): sandbox runner. Deno child of etch, Pyodide (CPython on WebAssembly) inside.
+// Started by etch_code.py as: deno run --no-prompt --no-config --allow-read=<pyodide dir> runner.mjs <pyodide dir>
+// No --allow-net / --allow-run / --allow-write / --allow-env: Deno refuses those effects even if a script reaches the JS side.
+// Protocol: one JSON object per line. host -> runner: {"op":"run","prelude":...,"script":...,"surface":{...}} | {"op":"exit"}.
+// runner -> host: {"op":"ready","ms"} once, {"op":"call","name","params"} per proxied call (host answers one line),
+// {"op":"done","ms","result","stdout","error"} per run.
+const D = Deno;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+let pending = new Uint8Array(0);
+
+function readLineSync() {
+  for (;;) {
+    const i = pending.indexOf(10);
+    if (i >= 0) {
+      const line = dec.decode(pending.subarray(0, i));
+      pending = pending.slice(i + 1);
+      return line;
+    }
+    const buf = new Uint8Array(65536);
+    const n = D.stdin.readSync(buf);
+    if (n === null || n === 0) throw new Error("host closed stdin");
+    const merged = new Uint8Array(pending.length + n);
+    merged.set(pending);
+    merged.set(buf.subarray(0, n), pending.length);
+    pending = merged;
+  }
+}
+
+function send(obj) {
+  const bytes = enc.encode(JSON.stringify(obj) + "\n");
+  let off = 0;
+  while (off < bytes.length) off += D.stdout.writeSync(bytes.subarray(off));
+}
+
+const indexURL = D.args[0].endsWith("/") ? D.args[0] : D.args[0] + "/";
+const t0 = performance.now();
+const { loadPyodide } = await import(new URL("pyodide.mjs", "file://" + indexURL).href);
+const py = await loadPyodide({ indexURL, stdout: () => {}, stderr: () => {} });
+// Scripts can reach JS (and the Deno namespace) through the `js` module; Pyodide needs `Deno` at run time, so it stays.
+// The boundary is the permission set above (probe 2026-12-09: Deno file reads outside the dist dir, Deno.Command and
+// network are refused). A script can still write protocol lines itself: the host counts, checks and authorizes every call.
+const hostCall = (req) => {
+  send({ op: "call", ...JSON.parse(req) });
+  return readLineSync();
+};
+send({ op: "ready", ms: Math.round(performance.now() - t0), runtime: "pyodide " + py.version });
+
+for (;;) {
+  let line;
+  try { line = readLineSync(); } catch { break; }
+  const msg = JSON.parse(line);
+  if (msg.op !== "run") break;
+  const t = performance.now();
+  const g = py.toPy({});
+  try {
+    g.set("__etch_msg", line);
+    g.set("__etch_host_call", hostCall);
+    const out = py.runPython(msg.prelude, { globals: g });
+    send({ op: "done", ms: Math.round(performance.now() - t), ...JSON.parse(out) });
+  } catch (e) {
+    send({ op: "done", ms: Math.round(performance.now() - t), error: { type: "SandboxError", message: String(e).slice(0, 2000) } });
+  } finally {
+    g.destroy();
+  }
+}

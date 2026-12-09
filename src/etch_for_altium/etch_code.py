@@ -1,0 +1,226 @@
+"""etch code mode (preview, ETCH_MCP_PROFILE=hybrid+code): run one Python script in a WebAssembly sandbox (Pyodide on
+Deno, code_sandbox/runner.mjs) whose only way out is ``etch_api.<family>.<function>(**params)``. Each proxied call comes
+back to this host, which counts it, refuses anything that is not a read (this preview is READ-ONLY: CODE_WRITE_REFUSED),
+and only then hands it to ``call_host`` (the MCP/CLI side runs authorize() + the ordinary job there).
+
+Caps: 120 s wall (the runner is killed), 32 calls by default (max 200), 64 KB script and 64 KB output. One runner per run:
+a refused runtime effect is fatal to Pyodide, and a script can write protocol lines itself, so the host closes the
+runner after the first ``done`` and never trusts the runner's own counts. The reply always carries a compact call trace
+and lifts safety keys (partial, warnings, failed_scopes, receipts, hashes, command) out of the call results so a script
+cannot hide them. The runtime is optional and not packaged: ``deno`` (PATH or ETCH_DENO) plus ETCH_PYODIDE_DIR."""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+PROFILE = "hybrid+code"
+DEFAULT_TIMEOUT_S = 120.0
+DEFAULT_MAX_CALLS = 32
+MAX_CALLS_LIMIT = 200
+SCRIPT_CAP_BYTES = 64 * 1024
+OUTPUT_CAP_BYTES = 64 * 1024
+SAFETY_KEYS = ("partial", "warnings", "failed_scopes", "receipts", "hashes", "command")
+READ_EFFECTS = frozenset({"read"})
+SANDBOX_DIR = Path(__file__).with_name("code_sandbox")
+
+
+class CodeCallRefused(Exception):
+    """Raised by a ``call_host`` callback to refuse one proxied call with an etch error code."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(f"{code}: {message}")
+        self.code = code
+        self.message = message
+
+
+class CodeModeUnavailable(RuntimeError):
+    code = "CODE_RUNTIME_MISSING"
+
+
+def surface(rows: list[dict[str, Any]] | None = None,
+            legacy: frozenset[str] | None = None) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    """(family module -> {function: action}, action -> effect) for the installed catalogue, same names as the stubs."""
+    from .etch_stubs import function_name, legacy_names, module_name
+    if rows is None:
+        from . import etch_actions
+        rows = etch_actions.catalogue()
+    legacy = legacy_names() if legacy is None else legacy
+    families: dict[str, dict[str, str]] = {}
+    effects: dict[str, str] = {}
+    for row in rows:
+        action = str(row["action"])
+        if action in legacy:
+            continue
+        families.setdefault(module_name(str(row["family"])), {})[function_name(action)] = action
+        effects[action] = str(row.get("effect") or "")
+    return families, effects
+
+
+def runtime_command(env: dict[str, str] | None = None) -> list[str]:
+    """The runner command line; raises CodeModeUnavailable when Deno or the Pyodide dist folder is missing."""
+    env = dict(os.environ if env is None else env)
+    deno = env.get("ETCH_DENO") or shutil.which("deno")
+    dist = env.get("ETCH_PYODIDE_DIR") or ""
+    if not deno or not dist or not Path(dist, "pyodide.mjs").is_file():
+        raise CodeModeUnavailable("code mode needs Deno (PATH or ETCH_DENO) and ETCH_PYODIDE_DIR = a Pyodide 0.28 dist "
+                                  "folder (pyodide.mjs, pyodide.asm.js, pyodide.asm.wasm, python_stdlib.zip, "
+                                  "pyodide-lock.json, package.json)")
+    dist = str(Path(dist).resolve())
+    # No --allow-net/run/write/env: Deno refuses those even if a script reaches the JS side through `js`.
+    return [deno, "run", "--no-prompt", "--no-config", "--unstable-detect-cjs", f"--allow-read={dist}",
+            str(SANDBOX_DIR / "runner.mjs"), dist]
+
+
+def _reader(stream: Any, lines: queue.Queue) -> None:
+    for line in iter(stream.readline, b""):
+        lines.put(line)
+    lines.put(None)
+
+
+def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
+    return {"code": code, "message": message, **extra}
+
+
+def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
+               surface_map: dict[str, dict[str, str]] | None = None, effects: dict[str, str] | None = None,
+               max_calls: int = DEFAULT_MAX_CALLS, timeout_s: float = DEFAULT_TIMEOUT_S,
+               command: list[str] | None = None) -> dict[str, Any]:
+    """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}."""
+    t0 = time.monotonic()
+    caps = {"max_calls": max_calls, "timeout_s": timeout_s, "output_bytes": OUTPUT_CAP_BYTES}
+    base = {"mode": "read-only", "caps": caps}
+    if not isinstance(script, str) or not script.strip():
+        return _finish(base, t0, error=_error("CODE_BAD_PARAMS", "script must be a non-empty string"))
+    if len(script.encode()) > SCRIPT_CAP_BYTES:
+        return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"script is larger than {SCRIPT_CAP_BYTES} bytes"))
+    if isinstance(max_calls, bool) or not isinstance(max_calls, int) or not 1 <= max_calls <= MAX_CALLS_LIMIT:
+        return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"max_calls must be an integer 1..{MAX_CALLS_LIMIT}"))
+    if surface_map is None or effects is None:
+        surface_map, effects = surface()
+    try:
+        cmd = command or runtime_command()
+    except CodeModeUnavailable as exc:
+        return _finish(base, t0, error=_error(exc.code, str(exc)))
+    prelude = (SANDBOX_DIR / "prelude.py").read_text(encoding="utf-8")
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    lines: queue.Queue = queue.Queue()
+    threading.Thread(target=_reader, args=(proc.stdout, lines), daemon=True).start()
+    trace: list[dict[str, Any]] = []
+    safety: list[dict[str, Any]] = []
+    done: dict[str, Any] | None = None
+    error: dict[str, Any] | None = None
+    started = False
+
+    def send(obj: dict[str, Any]) -> None:
+        proc.stdin.write((json.dumps(obj, default=str) + "\n").encode())
+        proc.stdin.flush()
+
+    try:
+        while True:
+            remaining = t0 + timeout_s - time.monotonic()
+            line = None
+            try:
+                line = lines.get(timeout=max(remaining, 0.001)) if remaining > 0 else None
+            except queue.Empty:
+                pass
+            if line is None and remaining <= 0 or line is None and time.monotonic() - t0 >= timeout_s:
+                error = _error("CODE_TIMEOUT", f"the script ran longer than {timeout_s:g} s; the sandbox was stopped")
+                break
+            if line is None:
+                error = _error("CODE_SANDBOX_CRASH", "the sandbox ended without a result (a refused runtime effect, "
+                                                     "e.g. os.system, ends the run)")
+                break
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                error = _error("CODE_SANDBOX_PROTOCOL", "the sandbox wrote a line that is not JSON")
+                break
+            op = msg.get("op") if isinstance(msg, dict) else None
+            if op == "ready" and not started:
+                started = True
+                base["runtime"] = msg.get("runtime")
+                send({"op": "run", "prelude": prelude, "script": script, "surface": surface_map})
+            elif op == "call" and started:
+                send(_handle_call(msg, call_host, effects, max_calls, trace, safety))
+            elif op == "done" and started:
+                done = msg
+                break
+            else:
+                error = _error("CODE_SANDBOX_PROTOCOL", f"unexpected sandbox message {str(op)[:40]!r}")
+                break
+    except OSError:
+        error = _error("CODE_SANDBOX_CRASH", "the sandbox closed its input")
+    finally:
+        proc.kill()
+        proc.wait(5)
+    result = stdout = None
+    if done is not None:
+        result, stdout = done.get("result"), done.get("stdout") or ""
+        script_error = done.get("error")
+        if script_error and error is None:
+            error = _error(str(script_error.get("code") or "CODE_SCRIPT_ERROR"), str(script_error.get("message", "")),
+                           type=script_error.get("type"), traceback=script_error.get("traceback"))
+    return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
+
+
+def _handle_call(msg: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
+                 max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
+    name, params = msg.get("name"), msg.get("params")
+    entry: dict[str, Any] = {"i": len(trace) + 1, "name": str(name)[:120]}
+    t = time.monotonic()
+    reply: dict[str, Any]
+    if len(trace) >= max_calls:
+        reply = {"ok": False, "code": "CODE_CALL_CAP", "message": f"more than {max_calls} etch calls in one script"}
+    elif not isinstance(name, str) or name not in effects:
+        reply = {"ok": False, "code": "CODE_UNKNOWN_ACTION", "message": f"{str(name)[:120]!r} is not in the catalogue"}
+    elif not isinstance(params, dict):
+        reply = {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
+    elif effects[name] not in READ_EFFECTS:
+        reply = {"ok": False, "code": "CODE_WRITE_REFUSED",
+                 "message": f"code mode is read-only (preview): {name} has effect {effects[name] or 'unknown'}; "
+                            "run it as a direct etch call (plan/apply)"}
+    else:
+        try:
+            result = call_host(name, params)
+            reply = {"ok": True, "result": result}
+            if isinstance(result, dict):
+                if result.get("job_id"):
+                    entry["job"] = result["job_id"]
+                picked = {key: result[key] for key in SAFETY_KEYS if result.get(key) not in (None, False, [], {}, "")}
+                if picked:
+                    safety.append({"call": entry["i"], "name": name, **picked})
+        except CodeCallRefused as exc:
+            reply = {"ok": False, "code": exc.code, "message": exc.message}
+        except Exception as exc:  # noqa: BLE001 (one failed call is the script's to handle)
+            reply = {"ok": False, "code": "CODE_HOST_ERROR", "message": f"{type(exc).__name__}: {exc}"[:500]}
+    entry["code"] = "OK" if reply.get("ok") else reply["code"]
+    entry["ms"] = round((time.monotonic() - t) * 1000, 1)
+    if len(trace) <= max_calls:  # one over-cap entry is kept, later ones only count
+        trace.append(entry)
+    return reply
+
+
+def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, result: Any = None, stdout: str | None = None,
+            trace: list[dict[str, Any]] | None = None, safety: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    out: dict[str, Any] = {"ok": error is None, "result": result, "stdout": stdout or "", "error": error,
+                           "calls": len(trace or []), "trace": trace or [], **base}
+    if safety:
+        out["safety"] = safety
+        if any(item.get("partial") for item in safety):
+            out["partial"] = True
+    size = len(json.dumps({"result": result, "stdout": out["stdout"]}, default=str).encode())
+    if size > OUTPUT_CAP_BYTES:
+        out["stdout"] = out["stdout"][-4096:]
+        if len(json.dumps(result, default=str).encode()) > OUTPUT_CAP_BYTES - 8192:
+            out["result"] = None
+        out["partial"] = True
+        out["truncated"] = {"bytes": size, "cap": OUTPUT_CAP_BYTES}
+    out["ms"] = round((time.monotonic() - t0) * 1000)
+    return out
