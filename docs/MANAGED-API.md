@@ -1951,7 +1951,17 @@ widen what a request may do.
   A radial target snaps only to arcs of board primitives (outline corners, cutouts, holes,
   round pads); arcs drawn by component outline graphics in an assembly view are not snap
   points, so a target on them fails with `DRAFTSMAN_ANCHOR_NOT_FOUND`.
-  Section, detail and region views, callouts, diametral/angular
+  An angular-dimension (`line1_mm`, `line2_mm`, `at_mm`, all required) snaps each line
+  point to the closest straight board-view edge within 0.5 mm (fields `line1_mm`,
+  `line2_mm` in the 422 details); the readback keeps the requested points, so the plan
+  compares them within the same 0.5 mm. It measures the sector between the two lines
+  that holds `at_mm`, with its arc through `at_mm` around the lines' intersection;
+  Altium keeps `at_mm` relative to that intersection, so a plan that moves a line
+  re-sends it, and parallel lines fail with 422 `DRAFTSMAN_ANGULAR_LINES_PARALLEL`.
+  Altium chooses the arrow layout (automatic): when the text and both arrows do not fit
+  on the arc, the arrows sit outside the sector. Live on 26.12.2.9 for two board-outline
+  edges (plan, apply, empty second plan, PDF value text at `at_mm`).
+  Section, detail and region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
   kind and occurrence; items the spec does not name stay. Only typed calls to the
