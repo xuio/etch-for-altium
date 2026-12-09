@@ -782,7 +782,7 @@ internal static class LibraryStateActions
             // Untouched-resource guard: every resource the plan did not change must read back with the
             // same semantic hash as before the apply. Any difference refuses before publish; the catch
             // below restores the original byte-exact (hash-checked against the pre-apply native sha).
-            var collateral = LibraryApplyGuards.UntouchedChanges(Resources(observed), Resources(verified), changes, (before, after) => EffectiveSpecHash(before, after), value => CanonicalHash(value));
+            var collateral = LibraryApplyGuards.UntouchedChanges(Resources(observed), Resources(verified), changes, (before, after) => after is not null && EffectiveSpecHash(before, after) != CanonicalHash(after["spec"]!) && NormalizedOnlyDifference(EffectiveSpec(before, after), after["spec"]!) ? CanonicalHash(after["spec"]!) : EffectiveSpecHash(before, after), value => CanonicalHash(value));
             if (collateral.Count > 0)
             {
                 var collateralObservedPath = journalPath + ".observed.json";
@@ -1522,6 +1522,8 @@ internal static class LibraryStateActions
         item["hole_rotation_deg"] = RoundTrip(s["hole_rotation_deg"]!);
         Set(item, "plated", s, "plated");
         Set(item, "solder_mask_expansion_from_hole_edge", s, "solder_mask_expansion_from_hole_edge");
+        if (s["custom_shapes"] is JsonArray customShapes)
+            item["custom_shapes"] = customShapes.DeepClone(); // pad-local frame: no footprint-origin shift
         return item;
     }
     private static JsonObject Via(JsonObject c, JsonObject s, int ox, int oy, List<JsonObject> blockers)
@@ -1846,6 +1848,8 @@ internal static class LibraryStateActions
             var ownership = (want ?? before)?["ownership"]?.GetValue<string>() ?? "managed";
             var beforeHash = have is null ? null : "sha256:" + CanonicalHash(have["spec"]!);
             var afterHash = want is null ? null : "sha256:" + EffectiveSpecHash(want, have);
+            if (want is not null && have is not null && beforeHash != afterHash && NormalizedOnlyDifference(EffectiveSpec(want, have), have["spec"]!))
+                afterHash = beforeHash; // differs only by a full turn (360 == 0) or a normalized custom pad size: converged
             var risks = want is null || beforeHash == afterHash ? Array.Empty<string>() : ResourceRisks(want["kind"]!.GetValue<string>(), (before ?? have)?["spec"] as JsonObject, want["spec"]!.AsObject());
             var required = new JsonArray();
             foreach (var risk in risks)
@@ -2006,6 +2010,11 @@ internal static class LibraryStateActions
     }
     /// <summary>CanonicalHash(EffectiveSpec(resource, observed)) without cloning when no
     /// ignore_changes apply (the effective spec is then an exact copy of the desired spec).</summary>
+    // Ruling 2026-12-09: rotations compare modulo 360 (Altium reads a stored 360 back as 0; -90 == 270). Hashes stay
+    // as pulled; only plan, drift and collateral equality use this. Called only when the plain hashes already differ.
+    // Custom-shape pad layers ignore the x/y size Altium normalizes on a later save.
+    private static bool NormalizedOnlyDifference(JsonNode desired, JsonNode observed) => Etch.LibraryCompare.CompareEquivalent(desired, observed, CanonicalHash);
+
     private static string EffectiveSpecHash(JsonObject resource, JsonObject? observed)
         => observed is null || (resource["lifecycle"] as JsonObject)?["ignore_changes"] is not JsonArray
             ? CanonicalHash(resource["spec"]!)
@@ -2183,7 +2192,7 @@ internal static class LibraryStateActions
                 continue;
             var ah = a is null ? null : EffectiveSpecHash(a, b);
             var bh = b is null ? null : CanonicalHash(b["spec"]!);
-            if (ah != bh)
+            if (ah != bh && !(a is not null && b is not null && NormalizedOnlyDifference(EffectiveSpec(a, b), b["spec"]!)))
                 rows.Add(new JsonObject { { "address", address }, { "desired_hash", ah is null ? null : "sha256:" + ah }, { "observed_hash", bh is null ? null : "sha256:" + bh } });
         }
         return rows;

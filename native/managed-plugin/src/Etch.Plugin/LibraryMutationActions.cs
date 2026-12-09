@@ -1095,7 +1095,10 @@ internal static class LibraryMutationActions
                 replacements.Add((primitive, primitiveSpec));
             }
             foreach (var replacement in replacements)
+            {
                 ApplyOwnedState(replacement.Primitive, replacement.Spec);
+                ApplyOwnedCustomShapes(server, replacement.Primitive, replacement.Spec);
+            }
             return new
             {
                 operation.Action,
@@ -1138,7 +1141,10 @@ internal static class LibraryMutationActions
         // cache rebuild cannot discard them.
         foreach (var created in createdPrimitives)
         {
+        {
             ApplyOwnedState(created.Primitive, created.Spec);
+            ApplyOwnedCustomShapes(server, created.Primitive, created.Spec);
+        }
         }
         return new
         {
@@ -1864,7 +1870,7 @@ internal static class LibraryMutationActions
         string[] common = ["kind", "unique_id", "layer", "keepout", "locked", "enabled", "union_index", "paste_mask_enabled", "paste_mask_expansion_mode", "paste_mask_expansion_internal", "solder_mask_expansion_mode", "solder_mask_expansion_internal", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom"];
         string[] specific = kind switch
         {
-            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge"],
+            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge", "custom_shapes"],
             "via" => ["x_internal", "y_internal", "size_internal", "hole_size_internal", "mode", "low_layer_id", "high_layer_id", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "solder_mask_expansion_from_hole_edge"],
             "track" => ["x1_internal", "y1_internal", "x2_internal", "y2_internal", "width_internal"],
             "arc" => ["center_x_internal", "center_y_internal", "radius_internal", "width_internal", "start_udeg", "start_deg", "end_udeg", "end_deg"],
@@ -1980,6 +1986,8 @@ internal static class LibraryMutationActions
                     return false;
                 if (expected.TryGetProperty("pad_mode", out _) && JsonFields.Int(expected, "pad_mode") != specific.GetProperty("mode").GetInt32())
                     return false;
+                if (!PadCustomShapesMatch(expected, specific))
+                    return false;
                 if (expected.TryGetProperty("plated", out _) && JsonFields.Bool(expected, "plated", true) != specific.GetProperty("plated").GetBoolean())
                     return false;
                 if (expected.TryGetProperty("hole_width_internal", out _) && !IntEqual("hole_width_internal", "hole_width_internal"))
@@ -2083,6 +2091,73 @@ internal static class LibraryMutationActions
         region.SetState_Name(RequiredString(item, "name"));
         region.SetState_Kind(JsonFields.Int(item, "region_kind"));
     }
+
+    /// <summary>F05: writes pad custom shapes (free polygon shape_kind 0 only) as one region per pad layer in the pad-local frame
+    /// (IPCB_CustomPadShape.SetProperty_CustomShape + CustomShapeKind). Parametric kinds (rounded/chamfered/donut/finger)
+    /// are refused: their outline is derived from parameters this IR does not carry.</summary>
+    private static void ApplyOwnedCustomShapes(PCB.IPCB_ServerInterface server, PCB.IPCB_Primitive primitive, JsonElement item)
+    {
+        if (item.TryGetProperty("custom_shapes", out var shapes) && AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } pad)
+            ApplyPadCustomShapes(server, pad, shapes);
+    }
+
+    private static void ApplyPadCustomShapes(PCB.IPCB_ServerInterface server, PCB.IPCB_Pad pad, JsonElement shapes)
+    {
+        if (shapes.ValueKind == JsonValueKind.Null)
+            return;
+        if (shapes.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "PAD_CUSTOM_SHAPES_INVALID", "custom_shapes must be an array");
+        if (pad is not PCB.IPCB_CustomPadShape custom)
+            throw new ApiException(422, "PAD_CUSTOM_SHAPE_UNAVAILABLE", pad.GetState_Name());
+        foreach (var spec in shapes.EnumerateArray())
+        {
+            JsonFields.Only(spec, "custom_shapes item", "layer", "shape_kind", "main_contour_internal", "holes_internal");
+            var layerName = JsonFields.String(spec, "layer");
+            var layerIndex = Array.FindIndex(LibraryActions.PadShapeLayers, layer => layer.Name == layerName);
+            if (layerIndex < 0)
+                throw new ApiException(400, "PAD_CUSTOM_SHAPE_LAYER_INVALID", layerName ?? "", new { allowed = new[] { "top", "mid", "bottom" } });
+            var kind = JsonFields.Int(spec, "shape_kind", 0);
+            if (kind != 0)
+                throw new ApiException(422, "PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED", "only free-polygon custom pad shapes (shape_kind 0) are written", new { pad = pad.GetState_Name(), layer = layerName, shape_kind = kind });
+            var region = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eRegionObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Region
+                ?? throw new ApiException(422, "PRIMITIVE_CREATE_FAILED", "pad custom shape region");
+            PCB.IPCB_Contour Contour(JsonElement points)
+            {
+                var result = PCB.IPCB_ServerInterfaceHelper.PCBContourFactory(server) ?? throw new ApiException(422, "CONTOUR_CREATE_FAILED", "pad custom shape");
+                foreach (var point in PointRing(points, null, 3))
+                    result.AddPoint(point[0], point[1]);
+                return result;
+            }
+            var outer = Contour(spec.GetProperty("main_contour_internal"));
+            var holes = spec.TryGetProperty("holes_internal", out var values) ? values.EnumerateArray().ToArray() : [];
+            if (holes.Length == 0)
+                PCB.IPCB_RegionHelper.SetOutlineContour(region, outer);
+            else
+            {
+                var polygon = PCB.IPCB_ServerInterfaceHelper.PCBGeometricPolygonFactory(server) ?? throw new ApiException(422, "GEOMETRIC_POLYGON_CREATE_FAILED", "pad custom shape");
+                PCB.IPCB_GeometricPolygonHelper.AddContourIsHole(polygon, outer, false);
+                foreach (var hole in holes)
+                    PCB.IPCB_GeometricPolygonHelper.AddContourIsHole(polygon, Contour(hole), true);
+                PCB.IPCB_RegionHelper.SetGeometricPolygon(region, polygon);
+            }
+            var v7 = new PCB.V7_LayerBase { ID = LibraryActions.PadShapeLayers[layerIndex].Id };
+            custom.SetProperty_CustomShapeKind(v7, kind);
+            custom.SetProperty_CustomShape(v7, region);
+            var pad4 = (PCB.IPCB_Pad4)(object)pad;
+            var linked = false;
+            if (!pad4.HasCustomShapes())
+            {
+                pad4.LinkCustomShape(region);
+                linked = true;
+            }
+            // RegionShapeOnLayer may stay null inside the edit scope; the post-save readback (PadCustomShapesMatch) is the proof.
+            if (!pad4.HasCustomShapes())
+                throw new ApiException(422, "PAD_CUSTOM_SHAPE_NOT_APPLIED", "the pad did not keep its custom shape", new { pad = pad.GetState_Name(), layer = layerName, linked });
+        }
+    }
+
+    /// <summary>F05 readback: expected custom_shapes (absent = none) equal the live pad's, layer, kind and every point.</summary>
+    internal static bool PadCustomShapesMatch(JsonElement expected, JsonElement specific) => Etch.LibraryCompare.CustomShapesMatch(expected, specific);
 
     private static int[][] PointRing(JsonElement owner, string? name, int minimum)
     {
@@ -2214,7 +2289,7 @@ internal static class LibraryMutationActions
         "mechanical16" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical16"),
         _ => throw new ApiException(400, "UNKNOWN_LAYER", value ?? "")
     };
-    private static PCB.TShape Shape(string? value) => (value ?? "rectangular").Replace("_", "").Replace("-", "").ToLowerInvariant() switch { "rect" or "rectangular" or "erectangular" => AltiumEnum.Value<PCB.TShape>("eRectangular"), "round" or "rounded" or "erounded" => AltiumEnum.Value<PCB.TShape>("eRounded"), "octagon" or "octagonal" or "eoctagonal" => AltiumEnum.Value<PCB.TShape>("eOctagonal"), "roundrect" or "roundedrectangular" or "eroundedrectangular" => AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"), _ => throw new ApiException(400, "UNKNOWN_PAD_SHAPE", value ?? "") };
+    private static PCB.TShape Shape(string? value) => (value ?? "rectangular").Replace("_", "").Replace("-", "").ToLowerInvariant() switch { "rect" or "rectangular" or "erectangular" => AltiumEnum.Value<PCB.TShape>("eRectangular"), "round" or "rounded" or "erounded" => AltiumEnum.Value<PCB.TShape>("eRounded"), "octagon" or "octagonal" or "eoctagonal" => AltiumEnum.Value<PCB.TShape>("eOctagonal"), "roundrect" or "roundedrectangular" or "eroundedrectangular" => AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"), "custom" or "customshape" or "ecustomshape" => AltiumEnum.Value<PCB.TShape>("eCustomShape"), _ => throw new ApiException(400, "UNKNOWN_PAD_SHAPE", value ?? "") };
     private static PCB.TMaskExpansionMode MaskExpansionMode(string? value) => (value ?? "rule").ToLowerInvariant() switch
     {
         "rule" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"),

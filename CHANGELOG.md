@@ -3,6 +3,22 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- Library pull and converge round-trip custom pad shapes: pull writes a `custom_shapes` list (layer, shape kind, main contour and holes in the pad's own frame) on pads that have one, and converge writes free-polygon custom shapes and checks every point after save. Parametric custom kinds are read but refused on write (`PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED`). Ordinary pads have no `custom_shapes` key, so their hashes are unchanged.
+
+### Fixed
+
+- Library converge: a footprint with a primitive at rotation 360 no longer ends in `LIBRARY_STATE_DRIFT_REMAINS`. Altium reads a stored 360 back as 0 after any save; plan, drift and untouched-resource checks now compare rotations modulo 360 (also -90 = 270). Pulled bundles and their content hashes are unchanged.
+- Library converge: a footprint with an etch-written custom pad shape no longer makes a later converge of another footprint fail with `LIBRARY_COLLATERAL_CHANGE`. Altium resets the x/y size of a custom-shape pad layer on a later library save; plan, drift and untouched-resource checks now leave those size fields out for custom-shape layers and still compare the outline, position, layer and shape.
+- Library bundles with a custom-shape pad (`shape: customshape`, as pull writes it) no longer fail `PAD_SHAPE_INVALID`
+  when the Python side expands or hashes them (`etch status`, plan, restamp); the content hash equals the plugin's
+  and the hashes of bundles without custom pads are unchanged. `custom` and `ecustomshape` are accepted as spellings.
+- `scripts/generate_api_surface.py` fails (exit 1) and names file, line and text of every catalogue row it cannot
+  parse; such a row used to be left out of `generated/actions.json`, `openapi.json` and `action-params.json` silently.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added
