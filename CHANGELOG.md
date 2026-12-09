@@ -48,6 +48,9 @@ which always share one version number.
 - `schematic.block.apply` skips instances that already equal the SchDoc; an apply where every instance is equal
   returns `status: "unchanged"` and saves nothing. Deleting an absent stable ID is no longer an error
   (desired state: already deleted).
+- `schematic.plan` / `schematic.apply` documentation: linked images are live-proven (a linked image keeps only its
+  path in the sheet and reads back `embedded=false` after reload); the No ERC suppressed error subset is stored and
+  read back, but ERC does not suppress selectively (see docs/MANAGED-API.md).
 
 ## 1.8.5 - 2026-12-09
 
