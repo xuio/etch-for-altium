@@ -10,7 +10,7 @@ which always share one version number.
 - `pcb.unroute.plan` / `pcb.unroute.apply`: un-route by scope (all, nets, the connection between two pads, a component,
   a room). Deletes only free track, arc and via copper through the object API; component, net-less and native union
   copper is skipped and counted. Hash-bound, with save/close/reopen readback, optional DRC delta and a no-op re-plan.
-- `pcb.via_fence.plan` / `pcb.via_fence.apply`: the one action for via fences (along a net's copper, one or both sides)
+- `pcb.via_fence.plan` / `pcb.via_fence.apply` (experimental): the one action for via fences (along a net's copper, one or both sides)
   and via shields (around a region outline). Generators record their parameters, so a re-plan regenerates the same
   vias; every site is checked before apply (copper clearance, hole-to-hole, solder-mask sliver, sites of the other
   generators of the plan, same-net copper contact) and skipped sites are reported (`strict` fails on any).

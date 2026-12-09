@@ -4073,6 +4073,9 @@ site (a via needs same-net pour copper, a region/fill, an internal plane of the 
 same-net copper on at least two of its layers; a multi-layer pad counts as all layers:
 `no_net_contact` / `dead_end <kinds>`, which would be Net Antennae violations; pour the
 polygons first) skips it with the reason.
+Both actions are experimental: on some poured boards the contact check still skips sites that
+lie inside a same-net pour, and a DRC-clean apply is not yet proven on a real board, so run
+the apply with `drc: true` and check the delta.
 Vias owned under `managed_prefix` are no obstacle for the plan that regenerates them. The vias carry the
 generator id and the SHA-256 of its parameters under `managed_prefix`, so a re-plan
 regenerates the same set and an applied plan re-plans empty. `strict: true` fails the

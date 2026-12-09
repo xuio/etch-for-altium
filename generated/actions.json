@@ -3787,7 +3787,7 @@
       "description": "Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise.",
       "effect": "write-design",
       "family": "routing",
-      "maturity": "available",
+      "maturity": "available-experimental",
       "mutating": true,
       "params": {
         "drc": "value",
@@ -3803,7 +3803,7 @@
       "description": "Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator.",
       "effect": "read",
       "family": "routing",
-      "maturity": "available",
+      "maturity": "available-experimental",
       "mutating": false,
       "params": {
         "full": "value",
