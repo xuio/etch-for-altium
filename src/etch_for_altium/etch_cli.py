@@ -2122,7 +2122,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     lines = (etch_actions.describe_lines(etch_actions.describe(args.name)) if value.get("kind") == "action"
                              else [json.dumps(value, indent=1, ensure_ascii=False)])
             except (KeyError, ValueError, etch_daily.InputError) as exc:
-                ux.emit_error({"error": {"code": "UNKNOWN_NAME", "message": str(exc).strip("'")}})
+                ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})
                 return 2
             etch_actions.emit(value, lines, args.json)
             return 0
