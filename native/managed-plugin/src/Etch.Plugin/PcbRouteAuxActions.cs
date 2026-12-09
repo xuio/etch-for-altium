@@ -442,7 +442,7 @@ internal static partial class PcbRoutingPathActions
         start_layer = spec.StartLayer, stop_layer = spec.StopLayer
     }, JsonOptions.Default);
 
-    /// <summary>Conflict of a candidate with a site already accepted for an EARLIER generator of the same plan: same-net sites
+    /// <summary>Conflict of a candidate with a site already accepted (earlier generator, or earlier site of the same generator): same-net sites of other generators
     /// closer than 0.75 of the smaller pitch merge (the earlier one serves both), otherwise Altium hole-to-hole, other-net
     /// clearance and solder-mask-sliver rules between the two via probes; hole-to-hole also geometrically (rule gap).</summary>
     static string? SiteConflict(PCB.IPCB_Board board, PCB.IPCB_Primitive probe, FenceSpec spec, (double X, double Y) at,
@@ -450,12 +450,13 @@ internal static partial class PcbRoutingPathActions
     {
         foreach (var other in accepted)
         {
-            if (ReferenceEquals(other.Spec, spec))
-                continue;
             var d = Math.Sqrt(Math.Pow(other.X - at.X, 2) + Math.Pow(other.Y - at.Y, 2));
             if (d > 5 * Mm + spec.DiameterNm + other.Spec.DiameterNm)
                 continue;
-            if (Eq(other.Spec.Net, spec.Net) && d < 0.75 * Math.Min(spec.PitchNm, other.Spec.PitchNm))
+            // STITCH-D4: sites of the same generator are 0.75 pitch apart or more (FenceCandidates), but at segment joints that
+            // can still leave a mask sliver (live: 3 rows of 6.6-8.9 mil); only the merge test is cross-generator.
+            var sameGenerator = ReferenceEquals(other.Spec, spec);
+            if (!sameGenerator && Eq(other.Spec.Net, spec.Net) && d < 0.75 * Math.Min(spec.PitchNm, other.Spec.PitchNm))
                 return "merged " + other.Spec.Id;
             var holeGap = board.Internal_FindDominantRuleForObjectPair(probe, other.Probe, (int)holeToHole) is PCB.IPCB_Rule rule && rule.GetState_DRCEnabled()
                 ? Nm(((PCB.IPCB_HoleToHoleClearanceRule)rule).GetState_Gap()) : 0;
