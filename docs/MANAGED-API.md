@@ -675,7 +675,10 @@ widen what a request may do.
   compare modulo 360 in plan, drift and collateral checks: Altium reads a
   primitive stored at 360 degrees back as 0, and -90 equals 270. Pull still
   writes what Altium reports, so bundle content hashes do not change; arc
-  start/end angles are compared as they are.
+  start/end angles are compared as they are. For a pad layer whose shape is
+  `customshape`, the x/y size fields (`x_size_internal`, `y_size_internal`,
+  `mid_*`, `bottom_*`) are left out of those checks: Altium resets them on a
+  later library save, and the `custom_shapes` outline is what is compared.
 - Custom pad shapes: pull writes `custom_shapes` on a pad that has a custom
   shape (absent on ordinary pads), one row per pad layer: `layer`
   (`top`, `mid`, `bottom`), `shape_kind` (0 = free polygon),
