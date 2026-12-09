@@ -159,6 +159,11 @@ internal static class PcbPrimitiveActions
             var owned = byIndex.GetValueOrDefault(targetIndex) ?? [];
             var byKey = owned.Length > 0 && ProviderData.PrimitiveKeyLedger.Check(ledger, targetIndex, target, owned.Length) == "proven";
             var matches = byKey ? owned : free.Where(value => RoomActions.StableId(value) == target).ToArray();
+            // A free-text id may name copper another etch feature owns (teardrops, rooms, keepouts, MCAD); that
+            // feature's own apply removes it, never this one.
+            var foreign = byKey ? [] : matches.Where(OwnedByOtherEtchFeature).Select(value => value.GetState_UnionIndex()).Distinct().ToArray();
+            if (foreign.Length > 0)
+                throw new ApiException(409, "PRIMITIVE_OWNED_BY_OTHER_FEATURE", "The object belongs to another etch feature; remove it through that feature.", new { remove = target, union_indexes = foreign });
             if (matches.Length == 0 && owned.Length > 0)
                 RequireProven(ledger, targetIndex, target, owned);
             if (matches.Length == 0)
@@ -644,6 +649,15 @@ internal static class PcbPrimitiveActions
         _ => null
     };
     static bool Owned(PCB.IPCB_Primitive value) => PcbTopologyActions.IsOwnedBy(value, Prefix);
+    /// <summary>The union index lies in an etch ownership band (topology, room, keepout or MCAD tag: bits 29/30) and is
+    /// not this action's own namespace (current or legacy).</summary>
+    internal static bool OwnedByOtherEtchFeature(PCB.IPCB_Primitive value) => OtherEtchBand(value.GetState_UnionIndex());
+    internal static bool OtherEtchBand(int index)
+    {
+        var space = index & unchecked((int)0x7FFF0000);
+        return (index & (EtchOwnership.TopologyBand | EtchOwnership.RoomBand)) != 0
+            && space != PcbTopologyActions.OwnershipNamespace(Prefix) && space != PcbTopologyActions.LegacyOwnershipNamespace(Prefix);
+    }
     static string Designator(PCB.IPCB_Component component) => PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
     static string UniqueId(string key)
     {

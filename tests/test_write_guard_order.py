@@ -67,3 +67,14 @@ def test_make_from_board_backs_up_the_existing_library_after_the_modified_refusa
     core = body(source, "private static object MakeFromBoardCore(")
     probe = body(core, 'if (mode == "probe")')
     assert "restoreDisplaced();" in probe
+
+
+def test_primitive_remove_by_id_refuses_objects_of_other_etch_features() -> None:
+    source = (PLUGIN / "PcbPrimitiveActions.cs").read_text(encoding="utf-8")
+    match = source.index("free.Where(value => RoomActions.StableId(value) == target)")
+    refusal = source.index('"PRIMITIVE_OWNED_BY_OTHER_FEATURE"')
+    assert match < refusal < source.index("toRemove.AddRange(matches)")
+    assert "byKey ? [] : matches.Where(OwnedByOtherEtchFeature)" in source
+    band = body(source, "internal static bool OtherEtchBand(int index)")
+    assert "EtchOwnership.TopologyBand | EtchOwnership.RoomBand" in band
+    assert "OwnershipNamespace(Prefix)" in band and "LegacyOwnershipNamespace(Prefix)" in band
