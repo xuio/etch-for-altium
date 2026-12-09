@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
+  `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
+  row use; unset, the per-OS default applies. The test suite points it, and
+  the etch config, at a temp folder, so no test reads the user's own files.
+- `etch spice --dialect` accepts only ltspice, fastspice, ngspice, spice3 and
+  xyce (argparse choices); the MCP `etch_spice` enum derives from that list.
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
   detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
   signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count
