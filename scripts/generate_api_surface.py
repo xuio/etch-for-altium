@@ -8,6 +8,11 @@ import json
 import re
 import sys
 from pathlib import Path
+try:
+    from generated_io import write_if_changed
+except ImportError:  # loaded by path from the tests
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from generated_io import write_if_changed
 
 try:
     from action_params import params_manifest
@@ -189,8 +194,7 @@ def main() -> None:
             if not path.exists() or path.read_text(encoding="utf-8") != content:
                 raise SystemExit(f"generated API artifact is stale: {path}")
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content, encoding="utf-8")
+            write_if_changed(path, content)
 
 
 if __name__ == "__main__":

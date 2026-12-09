@@ -4,9 +4,15 @@ from __future__ import annotations
 """Generate the public capability matrix from the managed worker registry."""
 
 import argparse
+import sys
 import re
 from collections import defaultdict
 from pathlib import Path
+try:
+    from generated_io import write_if_changed
+except ImportError:  # loaded by path from the tests
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from generated_io import write_if_changed
 
 
 PATTERN = re.compile(
@@ -77,7 +83,7 @@ def main() -> None:
         if not target.exists() or target.read_text() != content:
             raise SystemExit("CAPABILITY-MATRIX.md is stale; run generate_capability_docs.py")
     else:
-        target.write_text(content)
+        write_if_changed(target, content)
 
 
 if __name__ == "__main__":

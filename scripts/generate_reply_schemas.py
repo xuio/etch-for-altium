@@ -32,6 +32,11 @@ import re
 import sys
 from pathlib import Path
 from typing import Any
+try:
+    from generated_io import write_if_changed
+except ImportError:  # loaded by path from the tests
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from generated_io import write_if_changed
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "fixtures" / "action-schemas" / "returns"
@@ -256,13 +261,13 @@ def write(docs: dict[str, dict[str, Any]], out_dir: Path, bundle: Path) -> list[
     written = []
     for action, doc in docs.items():
         path = out_dir / f"{action}.json"
-        path.write_text(_dump(doc), encoding="utf-8", newline="\n")
+        write_if_changed(path, _dump(doc), newline="\n")
         written.append(path)
     for stale in out_dir.glob("*.json"):
         if stale.stem not in docs:
             stale.unlink()
     bundle.parent.mkdir(parents=True, exist_ok=True)
-    bundle.write_text(_dump(bundle_of(docs)), encoding="utf-8", newline="\n")
+    write_if_changed(bundle, _dump(bundle_of(docs)), newline="\n")
     return written
 
 

@@ -42,6 +42,7 @@ from typing import Any, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate_reply_schemas as gen  # noqa: E402
+from generated_io import write_if_changed  # noqa: E402
 
 ROOT = gen.ROOT
 OUT_DIR = ROOT / "fixtures" / "action-replies"
@@ -281,8 +282,7 @@ def dump(doc: dict[str, Any]) -> str:
 def write(docs: dict[str, dict[str, Any]], out_dir: Path, labels: set[str]) -> None:
     for rel, doc in sorted(docs.items()):
         path = out_dir / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(dump(doc), encoding="utf-8", newline="\n")
+        write_if_changed(path, dump(doc), newline="\n")
     for stale in sorted(out_dir.glob("*/*.json")):
         rel = stale.relative_to(out_dir).as_posix()
         if rel not in docs and stale.name.split("-", 1)[0] in labels:
