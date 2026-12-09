@@ -478,6 +478,13 @@ TOOLS = [
      "inputSchema": _schema({"desired": {"type": "string"}, "actual": {"type": "string"}, "prior_state": {"type": "string"},
                              "resolve": {"type": "array", "items": {"type": "string"}}, "full": {"type": "boolean"},
                              "output": {"type": "string"}}, ["desired", "actual"])},
+    {"name": "etch_apply_copper", "description": "Apply an applicable copper plan (etch_plan_copper output file) to a candidate "
+     "PcbDoc: plan_hash + fresh scoped re-pull must match (PLAN_STALE), native write, normalized readback = desired else "
+     "byte-exact rollback; writes the last-applied state and a receipt. adopt resolutions change only the IR.",
+     "inputSchema": _schema({"path": {"type": "string"}, "plan": {"type": "string"}, "plan_hash": {"type": "string"},
+                             "desired": {"type": "string"}, "state": {"type": "string"}, "work_dir": {"type": "string"},
+                             "drc": {"type": "boolean"}, "drc_allowed_new": {"type": "integer"}},
+                            ["path", "plan", "plan_hash", "desired"])},
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
@@ -692,6 +699,14 @@ def _offline_report(read: Callable[[], dict[str, Any]]) -> dict[str, Any]:
                                     if exc.args else "an input report is incomplete") from None
     except (TypeError, ValueError) as exc:
         raise etch_daily.InputError("INVALID_REPORT", f"an input report is not valid: {exc}") from None
+
+
+def _etch_apply_copper(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    """Twin of `etch apply-copper` (same function, same reply)."""
+    from . import copper_apply
+    return copper_apply.apply_files(bridge, arguments["path"], arguments["plan"], arguments["plan_hash"], arguments["desired"],
+                                    state=arguments.get("state"), work_dir=arguments.get("work_dir"),
+                                    drc=arguments.get("drc", True), drc_allowed_new=int(arguments.get("drc_allowed_new") or 0))
 
 
 def _etch_plan_copper(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -2250,6 +2265,7 @@ class McpServer:
             "etch_actions": lambda: etch_actions.listing(arguments.get("filter"), family=arguments.get("family"), read_only=bool(arguments.get("read_only"))),
             "etch_design_review_queue": lambda: _offline_report(lambda: _etch_design_review_queue(arguments)),
             "etch_plan_copper": lambda: _offline_report(lambda: _etch_plan_copper(arguments)),
+            "etch_apply_copper": lambda: _etch_apply_copper(self.bridge, arguments),
             "etch_cross_probe": lambda: self.bridge.call("design.cross_probe.inspect", _host_paths(
                 {key: value for key, value in arguments.items() if value is not None}, "project_path", "pcb_path")),
             "etch_process_policy_inspect": lambda: self.bridge.call("system.process_policy.inspect", arguments),

@@ -147,6 +147,7 @@
               "design.pad_ownership.probe",
               "design.pcb.apply",
               "design.pcb.census",
+              "design.pcb.copper.apply",
               "design.pcb.plan",
               "design.pcb.pull",
               "design.pin_swap_option.set",

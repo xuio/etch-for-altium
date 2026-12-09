@@ -7,6 +7,15 @@ which always share one version number.
 
 ### Added
 
+- Copper apply (H118, phase 2 of the copper desired state): `etch apply-copper` / MCP `etch_apply_copper`
+  write an applicable copper plan to a candidate (canary or daily work root) PcbDoc through the new native
+  action `design.pcb.copper.apply`. The plan hash must match the plan, the desired and last-applied bundles
+  must still hash to the plan inputs, and a fresh scoped re-pull must hash to `inputs.actual` (else
+  `PLAN_STALE`). Removed members delete every native piece they cover, added members are created as typed
+  tracks/arcs/vias on the net in one batch; save, reopen, the touched nets' normalized hash must equal
+  desired, else the file is restored byte-exactly (`COPPER_APPLY_VERIFY_FAILED`). Optional DRC delta
+  (default on). The last-applied state is written only after a verified apply; `adopt` is IR-only. Plans
+  now carry `actual_scope` (the compact plan shows `actual_scope_count`).
 - Code mode (preview, read-only): MCP `etch_code {script, max_calls?}` behind `ETCH_MCP_PROFILE=hybrid+code` and its CLI twin `etch run <script> [--max-calls N] [--json]`. The script runs in Pyodide on Deno (no network, files, processes or host environment) and calls `etch_api.<family>.<function>(**params)` with the typed-stub names; every call passes the read-only guard and the `etch_exec_read` route, write effects are refused (`CODE_WRITE_REFUSED`); canonical names and params resolve to the wire call before the guard, `etch_api` is pre-bound, and each call's reply reaches the script in full (no `result_file` spill inside the sandbox; the script's own reply keeps the normal cap). Caps: 32 calls (up to 200), 120 s, 64 KB script and output; the reply carries a compact call trace and lifted safety fields. The runtime is optional and not shipped: `deno` on PATH (or `ETCH_DENO`) plus `ETCH_PYODIDE_DIR` = a Pyodide 0.28 dist folder (about 12 MB); without it the call answers `CODE_RUNTIME_MISSING`.
 - Maintainer list: the `system` family has a hand-proof entry (`etch_upgrade_families.MAINTAINER_PROVEN`) for
   `system.script.plan` / `system.script.apply`. The self test never runs scripts (script apply always needs a sealed

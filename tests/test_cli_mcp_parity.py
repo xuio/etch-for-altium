@@ -16,9 +16,11 @@ from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as cat
 
 _SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
 _ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
+_NEGATED = "boolean MCP param `x` is the negated CLI flag `--no-x` (same switch, default on)"
 _POLICY = "reached through `etch call system.process_policy.inspect --params` (the params object)"
 
 KNOWN_GAPS: dict[tuple[str, str], str] = {
+    ("etch_apply_copper", "drc"): _NEGATED,
     ("etch_apply", "approval_path"): _ROUTE, ("etch_apply", "attribution_ledger_path"): _ROUTE,
     ("etch_apply", "desired_bundle_path"): _ROUTE, ("etch_apply", "plan_path"): _ROUTE,
     ("etch_board", "mode"): _SPELLING, ("etch_mcad", "mode"): _SPELLING, ("etch_mcad", "step"): _SPELLING,
@@ -210,6 +212,7 @@ _SPELLING_R = "same value under another spelling (positional selector of the too
 _SUBVERB = "the CLI sub-verb selector; the MCP tool is that sub-verb itself"
 _TEST_ONLY = "fault injection for tests (hidden flag); refused on every MCP route"
 REVERSE_BASELINE: dict[str, dict[str, str]] = {
+    'etch_apply_copper': {'no_drc': _NEGATED},
     'etch_board': {'overwrite_host': _VERB_ROUTE},
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},

@@ -324,6 +324,7 @@ internal static class ManagedActions
         "design.pcb.pull" => PcbMirrorActions.Pull(client, parameters),
         "design.pcb.plan" => DesignPcbStateActions.Plan(parameters),
         "design.pcb.apply" => DesignPcbStateActions.Apply(client, parameters),
+        "design.pcb.copper.apply" => PcbCopperApplyActions.Apply(client, parameters),
         "pcb.grids.inspect" => PcbGridActions.Inspect(client, parameters),
         "pcb.grids.apply" => PcbGridActions.Apply(client, parameters),
         "pcb.advanced.inspect" => PcbAdvancedActions.Inspect(client, parameters),

@@ -349,7 +349,10 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
               for name, rows in (("desired", d), ("actual", a), ("last_applied", last))}
     body = {"schema": PLAN_SCHEMA, "version": VERSION, "inputs": inputs, "ops": ops,
             "counts": dict(sorted(counts.items())), "applicable": counts["unresolved"] == 0,
-            "writes": "none (preview: plan output only)"}
+            "writes": "none (preview: plan output only)",
+            # The actual addresses the plan saw: design.pcb.copper.apply re-pulls exactly these and requires the same
+            # inputs.actual hash (outside plan_hash on purpose: a changed list cannot reproduce the hash anyway).
+            "actual_scope": sorted(a)}
     body["plan_hash"] = qualified_hash({k: body[k] for k in ("inputs", "ops")})
     return body
 
@@ -366,7 +369,10 @@ def compact_plan(value: dict[str, Any]) -> dict[str, Any]:
         else:
             row["actual_vs_last_applied"] = shrink(op["actual_vs_last_applied"]); row["revert"] = shrink(op["revert"])
         ops.append(row)
-    return {**{k: v for k, v in value.items() if k != "ops"}, "ops": ops}
+    out = {**{k: v for k, v in value.items() if k not in ("ops", "actual_scope")}, "ops": ops}
+    if "actual_scope" in value:
+        out["actual_scope_count"] = len(value["actual_scope"])
+    return out
 
 
 def plan_files(desired: str, actual: str, prior_state: str | None = None, resolve: Iterable[str] = (),

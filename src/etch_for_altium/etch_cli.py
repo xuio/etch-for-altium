@@ -1940,6 +1940,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                           help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
     copper_p.add_argument("--full", action="store_true", help="Print member lists, not only counts")
 
+    copper_a = sub.add_parser("apply-copper", help="Apply an applicable copper plan to a candidate PcbDoc (plan hash + fresh re-pull checked, verified, rollback)")
+    copper_a.add_argument("path", help="Host path of the candidate PcbDoc")
+    copper_a.add_argument("--plan", required=True, help="Full plan file (plan-copper --output)")
+    copper_a.add_argument("--plan-hash", required=True)
+    copper_a.add_argument("--desired", required=True)
+    copper_a.add_argument("--state", help="Last-applied copper state: read if present, written after a verified apply")
+    copper_a.add_argument("--work-dir", help="Local receipt directory (default <plan dir>/copper-apply); the re-pull bundle goes beside the PcbDoc on the host (.etch-copper-apply)")
+    copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
+    copper_a.add_argument("--drc-allowed-new", type=int, default=0)
+
     review_q = sub.add_parser("review-queue", help="Build a hash-bound agent review queue from native design diagnostics and captures")
     review_q.add_argument("--report", required=True)
     review_q.add_argument("--render-result", action="append", default=[])
@@ -2696,6 +2706,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
 
         bridge = _bridge(args)
+        if args.command == "apply-copper":
+            from . import copper_apply
+            try:
+                value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
+                                                 work_dir=args.work_dir, drc=not args.no_drc,
+                                                 drc_allowed_new=args.drc_allowed_new)
+            except copper_apply.CopperApplyError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
+                return 2
+            _print(value)
+            return 0
         if args.command == "apply":
             return _daily_apply(args, bridge)
         if args.command == "render":

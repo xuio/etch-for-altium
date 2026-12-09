@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb_state (23 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb_state (24 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -86,6 +86,22 @@ def design_pcb_census(
     sample_limit: int = 24,
 ) -> dict[str, Any]:
     """Single-pass read-only native PcbDoc object/property, identity, layer and route-ownership census for IR-v2 coverage..."""
+
+
+# design.pcb.copper.apply  effect=write-design
+def design_pcb_copper_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    drc: bool = True,
+    drc_allowed_new: int = 0,
+    grid_nm: int = 10,
+    nets: list[Any] = ...,
+    plan_hash: str = ...,
+    restore_sha256: str = ...,
+    rollback_backup: str = ...,
+) -> dict[str, Any]:
+    """Apply a copper IR plan: the host checks plan_hash and a fresh scoped re-pull first; delete the board copper each..."""
 
 
 # design.pcb.plan  effect=read

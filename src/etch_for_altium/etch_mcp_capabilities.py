@@ -240,6 +240,10 @@ ACTIONS: dict[str, dict] = {
         "desired_bundle_path": "output-path", "migration_registry_fingerprint": "handle",
         "observed_bundle_path": "output-path", "path": "design-doc", "plan_path": "output-path",
     }),
+    'design.pcb.copper.apply': _d('write-design', {
+        "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "grid_nm": "value", "nets": "value",
+        "path": "design-doc", "plan_hash": "handle", "restore_sha256": "handle", "rollback_backup": "handle",
+    }),
     'design.pcb.pull': _d('read', {
         "force_refresh": "value", "identity_seed_bundle_path": "output-path", "output_directory": "output-path",
         "path": "design-doc", "policy_hash": "handle", "select": "value", "snapshot_path": "output-path",
@@ -1554,6 +1558,10 @@ VERBS: dict[str, dict] = {
         "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",
         "index": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"], ["/capture_directory", "cwd"]]}, "output": "output-path", "policy_file": "input-path", "report": "input-path",
     }),
+    'apply-copper': _d('write-design', {
+        "desired": "input-path", "drc_allowed_new": "value", "no_drc": "value", "path": "design-doc", "plan": "input-path",
+        "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
+    }),
     'plan-copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
         "resolve": "value",
@@ -1831,6 +1839,10 @@ TOOLS: dict[str, dict] = {
     'etch_query': _d('read', {
         "contract_path": "input-path", "design": "value", "index_path": {"role": "embedded-paths", "pointers": [["/sheets/*/bundle_path", "cwd"]]}, "kind": "value",
         "name": "value", "previous_report_path": "input-path", "report_path": "input-path",
+    }),
+    'etch_apply_copper': _d('write-design', {
+        "desired": "input-path", "drc": "value", "drc_allowed_new": "value", "path": "design-doc", "plan": "input-path",
+        "plan_hash": "value", "state": "output-path", "work_dir": "output-path",
     }),
     'etch_plan_copper': _d('read', {
         "actual": "input-path", "desired": "input-path", "full": "value", "output": "output-path", "prior_state": "input-path",
