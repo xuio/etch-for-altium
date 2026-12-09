@@ -506,7 +506,18 @@ internal static partial class PcbRoutingPathActions
         return plans.ToArray();
     }
 
-    static object FenceRow(FencePlan plan) => new
+    static object FenceRow(FencePlan plan) => FenceRow(plan, false);
+
+    // full: also the planned via sites (absolute nm), e.g. for a caller that keeps its own vias clear of the fence.
+    static object FenceRow(FencePlan plan, bool full) => !full ? FenceRowCompact(plan) : new
+    {
+        id = plan.Spec.Id, kind = plan.Spec.Kind, op = plan.Op, net = plan.Spec.Net, ownership_index = plan.Ownership, via_count = plan.Sites.Length,
+        owned_now = plan.Owned.Length, differences = plan.Differences, skipped = plan.Skipped, skipped_sample = plan.SkippedSample,
+        generator = new { kind = plan.Spec.Kind, parameters_sha256 = plan.Spec.ParametersSha256 },
+        sites_nm = plan.Sites.Select(site => new[] { site.X, site.Y }).ToArray()
+    };
+
+    static object FenceRowCompact(FencePlan plan) => new
     {
         id = plan.Spec.Id, kind = plan.Spec.Kind, op = plan.Op, net = plan.Spec.Net, ownership_index = plan.Ownership, via_count = plan.Sites.Length,
         owned_now = plan.Owned.Length, differences = plan.Differences, skipped = plan.Skipped, skipped_sample = plan.SkippedSample,
@@ -518,7 +529,7 @@ internal static partial class PcbRoutingPathActions
 
     internal static object ViaFencePlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.via_fence.plan params", "path", "managed_prefix", "generators");
+        JsonFields.Only(parameters, "pcb.via_fence.plan params", "path", "managed_prefix", "generators", "full");
         var (path, _, guard, server, board) = OpenReadOnly(client, parameters, "pcb.via_fence.plan");
         var prefix = FencePrefix(parameters);
         var nets = PcbTopologyActions.Nets(board);
@@ -530,7 +541,7 @@ internal static partial class PcbRoutingPathActions
             version = "1.0.0",
             path,
             sha256 = guard.HashBefore,
-            changes = plans.Select(FenceRow).Concat(stale.Select(StaleRow)).ToArray(),
+            changes = plans.Select(plan => FenceRow(plan, JsonFields.Bool(parameters, "full", false))).Concat(stale.Select(StaleRow)).ToArray(),
             authority = "deterministic generator sites; Altium clearance rule check per detached via probe (dominant Clearance + board-outline rules)"
         });
     }

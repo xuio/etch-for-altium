@@ -817,7 +817,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.unroute.apply': _d('write-design', {
         "drc": "value", "expected_selection_sha256": "value", "expected_sha256": "handle", "full": "value", "path": "design-doc", "scope": "value",
     }),
-    'pcb.via_fence.plan': _d('read', {"generators": "value", "managed_prefix": "value", "path": "design-doc"}),
+    'pcb.via_fence.plan': _d('read', {"full": "value", "generators": "value", "managed_prefix": "value", "path": "design-doc"}),
     'pcb.via_fence.apply': _d('write-design', {
         "drc": "value", "expected_sha256": "handle", "generators": "value", "managed_prefix": "value", "path": "design-doc", "strict": "value",
     }),

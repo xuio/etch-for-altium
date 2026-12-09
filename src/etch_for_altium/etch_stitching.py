@@ -6,7 +6,10 @@ board's clearance rules (``pcb.board_setup.inspect``). It returns the complete d
 
 * stitching: a grid (or staggered grid) at a fixed pitch, snapped to the board origin, inside a region (the net's
   pours, one named polygon, a polygon in mm, or the board outline);
-* shielding: rows of vias on both sides of a signal net's tracks/arcs at an offset and a pitch.
+* shielding (kept as an alias of ``pcb.via_fence``): each shield row becomes a ``pcb.via_fence`` fence generator under
+  the managed prefix ``<prefix>-fence``. Altium's own clearance check places those vias; the grid keeps its spacing to
+  the planned fence sites, and the apply runs ``pcb.via_fence.apply`` after the grid. New callers should use
+  ``pcb.via_fence`` directly (fence along a net, shield around a region).
 
 A via is kept only when it lands fully inside poured copper of its own net on every copper layer it connects, keeps the
 clearance from copper of other nets and from every pad, track, arc, via, region and fill that is not one of its own
@@ -331,40 +334,41 @@ class _Site:
         return None
 
 
-def _snap(value: float, step: float) -> float:
-    return round(value / step) * step
+def _nm(value: float) -> int:
+    return int(round(value * NM))
 
 
-def _shield_candidates(geometry: dict[str, Any], row: dict[str, Any], site: _Site) -> list[tuple[float, float]]:
-    layers = {layer.lower() for layer in row["layers"]} if row["layers"] else None
-    out: list[tuple[float, float]] = []
-    paths: list[tuple[str, list[tuple[float, float]], float]] = []
-    for track in geometry.get("tracks") or []:
-        if track.get("copper") and track.get("net") == row["net"] and (layers is None or str(track.get("layer")).lower() in layers):
-            paths.append((track.get("unique_id") or "", [tuple(track["start_mm"]), tuple(track["end_mm"])], track.get("width_mm") or 0.0))
-    for arc in geometry.get("arcs") or []:
-        if arc.get("copper") and arc.get("net") == row["net"] and (layers is None or str(arc.get("layer")).lower() in layers):
-            from .etch_spatial import arc_chords
-            paths.append((arc.get("unique_id") or "", arc_chords(arc["center_mm"][0], arc["center_mm"][1], arc["radius_mm"], arc["start_deg"], arc["end_deg"]),
-                          arc.get("width_mm") or 0.0))
-    if not paths:
-        raise StitchError(f"shield net {row['net']!r} has no copper tracks or arcs on the chosen layers")
-    pitch = row["pitch_mm"]
-    for _uid, points, width in sorted(paths, key=lambda p: (p[1][0], p[1][-1], p[2])):
-        offset = row["offset_mm"] if row["offset_mm"] is not None else width / 2 + site.clearance + site.r
-        for (ax, ay), (bx, by) in zip(points, points[1:]):
-            length = math.hypot(bx - ax, by - ay)
-            if length == 0:
-                continue
-            ux, uy = (bx - ax) / length, (by - ay) / length
-            count = max(1, int(length // pitch) + 1)
-            start = (length - (count - 1) * pitch) / 2
-            for k in range(count):
-                t = start + k * pitch
-                px, py = ax + ux * t, ay + uy * t
-                for side, sign in (("left", 1), ("right", -1)):
-                    if row["sides"] in ("both", side):
-                        out.append((_snap(px - uy * offset * sign, row["snap_mm"]), _snap(py + ux * offset * sign, row["snap_mm"])))
+def fence_prefix(prefix: str) -> str:
+    """The pcb.via_fence managed prefix of a stitch group's shield rows."""
+    return f"{prefix}-fence"
+
+
+def fence_generators(spec: dict[str, Any], geometry: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """The pcb.via_fence generators of a normalized spec's shield rows: one fence per row and layer, vias of spec.net
+    along the row's signal net. Without offset_mm the offset is half the widest track/arc of that net plus the
+    clearance plus the via radius (so the spec's clearance must be resolved first)."""
+    if not spec["present"]:
+        return []
+    via, out = spec["via"], []
+    for row in spec["shield"]:
+        for layer in row["layers"] or [None]:
+            offset = row["offset_mm"]
+            if offset is None:
+                if spec["clearance_mm"] is None:
+                    raise StitchError("a shield row without offset_mm needs clearance_mm or an enabled clearance rule")
+                widths = [item.get("width_mm") or 0.0 for kind in ("tracks", "arcs") for item in (geometry or {}).get(kind) or []
+                          if item.get("copper") and item.get("net") == row["net"] and (layer is None or str(item.get("layer")).lower() == layer.lower())]
+                if not widths:
+                    raise StitchError(f"shield net {row['net']!r} has no copper tracks or arcs on the chosen layers")
+                offset = max(widths) / 2 + spec["clearance_mm"] + via["diameter_mm"] / 2
+            generator_id = f"shield-{row['net']}" + (f"@{layer}" if layer else "")
+            if any(g["id"] == generator_id for g in out):
+                raise StitchError(f"two shield rows for net {row['net']!r} on the same layers")
+            out.append({"id": generator_id, "kind": "fence", "net": spec["net"],
+                        "via": {"diameter_nm": _nm(via["diameter_mm"]), "hole_nm": _nm(via["hole_mm"])},
+                        "pitch_nm": _nm(row["pitch_mm"]), "offset_nm": _nm(offset),
+                        "along": {"net": row["net"], **({"layer": layer} if layer else {})}, "sides": row["sides"],
+                        "start_layer": via["start_layer"], "stop_layer": via["stop_layer"]})
     return out
 
 
@@ -407,8 +411,11 @@ def _grid_candidates(geometry: dict[str, Any], stitch: dict[str, Any], site: _Si
 
 def plan(geometry: dict[str, Any], spec: dict[str, Any], *, owned: list[dict[str, Any]] | None = None,
          board_setup: dict[str, Any] | None = None, mcad: dict[str, Any] | None = None,
-         source: dict[str, Any] | None = None) -> dict[str, Any]:
+         source: dict[str, Any] | None = None, fence: dict[str, Any] | None = None) -> dict[str, Any]:
     """The complete desired via set and the change list against the vias the prefix owns now.
+
+    fence: the shield rows' pcb.via_fence plan ({managed_prefix, generators, changes}, changes from a ``full`` plan
+    with sites_nm); required when the spec has shield rows.
 
     geometry: pcb.copper.inspect result (board frame, mm); owned: pcb.routing.topology.inspect routes of the prefix
     (absolute at_nm, ownership_index); board_setup: pcb.board_setup.inspect result (clearance rules); mcad:
@@ -454,11 +461,14 @@ def plan(geometry: dict[str, Any], spec: dict[str, Any], *, owned: list[dict[str
             accepted.append((x, y))
             wanted.append((int(round(x * NM)), int(round(y * NM)), kind))
 
-    if spec["present"]:
-        for row in spec["shield"]:
-            consider(sorted(set(_shield_candidates(geometry, row, site))), "shield")
-        if spec["stitch"] is not None:
-            consider(_grid_candidates(geometry, spec["stitch"], site), "grid")
+    if spec["present"] and spec["shield"] and fence is None:
+        raise StitchError("shield rows are planned by pcb.via_fence: plan on the host (etch pcb stitch plan) so its sites are known")
+    fence_rows = [{k: v for k, v in row.items() if k != "sites_nm"} for row in (fence or {}).get("changes") or []]
+    fence_sites = [((int(x) - int(origin[0])) / NM, (int(y) - int(origin[1])) / NM)
+                   for row in (fence or {}).get("changes") or [] for x, y in row.get("sites_nm") or []]
+    accepted.extend(fence_sites)          # the fence's vias: the grid keeps the minimum spacing to them
+    if spec["present"] and spec["stitch"] is not None:
+        consider(_grid_candidates(geometry, spec["stitch"], site), "grid")
     wanted.sort()
 
     # Ids: position-based; a 16-bit ownership collision takes the next suffix. Kept vias keep the suffix they have.
@@ -512,12 +522,13 @@ def plan(geometry: dict[str, Any], spec: dict[str, Any], *, owned: list[dict[str
         "board_origin_nm": [int(origin[0]), int(origin[1])],
         "layers": site.layers,
         "courtyards": "mcad component bounds" if bounds is not None else "copper inspect component bounds",
-        "counts": {"desired": len(vias), "grid": sum(1 for v in vias if v["kind"] == "grid"), "shield": sum(1 for v in vias if v["kind"] == "shield"),
+        "counts": {"desired": len(vias) + len(fence_sites), "grid": sum(1 for v in vias if v["kind"] == "grid"), "shield": len(fence_sites),
                    "owned": len(owned_vias), "create": len(create), "delete": len(delete), "keep": len(vias) - len(create)},
         "skipped": dict(sorted(skipped.items())),
         "warnings": via_connect_warnings(board_setup),
         "changes": {"create": create, "delete": delete},
-        "empty": not create and not delete,
+        "fence": None if fence is None else {"managed_prefix": fence["managed_prefix"], "generators": fence["generators"], "changes": fence_rows},
+        "empty": not create and not delete and all(row.get("op") == "noop" for row in fence_rows),
         "vias": vias,
         "routes": routes,
     }
@@ -546,7 +557,8 @@ def _hash_of(bridge: Any, path: str) -> str:
 
 def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
     from .etch_spatial import GEOMETRY_INCLUDE
-    prefix = normalize_spec(spec)["prefix"]
+    normalized = normalize_spec(spec)
+    prefix = normalized["prefix"]
     sha = _hash_of(bridge, path)
     geometry = _result(bridge.call("pcb.copper.inspect", {"path": path, "include": GEOMETRY_INCLUDE, "limit": 200000}))
     if geometry.get("read_only_unchanged") is not True or geometry.get("truncated"):
@@ -554,9 +566,14 @@ def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
     owned = _result(bridge.call("pcb.routing.topology.inspect", {"path": path, "managed_prefix": prefix}))
     setup = _result(bridge.call("pcb.board_setup.inspect", {"path": path}))
     mcad = _result(bridge.call("pcb.mcad.inspect", {"path": path}))
+    if normalized["clearance_mm"] is None:
+        normalized["clearance_mm"] = rules_clearance_mm(setup)
+    generators = fence_generators(normalized, geometry)
+    fenced = _result(bridge.call("pcb.via_fence.plan", {"path": path, "managed_prefix": fence_prefix(prefix), "generators": generators, "full": True}))
+    fence = {"managed_prefix": fence_prefix(prefix), "generators": generators, "changes": fenced.get("changes") or []}
     if _hash_of(bridge, path) != sha:
         raise StitchError("the PcbDoc changed while it was read: plan again")
-    return plan(geometry, spec, owned=owned.get("routes") or [], board_setup=setup, mcad=mcad, source={"path": path, "sha256": sha})
+    return plan(geometry, spec, owned=owned.get("routes") or [], board_setup=setup, mcad=mcad, source={"path": path, "sha256": sha}, fence=fence)
 
 
 def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) -> dict[str, Any]:
@@ -568,13 +585,22 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) 
         raise StitchError(f"the PcbDoc changed since the plan (plan {sha[:12]}, now {current[:12]}): plan again")
     if plan_value["empty"]:
         return {"status": "noop", "path": path, "plan_sha256": plan_value["plan_sha256"], "output_sha256": current}
-    applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
-                                                                 "routes": plan_value["routes"], "reconnect": []}))
-    out = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"],
-           "backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
-           "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}}
+    out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"]}
+    if plan_value["changes"]["create"] or plan_value["changes"]["delete"]:
+        applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
+                                                                     "routes": plan_value["routes"], "reconnect": []}))
+        out.update({"backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
+                    "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}})
+        sha = applied.get("output_sha256") or _hash_of(bridge, path)
+    fence = plan_value.get("fence") or {}
+    if any(row.get("op") != "noop" for row in fence.get("changes") or []):
+        fenced = _result(bridge.call("pcb.via_fence.apply", {"path": path, "expected_sha256": sha, "managed_prefix": fence["managed_prefix"],
+                                                             "generators": fence["generators"]}))
+        out["fence"] = {"status": fenced.get("status"), "backup": fenced.get("backup"),
+                        "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}}
+        sha = fenced.get("output_sha256") or _hash_of(bridge, path)
     if repour:
-        poured = _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": applied.get("output_sha256"), "operation": "repour-all"}))
+        poured = _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": sha, "operation": "repour-all"}))
         out["repour_sha256"] = poured.get("after_sha256")
     out["output_sha256"] = _hash_of(bridge, path)
     return out
@@ -597,6 +623,10 @@ def summary_lines(value: dict[str, Any]) -> list[str]:
     lines = [f"{value.get('managed_prefix')}: {counts.get('desired', 0)} vias ({counts.get('grid', 0)} grid, {counts.get('shield', 0)} shield) "
              f"on {', '.join(value.get('layers') or [])}; owned now {counts.get('owned', 0)}: "
              f"+{counts.get('create', 0)} -{counts.get('delete', 0)} ={counts.get('keep', 0)}"]
+    fence = value.get("fence") or {}
+    if fence.get("changes"):
+        ops = [row.get("op") for row in fence["changes"]]
+        lines.append(f"{fence['managed_prefix']} (pcb.via_fence): " + ", ".join(f"{op} {ops.count(op)}" for op in sorted(set(ops))))
     for warning in value.get("warnings") or []:
         lines.append("warning: " + warning)
     if value.get("skipped"):

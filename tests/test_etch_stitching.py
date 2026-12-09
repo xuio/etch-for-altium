@@ -132,22 +132,48 @@ def test_removal_deletes_the_whole_group_and_then_plans_empty():
     assert st.plan(geometry(), st.removal_spec("GND", "stitch-gnd"))["empty"]
 
 
-def test_shield_rows_follow_the_track_at_the_offset():
-    geo = geometry()
-    geo["polygons"][0] = pour("Top Layer", [ring(0.3, 0.3, 19.7, 19.7), ring(1.5, 9.6, 18.5, 10.4, hole=True)])
-    value = st.plan(geo, {"net": "GND", "via": {"diameter_mm": 0.6, "hole_mm": 0.3}, "clearance_mm": 0.2,
-                          "shield": [{"net": "SIG", "pitch_mm": 1.5, "offset_mm": 1.0}]})
-    ys = sorted({v["y_mm"] for v in value["vias"]})
-    assert ys == [pytest.approx(9.0), pytest.approx(11.0)] and value["counts"]["shield"] == len(value["vias"]) >= 16
-    xs = sorted(v["x_mm"] for v in value["vias"] if v["y_mm"] == pytest.approx(11.0))
-    assert all(b - a == pytest.approx(1.5) for a, b in zip(xs, xs[1:]))
+SHIELD = {"net": "GND", "via": {"diameter_mm": 0.6, "hole_mm": 0.3}, "clearance_mm": 0.2}
 
 
-def test_shield_and_grid_keep_the_minimum_spacing():
-    geo = geometry()
-    value = st.plan(geo, spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 0.9}]))
-    points = [(v["x_mm"], v["y_mm"]) for v in value["vias"]]
-    assert all(math.dist(a, b) >= 0.9 - 1e-9 for i, a in enumerate(points) for b in points[i + 1:])
+def fence_plan(generators, ys=(9.0, 11.0), xs=range(3, 18), op="create"):
+    """What a full pcb.via_fence.plan returns for the shield generators (absolute sites_nm)."""
+    sites = [[ORIGIN[0] + int(x * st.NM), ORIGIN[1] + int(y * st.NM)] for y in ys for x in xs]
+    return {"managed_prefix": "stitch-gnd-fence", "generators": generators,
+            "changes": [{"id": generators[0]["id"], "kind": "fence", "op": op, "via_count": len(sites), "sites_nm": sites}]}
+
+
+def test_shield_rows_become_via_fence_generators():
+    norm = st.normalize_spec({**SHIELD, "shield": [{"net": "SIG", "pitch_mm": 1.5, "offset_mm": 1.0}]})
+    (gen,) = st.fence_generators(norm, geometry())
+    assert gen == {"id": "shield-SIG", "kind": "fence", "net": "GND", "via": {"diameter_nm": 600_000, "hole_nm": 300_000},
+                   "pitch_nm": 1_500_000, "offset_nm": 1_000_000, "along": {"net": "SIG"}, "sides": "both",
+                   "start_layer": "Top Layer", "stop_layer": "Bottom Layer"}
+    norm = st.normalize_spec({**SHIELD, "shield": [{"net": "SIG", "pitch_mm": 1.5, "layers": ["Top Layer"], "sides": "left"}]})
+    (gen,) = st.fence_generators(norm, geometry())
+    assert gen["id"] == "shield-SIG@Top Layer" and gen["along"] == {"net": "SIG", "layer": "Top Layer"} and gen["sides"] == "left"
+    assert gen["offset_nm"] == 625_000          # default: half the 0.25 mm track + 0.2 mm clearance + 0.3 mm via radius
+    assert st.fence_generators(st.normalize_spec(st.removal_spec("GND", "stitch-gnd")), geometry()) == []
+    with pytest.raises(st.StitchError, match="same layers"):
+        st.fence_generators(st.normalize_spec({**SHIELD, "shield": [{"net": "SIG", "pitch_mm": 1.5}] * 2}), geometry())
+
+
+def test_shield_rows_need_the_via_fence_plan():
+    with pytest.raises(st.StitchError, match="pcb.via_fence"):
+        st.plan(geometry(), spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 0.9}]))
+
+
+def test_grid_keeps_the_minimum_spacing_to_the_fence_sites_and_replans_empty():
+    shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
+    fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
+    value = st.plan(geometry(), shield, fence=fence)
+    sites = [((x - ORIGIN[0]) / st.NM, (y - ORIGIN[1]) / st.NM) for x, y in fence["changes"][0]["sites_nm"]]
+    gap = value["spec"]["min_spacing_mm"]
+    assert value["counts"]["shield"] == len(sites) and value["counts"]["grid"] > 0 and not value["empty"]
+    assert all(math.dist((v["x_mm"], v["y_mm"]), s) >= gap - 1e-9 for v in value["vias"] for s in sites)
+    assert "sites_nm" not in value["fence"]["changes"][0] and value["fence"]["managed_prefix"] == "stitch-gnd-fence"
+    noop = fence_plan(fence["generators"], op="noop")
+    again = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=noop)
+    assert again["empty"], again["changes"]
 
 
 def test_ownership_index_lives_in_the_topology_band_and_collisions_get_a_suffix():
@@ -183,19 +209,6 @@ def test_mcad_component_bounds_replace_the_text_inclusive_copper_bounds():
     assert not any(14 - 0.55 < v["x_mm"] < 16 + 0.55 and 14 - 0.55 < v["y_mm"] < 16 + 0.55 for v in tight["vias"])
 
 
-def test_kept_via_whose_relief_merges_with_a_neighbouring_void_stays():
-    geo = geometry()
-    value = st.plan(geo, {"net": "GND", "via": {"diameter_mm": 0.6, "hole_mm": 0.3}, "clearance_mm": 0.2,
-                          "shield": [{"net": "SIG", "pitch_mm": 1.5, "offset_mm": 1.2}]})
-    assert value["counts"]["shield"] > 0
-    after = applied(geo, value, relief=False)
-    for poly in after["polygons"][:1]:   # the SIG void grows to swallow the vias' reliefs: one hole along the track
-        poly["pieces"][0]["contours"][1] = ring(1.5, 8.2, 18.5, 11.8, hole=True)
-    second = st.plan(after, {"net": "GND", "via": {"diameter_mm": 0.6, "hole_mm": 0.3}, "clearance_mm": 0.2,
-                             "shield": [{"net": "SIG", "pitch_mm": 1.5, "offset_mm": 1.2}]}, owned=owned_from(value))
-    assert second["empty"], second["changes"]
-
-
 def test_a_pour_returned_as_tiles_counts_as_one_copper_area():
     geo = geometry()
     for poly in geo["polygons"]:     # Altium hands a pour back as a mosaic of pieces with straight shared seams
@@ -213,3 +226,26 @@ def test_relief_connected_vias_are_flagged():
     relief = {"rules": [{"kind": "polygon-connect", "scope1": "All", "enabled": True, "properties": {"connect_style": 0}}]}
     direct = {"rules": relief["rules"] + [{"kind": "polygon-connect", "scope1": "IsVia", "enabled": True, "properties": {"connect_style": 1}}]}
     assert st.plan(geometry(), spec(), board_setup=relief)["warnings"] and not st.plan(geometry(), spec(), board_setup=direct)["warnings"]
+
+
+def test_host_apply_runs_the_grid_then_the_fence_then_one_repour(monkeypatch):
+    shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
+    fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
+    value = st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    calls = []
+
+    class Bridge:
+        def call(self, action, params):
+            calls.append((action, params.get("expected_sha256")))
+            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "changes": [{"op": "create"}]},
+                    "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}]},
+                    "pcb.maintenance.run": {"after_sha256": "dd"}}[action]
+
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa" if not calls else "dd")
+    out = st.host_apply(Bridge(), value)
+    assert calls == [("pcb.routing.topology.apply", "aa"), ("pcb.via_fence.apply", "bb"), ("pcb.maintenance.run", "cc")]
+    assert out["fence"]["changes"]["create"] == 1 and out["output_sha256"] == "dd"
+    calls.clear()
+    fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    st.host_apply(Bridge(), fence_only, repour=False)
+    assert calls == [("pcb.via_fence.apply", "aa")]

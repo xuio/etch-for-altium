@@ -2955,6 +2955,41 @@
       }
     },
     {
+      "action": "pcb.pads.unused.apply",
+      "description": "Hash-bound remove/restore of unused pad shapes through the via/pad stack (IsPadRemoved per layer), save, reopen and re-plan to empty; optional DRC delta; restores the file otherwise.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "expected_selection_sha256": "value",
+        "expected_sha256": "handle",
+        "full": "value",
+        "include_outer": "value",
+        "mode": "value",
+        "nets": "value",
+        "objects": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.pads.unused.plan",
+      "description": "Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "full": "value",
+        "include_outer": "value",
+        "mode": "value",
+        "nets": "value",
+        "objects": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.panel.apply",
       "description": "Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership.",
       "effect": "write-design",
@@ -3593,6 +3628,64 @@
       "mutating": false,
       "params": {
         "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.unroute.apply",
+      "description": "Hash-bound un-route: delete the scope's track/arc/via copper through the object API, save, reopen and re-select to empty; optional DRC delta; restores the file otherwise.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "expected_selection_sha256": "value",
+        "expected_sha256": "handle",
+        "full": "value",
+        "path": "design-doc",
+        "scope": "value"
+      }
+    },
+    {
+      "action": "pcb.unroute.plan",
+      "description": "Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via copper with counts per kind and net and a selection hash; polygon, component and native smart-union copper is never selected unless asked.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "full": "value",
+        "path": "design-doc",
+        "scope": "value"
+      }
+    },
+    {
+      "action": "pcb.via_fence.apply",
+      "description": "Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "expected_sha256": "handle",
+        "generators": "value",
+        "managed_prefix": "value",
+        "path": "design-doc",
+        "strict": "value"
+      }
+    },
+    {
+      "action": "pcb.via_fence.plan",
+      "description": "Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "generators": "value",
+        "managed_prefix": "value",
         "path": "design-doc"
       }
     },

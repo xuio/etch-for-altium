@@ -1114,16 +1114,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
     route_p.add_argument("--out", help="Write the context/plan/result JSON here")
     route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
-    stitch_p = pcb_sub.add_parser("stitch", help="Via stitching/shielding from a spec: plan (read-only), apply the plan, or remove the group",
+    stitch_p = pcb_sub.add_parser("stitch", help="Via stitching over pours from a spec: plan (read-only), apply the plan, or remove the group",
                                   description="plan: the desired etch-owned vias for a net (grid/staggered stitching over its pours, a polygon "
-                                              "or the board; shielding rows along a signal net) clear of other-net copper, pads, keepouts, "
+                                              "or the board) clear of other-net copper, pads, keepouts, "
                                               "component bounds and the board edge, landing in own-net copper on every layer; hash-bound. "
                                               "apply: writes exactly that plan as etch-owned vias (hash-bound, backup/rollback) and repours. "
-                                              "remove: deletes every via of the group (prefix).")
+                                              "remove: deletes every via of the group (prefix). Via fences along a net and around a region: "
+                                              "the pcb.via_fence actions.")
     stitch_p.add_argument("stitch_mode", choices=("plan", "apply", "remove"),
                           help="plan (read-only, prints/writes the plan), apply (writes a plan), remove (deletes the group)")
     stitch_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (plan, remove)")
-    stitch_p.add_argument("--spec", help="plan: JSON/YAML spec {net, via:{diameter_mm, hole_mm}, stitch:{region, pitch_mm, pattern}, shield:[{net, pitch_mm, offset_mm}], ...}")
+    stitch_p.add_argument("--spec", help="plan: JSON/YAML spec {net, via:{diameter_mm, hole_mm}, stitch:{region, pitch_mm, pattern}, ...}")
     stitch_p.add_argument("--plan", help="apply: the plan file `etch pcb stitch plan --out` wrote")
     stitch_p.add_argument("--out", help="Write the plan/result JSON here")
     stitch_p.add_argument("--net", help="remove: the stitched net")
