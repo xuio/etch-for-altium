@@ -378,7 +378,7 @@ internal static class ProjectOptionsActions
                 rows.Add(new JsonObject { { "family", family }, { "desired_hash", HashNode(desired[family]!) }, { "observed_hash", HashNode(observed[family]!) } });
         return rows;
     }
-    private static string SemanticHash(JsonObject state) => ProviderDocuments.QualifiedHash(Semantic(state)); private static string HashNode(JsonNode value) => ProviderDocuments.QualifiedHash(new JsonObject { { "value", value.DeepClone() } });
+    private static string SemanticHash(JsonObject state) => ProviderDocuments.QualifiedHash(Semantic(state)); private static string HashNode(JsonNode value) => ProviderDocuments.QualifiedNodeHash(value);
     private static string ProviderFingerprint() => ProviderDocuments.QualifiedHash(new JsonObject { { "provider", "org.etch.project-options" }, { "version", Version }, { "native_interfaces", new JsonArray("RT_Workspace.IProject", "RT_Workspace.IProjectProperties", "WS_Interfaces.IWSM_Project", "Comparators.Interfaces.IComparisonOption") }, { "ui_automation", false } });
     private static string PolicyHash() => ProviderDocuments.QualifiedHash(new JsonObject { { "schema", "org.etch.project-options-policy" }, { "version", Version }, { "minimum_approval_tier", "top" }, { "candidate_only", true }, { "production_behavior", "stop" }, { "native_authority", true }, { "full_enum_coverage_required", true }, { "second_plan_empty_required", true }, { "rollback", "byte-exact PrjPcb" } });
     internal static string CurrentSemanticHash(string projectPath) => Observe(projectPath)["semantic_hash"]!.GetValue<string>();

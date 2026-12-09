@@ -303,6 +303,15 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "node-hash":
+            {
+                // ProviderDocuments.QualifiedNodeHash (per-family before/after hashes of a settings plan) for a JSON
+                // array of nodes; tests pin that objects and arrays hash (project.options.plan with a changed family).
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.ProviderData.ProviderDocuments.QualifiedNodeHash(item ?? JsonValue.Create((string?)null)!));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "step-semantic-hash":
             {
                 // StepSemanticIdentity.HashFile (the provider's STEP model identity) for a JSON array of file paths;
