@@ -46,6 +46,9 @@ CODES: dict[str, Entry] = {
     "UNKNOWN_ACTION": (False, "search", ""),
     "INVALID_PARAMS": (False, "describe", ""),
     "USAGE": (False, "describe", ""),
+    # pcb route/stitch apply: repouring stale pours added DRC rows; rolled back. Repour first or opt in
+    # with --allow-stale-pour-rows (a user decision, not a retry).
+    "STALE_POUR_DRC_ROWS": (False, None, _USER),
     "EXEC_TIMEOUT": (True, "job", ""),
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
     "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
