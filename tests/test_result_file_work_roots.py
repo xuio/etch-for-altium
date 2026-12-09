@@ -1,6 +1,6 @@
-"""A client may set its own host_work_root (any folder the host's path guard allows, e.g. C:\\Etch\\work\\proj) and the
-client then asks for large result files under <that root>\\_results\\. The host grants those the job-result download
-limit (2 GiB) like its own <work root>\\_results\; every other path keeps 256 MiB. `etch clean` lists the result
+r"""A client may set its own host_work_root (any folder the host's path guard allows, e.g. C:\Etch\work\proj) and the
+client then asks for large result files under <that root>\_results\. The host grants those the job-result download
+limit (2 GiB) like its own <work root>\_results\; every other path keeps 256 MiB. `etch clean` lists the result
 folders of such a nested work root as result slots too."""
 from __future__ import annotations
 

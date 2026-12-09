@@ -9,8 +9,9 @@
     <RollForward>Major</RollForward>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Altium-free plugin cores the Worker compiles: IPC failed-run output cleanup, BOM table reader. -->
+    <!-- Altium-free plugin cores the Worker compiles: IPC failed-run output cleanup, BOM table reader, BOM file hash. -->
     <Compile Include="..\..\src\Etch.Plugin\IpcOutputCleanup.cs" Link="IpcOutputCleanup.cs" />
     <Compile Include="..\..\src\Etch.Plugin\BomTableReader.cs" Link="BomTableReader.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\BomFileHash.cs" Link="BomFileHash.cs" />
   </ItemGroup>
 </Project>

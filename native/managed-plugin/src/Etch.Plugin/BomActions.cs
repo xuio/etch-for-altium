@@ -115,8 +115,8 @@ internal static class BomActions
     internal static object Diff(JsonElement parameters)
     {
         JsonFields.Only(parameters, "bom.diff params", "before_path", "after_path", "artifact_path");
-        var before = Read(parameters, "before_path");
-        var after = Read(parameters, "after_path");
+        var (before, beforeFileSha256) = Read(parameters, "before_path");
+        var (after, afterFileSha256) = Read(parameters, "after_path");
         var a = Parts(before);
         var b = Parts(after);
         var changes = new List<object>();
@@ -148,9 +148,12 @@ internal static class BomActions
         return InspectionArtifacts.Complete(parameters, new
         {
             schema = "org.etch.bom-diff",
-            version = "2.0.0",
-            before_sha256 = CanonicalJson.Hash(before),
-            after_sha256 = CanonicalJson.Hash(after),
+            version = "2.1.0",
+            // File-bytes hashes (equal to bom.export's sha256 of the same file); canonical-content hashes separately.
+            before_sha256 = beforeFileSha256,
+            after_sha256 = afterFileSha256,
+            before_content_sha256 = CanonicalJson.Hash(before),
+            after_content_sha256 = CanonicalJson.Hash(after),
             changed = changes.Count > 0,
             change_count = changes.Count,
             changes,
@@ -520,13 +523,12 @@ internal static class BomActions
     }
     private static object[] ProjectHashes(IProject project) => Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(i => IProjectHelper.DM_LogicalDocuments(project, i)).Where(d => d is not null && File.Exists(d.DM_FullPath())).Select(d => new { path = d!.DM_FullPath(), sha256 = Hash(d.DM_FullPath()) }).OrderBy(d => d.path, StringComparer.OrdinalIgnoreCase).Cast<object>().ToArray();
     private static Dictionary<string, JsonElement> Parts(JsonElement root) => root.GetProperty("parts").EnumerateArray().ToDictionary(p => Get(p, "Designator"), p => p.Clone(), StringComparer.OrdinalIgnoreCase);
-    private static JsonElement Read(JsonElement p, string name)
+    private static (JsonElement Root, string FileSha256) Read(JsonElement p, string name)
     {
         var path = ServerConfig.Load().RequireAllowedPath(Required(p, name));
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
-        using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        return doc.RootElement.Clone();
+        return BomFileHash.LoadJson(path);
     }
     private static JsonElement Remove(JsonElement source, string name)
     {
@@ -570,11 +572,7 @@ internal static class BomActions
         return "";
     }
     private static string Csv(string value) => value.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? '"' + value.Replace("\"", "\"\"") + '"' : value;
-    private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name); private static string Hash(string path)
-    {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
-    }
+    private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name); private static string Hash(string path) => BomFileHash.Sha256(path);
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);

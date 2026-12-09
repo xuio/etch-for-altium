@@ -18,6 +18,12 @@ which always share one version number.
   `detail=true` returns the full typed difference records. Project vs PCB
   stays `design.sync.check`; etch snapshot diffs stay `project.semantic_diff`.
 
+### Fixed
+
+- `bom.diff`: `before_sha256` and `after_sha256` are now the SHA-256 of the file bytes, so they match `bom.export`'s
+  `sha256` for the same file. The canonical-content hashes moved to `before_content_sha256` and `after_content_sha256`
+  (diff schema version 2.1.0).
+
 ## 1.8.6 - 2026-12-09
 
 ### Added

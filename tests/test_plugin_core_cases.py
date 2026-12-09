@@ -42,7 +42,8 @@ def core_cases():
     "bom_grouped_export_refused_clearly", "bom_empty_ungrouped_export_still_empty",
     "bom_export_json_has_default_columns", "bom_export_json_rows_carry_values", "bom_json_detected_without_extension",
     "bom_pascal_case_json_maps_to_snake_case", "bom_foreign_json_refused", "bom_invalid_json_refused", "bom_csv_unchanged",
-    "bom_csv_unterminated_quote_refused",
+    "bom_csv_unterminated_quote_refused", "bom_export_hash_equals_diff_before_hash", "bom_file_hash_covers_bom_bytes",
+    "bom_csv_export_hash_is_file_bytes",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases
@@ -73,3 +74,15 @@ def test_bom_validate_reads_through_table_reader():
     source = (ROOT / "native/managed-plugin/src/Etch.Plugin/BomValidationActions.cs").read_text(encoding="utf-8")
     assert "BomTableReader.Read(bomPath)" in source and "ReadCsv(" not in source
     assert "BomTableReader.cs" in (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+
+
+def test_bom_file_hashes_are_file_bytes_everywhere():
+    """bom.export sha256 and bom.diff before_sha256/after_sha256 hash the file bytes through one helper; the canonical
+    content hash has its own name."""
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/BomActions.cs").read_text(encoding="utf-8")
+    diff = source.split("internal static object Diff(", 1)[1].split("internal static", 1)[0]
+    assert "before_sha256 = beforeFileSha256," in diff and "after_sha256 = afterFileSha256," in diff
+    assert "before_content_sha256 = CanonicalJson.Hash(before)," in diff
+    assert "BomFileHash.LoadJson(path)" in source and "private static string Hash(string path) => BomFileHash.Sha256(path);" in source
+    assert "sha256 = Hash(output)," in source and "SHA256.HashData" not in source
+    assert "BomFileHash.cs" in (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")

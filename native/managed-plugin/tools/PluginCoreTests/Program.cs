@@ -263,6 +263,31 @@ Case("bom_csv_unchanged", () =>
     return rows.Count == 2 && rows[1][1] == "C1,C2" && rows[1][2] == "100nF, \"X7R\"" && rows[1][4] == "Yes";
 });
 Case("bom_csv_unterminated_quote_refused", () => Code(() => BomTableReader.Parse("Designator\n\"C1", ".csv")) == "BOM_CSV_INVALID");
+// --- BOM file hash (bom.export sha256 == bom.diff before_sha256/after_sha256 for the same file) ---
+string BytesSha256(string path) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+Case("bom_export_hash_equals_diff_before_hash", () =>
+{
+    // Written the way bom.export writes JSON (UTF-8 without BOM); export reports BomFileHash.Sha256, diff reads LoadJson.
+    var path = Path.Combine(Fresh("bomhash"), "bom-a.json");
+    File.WriteAllText(path, ExportJson, new System.Text.UTF8Encoding(false));
+    var exported = BomFileHash.Sha256(path);
+    var (root, diffBefore) = BomFileHash.LoadJson(path);
+    return exported == diffBefore && exported == BytesSha256(path) && root.GetProperty("parts").GetArrayLength() == 2;
+});
+Case("bom_file_hash_covers_bom_bytes", () =>
+{
+    // A BOM-prefixed file still parses, and its hash stays the hash of the bytes on disk (BOM included).
+    var path = Path.Combine(Fresh("bomhash"), "bom-b.json");
+    File.WriteAllText(path, ExportJson, new System.Text.UTF8Encoding(true));
+    var (root, sha) = BomFileHash.LoadJson(path);
+    return sha == BytesSha256(path) && sha == BomFileHash.Sha256(path) && root.GetProperty("schema").GetString() == "org.etch.bom";
+});
+Case("bom_csv_export_hash_is_file_bytes", () =>
+{
+    var path = Path.Combine(Fresh("bomhash"), "bom.csv");
+    File.WriteAllText(path, "Quantity,Designator,Comment,Footprint\r\n2,\"C1,C2\",100nF,C0603\r\n", new System.Text.UTF8Encoding(false));
+    return BomFileHash.Sha256(path) == BytesSha256(path);
+});
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
