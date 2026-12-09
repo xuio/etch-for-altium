@@ -14,10 +14,12 @@ import hashlib
 import json
 import os
 import queue
+import re
 import shutil
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable
 
@@ -370,6 +372,146 @@ class CodeSessions:
     def names(self) -> list[str]:
         with self._lock:
             return sorted(self._sessions)
+
+
+SESSION_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,%d}" % SESSION_NAME_CHARS)
+_ON_DISK = object()     # a kept state that lives in <name>.state.json and is read only by its own session's run
+
+
+def session_dir() -> Path:
+    """Where `etch run --session` keeps its sessions (never under instances/: one store per machine user)."""
+    from .etch_platform import cache_dir
+    return cache_dir() / "code-sessions"
+
+
+@contextmanager
+def _locked(path: Path):
+    """An exclusive lock between `etch` processes (flock; msvcrt on Windows)."""
+    with open(path, "a+b") as fh:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:          # LK_LOCK gives up after ~10 s; keep waiting
+                    time.sleep(0.05)
+            try:
+                yield
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+class FileCodeSessions(CodeSessions):
+    """`etch run --session`: the same sessions and rules as CodeSessions (idle, LRU above max, cap, fingerprint,
+    clear on any etch write, tombstones), kept in ``root`` so that separate `etch` processes share them:
+    index.json (every session's metadata + tombstones) and one <name>.state.json per kept state, all under a lock
+    file. The clock is wall time (``time.time``) because it spans processes."""
+
+    def __init__(self, root: Path | str, clock: Callable[[], float] = time.time, **kw: Any):
+        super().__init__(clock, **kw)
+        self.root = Path(root)
+
+    def _state_path(self, name: str) -> Path:
+        return self.root / f"{name}.state.json"
+
+    @contextmanager
+    def _disk(self, *, create: bool = True):
+        if not self.root.is_dir():
+            if not create:
+                yield False
+                return
+            self.root.mkdir(parents=True, exist_ok=True)
+        with _locked(self.root / ".lock"):
+            self._load()
+            before = {n: s.state for n, s in self._sessions.items()}
+            yield True
+            self._save(before)
+
+    def _load(self) -> None:
+        try:
+            index = json.loads((self.root / "index.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            index = {}
+        self._sessions, self._gone = {}, dict(index.get("gone") or {})
+        for row in index.get("sessions") or []:
+            sess = _Session(row["name"], row["last"])
+            sess.fingerprint, sess.runs, sess.bytes, sess.pending = (row.get("fingerprint"), row.get("runs", 0),
+                                                                     row.get("bytes", 0), row.get("pending"))
+            sess.state = _ON_DISK if row.get("kept") else None
+            self._sessions[sess.name] = sess
+
+    def _save(self, before: dict[str, Any]) -> None:
+        for name, old in before.items():
+            sess = self._sessions.get(name)
+            if old is not None and (sess is None or sess.state is None):
+                self._state_path(name).unlink(missing_ok=True)
+        for sess in self._sessions.values():
+            if sess.state is not None and sess.state is not _ON_DISK:
+                _write_atomic(self._state_path(sess.name), json.dumps(sess.state))
+        rows = [{"name": s.name, "last": s.last, "fingerprint": s.fingerprint, "runs": s.runs, "bytes": s.bytes,
+                 "pending": s.pending, "kept": s.state is not None} for s in self._sessions.values()]
+        _write_atomic(self.root / "index.json", json.dumps({"sessions": rows, "gone": self._gone}))
+
+    def begin(self, name: str, fingerprint: str | None) -> tuple[dict[str, Any] | None, str | None]:
+        with self._disk():
+            state, cleared = super().begin(name, fingerprint)
+            if state is _ON_DISK:
+                try:
+                    state = json.loads(self._state_path(name).read_text(encoding="utf-8"))
+                except (OSError, ValueError):   # a lost state file = no state, said as such
+                    sess = self._sessions[name]
+                    state, sess.state, sess.bytes, cleared = None, None, 0, cleared or "lost"
+            return state, cleared
+
+    def end(self, name: str, state: dict[str, Any] | None, fingerprint: str | None) -> str | None:
+        with self._disk():
+            return super().end(name, state, fingerprint)
+
+    def clear_all(self, reason: str = "write") -> int:
+        with self._disk(create=False) as there:
+            return super().clear_all(reason) if there else 0
+
+    def reset(self, name: str) -> bool:
+        """Forget session ``name`` (its state and its run count); True when it existed."""
+        with self._disk(create=False) as there:
+            return bool(there) and self._sessions.pop(name, None) is not None
+
+    def info(self, name: str) -> dict[str, Any]:
+        with self._disk(create=False):
+            return super().info(name)
+
+    def names(self) -> list[str]:
+        with self._disk(create=False):
+            return super().names()
+
+
+def clear_sessions_on_write(action: str, _params: Any = None) -> None:
+    """ManagedBridge.before_submit of every `etch` client (configured_bridge) and of the MCP host: a job whose
+    declared effect is not "read" (or that has no declaration) may change the design, so the `etch run --session`
+    states are dropped (the next run says cleared: write). Costs one stat when no session was ever kept."""
+    root = session_dir()
+    if not (root / "index.json").is_file():
+        return
+    from . import etch_mcp_catalog
+    decl = etch_mcp_catalog.declaration("action", action)
+    if decl is None or decl.get("effect") != "read":
+        FileCodeSessions(root).clear_all("write")
 
 
 def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:

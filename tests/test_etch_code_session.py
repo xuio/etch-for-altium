@@ -183,3 +183,94 @@ def test_real_sandbox_says_why_the_state_is_gone():
     repl(s, "x = 7\nresult = etch_api.session.reset()")
     out = repl(s, "result = ['x' in globals(), etch_api.session.info()['session']]", fp="f2")
     assert out["result"] == [False, "default"]
+
+
+# --- `etch run --session`: the file-backed twin (separate etch processes share the sessions) ---------------------
+
+WRITE_ACTION = next(a for a, e in sorted(etch_code.surface()[1].items()) if e not in etch_code.READ_EFFECTS)
+
+
+def test_file_sessions_persist_across_processes(tmp_path):
+    clock = Clock()
+    kept(etch_code.FileCodeSessions(tmp_path, clock), "a")
+    again = etch_code.FileCodeSessions(tmp_path, clock)            # a new `etch run` process
+    assert again.begin("a", "f1") == (STATE, None) and again.info("a")["runs"] == 1
+    assert again.begin("b", "f1") == (None, None)
+    assert again.begin("a", "f2") == (None, "fingerprint")
+    assert sorted(p.name for p in tmp_path.glob("*.state.json")) == []     # cleared state leaves no file
+
+
+def test_file_sessions_idle_eviction_and_tombstones(tmp_path):
+    clock = Clock()
+    for i in range(9):
+        clock.t += 1
+        kept(etch_code.FileCodeSessions(tmp_path, clock), f"s{i}")
+    s = etch_code.FileCodeSessions(tmp_path, clock)
+    assert len(s.names()) == 8 and s.begin("s0", "f1") == (None, "evicted")
+    assert len(list(tmp_path.glob("*.state.json"))) == 7                 # s0's file went with it (s1 evicted now)
+    clock.t += etch_code.SESSION_IDLE_S + 1
+    assert etch_code.FileCodeSessions(tmp_path, clock).begin("s5", "f1") == (None, "idle")
+
+
+def test_any_etch_write_clears_the_file_sessions(tmp_path, monkeypatch):
+    monkeypatch.setattr(etch_code, "session_dir", lambda: tmp_path)
+    etch_code.clear_sessions_on_write(WRITE_ACTION)                       # no sessions yet: no files made
+    assert list(tmp_path.iterdir()) == []
+    kept(etch_code.FileCodeSessions(tmp_path, Clock()), "a")
+    etch_code.clear_sessions_on_write("workspace.inspect")
+    assert etch_code.FileCodeSessions(tmp_path, Clock()).begin("a", "f1") == (STATE, None)
+    etch_code.clear_sessions_on_write("no.such.action")                  # undeclared = a write
+    assert etch_code.FileCodeSessions(tmp_path, Clock()).begin("a", "f1") == (None, "write")
+
+
+def test_mcp_write_clears_cli_sessions_too(tmp_path, monkeypatch):
+    monkeypatch.setattr(etch_code, "session_dir", lambda: tmp_path)
+    kept(etch_code.FileCodeSessions(tmp_path, Clock()), "a")
+    mcp_server.McpServer(Mock(), profile="hybrid+code")._job_submitted(WRITE_ACTION, {})
+    assert etch_code.FileCodeSessions(tmp_path, Clock()).begin("a", "f1") == (None, "write")
+
+
+def test_configured_bridge_hook_is_the_file_clear(monkeypatch):
+    from etch_for_altium import etch_daily
+    assert etch_daily._bridge_options({})["before_submit"] is etch_code.clear_sessions_on_write
+    assert etch_daily._bridge_options({"before_submit": print})["before_submit"] is print
+
+
+def _cli(args, tmp_path, monkeypatch, capsys, bridge=None):
+    from etch_for_altium import etch_cli, etch_daily
+    monkeypatch.setattr(etch_code, "session_dir", lambda: tmp_path / "sessions")
+    monkeypatch.setattr(etch_daily, "load_settings", lambda: {})
+    bridge = bridge or Mock()
+    bridge.call.return_value = {"projects": []}
+    rc = etch_cli._run_script(bridge, etch_cli.build_parser().parse_args(["run", *args]))
+    out = capsys.readouterr()
+    return rc, out.out, out.err
+
+
+def test_cli_session_info_reset_and_names(tmp_path, monkeypatch, capsys):
+    kept(etch_code.FileCodeSessions(tmp_path / "sessions"), "t")
+    rc, out, _ = _cli(["--session", "t", "--info", "--json"], tmp_path, monkeypatch, capsys)
+    assert rc == 0 and json.loads(out)["runs"] == 1 and json.loads(out)["max_sessions"] == 8
+    rc, out, _ = _cli(["--session", "t", "--reset", "--json"], tmp_path, monkeypatch, capsys)
+    assert rc == 0 and json.loads(out)["reset"] is True
+    assert etch_code.FileCodeSessions(tmp_path / "sessions").names() == []
+    for bad in (["--session", "../x", "-"], ["--info"], []):
+        rc, _, err = _cli(bad, tmp_path, monkeypatch, capsys)
+        assert rc == 2 and "etch run" in err
+
+
+@needs_runtime
+def test_real_cli_session_keeps_state_until_a_write(tmp_path, monkeypatch, capsys):
+    script = tmp_path / "s.py"
+
+    def step(text):
+        script.write_text(text)
+        rc, out, _ = _cli([str(script), "--session", "t", "--json"], tmp_path, monkeypatch, capsys)
+        return rc, json.loads(out)
+    rc, one = step("x = 41\nresult = x")
+    assert rc == 0 and one["session"]["run"] == 1 and "x" in one["session"]["kept"]
+    rc, two = step("result = x + 1")
+    assert rc == 0 and two["result"] == 42 and two["session"]["run"] == 2
+    etch_code.clear_sessions_on_write(WRITE_ACTION)
+    rc, three = step("result = 'x' in globals()")
+    assert three["result"] is False and three["session"]["cleared"] == "write"

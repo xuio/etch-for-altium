@@ -908,6 +908,26 @@ def _run_script(bridge: Any, args: argparse.Namespace) -> int:
     """`etch run`: the CLI twin of MCP etch_code (same sandbox, caps and read-only guard as etch_call --read-only)."""
     from . import etch_code, etch_mcp_catalog, etch_naming
     from .mcp_server import _shape_job
+    name = getattr(args, "session", None)
+    bad = None
+    if (args.reset or args.info) and name is None:
+        bad = "--reset and --info need --session NAME"
+    elif name is not None and not etch_code.SESSION_NAME_RE.fullmatch(name):
+        bad = f"--session must be 1-{etch_code.SESSION_NAME_CHARS} of letters, digits, '.', '_', '-'"
+    elif args.script is None and not (args.reset or args.info):
+        bad = "a script file (or - for stdin) is required"
+    if bad:
+        print(f"etch run: CODE_BAD_PARAMS: {bad}", file=sys.stderr)
+        return 2
+    sessions = etch_code.FileCodeSessions(etch_code.session_dir()) if name is not None else None
+    if args.info:
+        _print(sessions.info(name))
+        return 0
+    if args.reset:
+        gone = sessions.reset(name)
+        if args.script is None:
+            _print({"session": name, "reset": gone})
+            return 0
     script = sys.stdin.read() if args.script == "-" else Path(args.script).read_text(encoding="utf-8")
     settings = etch_daily.load_settings()
 
@@ -922,10 +942,14 @@ def _run_script(bridge: Any, args: argparse.Namespace) -> int:
                                             warnings=notices)
         return _shape_job(job, {"verbose": False, "fields": [], "name": wire})
 
-    envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls)
+    envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls, sessions=sessions,
+                                    session=name, fingerprint=lambda: etch_code.workspace_fingerprint(
+                                        bridge.call("workspace.inspect", {})))
     if args.json or not sys.stdout.isatty():
         _print(envelope)
     else:
+        if (envelope.get("session") or {}).get("cleared"):
+            print(f"etch run: session {name} started empty ({envelope['session']['cleared']})", file=sys.stderr)
         if envelope.get("stdout"):
             print(envelope["stdout"], end="" if envelope["stdout"].endswith("\n") else "\n")
         if envelope.get("ok"):
@@ -1075,11 +1099,18 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     describe_warning_p.add_argument("code")
     run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (code mode; needs Deno "
                                        "and ETCH_PYODIDE_DIR)")
-    run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`; "
+    run_p.add_argument("script", nargs="?", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`; "
                                         "find actions in the script with etch_api.search('words') and etch_api.help(name)")
     run_p.add_argument("--max-calls", type=int, default=etch_code.DEFAULT_MAX_CALLS,
                        help=f"etch calls allowed (default {etch_code.DEFAULT_MAX_CALLS}, max {etch_code.MAX_CALLS_LIMIT}, MCP max_calls)")
     run_p.add_argument("--json", action="store_true", help="print the full reply envelope")
+    run_p.add_argument("--session", metavar="NAME",
+                       help="REPL session (MCP session): keep variables, defs and imports for the next `etch run "
+                            "--session NAME`; files under the etch cache, cleared by any etch write, a change of the "
+                            f"open documents, {etch_code.SESSION_IDLE_S // 60} min idle, or more than "
+                            f"{etch_code.SESSION_MAX} sessions (least recently used goes); name: letters, digits, . _ -")
+    run_p.add_argument("--reset", action="store_true", help="forget the session's state first (alone: just forget it)")
+    run_p.add_argument("--info", action="store_true", help="print the session's runs, size and limits; runs nothing")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")
     call_p.add_argument("action")
     call_p.add_argument("--params", help="JSON object")
@@ -2431,7 +2462,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+        if args.command in {"dialog", "call", "run", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
