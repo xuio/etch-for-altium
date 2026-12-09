@@ -38,11 +38,7 @@ public static class DraftsmanDrawingCore
     /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
     public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "center-mark", "datum-feature", "surface-finish"];
 
-    /// <summary>Generated tables Altium measures against a laid-out sheet. Added to any sheet but the first through the
-    /// public model, Altium raises an error dialog ("Width and Height must be non-negative") and the table loses its
-    /// position (live, 26.12): the typed route refuses them there.</summary>
-    public static readonly IReadOnlyCollection<string> FirstSheetOnly = ["bom", "drill-table", "layer-stack-legend"];
-    public const string FirstSheetOnlyCode = "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY";
+
 
     /// <summary>Kinds the readback still reports but the planner does not place (Altium 26.12, live 2026-12-09): the
     /// placed item does not give a drawing that saves, renders and exports cleanly through the typed route.</summary>
@@ -67,7 +63,14 @@ public static class DraftsmanDrawingCore
         for (var p = 0; p < pages.Count; p++)
         {
             var page = pages[p] as JsonObject ?? throw Invalid($"desired.pages[{p}] must be an object.");
-            Only(page, $"desired.pages[{p}]", "items");
+            Only(page, $"desired.pages[{p}]", "items", "sheet_template");
+            string? template = null;
+            if (page["sheet_template"] is not null)
+            {
+                template = Text(page["sheet_template"]);
+                if (template is not { Length: > 7 and <= 260 } || !template.EndsWith(".DwsDot", StringComparison.OrdinalIgnoreCase) || !(template.Length > 2 && template[1] == ':' && template[2] == '\\'))
+                    throw Invalid($"desired.pages[{p}].sheet_template is an absolute Windows path of a Draftsman sheet template (*.DwsDot) on the Altium host.");
+            }
             var items = page["items"] as JsonArray ?? new JsonArray();
             if (items.Count > 256)
                 throw Invalid($"desired.pages[{p}].items lists more than 256 items.");
@@ -82,8 +85,6 @@ public static class DraftsmanDrawingCore
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
                 if (NotOffered.TryGetValue(kind, out var notOffered))
                     throw new DraftsmanDrawingRefusal(notOffered.Code, $"{where}: {notOffered.Reason}");
-                if (p > 0 && FirstSheetOnly.Contains(kind))
-                    throw new DraftsmanDrawingRefusal(FirstSheetOnlyCode, $"{where}: a {kind} can be placed on the first sheet only (put it in its own drawing document).");
                 var row = new JsonObject { ["kind"] = kind };
                 if (item["side"] is not null)
                 {
@@ -136,7 +137,11 @@ public static class DraftsmanDrawingCore
                 }
                 outItems.Add(row);
             }
-            outPages.Add(new JsonObject { ["items"] = outItems });
+            var outPage = new JsonObject();
+            if (template is not null)
+                outPage["sheet_template"] = template;
+            outPage["items"] = outItems;
+            outPages.Add(outPage);
         }
         return new JsonObject { ["schema"] = SpecSchema, ["version"] = Version, ["pages"] = outPages };
     }
@@ -158,6 +163,9 @@ public static class DraftsmanDrawingCore
         for (var p = 0; p < desiredPages.Count; p++)
         {
             var have = (observedPages.Count > p ? observedPages[p]?["items"] as JsonArray : null) ?? new JsonArray();
+            if (Text(desiredPages[p]!["sheet_template"]) is { } template
+                && !string.Equals(template, observedPages.Count > p ? Text(observedPages[p]?["sheet_template"]) : null, StringComparison.OrdinalIgnoreCase))
+                operations.Add(new JsonObject { ["op"] = "set_sheet_template", ["page"] = p + 1, ["template"] = template });
             var seen = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var want in desiredPages[p]!["items"]!.AsArray().OfType<JsonObject>())
             {
@@ -195,7 +203,7 @@ public static class DraftsmanDrawingCore
             {
                 ["operation_count"] = operations.Count,
                 ["creates"] = operations.Count(value => Text(value!["op"]) is "create_document" or "add_page" or "add_item"),
-                ["updates"] = operations.Count(value => Text(value!["op"]) is "update_item" or "bind_source"),
+                ["updates"] = operations.Count(value => Text(value!["op"]) is "update_item" or "bind_source" or "set_sheet_template"),
             },
         };
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);

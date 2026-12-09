@@ -172,6 +172,7 @@ keeps these figures within 10 % of the measured size):
   Actions whose parameters are nested recipes carry a worked `recipe` (for example
   `symbol.placement.apply`, which places a SchLib symbol on a sheet). A direct
   tool (`etch_pull`, `etch_check`, ...) is described too, as `kind: "direct-tool"`.
+  `sections: ["stub"]` adds the action's typed Python stub (see "Typed stubs (preview)").
 - `etch_exec_read {name, params, fields?, verbose?, wait_seconds?}` (read-only) and `etch_exec {name, params,
   idempotency_key?, fields?, verbose?, wait_seconds?}` (may change documents). Replies are compact by
   default: a native action's job reply leaves out host bookkeeping (`instance_id`,
@@ -213,6 +214,10 @@ keeps these figures within 10 % of the measured size):
   `project.compile_diagnostics`, `pcb.routing.paths.check`) lists rows as `{columns, rows}`, without object
   locators unless `fields` names `locator`; `verbose` keeps the row objects. `etch` verbs print the same capped
   reply as MCP (`etch --inline` prints in full).
+- Plan handles: a plan reply (`etch_plan`, `etch release plan`) carries `plan_id` and a compact `plan_summary`; the
+  plan files stay on the host. Pass the id alone to apply (`etch_apply` `plan_id`, `etch release apply --plan-id`)
+  or review (`etch_review_plan` `plan_id`, `etch release review-plan --plan-id`): no client-side paths. `strict` binds
+  to the whole document; otherwise an edit outside the plan's scope rebases it (see MANAGED-API "Plan handles").
 - Agent access has three modes. **Full (the default):** an agent may run every
   catalogued action, including `approve`/`reject`, electrical-risk rows,
   `convergence apply`, `release apply`, `model apply`, the raw library converge
@@ -310,6 +315,50 @@ keeps these figures within 10 % of the measured size):
 - Only the listed tools can be called directly; in the hybrid profile every
   other name goes through `etch_exec`, with the same checks.
 
+### Action and param names
+
+Native actions have one canonical name each. A canonical name ends with one of the verbs `inspect`, `pull`, `plan`,
+`apply`, `check`, `run`, `export`, `import` or `query`, and uses one word per domain (`schematic`, not `sch`;
+`render`, not `visual`; `multiboard`, not `mba`; `room`, not `rooms`). Path params use `path`, `project`, `out_dir`
+and `if_hash`; any other `<role>_directory` becomes `<role>_dir`. The rules and the full table live in
+`src/etch_for_altium/etch_naming.py`; `generated/action-aliases.json` is generated from it
+(`scripts/generate_api_surface.py --check` fails when the table is stale or a new name breaks the rules).
+
+Search and describe show the canonical names. The old names stay as aliases until the next minor release. They are
+hidden in search like other legacy aliases (`include_legacy` shows them), and they keep working on every call path
+(`etch_exec`, `etch_exec_read`, `etch_call` and `etch call`):
+
+| Old name | Canonical name |
+| --- | --- |
+| `altium.selection.get` / `.validate` | `altium.selection.inspect` / `.check` |
+| `bom.validate`, `outjob.validate`, `library.template.validate` | `bom.check`, `outjob.check`, `library.template.check` |
+| `multiboard.assembly.validate`, `pcb.mechanical.validate`, `pcb.testpoints.validate` | `...check` |
+| `schematic.sheet_plan.validate`, `pcb.room.verify`, `state.moves.verify` | `...check` |
+| `bulk.execute` | `bulk.run` |
+| `design.mba.pull` | `design.multiboard.pull` |
+| `design.pcb.census`, `work.inventory` | `design.pcb.inspect`, `work.inspect` |
+| `pcb.eco.describe`, `pcb.exchange.discover` | `pcb.eco.inspect`, `pcb.exchange.inspect` |
+| `system.native_bindings.status`, `system.upgrade_gate.status`, `system.worker.status` | `...inspect` |
+| `draftsman.export_pdf`, `pcb.mcad.export_step` | `draftsman.pdf.export`, `pcb.mcad.step.export` |
+| `pcb.drc` | `pcb.drc.check` |
+| `sch.query`, `visual.inspect` | `schematic.query`, `render.inspect` |
+
+| Old param | Canonical param |
+| --- | --- |
+| `project_path` | `project` |
+| `pcb_path`, `board_path`, `document_path` | `path` |
+| `output_directory` | `out_dir` |
+| `expected_plan_hash`, `plan_hash` | `if_hash` |
+| `<role>_directory` (for example `scratch_directory`) | `<role>_dir` |
+
+A call by an old action name runs and its reply starts `warnings` with `{code: ACTION_DEPRECATED, replacement,
+removal}`. A call with an old param name runs and carries `{code: PARAM_DEPRECATED, param, replacement, removal}`.
+`etch call` also prints both warnings on stderr. Passing a param under both its old and canonical names is
+refused (`INVALID_PARAMS` on `etch_exec` and `etch_exec_read`, `INVALID` on `etch_call`, `ARGUMENT_INVALID`
+on the CLI). `etch_describe` of an action lists its params under the
+canonical names and names the old spellings in `aliases` (`name`, `params`). Names that are off the rules but have
+no rename yet are listed in `pending_actions` / `pending_params` of the generated table and keep their names.
+
 ### How the checks are declared
 
 Every name MCP can reach declares its capabilities in one table,
@@ -378,6 +427,24 @@ code (`etch_exec_read` name `describe-warning`). The plugin remains the
 security and capability authority; MCP exposes no shell or filesystem bypass.
 Agents should read before they write, keep idempotency keys for mutations, and
 inspect job messages and artifacts before accepting a result.
+
+### Typed stubs (preview)
+
+`generated/etch_api/<family>.pyi` holds one typed, keyword-only Python function
+per catalogue action, grouped by family (`pcb.pyi`, `library_state.pyi`, ...).
+Action `design.pcb.pull` becomes `design_pcb_pull(...)`; the comment above each
+function names the action and its effect. Param types, defaults and choices come
+from the same handler-derived hints as `etch_describe`; results are
+`dict[str, Any]` until actions carry result schemas. Legacy aliases and
+test-only params are left out. The files are generated with the catalogue
+(`scripts/generate_api_surface.py`, `--check` fails on drift).
+
+- One stub: `etch_describe {name, sections: ["stub"]}`, or `etch describe <name> --stub`
+  (text; add `--json` for the MCP reply).
+- All stubs: `etch api stubs --out <dir>` writes `<dir>/etch_api/`.
+
+The stubs describe the API only: there is no script runner yet, and calls still go
+through `etch_exec` / `etch call`. Load the stub of the names you need, not the whole package.
 
 ## Agent skills
 

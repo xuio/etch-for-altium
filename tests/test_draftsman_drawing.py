@@ -55,13 +55,37 @@ def test_changed_fields_become_updates_matched_by_kind_and_occurrence():
         {"op": "update_item", "page": 2, "kind": "fabrication-view", "occurrence": 1, "id": 7, "set": {"side": "bottom"}}]
 
 
-def test_generated_tables_are_refused_after_the_first_sheet():
+def test_generated_tables_go_on_any_sheet_and_sheets_come_from_add_sheet():
+    # Live 26.12 (DRAFT8): tables on a sheet made by Altium's Add Sheet place and export; the first-sheet refusal is gone.
     for kind in ("bom", "drill-table", "layer-stack-legend"):
         spec = {**SPEC, "pages": [{"items": []}, {"items": [{"kind": kind}]}]}
         result = _plan(desired=spec)
-        assert result.get("code") == "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY", result
+        assert result.get("code") != "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY", result
     ok = {**SPEC, "pages": [{"items": [{"kind": "bom"}]}, {"items": [{"kind": "fabrication-view"}, {"kind": "note", "lines": ["x"]}]}]}
     assert "error" not in _plan(desired=ok, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    # Later sheets come from Altium's own Add Sheet (it sizes the sheet), never a bare page object.
+    assert "model.Actions.AddPage();" in ACTIONS and "Pages.Add(new DrawingDocumentPage" not in ACTIONS
+
+
+TEMPLATE = "C:\\Users\\Public\\Documents\\Altium\\AD26\\Templates\\ISO A3 Landscape.DwsDot"
+
+
+def test_sheet_template_is_planned_per_sheet_before_its_items_and_converges():
+    spec = {**SPEC, "pages": [{"sheet_template": TEMPLATE, "items": [{"kind": "note", "lines": ["x"]}]}]}
+    plan = _plan(desired=spec, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    ops = [op["op"] for op in plan["operations"]]
+    assert ops == ["create_document", "bind_source", "add_page", "set_sheet_template", "add_item"], ops
+    assert plan["operations"][3] == {"op": "set_sheet_template", "page": 1, "template": TEMPLATE}
+    observed = {"source_pcb": "C:\\work\\Board.PcbDoc", "pages": [{"index": 1, "sheet_template": TEMPLATE.lower(), "template_items": 12, "items": [
+        {"id": 3, "kind": "note", "at_mm": [0.0, 0.0], "size_mm": [0.0, 0.0], "lines": ["x"]}]}]}
+    again = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64, pcb_path="C:\\work\\Board.PcbDoc")
+    assert again["operations"] == [], again["operations"]
+    for bad in ("ISO A3.SchDot", "templates\\ISO A3.DwsDot", 7):
+        result = _plan(desired={**SPEC, "pages": [{"sheet_template": bad, "items": []}]})
+        assert result.get("code") == "INVALID_DESIRED" or "error" in result, result
+    # The template route is Altium's own Properties-panel sequence through its public Draftsman services.
+    for call in ("GetSheetPropertiesFromTemplate(template)", "ApplySheetPropertiesToPage(properties, page)", "ApplySheetTemplateToPage(page, template, true)"):
+        assert call in ACTIONS
 
 
 def test_note_width_is_managed_and_converges():

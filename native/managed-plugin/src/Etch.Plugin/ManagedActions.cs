@@ -32,7 +32,12 @@ internal static class ManagedActions
             if (outermost)
                 ReadOnlyJobFlags.CurrentAction = action;
             readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
-            result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));
+            result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>
+            {
+                // A plan handle resolves paths and sidecars server-side: check the resolved call again.
+                OutputFolders.RefuseDesignOutputs(inner, innerParameters);
+                return Dispatch(client, inner, innerParameters);
+            }));
         }
         catch (Exception error) when (outermost && MissingFile(error, action, parameters) is { } missing)
         {
@@ -155,6 +160,7 @@ internal static class ManagedActions
         "multiboard.import_children" => MultiBoardProjectActions.ImportChildren(client, parameters),
         "multiboard.system.plan" => MultiBoardActions.SystemPlan(client, parameters),
         "multiboard.system.apply" => MultiBoardActions.SystemApply(client, parameters),
+        "multiboard.erc.check" => MultiBoardActions.Erc(client, parameters),
         "multiboard.reconcile" => ReOverlay.Action("multiboard.reconcile", client, parameters),
         "multiboard.author" => ReOverlay.Action("multiboard.author", client, parameters),
         "multiboard.assembly.inspect" => MultiBoardAssemblyActions.Inspect(client, parameters),
@@ -215,6 +221,7 @@ internal static class ManagedActions
         "outjob.inspect" => OutJobActions.Inspect(client, parameters),
         "outjob.validate" => OutJobActions.Validate(client, parameters),
         "outjob.compatibility_probe" => OutJobActions.CompatibilityProbe(client, parameters),
+        "pcb.movie3d.probe" => Movie3dProbeActions.Probe(client, parameters),
         "outjob.activebom.create" => OutJobActions.CreateActiveBom(client, parameters),
         "outjob.attach" => OutJobActions.Attach(client, parameters),
         "outjob.outputs.plan" => OutJobOutputsActions.Plan(client, parameters),
@@ -294,6 +301,8 @@ internal static class ManagedActions
         "schematic.block.from_sheet" => ReusableBlockActions.FromSheet(client, parameters),
         "schematic.block.sheet_from_symbol.plan" => ReusableBlockActions.SheetFromSymbol(client, parameters, false),
         "schematic.block.sheet_from_symbol.apply" => ReusableBlockActions.SheetFromSymbol(client, parameters, true),
+        "schematic.block.sync.plan" => ReusableBlockActions.Sync(client, parameters, false),
+        "schematic.block.sync.apply" => ReusableBlockActions.Sync(client, parameters, true),
         "schematic.channels.inspect" => ChannelActions.Inspect(client, parameters),
         "schematic.channels.plan" => ChannelActions.Plan(client, parameters),
         "schematic.channels.apply" => ChannelActions.Apply(client, parameters),
@@ -368,6 +377,9 @@ internal static class ManagedActions
         "pcb.holes.inspect" => PcbHoleActions.HolesInspect(client, parameters),
         "pcb.counterholes.plan" => PcbHoleActions.CounterholesPlan(client, parameters),
         "pcb.counterholes.apply" => PcbHoleActions.CounterholesApply(client, parameters),
+        "pcb.board_regions.inspect" => PcbHoleActions.BoardRegionsInspect(client, parameters),
+        "pcb.board_regions.plan" => PcbHoleActions.BoardRegionsPlan(client, parameters),
+        "pcb.board_regions.apply" => PcbHoleActions.BoardRegionsApply(client, parameters),
         "pcb.drill_pairs.apply" => PcbDrillActions.Apply(client, parameters),
         "pcb.board_setup.inspect" => BoardSetupActions.Inspect(client, parameters),
         "pcb.mcad.inspect" => McadActions.Inspect(client, parameters),
@@ -386,6 +398,8 @@ internal static class ManagedActions
         "pcb.connectivity.inspect" => ConnectivityActions.InspectPcb(client, parameters),
         "pcb.connectivity.plan" => ConnectivityActions.Plan(client, parameters),
         "pcb.connectivity.apply" => ConnectivityActions.Apply(client, parameters),
+        "pcb.convert.plan" => PcbConvertActions.Plan(client, parameters),
+        "pcb.convert.apply" => PcbConvertActions.Apply(client, parameters),
         "pcb.component_links.inspect" => ConnectivityActions.InspectPcb(client, parameters, linksOnly: true),
         "pcb.component_links.plan" => ConnectivityActions.Plan(client, parameters, linksOnly: true),
         "pcb.component_links.apply" => ConnectivityActions.Apply(client, parameters, linksOnly: true),
@@ -402,6 +416,8 @@ internal static class ManagedActions
         "project.constraint_manager.migrate" => PcbRuleSystem.Migrate(client, parameters),
         "pcb.constraints.clearance.plan" => PcbConstraintRuleWrite.Plan(client, parameters),
         "pcb.constraints.clearance.apply" => PcbConstraintRuleWrite.Apply(client, parameters),
+        "pcb.constraints.rule.plan" => PcbConstraintRuleWrite.RulePlan(client, parameters),
+        "pcb.constraints.rule.apply" => PcbConstraintRuleWrite.RuleApply(client, parameters),
         "pcb.board_shape.apply" => PcbActions.ApplyBoardShape(client, parameters),
         "pcb.room.inspect" => RoomActions.Inspect(client, parameters),
         "pcb.rooms.inspect" => PcbRoomStateActions.Inspect(client, parameters),
@@ -411,10 +427,13 @@ internal static class ManagedActions
         "pcb.components.validate_placement" => PcbComponentStateActions.ValidatePlacement(client, parameters),
         "pcb.room.apply" => RoomActions.Apply(client, parameters),
         "pcb.room.verify" => RoomActions.Verify(client, parameters),
+        "pcb.layout.replicate.plan" => RoomActions.ReplicatePlan(client, parameters),
         "pcb.cutouts.apply" => RoomActions.ApplyCutouts(client, parameters),
         "pcb.primitives.inspect" => PcbPrimitiveActions.Inspect(client, parameters),
         "pcb.primitives.apply" => PcbPrimitiveActions.Apply(client, parameters),
         "pcb.assembly_designators.apply" => PcbPrimitiveActions.AssemblyApply(client, parameters),
+        "pcb.mechanical_layers.inspect" => PcbLayerActions.Inspect(client, parameters),
+        "pcb.mechanical_layers.apply" => PcbLayerActions.Apply(client, parameters),
         "pcb.exchange.discover" => PcbExchangeActions.Discover(client, parameters),
         "pcb.import" => PcbExchangeActions.Import(client, parameters),
         "pcb.export" => PcbExchangeActions.Export(client, parameters),

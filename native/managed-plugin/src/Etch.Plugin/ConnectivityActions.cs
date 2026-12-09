@@ -257,9 +257,12 @@ internal static class ConnectivityActions
         ValidateOperations(values, linksOnly);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, linksOnly ? "pcb.component_links.plan" : "pcb.connectivity.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        object?[] effects;
         {
             var board = Board(path);
-            ValidateTargets(board, Objects(board), values);
+            var objects = Objects(board);
+            ValidateTargets(board, objects, values);
+            effects = values.Select(v => Effect(objects, v)).ToArray();
             guard.Verify();
         }
         var plan = new
@@ -269,7 +272,8 @@ internal static class ConnectivityActions
             path,
             input_sha256 = expected,
             links_only = linksOnly,
-            operations = values
+            operations = values,
+            effects
         };
         var planHash = HashJson(JsonSerializer.SerializeToElement(plan, JsonOptions.Default));
         return new
@@ -280,6 +284,34 @@ internal static class ConnectivityActions
             authority = "hash-bound typed AD26 PCB connectivity and source-link planning"
         };
     }
+
+    private static List<PCB.IPCB_Primitive> ShapesAt(PCB.IPCB_Primitive[] objects, ProviderData.NetEditRulesCore.ShapeKey key, long tolerance)
+        => objects.Where(v => (AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) switch { "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill", _ => null }) is { } family
+            && PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r && ProviderData.NetEditRulesCore.ShapeMatches(key, family, v.Internal_GetState_Layer(), r.X1, r.Y1, r.X2, r.Y2, tolerance)).ToList();
+
+    /// <summary>assign-copper-nets on free shapes (arcs, fills) is not offered: refuse before any backup or write when the
+    /// plan lists one (<c>unsupported_free_shape</c>, or an assignment row of such a family).</summary>
+    private static void RefuseFreeShapeAssignments(JsonElement[] effects)
+    {
+        foreach (var effect in effects)
+        {
+            if (effect.ValueKind != JsonValueKind.Object || !effect.TryGetProperty("kind", out var k) || k.GetString() != "assign-copper-nets")
+                continue;
+            var rows = new[] { "unsupported_free_shape", "assignments" }
+                .SelectMany(name => effect.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray() : Enumerable.Empty<JsonElement>())
+                .Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.TryGetProperty("family", out var f) ? f.GetString() ?? "" : ""))
+                .Select(v => new { id = v.GetProperty("id").GetString(), family = v.TryGetProperty("family", out var f) ? f.GetString() : null, net = v.TryGetProperty("net", out var n) ? n.GetString() : null })
+                .ToArray();
+            if (rows.Length > 0)
+                throw new ApiException(409, "ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED",
+                    "assign-copper-nets does not assign free shapes (arcs, fills) yet; the plan lists them as unsupported_free_shape. Give the shape a net another way, or limit the job with nets so no free shape is assigned.",
+                    new { unsupported_free_shape = rows.Take(16).ToArray(), count = rows.Length });
+        }
+    }
+    private static bool NoChangeEffect(string kind, JsonElement effect) => effect.ValueKind == JsonValueKind.Object
+        && ProviderData.NetEditRulesCore.NoChange(kind, effect.TryGetProperty("already_applied", out _),
+            effect.TryGetProperty("assignments", out var a) && a.ValueKind == JsonValueKind.Array ? a.GetArrayLength() : null,
+            effect.TryGetProperty("nets", out var n) && n.ValueKind == JsonValueKind.Array ? n.GetArrayLength() : null);
 
     internal static object Apply(IClient client, JsonElement parameters, bool linksOnly = false)
     {
@@ -302,6 +334,25 @@ internal static class ConnectivityActions
             });
         var path = RequirePath(parameters);
         var inputHash = HashFile(path);
+        // Zero effective change (assign-copper-nets with every island a conflict, remove-empty-nets with no empty net):
+        // nothing is written and the file keeps its hash (live NETEDIT4: a 0-assignment apply rewrote the file).
+        var plannedOps = parameters.GetProperty("operations").EnumerateArray().ToArray();
+        var plannedEffects = wrapper.GetProperty("plan").GetProperty("effects").EnumerateArray().ToArray();
+        RefuseFreeShapeAssignments(plannedEffects);
+        if (plannedOps.Length > 0 && plannedOps.Select((op, i) => NoChangeEffect(RequiredString(op, "kind"), plannedEffects[i])).All(v => v))
+            return new
+            {
+                status = "unchanged",
+                path,
+                input_sha256 = inputHash,
+                output_sha256 = inputHash,
+                plan_hash = actualPlanHash,
+                applied_count = 0,
+                applied = Array.Empty<object>(),
+                reanalyzed_nets = Array.Empty<string>(),
+                effects = plannedEffects,
+                authority = "hash-bound typed AD26 PCB connectivity plan: no operation changes the board, nothing written"
+            };
         var backup = Backup(path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null && open.GetModified())
@@ -316,6 +367,7 @@ internal static class ConnectivityActions
             var board = Board(path);
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var operations = parameters.GetProperty("operations").EnumerateArray().ToArray();
+            var effects = wrapper.GetProperty("plan").GetProperty("effects").EnumerateArray().ToArray();
             var applied = new List<object>();
             var touchedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var reanalyzedNets = Array.Empty<string>();
@@ -325,14 +377,16 @@ internal static class ConnectivityActions
                 phase = "preprocess";
                 server.PreProcess();
                 preprocessed = true;
-                foreach (var operation in operations)
+                for (var index = 0; index < operations.Length; index++)
                 {
+                    var operation = operations[index];
                     phase = RequiredString(operation, "kind");
-                    ApplyOperation(server, board, operation, touchedNets);
+                    ApplyOperation(server, board, operation, touchedNets, effects[index]);
                     applied.Add(new
                     {
                         kind = phase,
-                        target = OperationTarget(operation)
+                        target = OperationTarget(operation),
+                        former_members = phase == "merge-nets" ? effects[index].GetProperty("members").Clone() : (JsonElement?)null
                     });
                 }
                 // A re-assigned primitive leaves its old and new nets' connection lines stale, and the validation
@@ -354,7 +408,7 @@ internal static class ConnectivityActions
             phase = "reopen";
             _ = IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
             phase = "readback";
-            ValidatePostconditions(Objects(Board(path)), operations);
+            ValidatePostconditions(Objects(Board(path)), operations, effects);
             return new
             {
                 status = "applied",
@@ -587,6 +641,27 @@ internal static class ConnectivityActions
                     if (operation.TryGetProperty("enable_part_swapping", out _))
                         JsonFields.Bool(operation, "enable_part_swapping", false);
                     break;
+                case "merge-nets":
+                    JsonFields.Only(operation, "merge-nets", "kind", "from", "into", "former_members");
+                    RequireStrings(operation, "from");
+                    if (operation.TryGetProperty("former_members", out _))
+                        RequireStrings(operation, "former_members");
+                    RequiredString(operation, "into");
+                    break;
+                case "remove-net":
+                    JsonFields.Only(operation, "remove-net", "kind", "name");
+                    RequiredString(operation, "name");
+                    break;
+                case "remove-empty-nets":
+                case "assign-copper-nets":
+                    JsonFields.Only(operation, kind, "kind", "nets");
+                    if (operation.TryGetProperty("nets", out _))
+                        RequireStrings(operation, "nets");
+                    // Their effects are computed on the board as planned, so they run alone: the plan then lists exactly
+                    // what the apply changes.
+                    if (operations.Length != 1)
+                        throw new ApiException(400, "CONNECTIVITY_OPERATION_MUST_RUN_ALONE", $"{kind} must be the only operation of its job (its plan lists every change).", new { kind, operation_count = operations.Length });
+                    break;
                 default:
                     if (kind.Contains("differential", StringComparison.OrdinalIgnoreCase) || kind.Contains("diff-pair", StringComparison.OrdinalIgnoreCase))
                         throw new ApiException(409, "CONNECTIVITY_OPERATION_NOT_PROMOTED",
@@ -625,6 +700,39 @@ internal static class ConnectivityActions
                 case "ensure-net":
                     nets.Add(RequiredString(op, "name"));
                     break;
+                case "merge-nets":
+                {
+                    var into = RequiredString(op, "into");
+                    if (!nets.Contains(into))
+                        throw new ApiException(404, "NET_NOT_FOUND", into);
+                    foreach (var from in RequireStrings(op, "from"))
+                    {
+                        if (string.Equals(from, into, StringComparison.OrdinalIgnoreCase))
+                            throw new ApiException(400, "MERGE_NET_INTO_ITSELF", from);
+                        // Re-plan after apply: the source net is gone; converged (empty) only when every former member from
+                        // the apply receipt is on the target net, else the name is unknown (fail closed).
+                        if (!nets.Remove(from) && ProviderData.NetEditRulesCore.Replan(false, into, op.TryGetProperty("former_members", out _) ? RequireStrings(op, "former_members") : null, MemberNets(objects)) != ProviderData.NetEditRulesCore.MergeReplan.AlreadyMerged)
+                            throw new ApiException(404, "NET_NOT_FOUND", from);
+                        foreach (var original in renamed.Where(v => string.Equals(v.Value, from, StringComparison.OrdinalIgnoreCase)).Select(v => v.Key).ToArray())
+                            renamed[original] = into;
+                        renamed.TryAdd(from, into);
+                        foreach (var moved in reassigned.Where(v => string.Equals(v.Value, from, StringComparison.OrdinalIgnoreCase)).Select(v => v.Key).ToArray())
+                            reassigned[moved] = into;
+                    }
+                    break;
+                }
+                case "remove-net":
+                {
+                    var name = RequiredString(op, "name");
+                    if (!nets.Contains(name))
+                        throw new ApiException(404, "NET_NOT_FOUND", name);
+                    var members = objects.Count(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")
+                        && string.Equals(EffectiveNet(v, reassigned, renamed), name, StringComparison.OrdinalIgnoreCase));
+                    if (members > 0)
+                        throw new ApiException(409, "NET_NOT_EMPTY", $"Net {name} still has {members} primitive(s); merge it (merge-nets) or re-assign them first.", new { name, member_count = members });
+                    nets.Remove(name);
+                    break;
+                }
                 case "assign-primitive-net":
                     var uid = RequiredString(op, "primitive_unique_id");
                     if (!byId.TryGetValue(uid, out var primitive))
@@ -660,10 +768,49 @@ internal static class ConnectivityActions
                     break;
             }
     }
-    private static void ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, HashSet<string> touchedNets)
+    private static void ApplyOperation(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, HashSet<string> touchedNets, JsonElement effect)
     {
         var objects = Objects(board);
         var kind = RequiredString(op, "kind");
+        if (kind == "merge-nets")
+        {
+            var into = FindNet(objects, RequiredString(op, "into"));
+            touchedNets.Add(into.GetState_Name());
+            foreach (var name in RequireStrings(op, "from"))
+            {
+                // Absent here means already merged: the plan (hash-bound) checked the former members.
+                if (Nets(objects).SingleOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase)) is not { } from)
+                    continue;
+                foreach (var member in objects.Where(v => v.Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject") && string.Equals(NetName(v), from.GetState_Name(), StringComparison.OrdinalIgnoreCase)).ToArray())
+                    Reassign(member, into);
+                touchedNets.Remove(from.GetState_Name());
+                board.RemovePCBObject(from);
+            }
+            return;
+        }
+        if (kind is "remove-net" or "remove-empty-nets")
+        {
+            var names = kind == "remove-net" ? [RequiredString(op, "name")] : effect.GetProperty("nets").EnumerateArray().Select(v => v.GetString()!).ToArray();
+            foreach (var name in names)
+            {
+                board.RemovePCBObject(FindNet(objects, name));
+                touchedNets.Remove(name);
+            }
+            return;
+        }
+        if (kind == "assign-copper-nets")
+        {
+            var byId = new Dictionary<string, List<PCB.IPCB_Primitive>>(StringComparer.Ordinal);
+            _ = CopperShapes(objects, byId);
+            foreach (var row in effect.GetProperty("assignments").EnumerateArray())
+            {
+                var net = FindNet(objects, row.GetProperty("net").GetString()!);
+                touchedNets.Add(net.GetState_Name());
+                foreach (var primitive in byId.TryGetValue(row.GetProperty("id").GetString()!, out var list) ? list : throw new ApiException(404, "PRIMITIVE_NOT_FOUND", row.GetProperty("id").GetString() ?? ""))
+                    Reassign(primitive, net);
+            }
+            return;
+        }
         if (kind == "ensure-net")
         {
             var name = RequiredString(op, "name");
@@ -695,14 +842,7 @@ internal static class ConnectivityActions
             if (NetName(primitive) is { Length: > 0 } previous)
                 touchedNets.Add(previous);
             touchedNets.Add(net.GetState_Name());
-            primitive.BeginModify();
-            primitive.SetState_Net(net);
-            primitive.EndModify();
-            // AD26 writes a primitive's net from the nets' member lists: SetState_Net alone on a pad that had no net leaves
-            // it outside every net, the save drops the net and the reopened pad has none (CONNECTIVITY_READBACK_MISMATCH).
-            // The net's own AddPCBObject makes it a member, as the footprint update does when it restores pad nets.
-            if (!IsNetMember(net, primitive))
-                ((PCB.IPCB_Group)net).AddPCBObject(primitive);
+            Reassign(primitive, net);
             return;
         }
         if (kind is "upsert-net-class" or "upsert-component-class")
@@ -842,12 +982,48 @@ internal static class ConnectivityActions
             return (rectangle.X1, rectangle.Y1, rectangle.X2, rectangle.Y2);
         }
     }
-    private static void ValidatePostconditions(PCB.IPCB_Primitive[] objects, JsonElement[] operations)
+    private static void ValidatePostconditions(PCB.IPCB_Primitive[] objects, JsonElement[] operations, JsonElement[] effects)
     {
-        foreach (var op in operations)
+        var present = Nets(objects).Select(v => v.GetState_Name()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < operations.Length; index++)
         {
+            var op = operations[index];
             var kind = RequiredString(op, "kind");
-            if (kind == "ensure-net")
+            if (kind is "merge-nets" or "remove-net" or "remove-empty-nets")
+            {
+                var gone = kind switch
+                {
+                    "merge-nets" => RequireStrings(op, "from"),
+                    "remove-net" => [RequiredString(op, "name")],
+                    _ => effects[index].GetProperty("nets").EnumerateArray().Select(v => v.GetString()!).ToArray()
+                };
+                if (gone.FirstOrDefault(present.Contains) is { } still)
+                    throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { operation = op, net_still_present = still });
+                if (kind == "merge-nets" && !present.Contains(RequiredString(op, "into")))
+                    Mismatch(kind, op);
+            }
+            else if (kind == "assign-copper-nets")
+            {
+                var byId = new Dictionary<string, List<PCB.IPCB_Primitive>>(StringComparer.Ordinal);
+                _ = CopperShapes(objects, byId);
+                foreach (var row in effects[index].GetProperty("assignments").EnumerateArray())
+                {
+                    var id = row.GetProperty("id").GetString()!;
+                    // A shape keyed by geometry at plan time can carry a unique id after save/reopen: find it by family, layer and
+                    // bounding rectangle (unique match within 4 coords).
+                    var shape = byId.TryGetValue(id, out var list) ? list : ProviderData.NetEditRulesCore.ShapeGeometry(id) is { } key ? ShapesAt(objects, key, 4) : [];
+                    var actual = shape.Count == 1 ? shape.Select(NetName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() : [];
+                    if (actual.Length != 1 || !string.Equals(actual[0], row.GetProperty("net").GetString(), StringComparison.OrdinalIgnoreCase))
+                        throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new
+                        {
+                            id,
+                            expected_net = row.GetProperty("net").GetString(),
+                            actual_nets = actual,
+                            near = ProviderData.NetEditRulesCore.ShapeGeometry(id) is { } near ? ShapesAt(objects, near, 1000).Take(3).Select(v => new { unique_id = v.GetState_UniqueId(), net = NetName(v), rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(v) is var r ? new[] { r.X1, r.Y1, r.X2, r.Y2 } : null }).ToArray() : null
+                        });
+                }
+            }
+            else if (kind == "ensure-net")
             {
                 var net = FindNet(objects, RequiredString(op, "name"));
                 if (op.TryGetProperty("color", out var color) && net.GetState_Color() != color.GetUInt32())
@@ -889,6 +1065,20 @@ internal static class ConnectivityActions
         }
     }
     private static void Mismatch(string kind, JsonElement op) => throw new ApiException(422, "CONNECTIVITY_READBACK_MISMATCH", kind, new { operation = op });
+    /// <summary>Current net of a primitive by identity key (uid:/guid:), null when gone or without a net.</summary>
+    private static Func<string, string?> MemberNets(PCB.IPCB_Primitive[] objects)
+    {
+        Dictionary<string, string?>? map = null;
+        return key =>
+        {
+            // both key forms per primitive (uid: and geo:); stacked identical geometry on different nets reads as no net
+            var netObject = (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject");
+            map ??= objects.Where(v => v.Internal_GetState_ObjectID() != netObject)
+                .SelectMany(v => new[] { ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), null), "geo:" + PcbConvertActions.GeoKey(v) }.OfType<string>().Select(k => (Key: k, Net: NetName(v))))
+                .GroupBy(v => v.Key).ToDictionary(g => g.Key, g => g.Select(v => v.Net).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1 ? g.First().Net : null, StringComparer.Ordinal);
+            return map.TryGetValue(key, out var net) ? net : null;
+        };
+    }
     private static PCB.IPCB_Net FindNet(PCB.IPCB_Primitive[] objects, string name) => Nets(objects).SingleOrDefault(v => string.Equals(v.GetState_Name(), name, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "NET_NOT_FOUND", name);
     private static PCB.IPCB_Component FindComponent(PCB.IPCB_Primitive[] objects, string designator) => Components(objects).SingleOrDefault(v => string.Equals(PCB.IPCB_ComponentHelper.GetState_Name(v)?.GetState_Text() ?? v.GetState_SourceDesignator(), designator, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(404, "COMPONENT_NOT_FOUND", designator);
     private static void SetIf(JsonElement value, string name, Action<string> setter)
@@ -906,13 +1096,140 @@ internal static class ConnectivityActions
             throw new ApiException(400, "STRING_ARRAY_REQUIRED", name);
         return array.EnumerateArray().Select(v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()! : throw new ApiException(400, "STRING_ARRAY_REQUIRED", name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
-    private static string OperationTarget(JsonElement op) => JsonFields.String(op, "name") ?? JsonFields.String(op, "designator") ?? JsonFields.String(op, "primitive_unique_id") ?? JsonFields.String(op, "from") ?? "";
-    private static PCB.IPCB_Board Board(string path)
+    private static string OperationTarget(JsonElement op) => JsonFields.String(op, "name") ?? JsonFields.String(op, "designator") ?? JsonFields.String(op, "primitive_unique_id") ?? JsonFields.String(op, "into") ?? JsonFields.String(op, "from") ?? "";
+    /// <summary>Re-nets one primitive. AD26 writes a primitive's net from the nets' member lists: SetState_Net alone on a pad
+    /// that had no net leaves it outside every net, the save drops the net and the reopened pad has none
+    /// (CONNECTIVITY_READBACK_MISMATCH). The net's own AddPCBObject makes it a member, as the footprint update does when it
+    /// restores pad nets. Route copper often has no unique id: membership is then checked by reference.</summary>
+    internal static void Reassign(PCB.IPCB_Primitive primitive, PCB.IPCB_Net net)
+    {
+        primitive.BeginModify();
+        primitive.SetState_Net(net);
+        primitive.EndModify();
+        if (!(string.IsNullOrEmpty(primitive.GetState_UniqueId()) ? IsNetMemberByReference(net, primitive) : IsNetMember(net, primitive)))
+            ((PCB.IPCB_Group)net).AddPCBObject(primitive);
+    }
+    private static bool IsNetMemberByReference(PCB.IPCB_Net net, PCB.IPCB_Primitive primitive)
+    {
+        var group = (PCB.IPCB_Group)net;
+        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "NET_MEMBER_ITERATOR_UNAVAILABLE", net.GetState_Name());
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                if (ReferenceEquals(value, primitive))
+                    return true;
+        }
+        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
+        return false;
+    }
+
+    /// <summary>What a whole-board operation changes, computed on the board as planned and bound into the plan hash
+    /// (merge-nets: moved primitive count; remove-empty-nets: the nets; assign-copper-nets: every assignment and conflict).</summary>
+    private static object? Effect(PCB.IPCB_Primitive[] objects, JsonElement op)
+    {
+        var kind = RequiredString(op, "kind");
+        var only = op.TryGetProperty("nets", out _) ? RequireStrings(op, "nets").ToHashSet(StringComparer.OrdinalIgnoreCase) : null;
+        var netObject = (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject");
+        if (kind == "merge-nets")
+        {
+            var from = RequireStrings(op, "from").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var present = Nets(objects).Select(v => v.GetState_Name()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var moved = objects.Where(v => v.Internal_GetState_ObjectID() != netObject && NetName(v) is { } n && from.Contains(n)).ToArray();
+            // members: identity keys (uid:/guid:) of the moved primitives; the apply receipt carries them as former_members
+            // for a converged re-plan.
+            var members = moved.Select(v => ProviderData.NetEditRulesCore.MemberKey(v.GetState_UniqueId(), PcbConvertActions.GeoKey(v))).ToArray();
+            return new { kind, into = RequiredString(op, "into"), from = from.Order(StringComparer.Ordinal).ToArray(), already_merged = from.Where(n => !present.Contains(n)).Order(StringComparer.Ordinal).ToArray(), moved_count = moved.Length, members = members.OfType<string>().Order(StringComparer.Ordinal).ToArray(), unidentified_members = members.Count(v => v is null) };
+        }
+        if (kind == "remove-empty-nets")
+        {
+            var used = objects.Where(v => v.Internal_GetState_ObjectID() != netObject).Select(NetName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return new { kind, nets = Nets(objects).Select(v => v.GetState_Name()).Where(n => !used.Contains(n) && (only is null || only.Contains(n))).Order(StringComparer.Ordinal).ToArray() };
+        }
+        if (kind == "assign-copper-nets")
+        {
+            var byId = new Dictionary<string, List<PCB.IPCB_Primitive>>(StringComparer.Ordinal);
+            var result = ProviderData.CopperNetFloodCore.Flood(CopperShapes(objects, byId), only);
+            var rows = result.Assignments.Select(v => new { id = v.Id, family = RoomActions.Family(byId[v.Id][0]), net = v.Net }).ToArray();
+            // Free shapes (arcs, fills) are not assigned: the plan lists them and the apply refuses the job while any is listed.
+            var assignable = rows.Where(v => ProviderData.NetEditRulesCore.AssignSupported(v.family)).ToArray();
+            return new
+            {
+                kind,
+                assigned_count = assignable.Length,
+                assignments = assignable,
+                unsupported_free_shape = rows.Where(v => !ProviderData.NetEditRulesCore.AssignSupported(v.family)).ToArray(),
+                conflicts = result.Conflicts.Select(v => new { ids = v.Ids.Take(16).ToArray(), id_count = v.Ids.Length, nets = v.Nets }).ToArray(),
+                free_unreached = result.FreeUnreached
+            };
+        }
+        return null;
+    }
+
+    /// <summary>Copper for the netlist-from-copper flood: tracks, arcs (four chords each), vias, pads and fills, outside
+    /// polygon pours and keepouts; a component's pads without a net are left out (they never take a net from copper).
+    /// Ids: the unique id, else a geometric key (route copper often has none).</summary>
+    private static List<ProviderData.CopperNetFloodCore.Shape> CopperShapes(PCB.IPCB_Primitive[] objects, Dictionary<string, List<PCB.IPCB_Primitive>> byId)
+    {
+        var multi = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MultiLayer");
+        var shapes = new List<ProviderData.CopperNetFloodCore.Shape>();
+        foreach (var v in objects)
+        {
+            var family = AltiumEnum.NameOf((PCB.TObjectId)v.Internal_GetState_ObjectID()) switch { "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad", "eFillObject" => "fill", _ => null };
+            if (family is null || PcbKeepoutState.IsKeepout(v) || v.GetState_InPolygon())
+                continue;
+            var layer = v.Internal_GetState_Layer();
+            var multiLayer = family == "via" || layer == multi;
+            if (!multiLayer && RoomActions.LayerKind(v) != "copper")
+                continue;
+            var net = NetName(v);
+            if (net is null && v.GetState_InComponent())
+                continue;
+            var rect = PCB.IPCB_PrimitiveHelper.BoundingRectangle(v);
+            var id = v.GetState_UniqueId() is { Length: > 0 } uid ? uid : $"{family}@{layer}:{rect.X1},{rect.Y1},{rect.X2},{rect.Y2}";
+            for (var n = 2; byId.ContainsKey(id) && !ReferenceEquals(byId[id][0], v); n++)
+                id = (v.GetState_UniqueId() is { Length: > 0 } u ? u : $"{family}@{layer}:{rect.X1},{rect.Y1},{rect.X2},{rect.Y2}") + "#" + n;
+            byId[id] = [v];
+            switch (family)
+            {
+                case "track":
+                {
+                    var t = (PCB.IPCB_Track)v;
+                    shapes.Add(new(id, family, layer, multiLayer, net, t.GetState_X1(), t.GetState_Y1(), t.GetState_X2(), t.GetState_Y2(), t.GetState_Width() / 2.0, false));
+                    break;
+                }
+                case "arc":
+                {
+                    var a = (PCB.IPCB_Arc)v;
+                    double start = a.GetState_StartAngle(), sweep = ((a.GetState_EndAngle() - start) % 360 + 360) % 360;
+                    if (sweep == 0)
+                        sweep = 360;
+                    for (var k = 0; k < 4; k++)
+                    {
+                        double p = (start + sweep * k / 4) * Math.PI / 180, q = (start + sweep * (k + 1) / 4) * Math.PI / 180, r = a.GetState_Radius();
+                        shapes.Add(new(id, family, layer, multiLayer, net, a.GetState_CenterX() + r * Math.Cos(p), a.GetState_CenterY() + r * Math.Sin(p), a.GetState_CenterX() + r * Math.Cos(q), a.GetState_CenterY() + r * Math.Sin(q), a.GetState_LineWidth() / 2.0, false));
+                    }
+                    break;
+                }
+                case "via":
+                {
+                    var via = (PCB.IPCB_Via)v;
+                    shapes.Add(new(id, family, layer, true, net, via.GetState_XLocation(), via.GetState_YLocation(), via.GetState_XLocation(), via.GetState_YLocation(), via.GetState_Size() / 2.0, false));
+                    break;
+                }
+                default:
+                    shapes.Add(new(id, family, layer, multiLayer, net, rect.X1, rect.Y1, rect.X2, rect.Y2, 0, true));
+                    break;
+            }
+        }
+        return shapes;
+    }
+    internal static PCB.IPCB_Board Board(string path)
     {
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         return PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
     }
-    private static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
+    internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
         => BoardWalkCache.Walk(board);
     private static PCB.IPCB_Component[] Components(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject")).Cast<PCB.IPCB_Component>().ToArray();
     private static PCB.IPCB_Net[] Nets(PCB.IPCB_Primitive[] objects) => objects.Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray();
@@ -934,7 +1251,7 @@ internal static class ConnectivityActions
         finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy(group, ref owned); }
         return false;
     }
-    private static string? NetName(PCB.IPCB_Primitive primitive)
+    internal static string? NetName(PCB.IPCB_Primitive primitive)
     {
         try
         {
@@ -1028,15 +1345,15 @@ internal static class ConnectivityActions
         return row;
     }
 
-    private static string RequirePath(JsonElement p)
+    internal static string RequirePath(JsonElement p)
     {
         var path = ServerConfig.Load().RequireAllowedPath(RequiredString(p, "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
         return path;
     }
-    private static string RequiredString(JsonElement v, string n) => v.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(f.GetString()) ? f.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", n);
-    private static void RequireHash(string path, string expected)
+    internal static string RequiredString(JsonElement v, string n) => v.TryGetProperty(n, out var f) && f.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(f.GetString()) ? f.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", n);
+    internal static void RequireHash(string path, string expected)
     {
         var actual = HashFile(path);
         if (!FixedHash(expected, actual))
@@ -1046,10 +1363,10 @@ internal static class ConnectivityActions
                 actual
             });
     }
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
-    private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
-    private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
-    private static string Backup(string path)
+    internal static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    internal static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+    internal static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
+    internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
@@ -1057,7 +1374,7 @@ internal static class ConnectivityActions
         File.Copy(path, backup, false);
         return backup;
     }
-    private static void Close(IClient client, string path)
+    internal static void Close(IClient client, string path)
     {
         for (var i = 0; i < 3; i++)
         {

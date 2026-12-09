@@ -466,9 +466,21 @@ internal static partial class PcbRoutingPathActions
                 label = "pad " + (owner is null ? "free" : PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text()) + "." + ((PCB.IPCB_Pad)p).GetState_Name();
             }
             else
-                label = kind + " " + (RoomActions.NetName(p) ?? "no-net") + " " + layer;
-            yield return new(p, kind, RoomActions.NetName(p), layer, Box(p), kind == "pad" ? label[4..] : label);
+                label = kind + " " + (CopperNet(p) ?? "no-net") + " " + layer;
+            yield return new(p, kind, CopperNet(p), layer, Box(p), kind == "pad" ? label[4..] : label);
         }
+    }
+
+    /// <summary>Net of a copper primitive. Poured polygon children (InPolygon tracks, arcs, regions) carry no net of their own
+    /// (live: Bluetooth_Sentinel GND pour tracks read net null while the query InNet('GND') matches them): their net is the
+    /// parent polygon's.</summary>
+    static string? CopperNet(PCB.IPCB_Primitive p)
+    {
+        var net = RoomActions.NetName(p);
+        if (net is not null || !p.GetState_InPolygon())
+            return net;
+        try { return PCB.IPCB_PrimitiveHelper.GetState_Polygon(p) is { } polygon ? RoomActions.NetName(polygon) : null; }
+        catch (COMException) { return null; }
     }
 
     /// <summary>A typed primitive bound to the board (IPCB_Primitive.SetState_Board) but never added to it: the rule engine

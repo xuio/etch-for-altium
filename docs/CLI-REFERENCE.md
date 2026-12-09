@@ -573,11 +573,18 @@ without it) and legacy aliases are left out and counted per reason in `hidden` (
 `variant.apply`, `draftsman.apply`, `library.plan`) still run for one release: `etch call` prints an
 `ACTION_DEPRECATED` warning (also first in the job's `warnings`, with `replacement` and `next`), and describe shows
 `deprecated: {replacement, then, removal}`. Use `design.outjob.plan`/`apply`, `design.variant.plan`/`apply`,
-`design.draftsman.plan`/`apply` and `library.state.plan`/`apply`. A reply stays under the 32 KiB inline cap: rows beyond it count in `truncated` with `truncated_by`. `etch describe <name> [<name> ...] [--sections KEY ...]
+`design.draftsman.plan`/`apply` and `library.state.plan`/`apply`. Renamed actions and params (canonical names such as
+`bom.check`, `project`, `out_dir`, `if_hash`; table in CLIENTS-AND-MCP.md, "Action and param names") work the same
+way: the old name still runs until the next minor release and `etch call` prints `ACTION_DEPRECATED` or
+`PARAM_DEPRECATED` on stderr; a param given under both names is refused with `ARGUMENT_INVALID`. A reply stays under the 32 KiB inline cap: rows beyond it count in `truncated` with `truncated_by`. `etch describe <name> [<name> ...] [--sections KEY ...]
 [--verbose]` takes any of those names, a set's prefix (its members) or a direct tool (`etch_open`); several names
 give `{count, results}`. With `--json` it prints exactly the `etch_describe` reply. The short form clips
 descriptions and param help to 120 characters; `--verbose` adds the full texts, error codes and guarantees, and an
-entry over about 4 KB drops its largest sections (named in `omitted`; `--sections` returns them). Both share one implementation with the MCP tools, and `tests/test_cli_mcp_parity.py` checks that every
+entry over about 4 KB drops its largest sections (named in `omitted`; `--sections` returns them). `etch describe <name>
+--schema` (MCP `etch_describe sections=["schema"]`, the same JSON) prints only the typed JSON Schemas:
+`{name, kind, schema: {$schema, params, result}}` (verbs included: `params` from their CLI
+options); `result` is null for names whose reply is not catalogued yet (see
+docs/MANAGED-API.md, "Typed action schemas"). Both share one implementation with the MCP tools, and `tests/test_cli_mcp_parity.py` checks that every
 MCP tool, catalogue action and raw host tool has a CLI twin with the same parameter names (both directions; known
 differences are listed there with a reason). The direct MCP tools take their param types from the same
 argparse definitions (`etch_mcp_cli_schema`), so a CLI flag's type and choices are what MCP advertises.

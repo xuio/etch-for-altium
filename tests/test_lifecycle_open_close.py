@@ -124,7 +124,10 @@ def test_worker_records_opened_modified_at_the_open_site_only() -> None:
     assert "DocumentLifecycleCore.HandoffCandidate(owned, openedModified, state.Modified, IsFileBackedPath(state.Path))" in lifecycle
     assert "DocumentLifecycleCore.ToOpenedModifiedRule(openedModified, state.Modified)" in lifecycle
     actions = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
-    assert "result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters));" in actions
+    # Track wraps the whole plan-handle run; every (resolved) inner call is re-checked, then dispatched inside it.
+    tracked = actions[actions.index("result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>"):]
+    tracked = tracked[:tracked.index("}));") + 4]
+    assert tracked.index("OutputFolders.RefuseDesignOutputs(inner, innerParameters);") < tracked.index("return Dispatch(client, inner, innerParameters);")
     observe = body((PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8"), "private static Observation ObserveSheet(IClient client, string path)")
     assert 'OpenedModifiedDocuments.Open(client, "SCH", path)' in observe
     capture = body((PLUGIN / "RenderActions.cs").read_text(encoding="utf-8"), "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")
@@ -307,6 +310,10 @@ def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
     assert closer.index("OpenedModifiedRefusal(false, false, hash, DocumentLifecycleCore.TryFileSha256(path), fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path))") < closer.index("document.SetModified(false)")
     assert "kept-modified" in closer and "DoSafeFileSave" not in closer
     # Reads of the parent and of child sheets never open a document outside the tracker.
-    for signature in ("private static object SheetFromSymbolCore(", "private static (string Name, int IoType)[] ReadPorts("):
+    for signature in ("private static object SheetFromSymbolCore(", "private static (string Name, int IoType)[] ReadPorts(",
+                      "private static object SyncCore(", "private static SyncRead ReadSync("):
         assert "GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument" not in body(source, signature)
-    assert source.count("finally { sheets.CloseAll(); }") == 2
+    for signature in ("private static object SyncCore(", "private static SyncRead ReadSync("):
+        assert "IClientHelper.OpenDocument" not in body(source, signature)
+    # sheet_from_symbol (plan/apply), from_sheet and block.sync (plan/apply) each close what they opened.
+    assert source.count("finally { sheets.CloseAll(); }") == 3

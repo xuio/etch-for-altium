@@ -461,7 +461,7 @@ def test_etch_spatial_in_snapshot_mode_refuses_a_live_pcbdoc_but_answers_saved_j
 
 # --------------------------------------------------------------------------- hybrid surface
 
-from etch_for_altium import etch_actions, etch_mcp_catalog  # noqa: E402
+from etch_for_altium import etch_actions, etch_mcp_catalog, etch_naming  # noqa: E402
 
 LEGACY = {"etch_health", "etch_convergence_plan", "etch_convergence_apply", "etch_actions", "etch_describe",
           "etch_capabilities", "etch_activity", "etch_wait_idle", "etch_recovery", "etch_submit", "etch_job",
@@ -757,15 +757,16 @@ def test_every_catalog_name_is_classified_against_the_human_only_and_deny_tables
     maturity = {row["action"]: row["maturity"] for row in etch_actions.catalogue()}
     for row in etch_mcp_catalog.entries(tools):
         name = row["name"]
+        wire = etch_naming.wire_name(name)      # canonical rows run as their wire action
         for tool in ("etch_exec_read", "etch_exec"):
             recorder = Recorder(monkeypatch)
             result = call(recorder.server, tool, {"name": name, "params": {}})
             value = result["value"]
             error = value.get("error") if isinstance(value, dict) else None
             code = error.get("code") if isinstance(error, dict) else None
-            if name in etch_mcp_catalog.HUMAN_ONLY:
+            if wire in etch_mcp_catalog.HUMAN_ONLY:
                 assert code == "USER_STEP" and not recorder.ran(), (tool, name)
-            elif row["kind"] == "action" and not maturity[name].startswith("available"):
+            elif row["kind"] == "action" and not maturity[wire].startswith("available"):
                 assert code == "NOT_PROMOTED" and not recorder.ran(), (tool, name)
             elif tool == "etch_exec_read" and not row["read_only"]:
                 # `settings set` without dry_run reaches a person-only action (conditional user step)

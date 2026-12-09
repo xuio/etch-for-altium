@@ -130,6 +130,95 @@ internal static partial class MultiBoardActions
         }
     }
 
+    /// <summary>
+    /// <c>multiboard.erc.check</c>: Altium's own Run ERC of the MbsDoc (Design menu; process WorkspaceManager:RunERC with
+    /// ObjectKind=Document on the focused system document), plus the PrjMbd compile violations. Read-only: the MbsDoc and
+    /// PrjMbd bytes and the document's modified flag are checked before and after. Any modal fails the job closed
+    /// (no dialog policy is opened).
+    /// </summary>
+    internal static object Erc(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "multiboard.erc.check params", "project_path", "max_messages");
+        var max = parameters.TryGetProperty("max_messages", out var m) && m.ValueKind == JsonValueKind.Number ? Math.Clamp(m.GetInt32(), 0, 500) : 50;
+        var project = WorkspaceActions.ResolveProject(parameters);
+        var projectPath = project.DM_ProjectFullPath();
+        if (!projectPath.EndsWith(".PrjMbd", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "PRJMBD_REQUIRED", projectPath);
+        var mbsPath = MultiBoardProjectActions.SystemDocument(project);
+        // Run ERC opens the child PrjPcb projects it checks; lease them (and their files) up front like multiboard.compare does.
+        var children = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(value => value is not null && value.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)).Select(value => value!).ToArray();
+        AutomationModule.LeaseDocumentPaths([projectPath, mbsPath, .. children, .. MultiBoardProjectActions.ChildFiles(children)]);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var sha = Hash(mbsPath);
+        var projectSha = Hash(projectPath);
+        var wasOpen = IClientHelper.GetDocumentByPath(client, mbsPath) is not null;
+        // Run ERC opens the child documents it checks (live 26.12: two); they are closed again when unmodified, else leased.
+        var openBefore = new HashSet<string>(WorkActions.OpenDocumentPaths(client), StringComparer.OrdinalIgnoreCase);
+        var (_, _, document) = Open(client, mbsPath);
+        var wasModified = document.GetModified();
+        MessageDelta delta;
+        bool modifiedAfter;
+        System.Text.Json.Nodes.JsonObject dependencies;
+        try
+        {
+            var before = AltiumMessageCapture.Capture();
+            var arguments = "ObjectKind=Document";
+            NativeProcessPolicy.Dispatch(client, "WorkspaceManager:RunERC", ref arguments, IClientHelper.GetCurrentView(client));
+            SettleOpenDocuments(client);
+            delta = AltiumMessageCapture.Diff(before, AltiumMessageCapture.Capture()).Delta;
+            modifiedAfter = document.GetModified();
+            if (modifiedAfter && !wasModified)
+                document.SetModified(false);
+        }
+        finally
+        {
+            dependencies = CloseOpenedDependencies(client, mbsPath, openBefore);
+        }
+        var violations = Enumerable.Range(0, project.DM_ViolationCount()).Select(index => IProjectHelper.DM_Violations(project, index)).Where(v => v is not null)
+            .Select(v => new { level = (int)v!.Internal_DM_ErrorLevel(), kind = ProjectOptionsActions.ErrorKindName((int)v.Internal_DM_ErrorKind()), descriptor = v.DM_DescriptorString() }).ToArray();
+        if (!wasOpen)
+            Close(client, mbsPath);
+        if (!Hash(mbsPath).Equals(sha, StringComparison.OrdinalIgnoreCase) || !Hash(projectPath).Equals(projectSha, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", "multiboard.erc.check changed the MbsDoc or PrjMbd bytes.", new { mbsdoc = mbsPath, project_path = projectPath });
+        var messages = delta.Added.Select(x => new { severity = x.Severity, text = x.Text, document = x.Document, source = x.Source }).ToArray();
+        var errors = messages.Count(x => x.severity is "error" or "fatal");
+        var warnings = messages.Count(x => x.severity == "warning");
+        return new
+        {
+            status = errors > 0 || violations.Any(v => v.level >= 2) ? "errors" : warnings > 0 || violations.Length > 0 ? "warnings" : "clean",
+            project_path = projectPath,
+            mbsdoc = mbsPath,
+            sha256 = sha,
+            message_count = messages.Length,
+            by_severity = delta.AddedBySeverity,
+            messages = messages.Take(max).ToArray(),
+            messages_truncated = messages.Length > max || delta.AddedTruncated,
+            violation_count = violations.Length,
+            violations = violations.Take(max).ToArray(),
+            modified_flag_restored = modifiedAfter && !wasModified,
+            opened_documents = dependencies,
+            ms = clock.ElapsedMilliseconds,
+            route = "WorkspaceManager:RunERC (ObjectKind=Document) on the focused MbsDoc + Messages panel delta + IProject.DM_Violations",
+            authority = "Altium Run ERC of the system document (Design > Run ERC); messages are the rows it added to the Messages panel"
+        };
+    }
+
+    // Pump messages until the open-document set is stable for three rounds (max ~3 s): Run ERC may open child projects late.
+    private static void SettleOpenDocuments(IClient client)
+    {
+        var stable = 0;
+        var last = -1;
+        for (var round = 0; round < 30 && stable < 3; round++)
+        {
+            System.Windows.Forms.Application.DoEvents();
+            System.Threading.Thread.Sleep(100);
+            var count = WorkActions.OpenDocumentPaths(client).Length;
+            stable = count == last ? stable + 1 : 0;
+            last = count;
+        }
+    }
+
     private sealed record SystemStateData(IProject Project, string ProjectPath, string MbsPath, string Sha256, Desired Desired,
         IReadOnlyList<ExistingModule> Modules, IReadOnlyList<ExistingConnection> Connections, Dictionary<string, string[]> ChildConnectors,
         Func<string, string> FullPath, Result Result, string PlanHash, string[] Children, JsonElement[] PendingImport);

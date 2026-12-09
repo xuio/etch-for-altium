@@ -103,6 +103,25 @@ SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch n
                    "without typing anything and the job stopped. Sign in yourself in Altium only if you want to, then "
                    "clear the dialog stop (`etch dialog dismiss`) and run the job again.")
 
+#: Plan handles: a plan reply carries ``plan_id`` = ``pl-<family>-<yyyymmddThhmmss>-<hex8>``; the family names the
+#: apply action that consumes it (mirror of PlanHandleCore.Families, checked by tests/test_plan_handles.py).
+PLAN_ID_FAMILIES = {
+    "pcb": "design.pcb.apply", "outjob": "design.outjob.apply", "draftsman": "design.draftsman.apply",
+    "workspace": "design.workspace.apply", "variant": "design.variant.apply", "library": "library.state.apply",
+    "state": "design.state.apply",
+}
+PLAN_ID_PATTERN = re.compile(r"^pl-([a-z]+)-\d{8}T\d{6}-[0-9a-f]{8}$")
+
+
+def plan_id_apply_action(plan_id: str) -> str:
+    """The apply action of a plan id's family; ValueError for anything that is not a plan id."""
+    match = PLAN_ID_PATTERN.match(plan_id or "")
+    if match is None or match.group(1) not in PLAN_ID_FAMILIES:
+        raise ValueError(f"not a plan id: {plan_id!r} (expected pl-<family>-<utc>-<hex8>, families "
+                         f"{', '.join(PLAN_ID_FAMILIES)})")
+    return PLAN_ID_FAMILIES[match.group(1)]
+
+
 class ManagedBridgeError(RuntimeError):
     def __init__(self, status: int, payload: dict):
         self.status = status
@@ -1854,6 +1873,15 @@ class ManagedBridge:
         return self.call("design.workspace.apply", {
             "path": path, "desired_bundle_path": desired_bundle_path,
             "plan_path": plan_path, **options})
+
+    def apply_plan_id(self, plan_id: str, **options) -> dict:
+        """Apply a stored plan by its plan_id: the plugin resolves path, bundles, plan file and hash from the handle."""
+        return self.call(plan_id_apply_action(plan_id), {"plan_id": plan_id, **options})
+
+    def review_plan_id(self, plan_id: str, **options) -> dict:
+        """plan.review of a stored plan by its plan_id (review file defaults into the handle folder)."""
+        plan_id_apply_action(plan_id)
+        return self.call("plan.review", {"plan_id": plan_id, **options})
 
     def converge_library_state(self, path: str, desired_bundle_path: str, **options) -> dict:
         """Refresh, plan, stage, apply, re-export and prove native convergence."""

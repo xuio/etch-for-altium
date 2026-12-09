@@ -16,9 +16,11 @@ def test_record_and_locator_fields_are_the_documented_contract():
 def test_locator_identity_follows_the_s4_save_reopen_results():
     source = (POC / "ObjectRecords.cs").read_text()
     pcb = source[source.index("internal static Record Pcb("):source.index("private static object Geometry(")]
-    assert 'dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "dimension_parent"' in pcb
+    # NETEDIT4 (live par2 1.8.6): free-primitive GUIDs regenerate per load of a file that stored none -> fingerprint
+    assert 'dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "fingerprint"' in pcb
     assert '(component is not null || pad is not null || room) && uniqueId is not null ? "unique_id"' in pcb
-    assert 'guid is not null ? "guid"' in pcb
+    assert 'guid is not null ? "fingerprint"' in pcb
+    assert '? "guid"' not in pcb and '"dimension_parent"' not in pcb
     sch = source[source.index("internal static Record Sch("):]
     assert 'uniqueId is null ? "fingerprint_only" : "unique_id"' in sch
 

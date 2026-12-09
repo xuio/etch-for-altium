@@ -354,6 +354,11 @@ internal static class SchLibMutationActions
                     pin.SetState_SwapIdPair(JsonFields.String(spec, "swap_id_pair")!);
                 if (spec.TryGetProperty("symbol_line_width", out _))
                     pin.SetState_Symbol_LineWidth(JsonFields.Int(spec, "symbol_line_width"));
+                // Pin IEEE symbols: absent = 0 (No Symbol), so a recreated pin never keeps a stale glyph.
+                pin.SetState_Symbol_Inner(Int(spec, "symbol_inner", 0));
+                pin.SetState_Symbol_InnerEdge(Int(spec, "symbol_inner_edge", 0));
+                pin.SetState_Symbol_Outer(Int(spec, "symbol_outer", 0));
+                pin.SetState_Symbol_OuterEdge(Int(spec, "symbol_outer_edge", 0));
                 break;
             case "rectangle":
             case "text":
@@ -610,6 +615,9 @@ internal static class SchLibMutationActions
                         JsonFields.String(spec, name);
                 if (spec.TryGetProperty("symbol_line_width", out _))
                     JsonFields.Int(spec, "symbol_line_width");
+                foreach (var name in new[] { "symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge" })
+                    if (spec.TryGetProperty(name, out _) && !Etch.ProviderData.SchLibNameRules.IsIeeeSymbol(Int(spec, name, -1)))
+                        throw new ApiException(400, "INVALID_IEEE_SYMBOL", $"{name} must be Altium's IEEE symbol number 0..{Etch.ProviderData.SchLibNameRules.MaxIeeeSymbol}.");
                 break;
             case "rectangle":
                 Point(spec, "corner_internal");
@@ -806,6 +814,9 @@ internal static class SchLibMutationActions
                         return false;
                 if (expected.TryGetProperty("symbol_line_width", out _) && !SameInt("symbol_line_width", "symbol_line_width"))
                     return false;
+                foreach (var name in new[] { "symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge" })
+                    if (specific.TryGetProperty(name, out _) && !SameInt(name, name))
+                        return false;
                 break;
             case "rectangle":
             case "text":
@@ -1058,7 +1069,7 @@ internal static class SchLibMutationActions
         string[] common = ["kind", "unique_id", "part", "display_mode", "at_internal", "color", "area_color"];
         string[] specific = kind switch
         {
-            "pin" => ["name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width", "designator_margin_internal"],
+            "pin" => ["name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width", "designator_margin_internal", "symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge"],
             "rectangle" => ["corner_internal", "line_width", "solid", "transparent"],
             "text" => ["corner_internal", "line_width", "solid", "transparent", "text", "word_wrap", "show_border"],
             "label" => ["text", "font_id", "font_spec", "orientation", "justification", "override_display_string", "mirrored"],

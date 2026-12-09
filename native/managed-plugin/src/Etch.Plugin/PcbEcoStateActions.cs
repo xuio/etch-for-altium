@@ -230,16 +230,24 @@ internal static class PcbEcoStateActions
             JobPhases.Mark("eco.second_compare");
             var appliedIds = selected.Select(value => value["difference_id"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var unselectedIds = saved["operations"]!.AsArray().OfType<JsonObject>().Select(value => value["difference_id"]!.GetValue<string>()).Where(id => !appliedIds.Contains(id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var remaining = second["operations"]!.AsArray().OfType<JsonObject>().Select(value => value["difference_id"]!.GetValue<string>()).ToArray();
-            if (remaining.Any(id => !unselectedIds.Contains(id)))
+            var secondOperations = second["operations"]!.AsArray().OfType<JsonObject>().ToArray();
+            var remaining = secondOperations.Select(value => value["difference_id"]!.GetValue<string>()).ToArray();
+            // Back-annotated designators rename the schematic's designator-derived objects (auto net names,
+            // component class members), so the PCB now differs there. Those are forward-only follow-ups for
+            // a later update-target ECO, never a reason to roll the schematic back.
+            var (followUps, rekeyed) = toSource ? BackAnnotationFollowUps(saved["operations"]!.AsArray().OfType<JsonObject>(), secondOperations, appliedIds) : ([], 0);
+            var followUpIds = followUps.Select(value => value["difference_id"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (remaining.Any(id => !unselectedIds.Contains(id) && !followUpIds.Contains(id)))
                 throw new ApiException(422, "ECO_CONVERGENCE_FAILED", "Native compile/reinspection still shows an applied difference or a new one.", new
                 {
                     plan_hash = second["content_hash"]?.GetValue<string>(),
                     remaining_applied = remaining.Where(appliedIds.Contains).ToArray(),
-                    new_differences = remaining.Where(id => !appliedIds.Contains(id) && !unselectedIds.Contains(id)).ToArray(),
+                    new_differences = secondOperations.Where(value => value["difference_id"]!.GetValue<string>() is var id && !appliedIds.Contains(id) && !unselectedIds.Contains(id) && !followUpIds.Contains(id)).Select(value => new { difference_id = value["difference_id"]!.GetValue<string>(), kind = value["kind"]?.GetValue<string>(), valid_update_source = value["valid_update_source"]?.GetValue<bool>(), valid_update_target = value["valid_update_target"]?.GetValue<bool>() }).Take(50).ToArray(),
+                    follow_up_target_differences = followUps.Length,
                     summary = second["summary"]?.DeepClone()
                 });
-            var receipt = new JsonObject { { "schema", "org.etch.pcb-eco-apply-receipt" }, { "version", "1.0.0" }, { "status", "converged" }, { "plan_hash", expected }, { "project_options_hash", saved["project_options_hash"]?.DeepClone() }, { "project_resource", saved["project_resource"]?.DeepClone() }, { "pcb_sha256_before", before[pcbPath] }, { "pcb_sha256_after", after[pcbPath] }, { "selected_operation_count", selected.Length }, { "native_perform_returned", performed }, { "ui_automation_used", false }, { "compiled", true }, { "violation_count", postProject.DM_ViolationCount() }, { "unrelated_resource_churn", new JsonArray() }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", remaining.Length == 0 }, { "direction", toSource ? "schematic" : "pcb" }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, { "authority", Authority + "; compile and empty second native comparison" } };
+            var followUpSummary = new JsonObject { { "count", followUps.Length }, { "kinds", new JsonObject(followUps.GroupBy(value => value["kind"]!.GetValue<string>(), StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group => KeyValuePair.Create(group.Key, (JsonNode?)group.Count()))) }, { "rekeyed_unselected", rekeyed }, { "next", followUps.Length == rekeyed ? null : "pcb.eco.plan with policy.default_action update-target (forward ECO to the PCB)" } };
+            var receipt = new JsonObject { { "schema", "org.etch.pcb-eco-apply-receipt" }, { "version", "1.0.0" }, { "status", "converged" }, { "plan_hash", expected }, { "project_options_hash", saved["project_options_hash"]?.DeepClone() }, { "project_resource", saved["project_resource"]?.DeepClone() }, { "pcb_sha256_before", before[pcbPath] }, { "pcb_sha256_after", after[pcbPath] }, { "selected_operation_count", selected.Length }, { "native_perform_returned", performed }, { "ui_automation_used", false }, { "compiled", true }, { "violation_count", postProject.DM_ViolationCount() }, { "unrelated_resource_churn", new JsonArray() }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", remaining.Length == 0 }, { "follow_up_target_differences", followUpSummary.DeepClone() }, { "direction", toSource ? "schematic" : "pcb" }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() }, { "authority", Authority + "; compile and empty second native comparison" } };
             if (attribution is not null)
                 ApprovalAttributionActions.Attach(receipt, attribution);
             else
@@ -264,7 +272,8 @@ internal static class PcbEcoStateActions
                 selected_operation_count = selected.Length,
                 second_plan_hash = second["content_hash"]!.GetValue<string>(),
                 second_plan_empty = remaining.Length == 0,
-                remaining_unselected = remaining.Length,
+                remaining_unselected = remaining.Length - followUps.Length,
+                follow_up_target_differences = followUpSummary,
                 plan_path = planPath,
                 native_timings_ms = JobPhases.Take(),
                 direction = toSource ? "schematic" : "pcb",
@@ -288,6 +297,7 @@ internal static class PcbEcoStateActions
                 phase,
                 error = error.Message,
                 apply_code = (error as ApiException)?.Code,
+                apply_details = (error as ApiException)?.Details,
                 journal_path = journalPath
             });
         }
@@ -296,6 +306,36 @@ internal static class PcbEcoStateActions
     /// <summary>Loads every schematic sheet of the project for this job's compiles (see PcbEcoActions.SchematicSourcesLoaded).</summary>
     private static PcbEcoActions.SchematicSourcesLoaded LoadSheets(IClient client, string projectPath) =>
         new(client, WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)));
+
+    /// <summary>New differences a back-annotation may leave behind (returned with how many of them are re-keyed):
+    /// designator-derived kinds (auto net names, component class members) that Altium can update in the PCB
+    /// (valid_update_target), for a later forward ECO; and differences the plan left unselected whose id changed
+    /// with the designator (same kind, at most as many as vanished). Anything else is a convergence failure.</summary>
+    internal static (JsonObject[] FollowUps, int Rekeyed) BackAnnotationFollowUps(IEnumerable<JsonObject> plannedOperations, IReadOnlyList<JsonObject> secondOperations, ISet<string> appliedIds)
+    {
+        static string Id(JsonObject value) => value["difference_id"]!.GetValue<string>();
+        static string Kind(JsonObject value) => value["kind"]?.GetValue<string>() ?? "";
+        var planned = plannedOperations.ToArray();
+        var plannedIds = planned.Select(Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var secondIds = secondOperations.Select(Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var vanished = planned.Where(value => !appliedIds.Contains(Id(value)) && !secondIds.Contains(Id(value))).GroupBy(Kind, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        var followUps = new List<JsonObject>();
+        var rekeyed = 0;
+        foreach (var value in secondOperations.Where(value => !plannedIds.Contains(Id(value))).OrderBy(Id, StringComparer.Ordinal))
+        {
+            if (BackAnnotationFollowUpKinds.Contains(Kind(value)) && value["valid_update_target"]?.GetValue<bool>() == true)
+                followUps.Add(value);
+            else if (vanished.TryGetValue(Kind(value), out var left) && left > 0)
+            {
+                vanished[Kind(value)] = left - 1;
+                rekeyed++;
+                followUps.Add(value);
+            }
+        }
+        return (followUps.ToArray(), rekeyed);
+    }
+
+    internal static readonly HashSet<string> BackAnnotationFollowUpKinds = new(StringComparer.Ordinal) { "eDifference_NetName", "eDifference_ExtraComponentClassMember", "eDifference_MissingComponentClassMember" };
 
     private static NativeComparison Compare(IClient client, string projectPath, string pcbPath, string reportPath, bool compile)
     {

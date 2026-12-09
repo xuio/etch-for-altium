@@ -2509,18 +2509,20 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
 
 
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
-                         *, idempotency_key: str | None = None, inline: bool = False) -> dict:
+                         *, idempotency_key: str | None = None, inline: bool = False,
+                         warnings: list[dict] | None = None) -> dict:
     """One native job for MCP (etch_exec / etch_call) and `etch call`: the shared paging names (``limit``, ``page``)
     are mapped to the action's own params first and the result gets ``paging`` (etch_paging); then
     :func:`_call_job_file_result`. A legacy alias (etch_mcp_catalog.LEGACY_ACTIONS) still runs and its reply carries
-    the ACTION_DEPRECATED warning first (MCP etch_exec and `etch call` share this path)."""
+    the ACTION_DEPRECATED warning first (MCP etch_exec and `etch call` share this path). ``action``/``params`` are wire
+    names (callers map canonical names first with etch_naming.resolve and pass its ``warnings``, which come next)."""
     from . import etch_mcp_catalog, etch_paging
     params, paging = etch_paging.to_native(action, params)
     job = etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
                                                      inline=inline), paging)
-    warning = etch_mcp_catalog.deprecation_warning(action)
-    if warning is not None and isinstance(job, dict):
-        job = {**job, "warnings": [warning, *[item for item in job.get("warnings") or [] if item != warning]]}
+    first = [item for item in [etch_mcp_catalog.deprecation_warning(action), *(warnings or [])] if item]
+    if first and isinstance(job, dict):
+        job = {**job, "warnings": [*first, *[item for item in job.get("warnings") or [] if item not in first]]}
     return job
 
 

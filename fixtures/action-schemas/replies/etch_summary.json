@@ -1,0 +1,88 @@
+{
+ "schema": "org.etch.project-summary",
+ "version": "1.0.0",
+ "project": "EtchDemoUsbLdo.PrjPcb",
+ "export_version": "1.6.0",
+ "content_sha256": null,
+ "sheets": [
+  {
+   "name": "Power.SchDoc",
+   "parents": [],
+   "children": [
+    "Sensor.SchDoc"
+   ],
+   "part_count": 10,
+   "net_count": 11
+  },
+  {
+   "name": "Sensor.SchDoc",
+   "parents": [
+    "Power.SchDoc"
+   ],
+   "children": [],
+   "part_count": 5,
+   "net_count": 5
+  }
+ ],
+ "hierarchy_reported": true,
+ "counts": {
+  "components": 15,
+  "fitted": 15,
+  "nets": 11,
+  "pins": 46,
+  "single_pin_nets": 2,
+  "cross_sheet_nets": 5,
+  "multi_driver_nets": 3
+ },
+ "part_kinds": {
+  "resistor": {
+   "count": 6,
+   "reasons": {
+    "prefix R, keyword resistor": 6
+   }
+  },
+  "capacitor": {
+   "count": 3,
+   "reasons": {
+    "prefix C, keyword capacitor": 3
+   }
+  },
+  "connector": {
+   "count": 3,
+   "reasons": {
+    "prefix X, keyword connector": 3
+   }
+  },
+  "ic": {
+   "count": 2,
+   "reasons": {
+    "prefix U": 2
+   }
+  },
+  "led": {
+   "count": 1,
+   "reasons": {
+    "prefix LED, keyword LED": 1
+   }
+  }
+ },
+ "power_rails": [
+  "+3V3",
+  "GND",
+  "VBUS"
+ ],
+ "net_classes": [],
+ "component_classes": [],
+ "diff_pairs": [],
+ "variants": [],
+ "parameter_names": {},
+ "project_parameters": [],
+ "pin_types_reported": true,
+ "compile": {
+  "compiled": true,
+  "needs_compile": false,
+  "violation_count": 0,
+  "stale": false
+ },
+ "exit_code": 0
+}

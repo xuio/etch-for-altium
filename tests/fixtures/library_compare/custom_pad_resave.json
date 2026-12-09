@@ -1,0 +1,151 @@
+{
+  "_source": "Live: RESC3216X60X45ML15T20 pad 1 as written by converge (written) and as read after a later whole-library save of another footprint (resaved); unique_id dropped",
+  "written": {
+    "kind": "pad",
+    "layer": "TopLayer",
+    "keepout": false,
+    "locked": false,
+    "enabled": true,
+    "union_index": 0,
+    "paste_mask_enabled": true,
+    "paste_mask_expansion_mode": "rule",
+    "paste_mask_expansion_internal": 0,
+    "solder_mask_expansion_mode": "rule",
+    "solder_mask_expansion_internal": 0,
+    "tenting_top": false,
+    "tenting_bottom": false,
+    "testpoint_top": false,
+    "testpoint_bottom": false,
+    "assembly_testpoint_top": false,
+    "assembly_testpoint_bottom": false,
+    "designator": "1",
+    "x_internal": -600394,
+    "y_internal": 0,
+    "x_size_internal": 728346,
+    "y_size_internal": 531496,
+    "mid_x_size_internal": 728346,
+    "mid_y_size_internal": 531496,
+    "bottom_x_size_internal": 728346,
+    "bottom_y_size_internal": 531496,
+    "hole_size_internal": 0,
+    "hole_width_internal": 0,
+    "hole_type": 0,
+    "drill_type": 0,
+    "corner_radius_internal": 0,
+    "hole_positive_tolerance_internal": 2147483647,
+    "hole_negative_tolerance_internal": 2147483647,
+    "jumper_id": 0,
+    "pad_mode": 0,
+    "shape": "customshape",
+    "top_shape": "customshape",
+    "mid_shape": "customshape",
+    "bottom_shape": "customshape",
+    "rotation_deg": "90",
+    "hole_rotation_deg": "0",
+    "plated": true,
+    "solder_mask_expansion_from_hole_edge": false,
+    "custom_shapes": [
+      {
+        "layer": "top",
+        "shape_kind": 0,
+        "main_contour_internal": [
+          [
+            -364173,
+            -265748
+          ],
+          [
+            364173,
+            -265748
+          ],
+          [
+            364173,
+            132874
+          ],
+          [
+            0,
+            265748
+          ],
+          [
+            -364173,
+            132874
+          ]
+        ],
+        "holes_internal": []
+      }
+    ]
+  },
+  "resaved": {
+    "kind": "pad",
+    "layer": "TopLayer",
+    "keepout": false,
+    "locked": false,
+    "enabled": true,
+    "union_index": 0,
+    "paste_mask_enabled": true,
+    "paste_mask_expansion_mode": "rule",
+    "paste_mask_expansion_internal": 0,
+    "solder_mask_expansion_mode": "rule",
+    "solder_mask_expansion_internal": 0,
+    "tenting_top": false,
+    "tenting_bottom": false,
+    "testpoint_top": false,
+    "testpoint_bottom": false,
+    "assembly_testpoint_top": false,
+    "assembly_testpoint_bottom": false,
+    "designator": "1",
+    "x_internal": -600394,
+    "y_internal": 0,
+    "x_size_internal": 10000,
+    "y_size_internal": 10000,
+    "mid_x_size_internal": 10000,
+    "mid_y_size_internal": 10000,
+    "bottom_x_size_internal": 10000,
+    "bottom_y_size_internal": 10000,
+    "hole_size_internal": 0,
+    "hole_width_internal": 0,
+    "hole_type": 0,
+    "drill_type": 0,
+    "corner_radius_internal": 0,
+    "hole_positive_tolerance_internal": 2147483647,
+    "hole_negative_tolerance_internal": 2147483647,
+    "jumper_id": 0,
+    "pad_mode": 0,
+    "shape": "customshape",
+    "top_shape": "customshape",
+    "mid_shape": "customshape",
+    "bottom_shape": "customshape",
+    "rotation_deg": "90",
+    "hole_rotation_deg": "0",
+    "plated": true,
+    "solder_mask_expansion_from_hole_edge": false,
+    "custom_shapes": [
+      {
+        "layer": "top",
+        "shape_kind": 0,
+        "main_contour_internal": [
+          [
+            -364173,
+            -265748
+          ],
+          [
+            364173,
+            -265748
+          ],
+          [
+            364173,
+            132874
+          ],
+          [
+            0,
+            265748
+          ],
+          [
+            -364173,
+            132874
+          ]
+        ],
+        "holes_internal": []
+      }
+    ]
+  }
+}

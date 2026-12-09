@@ -7,7 +7,9 @@ validation output (one per container, refused at plan time otherwise), it wrote 
 delta was read completely, every row's class is exactly [Error] or [Warning] (a [Fatal Error] row, an empty, unknown
 or [Violation] class fails the run; the severity is never taken from the text), and each row's source is the member's
 own generator or view name (never the OutJob display name). For ERC, a Compiler row also counts when its document's
-full path is one of the run project's documents; a bare file name or a document of another project never does. These tests feed the decision through the ProviderData CLI
+full path is one of the run project's documents; a bare file name or a document of another project never does. BOM Checks
+writes each BOM violation with its configured severity, so its [Fatal Error] rows count when they are BOM violation rows
+(source BOM, callback ActiveBOM:CrossProbeWithDesignators, the project's own .BomDoc as full path). These tests feed the decision through the ProviderData CLI
 (the same ValidationFindingsCore.Apply the host dispatcher calls) and check the run outcome and the result.
 """
 from __future__ import annotations
@@ -33,8 +35,11 @@ def run_result(output: str, generator: str, files: list[dict] | None = None, acc
             "files": [HTML, STATUS] if files is None else files}
 
 
-def err(cls: str, source: str, text: str, document: str = "") -> dict:
-    return {"message_class": cls, "source": source, "text": text, "document": document}
+def err(cls: str, source: str, text: str, document: str = "", callback: str | None = None) -> dict:
+    row = {"message_class": cls, "source": source, "text": text, "document": document}
+    if callback is not None:
+        row["callback_process"] = callback
+    return row
 
 
 FOOTPRINT = err("[Fatal Error]", "Footprint Comparison Report", "Footprint Comparison Validation failed")
@@ -45,14 +50,21 @@ COMPILER_OWN = err("[Error]", "Compiler", "Duplicate Net Names Bus Slice N000-1[
 COMPILER_OTHER = err("[Error]", "Compiler", "Net NetC1_2 has no driving source", r"C:\w\Other.SchDoc")
 COMPILER_FATAL = err("[Fatal Error]", "Compiler", "Sheet symbol references missing file", r"C:\w\Board.SchDoc")
 ERC = ("Electrical Rules Check", "ERC")
+# BOM Checks rows as captured live (Harness_Demo_PCB_A / Harness_Demo_Prj, Altium 26.12): BOM_Violations, native generator "BOM".
+BOM_RUN = ("BOM Checks", "BOM")
+BOM_PROJECT = PROJECT + "[Document4]\r\nDocumentPath=Demo.BomDoc\r\n"
+CROSS_PROBE = "ActiveBOM:CrossProbeWithDesignators"
+BOM_NO_SOLUTIONS = err("[Fatal Error]", "BOM", "No solutions", r"C:\w\Demo.BomDoc", CROSS_PROBE)
+BOM_AMBIGUOUS = err("[Fatal Error]", "BOM", "Ambiguous component parameters", r"C:\w\Demo.BomDoc", CROSS_PROBE)
+BOM = {"project_text": BOM_PROJECT}
 
 
 def decide(tmp_path: Path, result: dict, errors: list[dict], *, action: str = "outjob.run", count: int | None = None, truncated: bool = False,
-           project_path: str = PROJECT_PATH) -> dict:
+           project_path: str = PROJECT_PATH, project_text: str = PROJECT) -> dict:
     if not CLI.exists():
         pytest.skip("ProviderDataCli not built")
     data = {"action": action, "action_result": result, "new_error_count": len(errors) if count is None else count,
-            "truncated": truncated, "new_errors": errors, "project_text": PROJECT, "project_path": project_path}
+            "truncated": truncated, "new_errors": errors, "project_text": project_text, "project_path": project_path}
     path = tmp_path / "input.json"
     path.write_text(json.dumps(data))
     run = subprocess.run(["dotnet", str(CLI), "validation-findings", "--input", str(path)], capture_output=True, text=True, check=True)
@@ -106,6 +118,18 @@ CASES = [
     ("pdf-run-compiler-errors", dict(run_result("__container__", "pdf"), files=[{"path": r"C:\w\out\Job.PDF", "bytes": 870330}]), [COMPILER_OWN, COMPILER_OWN], {}, "not_single_validation_output"),
     ("one-foreign-error-fails-all", run_result("Design Rules Check", "DRC"), [DRC_ERROR, OUTPUT_GENERATOR], {}, "error_not_from_validation_output"),
     ("run-not-succeeded", dict(run_result("Design Rules Check", "DRC"), status="failed"), [DRC_ERROR], {}, "run_not_succeeded"),
+    # BOM Checks: a [Fatal Error] row is a finding only as a BOM violation row of the project's own BomDoc.
+    ("bom-fatal-violation-rows", run_result(*BOM_RUN), [BOM_AMBIGUOUS, BOM_NO_SOLUTIONS], BOM, None),
+    ("bom-error-row", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, message_class="[Error]")], BOM, None),
+    ("bom-fatal-without-callback", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, callback_process="")], BOM, "fatal_error_row"),
+    ("bom-fatal-other-callback", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, callback_process="ActiveBOM:Open")], BOM, "fatal_error_row"),
+    ("bom-fatal-bomdoc-not-in-project", run_result(*BOM_RUN), [BOM_NO_SOLUTIONS], {}, "fatal_error_row"),
+    ("bom-fatal-bare-document", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, document="Demo.BomDoc")], BOM, "fatal_error_row"),
+    ("bom-fatal-non-bomdoc-document", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, document=r"C:\w\Board.SchDoc")], BOM, "fatal_error_row"),
+    ("bom-fatal-view-name-source", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, source="BOM Checks")], BOM, "fatal_error_row"),
+    ("bom-fatal-output-generator", run_result(*BOM_RUN), [dict(BOM_NO_SOLUTIONS, source="Output Generator")], BOM, "fatal_error_row"),
+    ("bom-fatal-without-report", run_result(*BOM_RUN, files=[STATUS]), [BOM_NO_SOLUTIONS], BOM, "no_fresh_report"),
+    ("drc-fatal-with-bom-callback", run_result("Design Rules Check", "DRC"), [dict(BOM_NO_SOLUTIONS, source="Design Rules Check")], BOM, "fatal_error_row"),
     ("release-run", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"action": "release.run"}, "not_outjob_run"),
     ("package-compile", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"action": "library.package.compile"}, "not_outjob_run"),
 ]
@@ -129,3 +153,11 @@ def test_kept_run_returns_its_result_with_the_findings(tmp_path: Path) -> None:
     assert findings["count"] == 1 and findings["output_type"] == "drc" and findings["authority"] == "native_messages"
     assert findings["reports"] == [HTML["path"]]
     assert findings["findings"] == [{"source": "Design Rules Check", "message_class": "[Error]", "text": DRC_ERROR["text"], "document": DRC_ERROR["document"]}]
+
+
+def test_bom_violation_rows_keep_their_fatal_class(tmp_path: Path) -> None:
+    out = decide(tmp_path, run_result(*BOM_RUN), [BOM_AMBIGUOUS, BOM_NO_SOLUTIONS], project_text=BOM_PROJECT)
+    findings = out["result"]["validation_findings"]
+    assert findings["count"] == 2 and findings["output_type"] == "bom-checks"
+    assert [(row["message_class"], row["source"], row["text"]) for row in findings["findings"]] == [
+        ("[Fatal Error]", "BOM", "Ambiguous component parameters"), ("[Fatal Error]", "BOM", "No solutions")]

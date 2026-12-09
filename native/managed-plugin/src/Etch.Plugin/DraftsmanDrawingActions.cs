@@ -318,8 +318,15 @@ internal static class DraftsmanDrawingActions
             {
                 index++;
                 var items = new JsonArray();
+                var fromTemplate = 0;
                 foreach (var item in page.Items)
                 {
+                    // Title block items a sheet template brings are part of the template, not managed items.
+                    if (item.OriginatedFromTemplate)
+                    {
+                        fromTemplate++;
+                        continue;
+                    }
                     var type = item.ItemType.ToString();
                     var kind = Kinds.FirstOrDefault(value => value.Type == type).Kind;
                     var row = new JsonObject { { "id", item.Id }, { "kind", kind ?? "other:" + type }, { "at_mm", Mm(item.Location.X, item.Location.Y) }, { "size_mm", Mm(item.Size.Width, item.Size.Height) } };
@@ -332,7 +339,7 @@ internal static class DraftsmanDrawingActions
                         row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
                     items.Add(row);
                 }
-                pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "items", items } });
+                pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "sheet_template", page.SheetProperties.TemplateFileName is { Length: > 0 } sheetTemplate ? sheetTemplate : null }, { "sheet_size_mm", Mm(page.SheetProperties.Size.Width, page.SheetProperties.Size.Height) }, { "template_items", fromTemplate }, { "items", items } });
             }
             return new JsonObject { { "source_pcb", model.Document.SourceDocumentName }, { "max_item_id", model.Document.MaxItemId }, { "pages", pages }, { "modified_by_read", !wasModified && model.ServerDocument.GetModified() } };
         }
@@ -423,9 +430,17 @@ internal static class DraftsmanDrawingActions
                     break;
                 }
                 case "add_page":
-                    // A new document already carries Altium's first sheet: add pages only up to the wanted count.
+                    // A new document already carries Altium's first sheet: add pages only up to the wanted count, through
+                    // Altium's own Add Sheet (it gives the sheet its size; a bare DrawingDocumentPage has none, and generated
+                    // tables on it then fail with "Width and Height must be non-negative"). It inserts after the current sheet.
                     while (model.Document.Pages.Count < operation["page"]!.GetValue<int>())
-                        model.Document.Pages.Add(new DrawingDocumentPage(model.Document));
+                    {
+                        Current(model, model.Document.Pages[^1]);
+                        model.Actions.AddPage();
+                    }
+                    break;
+                case "set_sheet_template":
+                    SheetTemplate(client, model, Page(model, operation), operation["template"]!.GetValue<string>());
                     break;
                 case "add_item":
                 {
@@ -571,8 +586,26 @@ internal static class DraftsmanDrawingActions
         }
     }
 
-    /// <summary>The sheet an operation works on, made the document's current sheet first as Altium's own placement does.
-    /// (Generated tables still fail on later sheets; the planner keeps them on the first.)</summary>
+    /// <summary>Applies a Draftsman sheet template (*.DwsDot) to one sheet the way the sheet Properties panel does: the
+    /// template's sheet properties (size, margins, zones, template name), then its title block items and parameters,
+    /// through Altium's own template and sheet services.</summary>
+    private static void SheetTemplate(IClient client, Model model, DrawingDocumentPage page, string template)
+    {
+        if (!File.Exists(template))
+            throw new ApiException(422, "DRAFTSMAN_TEMPLATE_NOT_FOUND", "The sheet template file does not exist on the Altium host.", new { template });
+        var module = client.GetServerModuleByName("PcbDrawing") as DrawingServerModule
+            ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server module is not loaded.");
+        var services = module.ComponentCompositionService ?? throw new ApiException(422, "DRAFTSMAN_SERVER_UNAVAILABLE", "The Draftsman server has no composition service.");
+        var templates = services.Resolve<ITemplateService>();
+        var properties = templates.GetSheetPropertiesFromTemplate(template)
+            ?? throw new ApiException(422, "DRAFTSMAN_TEMPLATE_INVALID", "Altium could not read a sheet from the template.", new { template });
+        services.Resolve<ISheetPropertiesService>().ApplySheetPropertiesToPage(properties, page);
+        templates.ApplySheetTemplateToPage(page, template, true);
+        if (!string.Equals(page.SheetProperties.TemplateFileName, template, StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "DRAFTSMAN_TEMPLATE_NOT_APPLIED", "The sheet does not report the template after applying it.", new { template, reported = page.SheetProperties.TemplateFileName });
+    }
+
+    /// <summary>The sheet an operation works on, made the document's current sheet first as Altium's own placement does.</summary>
     private static DrawingDocumentPage Page(Model model, JsonObject operation)
     {
         var index = operation["page"]!.GetValue<int>();

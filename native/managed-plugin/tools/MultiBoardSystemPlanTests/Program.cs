@@ -58,6 +58,12 @@ Case("applied_state_replans_empty", () =>
     var r = Diff(P(Want), Applied(), AppliedConnections(), FullRel, connectors);
     return r.Changes.Length == 0 && r.Conflicts.Length == 0 && r.Kept.Length == 5;
 });
+Case("shared_entry_is_a_warning_not_a_conflict", () =>
+{
+    var r = Diff(P(Want.Replace("\"connections\":[", "\"connections\":[{\"from\":\"M1.X2\",\"to\":\"M2.X2D\",\"kind\":\"direct\"},")), Applied(), AppliedConnections(), FullRel, connectors);
+    return r.Conflicts.Length == 0 && r.Changes.Length == 1 && r.Warnings.Single().StartsWith("Entry M1.X2 would be used by 2 connections");
+});
+Case("applied_state_has_no_shared_entry_warning", () => Diff(P(Want), Applied(), AppliedConnections(), FullRel, connectors).Warnings.Length == 0);
 Case("connection_direction_does_not_matter", () => PairKey("M2.X1", "M1.X2") == PairKey("M1.X2", "M2.X1")
     && Diff(P(Want), Applied(), [new("C1", ["M1.X2", "M2.X1"], null)], FullRel, connectors).Changes.Count(c => c.Object == "connection") == 2);
 Case("existing_module_bound_elsewhere_is_a_conflict", () =>

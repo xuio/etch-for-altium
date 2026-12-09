@@ -16,7 +16,7 @@ import time
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_async, etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_paging, etch_platform
+from . import etch_async, etch_errors, etch_mcp_catalog, etch_mcp_cli_schema, etch_naming, etch_paging, etch_platform, etch_schemas
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -53,7 +53,9 @@ DAILY_TOOLS = [
         "over the local file. Canonical libraries under the configured release_paths are refused unless dry_run: work on "
         "copies in the configured work_paths. Returns status, plan counts, changes, risks, blockers and exit_code (0 ok, 3 blocked). "
         "RELEASE (path + desired_bundle_path + plan_path + approval_path + attribution_ledger_path): apply an exact "
-        "approved library or PcbDoc plan transactionally, then re-export and prove convergence." + _LOCAL_PATHS),
+        "approved library or PcbDoc plan transactionally, then re-export and prove convergence. PLAN ID (plan_id from a "
+        "plan reply): apply the stored plan; path, bundles, plan file and hash resolve server-side; an out-of-scope "
+        "document edit since the plan rebases it (new plan hash) unless strict." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"description": "Daily: working-copy .PcbLib/.SchLib (local file or host path)"},
          "desired": {"description": "Daily: desired library bundle JSON (local file or host path)"},
@@ -63,7 +65,9 @@ DAILY_TOOLS = [
          "overwrite_host": {"description": "Daily: replace a host slot copy that changed since this machine last synced it"},
          "options": {"type": "object"},
          "path": {}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"},
-         "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}})},
+         "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"},
+         "plan_id": {"description": "Stored plan id from a plan reply (replaces path, bundle and plan_path)"},
+         "strict": {"description": "With plan_id: refuse any document change since the plan (no scope rebase)"}})},
     {"name": "etch_pull", "description": (
         "DAILY (library), like `etch pull <local lib>`: observe a local working-copy library on the host and download the "
         "observed bundle (default <stem>.observed.json beside it) plus model assets into <bundle stem>.assets/, ready to "
@@ -445,7 +449,7 @@ TOOLS = [
     {"name": "etch_convergence_plan", "description": "Run the declared library-to-output member planners serially and emit one hash-bound whole-project composite plan.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "receipt_path": {"type": "string"}}, ["request_path", "plan_path"])},
     {"name": "etch_convergence_apply", "description": "Apply one exact ELEVATED-or-higher whole-project plan through existing gated member transactions; stop at the first failure.", "inputSchema": _schema({"request_path": {"type": "string"}, "plan_path": {"type": "string"}, "expected_plan_hash": {"type": "string"}, "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}, "receipt_path": {"type": "string"}, "rollback_on_failure": {"type": "boolean"}}, ["request_path", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path"])},
     {"name": "etch_actions", "description": "Like `etch actions`: list managed actions by family as [name, flags (r/w + maturity), one-line summary]; filter matches name or description. No Altium; start here, then etch_describe.", "inputSchema": _schema({"filter": {"type": "string"}, "family": {"type": "string"}, "read_only": {"type": "boolean"}})},
-    {"name": "etch_describe", "description": "Like `etch describe`: one action's params (type, required, default, allowed values), error codes and an example etch_call, derived from the handler source. No Altium.", "inputSchema": _schema({"action": {"type": "string"}}, ["action"])},
+    {"name": "etch_describe", "description": "Like `etch describe`: one action's params (type, required, default, allowed values), error codes and an example etch_call, derived from the handler source. No Altium.", "inputSchema": _schema({"action": {"type": "string"}, "sections": {"type": "array", "items": {"enum": ["schema"]}}}, ["action"])},
     {"name": "etch_capabilities", "description": "List promoted native Altium actions and mutation metadata.", "inputSchema": _schema()},
     {"name": "etch_activity", "description": "Read native Altium loading, modal, queue, progress and message state.", "inputSchema": _schema()},
     {"name": "etch_wait_idle", "description": "Wait for stable native Altium readiness without CPU or UI heuristics.", "inputSchema": _schema({"timeout_ms": {"type": "integer", "minimum": 0, "maximum": 60000}, "stable_ms": {"type": "integer", "minimum": 0, "maximum": 5000}})},
@@ -465,9 +469,9 @@ TOOLS = [
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
-    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path"])},
+    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}, "strict": {"type": "boolean"}}, ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "plan_path", "review_path", "output_directory"])},
-    {"name": "etch_review_plan", "description": "Hash-check and summarize any managed plan without Altium UI.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}}, ["plan_path", "review_path"])},
+    {"name": "etch_review_plan", "description": "Hash-check and summarize any managed plan without Altium UI (plan_path + review_path, or plan_id).", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "plan_id": {"type": "string"}})},
     {"name": "etch_approve", "description": "Issue an exact plan/policy/provider-bound approval from a plugin-pinned channel principal assertion.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "approval_path": {"type": "string"}, "tier": {"enum": ["low", "elevated", "top"]}, "assertion_path": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "approval_path", "tier", "assertion_path"])},
     {"name": "etch_reject", "description": "Issue an exact hash-bound rejection sidecar with principal, channel and reason.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "rejection_path": {"type": "string"}, "principal": {"type": "string"}, "channel": {"type": "string"}, "reason": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "rejection_path", "principal", "channel", "reason"])},
     {"name": "etch_attribution", "description": "Query complete principal/channel/directive/hash lineage from an apply receipt without Altium state access.", "inputSchema": _schema({"receipt_path": {"type": "string"}}, ["receipt_path"])},
@@ -521,7 +525,8 @@ HYBRID_TOOLS = [
      "inputSchema": _schema({"document": {}, "net": {}, "designator": {}, "pad": {}, "pin": {},
                              "uid": {}, "record": {"type": "object"}, "keep_open": {}}, ["document"])},
     {"name": "etch_plan", "description": "Hash-bound plan of a library or PcbDoc against a desired bundle; no change (`etch release plan`).",
-     "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "options": {"type": "object"}},
+     "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "options": {"type": "object"},
+                             "strict": {"description": "bind to the whole-document hash, not the plan scope"}},
                             ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and render only affected resources (`etch release review`).",
      "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "plan_path": {}, "review_path": {},
@@ -538,6 +543,10 @@ HYBRID_TOOLS.insert(1, next(tool for tool in DAILY_TOOLS if tool["name"] == "etc
 # A call that outlives its wait answers with a job handle; these two follow or cancel it directly.
 HYBRID_TOOLS.extend(tool for tool in TOOLS if tool["name"] in ("etch_job", "etch_cancel"))
 
+#: etch_describe sections (`etch describe <name> --schema`): "schema" = the typed JSON Schemas of params and result.
+DESCRIBE_SECTIONS = ("schema",)
+
+
 META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
@@ -546,7 +555,8 @@ META_TOOLS = [
                              "include_hidden": _BOOL, "include_legacy": _BOOL})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
                                              "etch_search name or direct tool (names: several); verbose adds errors "
-                                             "and notes; sections keeps only those keys.",
+                                             "and notes; sections keeps only those keys (stub: typed Python stub; "
+                                             "[\"schema\"]: the typed JSON Schemas of params and result only).",
      "inputSchema": _schema({"name": _PATH, "names": _STRINGS, "sections": _STRINGS, "verbose": _BOOL})},
     {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused. "
                                               "fields keeps only these result keys; verbose returns the full job.",
@@ -755,8 +765,16 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
     return bridge.refresh_library_state(arguments["path"], arguments["bundle_path"], **options)
 
 
+def _required(arguments: dict[str, Any], *names: str) -> None:
+    missing = [name for name in names if not arguments.get(name)]
+    if missing:
+        raise ValueError(f"{', '.join(missing)} required without plan_id")
+
+
 def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
     options = dict(arguments.get("options") or {})
+    if arguments.get("strict"):
+        options["strict"] = True
     if arguments["path"].lower().endswith(".pcbdoc"):
         return bridge.plan_design_pcb(arguments["path"], arguments["desired_bundle_path"], **options)
     if arguments["path"].lower().endswith(".outjob"):
@@ -770,6 +788,13 @@ def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
 
 def _etch_apply(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
     options = dict(arguments.get("options") or {})
+    if arguments.get("strict"):
+        options["strict"] = True
+    if arguments.get("plan_id"):
+        options.update({key: arguments[key] for key in ("path", "desired_bundle_path", "plan_path", "approval_path",
+                                                         "attribution_ledger_path") if arguments.get(key)})
+        return bridge.apply_plan_id(arguments["plan_id"], **options)
+    _required(arguments, "path", "desired_bundle_path", "plan_path", "approval_path", "attribution_ledger_path")
     options.pop("plan_path", None)
     options["approval_path"] = arguments["approval_path"]
     options["attribution_ledger_path"] = arguments["attribution_ledger_path"]
@@ -809,6 +834,21 @@ def _local(value: str | None) -> Path | None:
 
 def _stager(bridge: Any, log: Log, *, overwrite_host: bool = False) -> etch_daily.Stager:
     return etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=overwrite_host, log=log)
+
+
+def _etch_review(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    _required(arguments, "path", "desired_bundle_path", "plan_path", "review_path", "output_directory")
+    return bridge.review_library_state(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"],
+                                       arguments["review_path"], arguments["output_directory"],
+                                       **arguments.get("options", {}))
+
+
+def _etch_review_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    if arguments.get("plan_id"):
+        return bridge.review_plan_id(arguments["plan_id"], **({"review_path": arguments["review_path"]}
+                                                             if arguments.get("review_path") else {}))
+    _required(arguments, "plan_path", "review_path")
+    return bridge.call("plan.review", {"plan_path": arguments["plan_path"], "review_path": arguments["review_path"]})
 
 
 def _daily_apply(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -1328,11 +1368,15 @@ def _host_paths(arguments: dict[str, Any], *names: str) -> dict[str, Any]:
 
 def _daily_call(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
     # The escape hatch returns the full job, exactly as `etch call` prints it.
-    etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(arguments["action"]), arguments.get("params") or {}))
+    if "warnings" in arguments:         # etch_exec: already mapped to the wire name (etch_naming.resolve)
+        action, params, notices = str(arguments["action"]), arguments.get("params"), arguments["warnings"]
+    else:                               # etch_call: a canonical name/param maps to the wire name first
+        action, params, notices = etch_naming.resolve(str(arguments["action"]), arguments.get("params"))
+    etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", action, params or {}))
     # Actions with very large results (etch_ops.FILE_RESULT_ACTIONS) come back as a downloaded, sha256-checked file;
     # over 16 MiB the reply names the local copy (result_file.local_path) instead of carrying the result.
-    return etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), arguments["action"], arguments.get("params"),
-                                         idempotency_key=arguments.get("idempotency_key"))
+    return etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), action, params,
+                                         idempotency_key=arguments.get("idempotency_key"), warnings=notices)
 
 
 def _daily_status(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, Any]:
@@ -1574,6 +1618,10 @@ def _describe_one(arguments: dict[str, Any], listed: list[dict[str, Any]] | None
     if not target:
         raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name (or names)")
     sections = [str(key) for key in arguments.get("sections") or []]
+    if set(sections) & set(DESCRIBE_SECTIONS):
+        if len(sections) != 1:
+            raise ValueError(f"sections {sections}: {', '.join(DESCRIBE_SECTIONS)} stands alone (typed JSON Schemas only)")
+        return describe_schema(str(target))
     verbose = bool(arguments.get("verbose")) or bool(sections)
     direct = next((tool for tool in (PROFILES["all"] if listed is None else listed) if tool["name"] == target), None)
     if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
@@ -1586,9 +1634,20 @@ def _describe_one(arguments: dict[str, Any], listed: list[dict[str, Any]] | None
     members = [] if etch_mcp_catalog.kind_of(str(target)) else etch_mcp_catalog.triad_members(str(target), PROFILES["all"])
     if members:            # a search row standing for a pull/plan/apply set: describe every member
         return {"name": target, "members": members,
-                "results": [_sections(etch_mcp_catalog.describe(name, PROFILES["all"], verbose=verbose), sections, verbose)
+                "results": [_sections(_with_stub(etch_mcp_catalog.describe(name, PROFILES["all"], verbose=verbose),
+                                                 sections), sections, verbose)
                             for name in members]}
-    return _sections(etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=verbose), sections, verbose)
+    return _sections(_with_stub(etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=verbose), sections),
+                     sections, verbose)
+
+
+def _with_stub(value: dict[str, Any], sections: list[str]) -> dict[str, Any]:
+    """sections=["stub"]: an action entry gains its typed Python stub (etch_stubs; legacy aliases have none)."""
+    if "stub" not in sections or value.get("kind") != "action":
+        return value
+    from . import etch_stubs
+    text = etch_stubs.stub(str(value.get("name")))
+    return value if text is None else {**value, "stub": text}
 
 
 #: Longest description, summary or param help in search rows and the short describe (the full text is verbose).
@@ -1649,6 +1708,18 @@ def _sections(value: dict[str, Any], sections: list[str], verbose: bool) -> dict
     value["omitted"] = sorted(set(value.get("omitted") or []) | set(dropped))
     value["more"] = f"sections={json.dumps([key for key in dropped if key != 'full texts'] or ['params'])} returns them"
     return value
+
+
+def describe_schema(target: str) -> dict[str, Any]:
+    """{name, kind, schema: {$schema, params, result}}: a native action's params from generated/action-schemas.json,
+    a client verb's from its argparse rows, a direct tool's from its inputSchema; result null = not catalogued yet."""
+    kind = etch_mcp_catalog.kind_of(target)
+    direct = next((tool for tool in PROFILES["all"] if tool["name"] == target), None)
+    if kind is None and direct is None:
+        etch_mcp_catalog.lookup(target, PROFILES["all"])            # raises with the close names
+    tool_input = direct.get("inputSchema") if direct is not None and kind != "action" else None
+    schema = etch_schemas.for_name(target, etch_schemas.document(), tool_input)
+    return {"name": target, "kind": kind or "direct-tool", "schema": schema}
 
 
 def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -2141,8 +2212,8 @@ class McpServer:
             "etch_import": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
             "etch_adopt": lambda: self.bridge.import_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["state_path"],arguments["adoption_report_path"],**arguments.get("options",{})),
             "etch_plan": lambda: etch_errors.with_next(_etch_plan(self.bridge, arguments), "plan"),
-            "etch_review": lambda: etch_errors.with_next(self.bridge.review_library_state(arguments["path"],arguments["desired_bundle_path"],arguments["plan_path"],arguments["review_path"],arguments["output_directory"],**arguments.get("options",{})), "review"),
-            "etch_review_plan": lambda: self.bridge.call("plan.review", {"plan_path": arguments["plan_path"], "review_path": arguments["review_path"]}),
+            "etch_review": lambda: etch_errors.with_next(_etch_review(self.bridge, arguments), "review"),
+            "etch_review_plan": lambda: _etch_review_plan(self.bridge, arguments),
             "etch_approve": lambda: self.bridge.call("plan.approve", {key: value for key, value in arguments.items() if value is not None}),
             "etch_attribution": lambda: self.bridge.call("plan.attribution.query", {"receipt_path": arguments["receipt_path"]}),
             "etch_reject": lambda: self.bridge.call("plan.reject", {key: value for key, value in arguments.items() if value is not None}),
@@ -2177,9 +2248,10 @@ class McpServer:
     def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:
         """etch_exec_read / etch_exec: authorize the name first (test.host -> TEST_ONLY, unknown -> UNDECLARED,
         non-object params -> INVALID, all with the guard's own codes), then look it up and run it on its own path."""
-        name = str(arguments.get("name") or "")
         params = arguments.get("params")
         params = {} if params is None else params
+        # a canonical name/param maps to the plugin's wire name first: policy and the call see wire names only
+        name, params, notices = etch_naming.resolve(str(arguments.get("name") or ""), params)
         kind = etch_mcp_catalog.kind_of(name)
         if kind is None and not name.startswith("test.host."):
             etch_mcp_catalog.lookup(name, PROFILES["all"])          # UNDECLARED, with close names as hints
@@ -2197,7 +2269,8 @@ class McpServer:
         key = arguments.get("idempotency_key")
         shape = {"verbose": bool(arguments.get("verbose")), "fields": _strings(arguments.get("fields")), "name": name}
         if entry["kind"] == "action":
-            return self._call_daily(_daily_call, {"action": name, "params": params, "idempotency_key": key}, shape=shape)
+            return self._call_daily(_daily_call, {"action": name, "params": params, "idempotency_key": key,
+                                                  "warnings": notices}, shape=shape)
         if key:
             raise etch_daily.InputError("ARGUMENT_INVALID", "idempotency_key applies to native actions; verbs and raw tools key their own jobs")
         if entry["kind"] == "tool":

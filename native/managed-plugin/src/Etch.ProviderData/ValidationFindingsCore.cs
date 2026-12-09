@@ -16,7 +16,10 @@ namespace Etch.ProviderData;
 /// <c>Status Report.Txt</c> does not count), so a generator that failed to produce its report is not a finding;</item>
 /// <item>every new row's Messages class is exactly <c>[Error]</c> or <c>[Warning]</c> (trimmed); the severity is never
 /// taken from the text. A <c>[Fatal Error]</c> row fails the run (fatal_error_row), as does an empty, unknown or
-/// <c>[Violation]</c> class (message_class_not_proven);</item>
+/// <c>[Violation]</c> class (message_class_not_proven). One exception: BOM Checks writes each BOM violation with the
+/// severity set in the project's BOM check options, so its <c>[Fatal Error]</c> rows are findings when the row is a
+/// BOM violation row: source <c>BOM</c>, callback process exactly <c>ActiveBOM:CrossProbeWithDesignators</c>, and
+/// its document's full path is one of the run project's own <c>.BomDoc</c> documents;</item>
 /// <item>every new row's Messages source is the validation member's own generator or view name (never the
 /// OutJob display name, which the user controls); for ERC, a <c>Compiler</c> row also counts when its document's full
 /// path (the message's FullDocumentPath) is one of the run project's own documents, compared as full normalized
@@ -25,7 +28,10 @@ namespace Etch.ProviderData;
 public static class ValidationFindingsCore
 {
     /// <summary>A new native error row: Messages panel class, source, text and document.</summary>
-    public sealed record NativeError(string MessageClass, string Source, string Text, string Document);
+    public sealed record NativeError(string MessageClass, string Source, string Text, string Document, string CallbackProcess = "");
+
+    /// <summary>The Messages callback process of a BOM violation row (it cross-probes to the row's designators).</summary>
+    public const string BomViolationCallback = "ActiveBOM:CrossProbeWithDesignators";
 
     /// <summary>The Messages delta as captured: reported new error count, the captured rows, and whether any count or
     /// row list was truncated.</summary>
@@ -68,12 +74,15 @@ public static class ValidationFindingsCore
         foreach (var error in capture.NewErrors)
         {
             var messageClass = error.MessageClass.Trim();
-            if (messageClass.Contains("Fatal", StringComparison.OrdinalIgnoreCase))
-                return (null, "fatal_error_row");
-            if (messageClass is not ("[Error]" or "[Warning]"))
-                return (null, "message_class_not_proven");
             var own = sources.Contains(error.Source.Trim());
             var document = OutputFolderCore.FullPath(null, error.Document);
+            if (messageClass.Contains("Fatal", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!BomViolationRow(member, own, messageClass, error, document, documents))
+                    return (null, "fatal_error_row");
+            }
+            else if (messageClass is not ("[Error]" or "[Warning]"))
+                return (null, "message_class_not_proven");
             var ercCompiler = member.Type == "erc" && error.Source.Trim().Equals("Compiler", StringComparison.OrdinalIgnoreCase)
                 && document is not null && documents.Contains(document);
             if (!own && !ercCompiler)
@@ -96,6 +105,12 @@ public static class ValidationFindingsCore
             ["findings"] = findings,
         }, "findings");
     }
+
+    /// <summary>A BOM Checks <c>[Fatal Error]</c> row that is a BOM violation (see the class summary).</summary>
+    private static bool BomViolationRow(OutputFamilyCore.Member member, bool own, string messageClass, NativeError error, string? document, HashSet<string> documents) =>
+        member.Type == "bom-checks" && own && messageClass == "[Fatal Error]" && error.Source.Trim() == "BOM"
+        && error.CallbackProcess.Trim() == BomViolationCallback
+        && document is not null && documents.Contains(document) && document.EndsWith(".BomDoc", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The full normalized paths of a project file's documents (<c>DocumentPath=</c> lines, relative ones
     /// resolved against the project's folder); a path that cannot be normalized is left out, so it never matches.</summary>

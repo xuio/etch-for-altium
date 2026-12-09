@@ -611,7 +611,8 @@ internal static class LibraryActions
         hole_positive_tolerance_internal = pad.GetState_HolePositiveTolerance(),
         hole_negative_tolerance_internal = pad.GetState_HoleNegativeTolerance(),
         jumper_id = pad.GetState_JumperID(),
-        solder_mask_expansion_from_hole_edge = pad.GetState_SolderMaskExpansionFromHoleEdge()
+        solder_mask_expansion_from_hole_edge = pad.GetState_SolderMaskExpansionFromHoleEdge(),
+        custom_shapes = PadCustomShapes(pad)
     };
     private static object Via(PCB.IPCB_Via via) => new
     {
@@ -1189,7 +1190,13 @@ internal static class LibraryActions
         ["swap_id_pin"] = pin.GetState_SwapIdPin(),
         ["swap_id_part_pin"] = pin.GetState_SwapIdPartPin(),
         ["swap_id_pair"] = pin.GetState_SwapIdPair(),
-        ["symbol_line_width"] = (int)SCH.ISch_PinHelper.GetState_Symbol_LineWidth(pin)
+        ["symbol_line_width"] = (int)SCH.ISch_PinHelper.GetState_Symbol_LineWidth(pin),
+        // Pin IEEE symbols (Altium's TIeeeSymbol number per pin edge: inside the body, on the body edge, outside the
+        // body, on the outer pin end), e.g. 1 = Dot, 3 = Clock.
+        ["symbol_inner"] = (int)SCH.ISch_PinHelper.GetState_Symbol_Inner(pin),
+        ["symbol_inner_edge"] = (int)SCH.ISch_PinHelper.GetState_Symbol_InnerEdge(pin),
+        ["symbol_outer"] = (int)SCH.ISch_PinHelper.GetState_Symbol_Outer(pin),
+        ["symbol_outer_edge"] = (int)SCH.ISch_PinHelper.GetState_Symbol_OuterEdge(pin)
     };
 
     private static JsonObject CodecSchRectangle(SCH.ISch_Rectangle rectangle, string kind) => new()
@@ -1549,6 +1556,56 @@ internal static class LibraryActions
         };
     }
 
+    /// <summary>F05: pad layers whose shape is custom (IPCB_CustomPadShape), as compact outlines in the pad-local frame that
+    /// RegionShapeOnLayer reports: [{layer top|mid|bottom, shape_kind (TShapeSubKind, 0 = free polygon), main_contour_internal [[x,y]..],
+    /// holes_internal [[[x,y]..]..]}]. Null when the pad has no custom shape, so ordinary pads keep their codec bytes.</summary>
+    internal static readonly (string Name, uint Id)[] PadShapeLayers = [("top", 0x01000001u), ("mid", 0x01000002u), ("bottom", 0x0100FFFFu)];
+    internal static JsonArray? PadCustomShapes(PCB.IPCB_Pad pad)
+    {
+        if (pad is not PCB.IPCB_CustomPadShape custom || ((PCB.IPCB_Pad4)(object)pad).HasCustomShapes() is false)
+            return null;
+        var custom10 = (int)AltiumEnum.Value<PCB.TShape>("eCustomShape");
+        var shapes = new[] { (int)pad.Internal_GetState_TopShape(), (int)pad.Internal_GetState_MidShape(), (int)pad.Internal_GetState_BotShape() };
+        var simple = (int)pad.Internal_GetState_Mode() == 0;
+        var result = new JsonArray();
+        for (var index = 0; index < PadShapeLayers.Length; index++)
+        {
+            if (shapes[index] != custom10 && !(index == 0 && shapes.All(shape => shape != custom10)))
+                continue;
+            if (simple && index > 0)
+                break;
+            var layer = new PCB.V7_LayerBase { ID = PadShapeLayers[index].Id };
+            PCB.IV7_Layer kindLayer = layer;
+            var region = custom.Internal_GetState_RegionShapeOnLayer(layer) as PCB.IPCB_Region;
+            if (region is null && index == 0 && pad.Internal_GetState_V7Layer() is { } own)
+            {
+                region = custom.Internal_GetState_RegionShapeOnLayer(own) as PCB.IPCB_Region;
+                kindLayer = own;
+            }
+            if (region is null)
+                continue;
+            var holes = new JsonArray();
+            for (var hole = 0; hole < region.GetHoleCount(); hole++)
+                holes.Add(PointPairs(PCB.IPCB_RegionHelper.GetHole(region, hole)));
+            result.Add(new JsonObject
+            {
+                ["layer"] = PadShapeLayers[index].Name,
+                ["shape_kind"] = custom.Internal_GetProperty_CustomShapeKind(kindLayer),
+                ["main_contour_internal"] = PointPairs(PCB.IPCB_RegionHelper.GetMainContour(region) ?? throw new ApiException(422, "PAD_CUSTOM_SHAPE_CONTOUR_UNAVAILABLE", pad.GetState_Name())),
+                ["holes_internal"] = holes
+            });
+        }
+        return result.Count == 0 ? null : result;
+    }
+
+    private static JsonArray PointPairs(PCB.IPCB_Contour contour)
+    {
+        var points = new JsonArray();
+        for (var index = 0; index < contour.GetState_Count(); index++)
+            points.Add(new JsonArray(contour.GetState_PointX(index), contour.GetState_PointY(index)));
+        return points;
+    }
+
     private static JsonObject CodecPad(PCB.IPCB_Pad pad)
     {
         var x = pad.GetState_XLocation();
@@ -1557,7 +1614,7 @@ internal static class LibraryActions
         var topX = pad.GetState_TopXSize();
         var topY = pad.GetState_TopYSize();
         var v7 = pad.Internal_GetState_V7Layer();
-        return new JsonObject
+        var codec = new JsonObject
         {
             ["kind"] = "pad",
             ["name"] = pad.GetState_Name(),
@@ -1586,6 +1643,9 @@ internal static class LibraryActions
             ["jumper_id"] = pad.GetState_JumperID(),
             ["solder_mask_expansion_from_hole_edge"] = pad.GetState_SolderMaskExpansionFromHoleEdge()
         };
+        if (PadCustomShapes(pad) is { } customShapes)
+            codec["custom_shapes"] = customShapes;
+        return codec;
     }
 
     private static JsonObject CodecVia(PCB.IPCB_Via via) => new()

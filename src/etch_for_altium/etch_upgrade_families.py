@@ -47,11 +47,19 @@ MAINTAINER_PROVEN = {
     },
     "draftsman": {
         "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export"],
-        "limits": ["generated tables (BOM, drill table, layer-stack legend) only on the first sheet "
-                   "(DRAFTSMAN_TABLE_FIRST_SHEET_ONLY): assembly and fabrication drawings are separate single-sheet documents",
-                   "a new fabrication view draws only the board outline",
+        "limits": ["a new fabrication view draws only the board outline",
                    "Altium prints the drill table's Plated column with fixed Russian yes/no words",
-                   "no title block or sheet template"],
+                   "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"],
+    },
+    "connectivity": {
+        "routes": ["pcb.eco.describe"],
+        "limits": ["the family has no write action, so the self test has nothing to run; the hand proof is a live "
+                   "pcb.eco.describe on a board copy of the release build"],
+    },
+    "pcb-state": {
+        "routes": ["design.pcb.apply"],
+        "limits": ["the self test has no runner for design.pcb.apply (it needs a desired-bundle edit); the hand proof "
+                   "is a live pull, plan and apply on a scratch board copy"],
     },
 }
 

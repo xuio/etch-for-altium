@@ -56,6 +56,10 @@ CODES: dict[str, Entry] = {
     "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
     "FENCE_SITES_SKIPPED": (False, None, "strict: some fence sites fail the clearance or outline check; read details.changes, "
                             "or call without strict to place only the passing sites"),
+    "CONSTRAINT_VALUES_ORDER": (False, None, "minimum <= preferred <= maximum must hold after the write; read "
+                                "details.fields and details.nanometers and send values that keep the order"),
+    "CONNECTIVITY_OPERATION_MUST_RUN_ALONE": (False, None, "this operation runs alone: send it as the only "
+                                              "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
 }

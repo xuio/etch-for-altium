@@ -136,32 +136,40 @@ def guarantees(row: dict[str, Any]) -> dict[str, str]:
 
 
 def describe(name: str) -> dict[str, Any]:
+    """One action's catalogue row and param hints. A canonical name (etch_naming) describes its wire action; params
+    are keyed by their canonical names and ``aliases`` names the old spellings that still work."""
+    from . import etch_naming
     rows = {row["action"]: row for row in catalogue()}
-    row = rows.get(name)
+    wire = etch_naming.wire_name(name)
+    row = rows.get(wire)
     if row is None:
         close = difflib.get_close_matches(name, list(rows), n=5, cutoff=0.5)
         close += [action for action in rows if name in action and action not in close][:5]
         raise ValueError(f"unknown action {name!r}" + (f"; did you mean: {', '.join(close)}" if close else
                                                          "; see `etch actions`"))
-    hint = params().get(name, {"derived": "missing"})
+    hint = params().get(wire, {"derived": "missing"})
     value: dict[str, Any] = {"action": name, "family": row["family"], "maturity": row["maturity"],
                              "mutating": row["mutating"], "description": row["description"], "guarantees": guarantees(row)}
+    aliases = {**({"name": wire} if wire != name else {}),
+               **({"params": etch_naming.param_aliases(wire)} if etch_naming.param_aliases(wire) else {})}
+    if aliases:
+        value["aliases"] = aliases
     if "params" in hint:
-        value["params"] = hint["params"]
+        value["params"] = etch_naming.present_params(wire, hint["params"])
         value["params_closed"] = hint.get("closed", True)
         value["errors"] = hint.get("errors", {})
         if hint.get("common_errors"):   # shared helpers: their codes once, by helper (not repeated in errors)
             groups = _load("action-params.json").get("common_errors") or {}
             value["common_errors"] = {key: groups.get(key, {}) for key in hint["common_errors"]}
-        value["example"] = _example(name, hint["params"])
+        value["example"] = _example(name, value["params"])
     else:
         value["params"] = None
     value["source"] = hint.get("derived")
     overlay = overlay_requirements()
-    if name in overlay["unavailable"]:
-        value["re_overlay"] = f"unavailable without the private overlay (public build): {overlay['unavailable'][name]}"
-    elif name in overlay["degraded"]:
-        value["re_overlay"] = f"degraded without the private overlay (public build): {overlay['degraded'][name]}"
+    if wire in overlay["unavailable"]:
+        value["re_overlay"] = f"unavailable without the private overlay (public build): {overlay['unavailable'][wire]}"
+    elif wire in overlay["degraded"]:
+        value["re_overlay"] = f"degraded without the private overlay (public build): {overlay['degraded'][wire]}"
     value["note"] = ("params/errors are a static reading of the handler source (hints, not a schema): field names come from the "
                      "UNKNOWN_FIELD list; type/default from the typed accessor and its literal fallback; 'required' = "
                      "checked on the handler's main path, 'required unless <cond>' = not needed when that early-return "

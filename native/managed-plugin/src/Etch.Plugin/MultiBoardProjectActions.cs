@@ -322,7 +322,7 @@ internal static class MultiBoardProjectActions
         return boards.Length == 1 ? boards[0] : throw new ApiException(400, "ASSEMBLY_PCB_AMBIGUOUS", "Name assembly_pcb_paths: the child project folder does not hold exactly one PcbDoc.", new { child, count = boards.Length });
     }
 
-    private static string[] ChildFiles(IEnumerable<string> children) => children.SelectMany(child => Directory.EnumerateFiles(Path.GetDirectoryName(child)!, "*", SearchOption.TopDirectoryOnly)
+    internal static string[] ChildFiles(IEnumerable<string> children) => children.SelectMany(child => Directory.EnumerateFiles(Path.GetDirectoryName(child)!, "*", SearchOption.TopDirectoryOnly)
         .Where(path => ChildExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static RT_Workspace.IWorkspace Workspace() => (RT_Workspace.IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available."));
