@@ -80,6 +80,10 @@ internal static class DraftsmanDrawingActions
         var creating = !File.Exists(input.Path);
         var nativeBefore = creating ? null : QualifiedHash(input.Path);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
+        // The rollback deletes only entries that appear next to the project or the drawing during the apply
+        // (project.documents.add's .PrjPcb.<ts>.bak, a new .PrjPcbStructure): snapshot both folders first.
+        var watched = WatchedFolders(input);
+        var listingBefore = FolderListing(watched);
         var backup = creating ? null : journalPath + ".native.bak";
         if (backup is not null)
             File.Copy(input.Path, backup, true);
@@ -139,6 +143,8 @@ internal static class DraftsmanDrawingActions
         }
         catch (Exception error)
         {
+            var rollbackPath = "backup_restore";
+            var removed = new JsonArray();
             try
             {
                 Close(client, input.Path);
@@ -148,19 +154,30 @@ internal static class DraftsmanDrawingActions
                     if (QualifiedHash(input.Path) != nativeBefore)
                         throw new IOException("Restored Draftsman hash mismatch.");
                 }
-                else
-                    RemoveCreated(client, input, projectBefore, projectBackup);
+                if (backup is null)
+                    rollbackPath = RemoveCreated(client, input, projectBefore, projectBackup);
                 // rollback_verified covers every file the apply touched: drawing (above), project (RemoveCreated), board.
                 if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
                     throw new IOException("Board hash changed during the apply.");
+                // Hashes verified: the backups are spent. Remove them and every entry the apply created; the journal stays.
+                foreach (var spent in new[] { backup, projectBackup })
+                    if (spent is not null && File.Exists(spent))
+                    {
+                        File.Delete(spent);
+                        removed.Add(Path.GetFullPath(spent));
+                    }
+                foreach (var entry in RemoveNewEntries(watched, listingBefore, journalPath, receiptPath, JsonFields.String(parameters, "attribution_ledger_path")).ToArray())
+                    removed.Add(entry!.DeepClone());
                 journal["status"] = "rolled-back";
+                journal["rollback_path"] = rollbackPath;
+                journal["rollback_removed"] = removed.DeepClone();
                 journal["rollback_verified"] = true;
                 journal["error"] = error.Message;
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 Stamp(journalPath, journal);
             }
             catch (Exception rollback) { throw new ApiException(500, "DRAFTSMAN_ROLLBACK_FAILED", "Draftsman drawing apply and its rollback both failed.", new { apply_error = error.Message, rollback_error = rollback.Message, journal_path = journalPath }); }
-            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true });
+            throw new ApiException(422, "DRAFTSMAN_DRAWING_APPLY_ROLLED_BACK", "Draftsman drawing apply failed; the document was restored.", new { error = error.Message, exception = error.GetType().FullName, at = error.StackTrace?.Split('\n').Take(3).Select(line => line.Trim()).ToArray(), code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, journal_path = journalPath, rollback_verified = true, rollback_path = rollbackPath, rollback_removed = removed });
         }
         }
         finally
@@ -172,6 +189,34 @@ internal static class DraftsmanDrawingActions
             }
         }
     }
+
+    /// <summary>Folders a rollback sweeps: those of the project and the drawing that exist now (never a shared journal folder).</summary>
+    private static string[] WatchedFolders(Input input) =>
+        new[] { input.ProjectPath, input.Path }.Where(p => p is not null).Select(p => Path.GetDirectoryName(Path.GetFullPath(p!))!)
+            .Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>Deletes the top-level entries of <paramref name="folders"/> that were absent from <paramref name="before"/>
+    /// (never a pre-existing one, never a kept path); fails when any new entry is left.</summary>
+    private static JsonArray RemoveNewEntries(string[] folders, HashSet<string> before, params string?[] keep)
+    {
+        var kept = new HashSet<string>(keep.Where(k => k is not null).Select(k => Path.GetFullPath(k!)), StringComparer.OrdinalIgnoreCase);
+        var removed = new JsonArray();
+        foreach (var entry in FolderListing(folders).Where(entry => !before.Contains(entry) && !kept.Contains(entry)).OrderBy(e => e, StringComparer.OrdinalIgnoreCase))
+        {
+            if (Directory.Exists(entry))
+                Directory.Delete(entry, true);
+            else
+                File.Delete(entry);
+            removed.Add(entry);
+        }
+        var left = FolderListing(folders).Where(entry => !before.Contains(entry) && !kept.Contains(entry)).ToArray();
+        if (left.Length > 0)
+            throw new IOException("Rollback left new files next to the project: " + string.Join(", ", left));
+        return removed;
+    }
+
+    private static HashSet<string> FolderListing(IEnumerable<string> folders) =>
+        new(folders.Where(Directory.Exists).SelectMany(Directory.EnumerateFileSystemEntries).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>One step of apply after (or around) the per-operation loop, as job progress, so a slow step names
     /// itself in the progress line and in the job's activity trail (draftsman.&lt;step&gt;).</summary>
@@ -1250,8 +1295,11 @@ internal static class DraftsmanDrawingActions
             item.Location = new System.Windows.Point(Dip(at[0]!), Dip(at[1]!));
     }
 
-    private static void RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup)
+    /// <summary>Undoes a created drawing; returns the rollback path that restored the project:
+    /// native_remove (DM_RemoveSourceDocument + save reproduced the bytes) or backup_restore (byte-exact copy).</summary>
+    private static string RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup)
     {
+        var path = "native_remove";
         // project.documents.add loads the project hidden (DM_LoadProjectHidden): its .PrjPcb has no client document, so
         // the project is resolved through the workspace, never gated on IClientHelper.GetDocumentByPath (DRAFT-ROLLBACK-PRJ).
         if (input.ProjectPath is not null)
@@ -1274,12 +1322,14 @@ internal static class DraftsmanDrawingActions
                 _ = WorkspaceActions.ResolveProject(projectParams);
                 if (FileSha256.Hex(input.ProjectPath) != projectBefore)
                     throw new IOException("Restored project hash mismatch.");
+                path = "backup_restore";
             }
         }
         if (File.Exists(input.Path))
             File.Delete(input.Path);
         if (File.Exists(input.Path))
             throw new IOException("Created Draftsman document still present after the rollback.");
+        return path;
     }
 
     private static System.Windows.Point? OriginPoint(JsonObject values) => values["origin_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
@@ -1291,7 +1341,7 @@ internal static class DraftsmanDrawingActions
     private static JsonObject Read(IClient client, string path) => throw NotInBuild();
     private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter) => throw NotInBuild();
     private static int ExportPdf(IClient client, string path, string pdfPath) => throw NotInBuild();
-    private static void RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup) => throw NotInBuild();
+    private static string RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup) => throw NotInBuild();
     private static ApiException NotInBuild() => new(501, "DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD", "This build was compiled without the Draftsman extension reference.");
 #endif
 

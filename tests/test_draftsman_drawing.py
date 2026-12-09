@@ -472,12 +472,38 @@ def test_transmission_line_table_without_impedance_profiles_is_refused_by_name()
 def test_create_rollback_restores_project_file_and_verifies_every_touched_hash():
     # DRAFT-ROLLBACK-PRJ: project.documents.add loads the project hidden, so the .PrjPcb has no client document;
     # a GetDocumentByPath gate skipped the native removal and rollback_verified covered only the drawing.
-    remove = ACTIONS[ACTIONS.index("private static void RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    remove = ACTIONS[ACTIONS.index("private static string RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
     assert "GetDocumentByPath(client, input.ProjectPath)" not in remove
     assert "DM_RemoveSourceDocument(input.Path)" in remove
     assert "File.Copy(projectBackup!, input.ProjectPath, true)" in remove
     assert "Restored project hash mismatch." in remove
-    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            try"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            var rollbackPath"):ACTIONS.index('journal["rollback_verified"] = true;')]
     assert "RemoveCreated(client, input, projectBefore, projectBackup);" in rollback
     assert "Board hash changed during the apply." in rollback
     assert '{ "project_sha256_before", projectBefore }' in ACTIONS
+
+
+def test_rollback_records_its_path_and_removes_only_files_it_created():
+    # DRAFT-ROLLBACK-LEFTOVERS: a rolled-back create left NODEMCU.PrjPCB.<ts>.bak (project.documents.add), the journal
+    # .project.bak and a new .PrjPCBStructure next to the project, and the journal did not say which rollback ran.
+    snapshot = ACTIONS.index("var listingBefore = FolderListing(watched);")
+    assert snapshot < ACTIONS.index("File.Copy(input.ProjectPath!, projectBackup, true);")
+    assert snapshot < ACTIONS.index("Stamp(journalPath, journal);")
+    remove = ACTIONS[ACTIONS.index("private static string RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    assert 'var path = "native_remove";' in remove
+    assert 'path = "backup_restore";' in remove
+    assert "return path;" in remove
+    sweep = ACTIONS[ACTIONS.index("private static JsonArray RemoveNewEntries("):ACTIONS.index("private static HashSet<string> FolderListing(")]
+    # Only names absent from the pre-apply listing are deleted; the journal stays; leftovers fail the rollback.
+    assert "!before.Contains(entry) && !kept.Contains(entry)" in sweep
+    assert "Rollback left new files next to the project" in sweep
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            var rollbackPath"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    assert 'var rollbackPath = "backup_restore";' in rollback
+    assert "removed = new JsonArray();" in rollback
+    assert "rollbackPath = RemoveCreated(client, input, projectBefore, projectBackup);" in rollback
+    assert rollback.index("Board hash changed during the apply.") < rollback.index("RemoveNewEntries(watched, listingBefore")
+    assert "foreach (var spent in new[] { backup, projectBackup })" in rollback
+    assert "new[] { input.ProjectPath, input.Path }" in ACTIONS
+    assert 'journal["rollback_path"] = rollbackPath;' in rollback
+    assert 'journal["rollback_removed"] = removed.DeepClone();' in rollback
+    assert "rollback_path = rollbackPath, rollback_removed = removed" in ACTIONS
