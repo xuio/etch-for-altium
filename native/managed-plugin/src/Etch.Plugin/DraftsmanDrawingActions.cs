@@ -1020,6 +1020,14 @@ internal static class DraftsmanDrawingActions
             case BoardFabricationView fabrication:
                 fabrication.BoardShapeLineStyle ??= DefaultLine(document);
                 fabrication.SimplifiedDrawingLineStyle ??= DefaultLine(document);
+                // A fabrication view draws the layers of its active layer: with none set it shows the board outline only.
+                // Altium's own placement starts it on the top layer.
+                if (fabrication.LayerV7Id == 0)
+                {
+                    var top = AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+                    fabrication.LayerV6Id = (int)top;
+                    fabrication.LayerV7Id = new PCB.V7_Layer(top).ID;
+                }
                 break;
         }
         if (item is not NoteDocumentItem && (item.Size.IsEmpty || item.Size.Width <= 0 || item.Size.Height <= 0))
