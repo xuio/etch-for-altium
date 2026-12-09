@@ -16,7 +16,7 @@ from typing import Any
 
 from . import etch_resources
 
-SUMMARY_CHARS = 90
+SUMMARY_CHARS = 84
 _SHORT_MATURITY = {"available": "", "canary-required": "canary", "available-diagnostic": "diag",
                    "available-experimental": "exp", "available-native-guarded": "guarded", "seed-only": "seed"}
 _PLACEHOLDER = {"string": "<{name}>", "integer": 0, "number": 0.0, "boolean": False, "string[]": [], "array": [],

@@ -10,6 +10,182 @@ which always share one version number.
   Rows list changed parameters only (`full` for all). CLI: `parameter-bulk`.
 - A parameter that is present with empty text now reads as `""` in plan rows; `old: null` means absent.
 
+## 1.8.6 - 2026-12-09
+
+### Added
+
+- `pcb.primitives.inspect` and `pcb.primitives.apply`: list free PCB text, fills, regions and coordinates, and place,
+  replace or remove keyed text, fills and solid regions through the object API. Keys live in a sidecar ledger; an
+  unproven or colliding key is refused; a re-run with the same geometry changes nothing; every write is read back after
+  save and reopen and rolled back on a mismatch. Layers are matched by native identity, so a mechanical layer the board
+  renamed (for example Mechanical 1 shown as "Outline") works. Coordinates can be placed too (Altium default cross
+  and text sizes unless given); they are now built complete before they are moved into place, so they survive save and
+  reopen.
+  The same build fix applies to the `coordinate` family of room geometry apply, which shares the geometry writer.
+- `pcb.assembly_designators.apply`: one `.Designator` string per component on the Assembly Top/Bottom mechanical layer
+  (or named layers), sized to the component and centred on its body in a second pass after the board has refreshed the
+  text bounds (the first version centred against stale bounds and roughly doubled the position).
+- `pcb.testpoints.release`: clears the testpoint flags that `pcb.testpoints.allocate` set. It takes the allocate
+  `chosen` rows as returned (camelCase `netName`/`xNm`/`yNm`/`ownershipIndex`) or in snake_case, matches each row by
+  net, position and a flag-free object family (a flagged via counts as a via), and refuses the whole plan with 409
+  `TESTPOINT_RELEASE_REFUSED` when a row no longer matches. A repeat release is a no-op. Limit: etch does not mark the
+  flags it sets, so a flag a human set on the same pad or via is cleared as well.
+- Schematic hierarchy (sheet symbols and entries): `schematic.block.plan` is a read-only desired-state plan
+  (create/update/unchanged/conflict per sheet symbol, field differences, the SchDoc hash for apply).
+  `schematic.block.from_sheet` derives a sheet symbol from a child sheet's ports ("create sheet symbol from
+  sheet"; outputs on the right, the rest on the left, 100 mil grid). `schematic.block.sheet_from_symbol.plan/apply`
+  creates the child sheet named by a sheet symbol, one port per entry, and adds it to the project ("create sheet
+  from sheet symbol"; parent hash-bound, project backup, rollback, close/reopen port readback). Public object
+  API only, no process calls or dialogs. Every sheet these actions open is closed again before they return; a
+  sheet that came up modified only because its project was loaded is closed without saving, and only when its
+  file bytes and loaded contents are unchanged (reported as `job_opened_sheets`). Sheets that were already open
+  are left as they were.
+- `library.report` (canary-only): runs Altium's own library report on a saved candidate SchLib or PcbLib through the exact recorded Library Report Settings dialog (never opens the result, never adds it to a project, etch-chosen output, existing output refused without `overwrite`); `mode: "probe"` fingerprints and cancels every dialog. `style`: `document` (default, one `.doc` page plus the `.wmf` images it references) or `browser` (an HTML set: one page per component plus `.jpg` images). The result lists every file written; `OUTPUT_EXISTS` covers the report and every companion file unless `overwrite` (which deletes the whole previous set first). Altium's closing Information message is answered only after etch has verified that the report exists and the library bytes are unchanged. Live-proven on SchLib and PcbLib copies (both styles, repeat refused, overwrite). The file set is exactly `<stem>.<html|htm|doc>`, `<stem>_<n>.<ext>` and the images those pages reference, never a design file or any other file that only shares the stem (an `output_path` next to its source library can no longer put the library into the set that overwrite deletes); `output_path` naming a design file is refused (`OUTPUT_IS_DESIGN_FILE`).
+- `library.make_from_board` (canary-only, free boards only): Altium's Make PCB Library; the new `<board>.PcbLib` is saved, closed, reopened from disk and compared with the board's footprint names; existing or open output refused (`OUTPUT_EXISTS` / `OUTPUT_OPEN`), boards named in a project in their folder refused (`BOARD_IN_PROJECT`). Live-proven on a board copy (run, repeat refused, in-project board refused).
+- `design.annotation_swap.plan|apply`: a swap operation may declare `routed_copper: "unroute"` on the
+  `typed-pad-net` route (default `refuse`). The plan lists the copper of the two swapped nets per net
+  (`unroute_copper`: tracks, arcs, vias, locked routing, fills, regions, polygons) and binds it to the plan hash.
+  Apply removes only free, unlocked tracks, arcs and vias of those nets, checks that none are left
+  (`PCB_UNROUTE_INCOMPLETE`), then exchanges the pad nets; the swapped connections stay as ratsnest. The DRC
+  gate accepts an extra un-routed-net violation only when the native rule kind is Un-Routed Net
+  (`eRule_BrokenNets`), the net named in the native violation text (`description`, else `short_descriptor`;
+  Altium 26 leaves `description` empty on these rows) is a planned unroute net, and both of its
+  primitives are authorized pads of those nets (never by net alone); the gate result lists the exempted rows
+  (`unroute_exemption`). A swap target whose schematic pins cannot be found refuses
+  `PCB_SWAP_TARGET_PINS_MISSING`. A failed apply re-plans cold only after closing the sheets it reopened, and
+  only when their disk bytes equal the recorded backup (else `ROLLBACK_HASH_MISMATCH`). New plan
+  blockers: `TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED` (fill, region, polygon or polygon/component-owned
+  copper on a swapped net), `PCB_SWAP_UNROUTE_LOCKED_ROUTING`, `ROUTED_COPPER_POLICY_INVALID`,
+  `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`. Status: the plan side is checked on a live board; the rollback of a
+  failed `unroute` apply is checked on a live board (byte-exact restore, re-plan hash and netlist equal, approval
+  left unconsumed); successful `unroute` applies are checked on a live routed board (two pin pairs, tracks and vias
+  removed, pad nets and schematic net labels exchanged, sync 0, DRC gate clean or baseline-nonregressed with the
+  exempted rows listed, links verified), and a zero-operation re-plan of the result applies as `no-op`.
+- `design.annotation_swap.plan|apply`: the clean-document check snapshots the user's unsaved state before etch
+  resolves or compiles, and the swap compiles through `project.compile`'s guarded route: only volatile generated
+  parameters may change (else `COMPILE_TRANSIENT_NATIVE_DRIFT`), disk bytes are checked and the transient modified
+  flag is cleared, so the job leaves no sheet dirty. Plan reports `compile_effect` (per sheet, object-level, plus the
+  guarded `transient_cleanup`; not in the plan hash) and now refuses `UNSAVED_DOCUMENT_CHANGES` like apply. Apply
+  refuses `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` if etch's compile changed real sheet objects, and after the DRC
+  closes, reopens and reads the sheets back: only net labels, wires and junctions may differ for swaps (a sheet
+  template Altium re-instantiates on reopen under a new unique id with the same fingerprint and path is one
+  `reidentified` row and allowed), else
+  `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE` (rollback path). A run that fails after its compile records the sheet
+  as etch's own (never a user edit). Swap metadata skips footprint pads without a schematic pin (was
+  `PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS`). Known limits: the board itself is not compared object by object after apply;
+  the record of etch-dirtied sheets is in-memory and lost on a worker reload.
+- `design.annotation_swap.plan|apply`: new plan parameter `sync_preflight` (`refuse` default, or
+  `keep-unrelated`, PCB-origin routes only). With `keep-unrelated`, differences that existed before the swap,
+  can be fixed from the source side and do not change connectivity keep their stable IDs; Update Schematics
+  skips exactly those and the post-sync check accepts only those. A connectivity difference still refuses.
+  Errors: `SYNC_PREFLIGHT_POLICY_INVALID` (400), `SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED` (409). Not yet
+  proven by a live apply.
+- CLI parity: `etch host <tool> --args '{...}'` runs each of the 18 raw MCP host tools (health, activity,
+  wait-idle, recovery, replay, artifacts, upload/download-artifact, capture-ui, converge, recover, ...) with the MCP
+  tool's exact parameters through the same handler. `etch call` gains `--read-only` (the etch_exec_read guard),
+  `--idempotency-key`, `--compact` and `--fields` (the MCP reply shape); the default output is unchanged up to the
+  inline reply cap (see Changed).
+- `tests/test_cli_mcp_parity.py`: every MCP tool (all profiles) and param, every raw host tool and every catalogue
+  action must have a CLI twin, and every CLI command must be a catalogue verb or listed CLI-only. The remaining
+  differences are listed with a reason; the test fails on a new gap and on a listed gap that has been closed.
+- CLI twins for the remaining MCP-only parameters: `etch check --full`, `etch show --violation` (one DRC violation
+  row, inline JSON or a file), `etch export --sections` and `etch islands --json --sections` (same filter as MCP
+  `sections`), and the MCP names as flag aliases: `etch digest --budget-bytes / --policy-path /
+  --capture-directory`, `etch query --previous-report`. CLI and MCP call the same shaping functions.
+- Paging over a result too large to print: `etch result <result_file.local_path> [--key a.b] [--cursor C]
+  [--limit N]` and MCP `etch_exec_read name=result` (same params) return one page of rows of the list `key` (default:
+  the longest list) with `total`, `offset`, `count` and `next_cursor` (null on the last page). `limit` is 1-1000
+  (default 50) and a page also stops at half the inline cap, so every page fits inline. A cursor is bound to the
+  file's sha256: a file rewritten since then is refused with `CURSOR_STALE`. Only files under the etch results
+  folder (`<state dir>/results`) can be paged; MCP confines `path` to that folder alone (it is not added to the MCP
+  roots) and refuses anything else, including links that point out of it, with `PATH_NOT_ALLOWED`. The summary of
+  a spilled reply names the command.
+- `pcb.constraints.clearance.plan` / `pcb.constraints.clearance.apply`: set the minimum of one named clearance constraint
+  on a Constraint Manager board: writes the board's clearance rule object, then opens and saves the board's Constraint
+  Manager so its constraint data follows, with fresh-reopen readback of the gap and the constraint data, folder backup and
+  restore (`CONSTRAINT_MANAGER_SYNC_REVERTED` when the Constraint Manager save drops the change), and the same refusals
+  as the other rule writers (classic projects/boards are never converted).
+  Dialog policies may now bind one approved box to several named actions (`a|b` in `required_active_action`).
+- `design.pcb` desired state now covers PCB dimensions: the pull reads every native dimension (linear, angular,
+  radial, leader, datum, baseline, center and both diameter kinds) into a `dimensions` collection, and
+  `design.pcb.plan`/`design.pcb.apply` (CLI `etch release plan`/`apply`) create, change and delete managed
+  dimensions on any layer with a receipt and a save/reopen readback. Pulled dimensions stay observed until adopted.
+  Angular dimensions carry their arc `radius_nm` and `sector`. The PcbDoc codec version is now 2.6.0.
+
+### Fixed
+
+- `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
+  hash stays unchanged.
+- `pcb.teardrops.apply` repours the affected polygons, only those on the layers the teardrops touch (`repour`:
+  `auto` default, or `never`; `repoured_polygons` counts them), and compares a DRC run
+  before and after (`drc`, default on). A rise in violations rolls the change back and fails with
+  `PCB_TEARDROP_TOPOLOGY_ROLLED_BACK` carrying `TEARDROP_DRC_REGRESSION` as the native code (rule names and counts in
+  the details). Before, a teardrop into an unrepoured pour added a clearance violation silently.
+- `library.model_transform.preview` records the body's current transform on the editor board, the frame that
+  `library.model_transform.apply` compares in. A body whose model origin is not the footprint origin read [0, 0] in the
+  preview receipt and its real offset during apply, so every apply refused with `MODEL_TRANSFORM_STALE` and rolled back.
+- `library.model_transform.apply` writes nothing when every body already holds its desired transform: it returns
+  `"status": "unchanged"` with the input bytes and no backup (the apply receipt now carries `status`). Before, a repeat
+  run saved the library again.
+  In a batch where some bodies already hold their transform, `change_count` now counts only the bodies written
+  (before, every requested body).
+- `library.model_transform.preview` and `library.model_transform.apply` refuse extruded, cylinder and sphere bodies with
+  `MODEL_TRANSFORM_NOT_STEP_BODY` before anything is written; Altium keeps no model rotation on them, so the write read
+  back unrotated and rolled back with `MODEL_TRANSFORM_WRITE_MISMATCH`.
+- MCP hybrid surface: `etch_summary` is now a direct tool of the default profile (14 tools, about 1.9k tokens of
+  definitions). `docs/CLIENTS-AND-MCP.md` listed `etch_summary`, `etch_ask` and `etch_erc_config` there although
+  the profile lacked them; `ask` and `erc-config` stay catalog verbs (`etch_exec_read name=ask`), as the docs now
+  say. The full profile is about 14.7k tokens, not 13k (docs, `etch mcp install --all-tools` help). A test keeps
+  the documented tool count and token figures within 10 % of the measured definitions.
+- `outjob.inspect` reports each container's output folder (`output_base_path`) from the saved OutJob; it read an
+  empty value before. `outjob.apply` reads the folder back the same way after save and reopen.
+- `outjob.apply` refuses a bad `output_path` (reserved device name, path outside the allowed roots) with its own code
+  (`OUTPUT_PATH_RESERVED_NAME`, `PATH_NOT_ALLOWED`) before any backup or write, instead of `OUTJOB_APPLY_ROLLED_BACK`.
+- `outjob.outputs.apply` no longer reports `UNEXPECTED_DOCUMENT_OPENED` when it adds a new OutJob to a project: the
+  project's `.Annotation` file that the native project save opens is closed as part of the job.
+- A refused `outjob.run` (for example `OUTJOB_OUTPUT_NOT_RUNNABLE`) no longer leaves an empty output folder: the
+  folder is created only after every refusal.
+
+### Changed
+
+- `schematic.block.apply` skips instances that already equal the SchDoc; an apply where every instance is equal
+  returns `status: "unchanged"` and saves nothing. Deleting an absent stable ID is no longer an error
+  (desired state: already deleted).
+- `schematic.plan` / `schematic.apply` documentation: linked images are live-proven (a linked image keeps only its
+  path in the sheet and reads back `embedded=false` after reload); the No ERC suppressed error subset is stored and
+  read back, but ERC does not suppress selectively (see docs/MANAGED-API.md).
+- Inline reply cap: an MCP reply or `etch call` / `etch host` output over 32 KiB (was 16 MiB for MCP) is
+  not returned inline. It comes back as the small outcome fields (exit_code, warnings, ...), a summary (top-level
+  shape with list counts, the first rows and key names), `result_inline: false` and `result_file` (local path,
+  bytes, sha256 of the full JSON under the etch state folder). `ETCH_REPLY_INLINE_MAX_BYTES` changes the cap;
+  `etch call --inline` / `etch host --inline` print everything. MCP and CLI share one function (`capped_reply`).
+  Migration: a script that reads `.result` from `etch call` output (`etch call X | jq .result`) gets no `result`
+  for a reply over the cap, with exit code 0; add `--inline` or read `result_file`. If the full reply cannot be
+  written to the etch state folder, the output is the error `RESULT_TOO_LARGE` and the exit code is 1.
+- `etch check --json` (and the JSON on a pipe) is the compact reply of MCP `etch_check`: the first 40 messages and
+  20 DRC rows per board with `*_truncated` counts and `message_count`; `--limit N` changes the row count and the new
+  `--full` prints every row. The table keeps its 40-row default.
+
+### Known issues
+
+- `outjob.apply` `output_path`: on some OutJobs Altium does not save a new container output folder (the saved
+  OutJob keeps Altium's own folder); the apply then fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` and restores the
+  original. Use `outjob.run` `output_directory` for a per-run folder.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
+
 ## 1.8.5 - 2026-12-09
 
 ### Added

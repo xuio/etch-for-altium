@@ -247,9 +247,9 @@ def test_lint_covers_every_module_and_the_managed_bridge_helpers():
     # Reviewed callers: the CLI dispatcher and the generated client run only what the user typed (MCP reaches
     # them through declared verbs, which carry their own user step); apply/converge stop at electrical-risk rows in
     # restricted mode (risk_stop); selftest declares its library.converge;
-    # _call_tool is the raw tool table (each row a forwarder, checked separately).
+    # _host_handlers is the raw tool table (each row a forwarder, checked separately).
     reviewed = {("etch_cli.py", "_main"), ("etch_model.py", "apply"),
-                ("etch_ops.py", "apply_library"), ("etch_ops.py", "converge"), ("mcp_server.py", "_call_tool"),
+                ("etch_ops.py", "apply_library"), ("etch_ops.py", "converge"), ("mcp_server.py", "_host_handlers"),
                 # etch_settings.apply runs only from the `settings set` verb, which declares its altium.settings.apply reach
                 ("etch_settings.py", "apply")}
     helpers = _bridge_helpers()

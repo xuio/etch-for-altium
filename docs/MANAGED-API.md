@@ -1144,7 +1144,17 @@ widen what a request may do.
   adopted pulled keepout keeps its address); unmanaged imports retain semantic
   identities until explicit adoption. A keepout's `altium.properties`
   (identity provenance) are provider-owned and never a plan change. Keepout rule effects and violation
-  evaluation remain Altium-owned derived state. Mechanical bodies and
+  evaluation remain Altium-owned derived state. The `dimensions` collection
+  (resource type `dimension`) covers native dimension objects of every kind
+  (`linear`, `angular`, `radial`, `leader`, `datum`, `baseline`, `center`,
+  `linear-diameter`, `radial-diameter`): layer, lock, reference points, text
+  position, height, width, gap, precision, prefix/suffix, unit, style and arrow
+  and extension settings (angular dimensions also `radius_nm` and `sector`: four
+  references, two per measured line, the arc drawn at `radius_nm` around their
+  intersection; without a radius the arc collapses), with the same identity rules as keepouts (own reserved
+  `UnionIndex` namespace; a pulled dimension stays observed until adopted; a
+  footprint's own dimensions are never deleted). Dimensions are low approval tier.
+  Mechanical bodies and
   back-drill definitions remain reviewable observe-only resources. The common
   `etch release plan`
   and `etch release apply` CLI/MCP verbs dispatch `.PcbDoc` paths to this state engine.
@@ -1401,7 +1411,10 @@ widen what a request may do.
   (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
   stored and read back exactly, but ERC was seen to suppress a floating net
   label under a non-matching subset, so do not rely on subsets for selective
-  suppression. A collapsed compile mask no longer masks its contents.
+  suppression. This holds for a No ERC created with the subset (never
+  suppress-all), and after the sheet is closed and loaded again from disk;
+  the typed error-kind set behind the string field is not part of the public
+  interface, so etch cannot read what ERC uses. A collapsed compile mask no longer masks its contents.
 - `schematic.plan` with `compare: true` reads the open sheet and gives every
   operation a `state`: `noop` (already in place), `pending`, `conflict`
   (create over a different object) or `missing` (update of an absent object),
@@ -1436,8 +1449,9 @@ widen what a request may do.
   writer with no plan or approval; use `design.outjob.plan`/`design.outjob.apply`
   for managed changes) sets an authored OutJob's native target medium, output folder (`output_path`: the container's
   `OutputBasePath`, read back by `outjob.inspect` as `output_base_path`; a relative folder is under the project
-  folder and the result reports the resolved full path; a folder that does not read back after save and reopen fails
-  with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED`; refused with 400 and `details.field: output_path` before anything is
+  folder and the result reports the resolved full path; the folder is read back from the saved OutJob; a folder that
+  does not read back after save and reopen fails with `OUTJOB_OUTPUT_PATH_NOT_PERSISTED` (currently always: Altium's
+  object API does not save a new container folder, see CHANGELOG known issues; use `outjob.run` `output_directory`); refused with 400 and `details.field: output_path` before anything is
   written: a relative folder whose `..` leaves the project folder, `OUTPUT_PATH_OUTSIDE_PROJECT`; a folder rooted
   without a drive such as `\out`, `OUTPUT_PATH_ROOTED_WITHOUT_DRIVE`; a drive-relative folder such as `C:out` or `C:`,
   `OUTPUT_PATH_DRIVE_RELATIVE`; a `\\?\` or `\\.\` device path, `OUTPUT_PATH_DEVICE_NAMESPACE`; a UNC folder without
@@ -2792,6 +2806,17 @@ primitive TearDrop bit did not expose durable typed save/reopen state, so they
 are rejected rather than reported as supported. `pcb.testpoints.inspect`,
 `allocate` and `validate` use native fabrication/assembly pad/via flags,
 physical side accessibility, style/usage rules and optional native DRC.
+An `allocate` or `teardrops.apply` whose items are all already in place returns
+`status: "noop"` and writes nothing (the file keeps its hash). `teardrops.apply`
+repours pours on touched layers (`repour: "auto"|"never"`) and, with `drc: true`
+(default), runs the native DRC before and after; any new violation restores the
+original and fails with `422 TEARDROP_DRC_REGRESSION`. `pcb.testpoints.release`
+clears flags given rows of the allocate result's `chosen` list (net, x/y, side,
+optional family/ownership index); a row with no single matching pad/via refuses
+the whole call (`409 TESTPOINT_RELEASE_REFUSED`, nothing changed), and rows whose
+flag is already clear are no-ops. Limit: Altium stores only the flag, with no
+etch mark, so release cannot tell a flag a human set on the same pad/via from
+one etch set; it trusts the allocate receipt.
 
 `pcb.drill_pairs.inspect/apply` covers regular, microvia, backdrill and
 counterhole layer-pair topology. Apply supports merge and explicitly authorized
@@ -2984,10 +3009,62 @@ plan accepts a pair only when both pins share a non-empty pin swap group
 (`PIN_SWAP_INELIGIBLE`). A differential-pair P/N swap is a pin swap of the
 pair's two pins in one group. The `typed-pad-net` route copies the groups to
 the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
-(default `refuse`, `PCB_SWAP_PAD_ROUTED`); the two nets then lose their tracks,
-arcs and vias and the DRC gate accepts only more un-routed-net violations.
-Swap groups (`schematic.pin_swap_groups.apply`) are live-proven; a swap apply with
-`unroute` is not yet live-proven (its plan side is).
+(default `refuse`, `PCB_SWAP_PAD_ROUTED`). The plan then reports
+`unroute_copper` per swapped net (tracks, arcs, vias, locked routing, fills,
+regions, polygons, polygon/component-owned copper), bound to the plan hash.
+Locked routing blocks the plan (`PCB_SWAP_UNROUTE_LOCKED_ROUTING`), and so do
+fills, regions, polygons and polygon/component-owned copper
+(`TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED`). `unroute` on any other route
+is `ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED`; an unknown value is
+`ROUTED_COPPER_POLICY_INVALID`. Apply checks every target before it removes
+anything, removes only the free, unlocked tracks, arcs and vias of the two nets,
+and fails with `PCB_UNROUTE_INCOMPLETE` if copper remains. The DRC gate accepts
+an extra un-routed-net violation only when the native rule kind is Un-Routed Net
+(`eRule_BrokenNets`), the net named in the native violation text
+(`description`, else `short_descriptor`; Altium 26 leaves `description` empty
+on these rows) is a planned
+unroute net, and both primitives are authorized pads of those nets (never by
+net alone); `native_drc_gate.unroute_exemption` lists the exempted rows. A swap
+target whose schematic pins cannot be found refuses
+`PCB_SWAP_TARGET_PINS_MISSING`. After a failure the cold re-plan first closes
+the sheets the job reopened, only when their disk bytes equal the recorded
+backup (else `ROLLBACK_HASH_MISMATCH`); during apply only PcbDocs are reopened,
+sheets stay closed for the guarded compile. Status: swap groups (`schematic.pin_swap_groups.apply`) are live-proven; the plan census and the
+rollback of a failed `unroute` apply (byte-exact, re-plan hash and netlist
+equal, approval unconsumed) are checked live, and so are successful `unroute`
+applies on a routed board (two pin pairs; tracks and vias removed, pad nets and
+net labels exchanged, sync 0, DRC gate clean or baseline-nonregressed with the
+exempted rows listed, links verified) and the zero-operation re-plan of the
+result (`no-op`).
+
+Clean state and compile: the user's unsaved state is snapshotted before etch
+resolves or compiles; plan and apply refuse `UNSAVED_DOCUMENT_CHANGES` for
+documents that were modified before. The compile is `project.compile`'s guarded
+route (only volatile generated parameters may change, disk bytes checked,
+transient flag cleared). Plan returns `compile_effect` (per sheet:
+`compared_by`, `changes`, `real_object_change_count`, `transient_cleanup`);
+it is not part of the plan hash. Apply refuses
+`ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS` when the compile changed real sheet
+objects, and after the DRC it closes, reopens and reads the sheets back against
+the pre-apply readback: only net labels, wires and junctions may differ for a
+swap (annotation also designators, parameters, components); a sheet template
+that Altium re-instantiates on reopen under a new unique id with the same
+fingerprint and path is one `reidentified` row and allowed; else
+`ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`. Pads without a schematic pin get no
+swap metadata. Known limits: no object-level compare of the board after apply;
+the record of sheets etch's own compile left modified is in-memory (lost on a
+worker reload). Live (canary): plan on a fresh project shows only two volatile
+time parameters changed by the compile (no real objects).
+
+`sync_preflight` (plan parameter, bound to the plan hash): `refuse` (default)
+refuses apply while the native comparator reports any difference in the update
+direction. `keep-unrelated` (PCB-origin routes only, else
+`SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED`) keeps source-actionable differences
+that existed before the swap and do not change connectivity. Update
+Schematics skips exactly their stable difference IDs and the post-sync check
+accepts only those IDs. A difference without a reported impact counts as
+connectivity. An invalid value is `SYNC_PREFLIGHT_POLICY_INVALID`. Not yet
+proven by a live apply.
 
 `design.annotation_swap.inspect|plan|apply` is the mirror-first annotation swap surface.
 Inspection reports compiled logical and physical designators, stable source
@@ -4154,6 +4231,23 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   board; after the save and a fresh open the board has all its classic rules again, and the constraint data
   records the four fanout rules as advanced constraints.
 
+- `pcb.constraints.clearance.plan` (`path` of a PcbDoc, `project_path`, `rule_name`, `minimum_mm`): read-only. Reads the
+  named clearance constraint of a Constraint Manager board and reports `planned` or `unchanged`, the current minimum,
+  the board hash for the apply and the refusals the apply would raise.
+- `pcb.constraints.clearance.apply` (same params plus `expected_sha256` of the PcbDoc): sets the single minimum of one
+  named clearance constraint. It sets the gap on the board's `IPCB_ClearanceConstraint` (Altium keeps the rule objects on
+  Constraint Manager boards too), saves, closes and checks the gap on a fresh open; then it opens the board's Constraint
+  Manager (`ConstraintsManager:OpenPcbConstraintsManager`) and saves it (`ConstraintsManager:Save`) so the constraint data
+  follows the rule, saves, closes and reopens again. The gap must hold, the board must still use the Constraint Manager
+  and its constraint data must have changed, else `CONSTRAINT_MANAGER_SYNC_REVERTED` and the folder is restored. The
+  result's `model` reports the gap after each step (`first_reopen_nm`, `cm_live_nm`, `cm_reopen_nm`) and `still_cm`.
+  Refusals before any change: `PROJECT_NOT_CONSTRAINT_MANAGER` / `BOARD_NOT_CONSTRAINT_MANAGER` (etch never converts;
+  see `project.constraint_manager.migrate`), `CANDIDATE_TARGET_REQUIRED`, `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES`;
+  an equal minimum returns `unchanged` without touching the file. A per-object-type clearance matrix is refused
+  (`CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED`). Any later failure restores the project folder from the backup
+  (`CONSTRAINT_WRITE_ROLLED_BACK`). Altium's "given key 'Advanced'" error box is admitted only after the Constraint
+  Manager document closes, under the same registry policies and fingerprint as the board migration (`dialogs` in the result).
+
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
 Both take `project_path`, `path` (the `.OutJob`) and `outputs`: a list of `{kind, name?, container?}` with `kind`
@@ -4717,6 +4811,21 @@ caller explicitly sets `allow_locked_components`; owned layout replacement
 similarly requires `allow_replace_owned`. `pcb.room.inspect` can limit geometry
 to `managed_addresses`, which are resolved to deterministic native ownership
 indices. See `REUSABLE-BLOCKS.md` for the complete lifecycle and contracts.
+
+### Schematic hierarchy (sheet symbols and child sheets)
+
+| Action | Mutating | Parameters | Result / refusals |
+| --- | --- | --- | --- |
+| `schematic.block.plan` | no | `path` (SchDoc), `instances` (same shape as `schematic.block.apply`), optional `deleted`, `allow_update` | per sheet symbol `create`/`update`/`unchanged`/`conflict` with field differences, `counts`, `converged`, `expected_sha256` for `schematic.block.apply`. Read-only guard: `READ_ONLY_INSPECTION_MUTATED_FILE`. |
+| `schematic.block.from_sheet` | no | `child_path`, `stable_id`, `at_nm`, optional `name`, `mode` | a block `instance` whose entries are the child sheet's ports (outputs right, the rest left, 100 mil grid), `port_count`, the child's SHA-256. Feed the instance to `schematic.block.plan/apply`. |
+| `schematic.block.sheet_from_symbol.plan` | no | `project_path`, `path` (parent SchDoc), `stable_id` (sheet symbol) | `child_path` from the symbol's file name, one port per distinct entry name, `state` `create`/`add_to_project`/`unchanged`/`conflict`, port `differences` for an existing child, `expected_sha256` of the parent. |
+| `schematic.block.sheet_from_symbol.apply` | yes | as plan + `expected_sha256` | `applied` (new child made by Altium, ports placed through the typed factory, added to the project, close/reopen port readback, `child_sha256`, `parent_sha256`, `project_backup`) or `unchanged`. Refusals: `NATIVE_STATE_STALE` (parent changed), `CHILD_SHEET_EXISTS_DIFFERENT` (409, with the plan), `SHEET_SYMBOL_NOT_FOUND`, `SHEET_SYMBOL_FILE_NAME_INVALID`; a failure after the write returns `SHEET_FROM_SYMBOL_ROLLED_BACK` (new child deleted, project file restored from the backup) or `ROLLBACK_FAILED` with the backup path. |
+
+Both `sheet_from_symbol` actions close every sheet they opened before returning and list them in
+`job_opened_sheets` (`closed`, `load-transient-cleared-closed`, `kept-modified` + reason). Loading the project can
+flag a sheet modified without any edit; such a flag is cleared without saving only when the sheet was not open
+before the call and its file hash and loaded contents are unchanged since the call opened it. Otherwise the sheet
+stays open and modified, and the job lifecycle refuses it. Sheets that were already open are never touched.
 
 ## Reusable design blocks (etch reuse)
 

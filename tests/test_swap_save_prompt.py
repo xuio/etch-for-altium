@@ -90,13 +90,13 @@ def test_trial_proves_in_memory_state_with_a_same_path_cold_replan():
     assert '"discard-prompt"' in trial and 'Fault(fault, "discard-prompt");' in trial
     assert trial.index('Fault(fault, "discard-prompt");') < trial.index("NativeSavePrompt.Close(")
     # Success and rollback both run the oracle; ROLLED_BACK is never claimed on bytes alone.
-    assert trial.count("ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, expected, beforeNet)") == 2
+    assert trial.count("ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet)") == 2
     assert '"SWAP_TRIAL_COLD_PLAN_MISMATCH"' in trial
     catch = trial[trial.index("catch (Exception error)"):]
     assert catch.index("ColdReplan(") < catch.index('"in-memory-oracle"') < catch.index('"SWAP_TRIAL_ROLLED_BACK"')
     assert '"SWAP_TRIAL_ROLLBACK_FAILED"' in catch
     oracle = SWAP[SWAP.index("private static JsonObject ColdReplan("):SWAP.index("private static string ProjectLogsPath(")]
-    assert "BuildPlan(client, cold, operations, expectedDelta, updateMethod)" in oracle and '"plan_hash_equal"' in oracle and '"netlist_equal"' in oracle
+    assert "BuildPlan(client, cold, operations, expectedDelta, updateMethod, syncPreflight)" in oracle and '"plan_hash_equal"' in oracle and '"netlist_equal"' in oracle
 
 
 def test_apply_rollback_runs_the_same_oracle():

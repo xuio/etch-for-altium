@@ -57,6 +57,7 @@
     <Compile Include="..\Etch.Plugin\AltiumMessageCapture.cs" Link="AltiumMessageCapture.cs" />
     <Compile Include="..\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
     <Compile Include="..\Etch.Plugin\AnnotationSwapActions.cs" Link="AnnotationSwapActions.cs" />
+    <Compile Include="..\Etch.Plugin\AnnotationSwapSheetState.cs" Link="AnnotationSwapSheetState.cs" />
     <Compile Include="..\Etch.Plugin\NativeSavePrompt.cs" Link="NativeSavePrompt.cs" />
     <Compile Include="..\Etch.Plugin\PadOwnershipProbeActions.cs" Link="PadOwnershipProbeActions.cs" />
     <Compile Include="..\Etch.Plugin\PublicRoutes.cs" Link="PublicRoutes.cs" />
@@ -104,6 +105,7 @@
     <Compile Include="..\Etch.Plugin\LibraryModelNormalize.cs" Link="LibraryModelNormalize.cs" />
     <Compile Include="..\Etch.Plugin\LibraryPackageActions.cs" Link="LibraryPackageActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryRuleCheckActions.cs" Link="LibraryRuleCheckActions.cs" />
+    <Compile Include="..\Etch.Plugin\LibraryProcessActions.cs" Link="LibraryProcessActions.cs" />
     <Compile Include="..\Etch.Plugin\LibrarySchemaActions.cs" Link="LibrarySchemaActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryIrCanonical.cs" Link="LibraryIrCanonical.cs" />
     <Compile Include="..\Etch.Plugin\CompileTransientRules.cs" Link="CompileTransientRules.cs" />
@@ -155,6 +157,7 @@
     <Compile Include="..\Etch.Plugin\PcbMirrorActions.cs" Link="PcbMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPolygonNative.cs" Link="PcbPolygonNative.cs" />
     <Compile Include="..\Etch.Plugin\PcbKeepoutState.cs" Link="PcbKeepoutState.cs" />
+    <Compile Include="..\Etch.Plugin\PcbDimensionState.cs" Link="PcbDimensionState.cs" />
     <Compile Include="..\Etch.Plugin\PcbConnectionLines.cs" Link="PcbConnectionLines.cs" />
     <Compile Include="..\Etch.Plugin\PcbDocumentResources.cs" Link="PcbDocumentResources.cs" />
     <Compile Include="..\Etch.Plugin\MbaMirrorActions.cs" Link="MbaMirrorActions.cs" />
@@ -190,6 +193,7 @@
     <Compile Include="..\Etch.Plugin\PcbRuleImportActions.cs" Link="PcbRuleImportActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleSystem.cs" Link="PcbRuleSystem.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardConstraintMigration.cs" Link="PcbBoardConstraintMigration.cs" />
+    <Compile Include="..\Etch.Plugin\PcbConstraintRuleWrite.cs" Link="PcbConstraintRuleWrite.cs" />
     <Compile Include="..\Etch.Plugin\PcbRuleExportActions.cs" Link="PcbRuleExportActions.cs" />
     <Compile Include="..\Etch.Plugin\RulFileProjection.cs" Link="RulFileProjection.cs" />
     <Compile Include="..\Etch.Plugin\PcbStackupActions.cs" Link="PcbStackupActions.cs" />
@@ -219,8 +223,11 @@
     <Compile Include="..\Etch.Plugin\VcsGitCore.cs" Link="VcsGitCore.cs" />
     <Compile Include="..\Etch.Plugin\GitProcess.cs" Link="GitProcess.cs" />
     <Compile Include="..\Etch.Plugin\ReusableBlockActions.cs" Link="ReusableBlockActions.cs" />
+    <Compile Include="..\Etch.Plugin\ReusableBlockHierarchy.cs" Link="ReusableBlockHierarchy.cs" />
+    <Compile Include="..\Etch.Plugin\SheetHierarchyPlan.cs" Link="SheetHierarchyPlan.cs" />
     <Compile Include="..\Etch.Plugin\ChannelActions.cs" Link="ChannelActions.cs" />
     <Compile Include="..\Etch.Plugin\RoomActions.cs" Link="RoomActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbPrimitiveActions.cs" Link="PcbPrimitiveActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
