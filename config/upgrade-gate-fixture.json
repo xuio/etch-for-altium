@@ -226,6 +226,8 @@
     "pcb.routing.constraints.apply",
     "pcb.routing.context",
     "pcb.routing.corridors",
+    "pcb.routing.fanout.apply",
+    "pcb.routing.fanout.plan",
     "pcb.routing.inspect",
     "pcb.routing.interactive.inspect",
     "pcb.routing.paths.check",

@@ -4390,6 +4390,21 @@ Nothing here writes Altium yet; apply comes later.
   unmanaged and only counted. Output is compact by default (member counts);
   `--full` prints the member lists. `writes` is always `none` in this preview.
 
+### Fanout (`pcb.routing.fanout.plan`, `pcb.routing.fanout.apply`)
+
+`pcb.routing.fanout.plan` is read-only. Give `path`, `components` (1..16 designators, never the whole board), optionally
+`nets` (1..32) and the options (`style`, `direction`, `bga_direction`, `via_placement`, `pads_without_nets`,
+`outer_two_rows`, `escape_routes`, `diff_pairs_first`, `no_blind_vias`). Per component and net it returns `pads`,
+`with_copper` (a same-net track, arc or via touches the pad) and `poured` (a same-net polygon, region or fill on the pad
+layer covers the pad; bounding-box test), plus `pads_without_copper`, `pads_poured`, the Fanout Control rules in force
+and the dialog profile. The status is `noop` when every selected pad has copper or a pour, else `ready`.
+
+`pcb.routing.fanout.apply` refuses before any change with `FANOUT_APPLY_NO_COPPER` (422). In live Altium 26.10 runs, the
+fanout command on a native component selection ran, the declared Fanout Options dialog was matched and confirmed, and
+Altium created no copper, also for a pad without copper. The full path stays in the code (scoped rule override restored
+before save, the dialog, the net filter, readback, DRC delta) and is switched on again once a live apply creates copper.
+Until then, place fanout tracks and vias with `pcb.routing.topology.apply`.
+
 ### Routing helpers: un-route, via fence/shield, unused pad shapes
 
 Three plan/apply pairs on the public object API. Each apply is hash-bound

@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **408**.
+Total actions: **410**.
 
 ## connectivity
 
@@ -343,6 +343,8 @@ Total actions: **408**.
 | `pcb.routing.constraints.apply` | `available` | yes | yes | Apply typed width, differential-pair, length, matched-length, stub, clearance and impedance constraints; no autonomous routing. |
 | `pcb.routing.context` | `available` | no | yes | Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route. |
 | `pcb.routing.corridors` | `available` | no | yes | Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to line in which a straight track of the net's rule width (or width_mm) keeps the clearance rule to all other-net copper, keepouts and the board outline; each band with its bounding obstacles, a centreline, how many parallel tracks fit, and an ActualCheck re-check; own-net copper is no obstacle; etch does not route. |
+| `pcb.routing.fanout.apply` | `available` | yes | yes | Refused for now: FANOUT_APPLY_NO_COPPER. Live Altium 26.10 runs created no copper; place fanout copper with pcb.routing.topology.apply. Candidate roots only: Altium's fanout of 1..16 components (optionally kept to 1..32 nets) with style, direction, BGA direction and via placement (temporary scoped Fanout Control rule, removed before save) and the Fanout Options check boxes (declared dialog, then OK); new vias/tracks adopted as etch-owned, DRC delta, save/reopen readback, rollback on failure. |
+| `pcb.routing.fanout.plan` | `available` | no | yes | Read-only fanout plan for 1..16 components (optionally 1..32 of their nets): pads per net with and without copper, the Fanout Control rules in force, the options the apply sets; noop when every selected pad already has copper. |
 | `pcb.routing.inspect` | `available` | no | yes | Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only. |
 | `pcb.routing.interactive.inspect` | `available` | no | yes | Read-only interactive router preferences: the typed legacy conflict mode, the corner style and the router-related exported option keys (the session conflict mode is not in any public option). |
 | `pcb.routing.paths.check` | `available` | no | yes | Read-only check of planned tracks, arcs and vias (built in memory, never added) against the board's copper and each other with the dominant clearance rule (enabled + scope + ActualCheck); returns only the violations with location and rule. |

@@ -1,4 +1,4 @@
-"""etch API stubs, family routing (34 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family routing (36 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -124,6 +124,49 @@ def pcb_routing_corridors(
     """Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to..."""
 
 
+# pcb.routing.fanout.apply  effect=write-design
+def pcb_routing_fanout_apply(
+    *,
+    expected_sha256: str,
+    id: str,
+    managed_prefix: str,
+    allow_drc_delta: bool = False,
+    allow_other_copper_changes: bool = False,
+    bga_direction: Any = ...,
+    components: list[Any] = ...,
+    diff_pairs_first: Any = ...,
+    direction: str = ...,
+    escape_routes: Any = ...,
+    nets: list[Any] = ...,
+    no_blind_vias: Any = ...,
+    outer_two_rows: Any = ...,
+    pads_without_nets: Any = ...,
+    path: str = ...,
+    style: str = ...,
+    via_placement: Any = ...,
+) -> dict[str, Any]:
+    """Refused for now: FANOUT_APPLY_NO_COPPER"""
+
+
+# pcb.routing.fanout.plan  effect=read
+def pcb_routing_fanout_plan(
+    *,
+    path: str,
+    bga_direction: Any = ...,
+    components: list[Any] = ...,
+    diff_pairs_first: Any = ...,
+    direction: str = ...,
+    escape_routes: Any = ...,
+    nets: list[Any] = ...,
+    no_blind_vias: Any = ...,
+    outer_two_rows: Any = ...,
+    pads_without_nets: Any = ...,
+    style: str = ...,
+    via_placement: Any = ...,
+) -> dict[str, Any]:
+    """Read-only fanout plan for 1..16 components (optionally 1..32 of their nets): pads per net with and without copper..."""
+
+
 # pcb.routing.inspect  effect=read
 def pcb_routing_inspect(
     *,
@@ -161,11 +204,11 @@ def pcb_routing_process_apply(
     id: str,
     managed_prefix: str,
     operation: str,
-    path: str,
     allow_drc_delta: bool = False,
     allow_other_copper_changes: bool = False,
     component: str = ...,
     nets: list[Any] = ...,
+    path: str = ...,
     route_id: str = ...,
     **extra: Any,
 ) -> dict[str, Any]:

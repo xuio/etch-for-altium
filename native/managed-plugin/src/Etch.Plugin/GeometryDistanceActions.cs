@@ -520,7 +520,7 @@ internal static class GeometryDistanceActions
         return result;
     }
 
-    private static List<PCB.IPCB_Pad> ComponentPads(PCB.IPCB_Component component)
+    internal static List<PCB.IPCB_Pad> ComponentPads(PCB.IPCB_Component component)
     {
         var result = new List<PCB.IPCB_Pad>();
         var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create((PCB.IPCB_Group)component) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "component pads");

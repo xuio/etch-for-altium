@@ -145,6 +145,13 @@ which always share one version number.
   margin; `op: "slice"` splits a room along a line into a new room and class. The edits go into a `design.pcb.pull`
   bundle (`etch_for_altium.room_edits.apply_room_plan`) and are written by `design.pcb.apply`, so they get its backup,
   receipt, rollback and second-plan check. Stale class members are skipped and listed in `members_not_on_board`.
+- `pcb.routing.fanout.plan` (read-only): pads per net of 1..16 components with and without copper, pads joined by a same-net
+  pour (`poured`, `pads_poured`, not pending), the Fanout Control rules in force and the options an apply would set; `noop`
+  when no selected pad lacks copper.
+- `pcb.routing.fanout.apply` is declared (options, scoped rule override with restore, the Fanout Options dialog, net filter,
+  readback, DRC delta) but refuses up front with `FANOUT_APPLY_NO_COPPER`: in live Altium 26.10 runs the fanout command
+  created no copper. Place fanout copper with `pcb.routing.topology.apply`.
+- Router failures (`ROUTER_CREATED_NO_COPPER`, `ROUTER_CHANGED_OTHER_COPPER`) carry the dialog events and the net filter.
 
 ### Fixed
 
