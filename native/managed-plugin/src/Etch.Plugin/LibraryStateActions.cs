@@ -23,7 +23,7 @@ internal static class LibraryStateActions
     private const string Version = "1.0.0";
     // Bump only when native->bundle observation semantics change. Mutation,
     // review and transport changes must not invalidate a proven observation.
-    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v2-angle-v1-schsave-v1-stable-id-v1";
+    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v2-angle-v1-schsave-v1-stable-id-v1-padstack-v1-masks-v1";
     private sealed record Observation(JsonObject? Bundle, string NativeSha256, bool CacheHit, long ElapsedMs, string CachePath, string ContentHash, int ResourceCount, JsonObject LossReport, int StepExtractCount = 0, int StepCacheHits = 0, long BytesHashed = 0, int ComponentsExported = 0, int ComponentsReused = 0, int ComponentsRemoved = 0, bool Incremental = false);
     private sealed record Approval(string Address, string Risk, string? BeforeHash, string? AfterHash);
     private sealed record PlanSidecars(string? SummaryPath, string? ApprovalPath);
@@ -1504,6 +1504,12 @@ internal static class LibraryStateActions
     private static JsonObject Common(JsonObject common, string kind)
     {
         var item = new JsonObject { { "kind", kind }, { "unique_id", common["unique_id"]?.GetValue<string>() ?? StableId(common) }, { "layer", Layer(common["layer_name"]!.GetValue<string>()) }, { "keepout", common["is_keepout"]!.GetValue<bool>() }, { "locked", common["locked"]!.GetValue<bool>() }, { "enabled", common["enabled"]!.GetValue<bool>() }, { "union_index", common["union_index"]!.GetValue<int>() }, { "paste_mask_enabled", common["paste_mask_enabled"]!.GetValue<bool>() }, { "paste_mask_expansion_mode", MaskMode(common["paste_mask_expansion_mode_name"]!.GetValue<string>()) }, { "paste_mask_expansion_internal", common["paste_mask_expansion_internal"]!.GetValue<int>() }, { "solder_mask_expansion_mode", MaskMode(common["solder_mask_expansion_mode_name"]!.GetValue<string>()) }, { "solder_mask_expansion_internal", common["solder_mask_expansion_internal"]!.GetValue<int>() }, { "tenting_top", common["tenting_top"]!.GetValue<bool>() }, { "tenting_bottom", common["tenting_bottom"]!.GetValue<bool>() }, { "testpoint_top", common["testpoint_top"]!.GetValue<bool>() }, { "testpoint_bottom", common["testpoint_bottom"]!.GetValue<bool>() }, { "assembly_testpoint_top", common["assembly_testpoint_top"]!.GetValue<bool>() }, { "assembly_testpoint_bottom", common["assembly_testpoint_bottom"]!.GetValue<bool>() } };
+        if (common["paste_mask_percent"] is { } pastePercent)
+        {
+            // Altium derives the paste expansion from the percent: the percent is the owned value.
+            item["paste_mask_percent"] = RoundTrip(pastePercent);
+            item.Remove("paste_mask_expansion_internal");
+        }
         return item;
     }
     private static JsonObject Pad(JsonObject c, JsonObject s, int ox, int oy, List<JsonObject> blockers)
@@ -1522,10 +1528,37 @@ internal static class LibraryStateActions
         item["hole_rotation_deg"] = RoundTrip(s["hole_rotation_deg"]!);
         Set(item, "plated", s, "plated");
         Set(item, "solder_mask_expansion_from_hole_edge", s, "solder_mask_expansion_from_hole_edge");
+        if (s.ContainsKey("solder_mask_bottom_expansion_internal"))
+            Set(item, "solder_mask_bottom_expansion_internal", s, "solder_mask_bottom_expansion_internal");
+        foreach (var name in PadOffsetFields)
+            if (s.ContainsKey(name))
+                Set(item, name, s, name);
+        if (s["stack_layers"] is JsonArray stack)
+        {
+            // Full stack: keep only inner layers that differ from the mid summary (size, shape, offset).
+            var midX = item["mid_x_size_internal"]?.GetValue<int>() ?? 0;
+            var midY = item["mid_y_size_internal"]?.GetValue<int>() ?? 0;
+            var midShape = item["mid_shape"]!.GetValue<string>();
+            var midOx = item["mid_offset_x_internal"]?.GetValue<int>() ?? item["offset_x_internal"]?.GetValue<int>() ?? 0;
+            var midOy = item["mid_offset_y_internal"]?.GetValue<int>() ?? item["offset_y_internal"]?.GetValue<int>() ?? 0;
+            var rows = new JsonArray();
+            foreach (var row in stack.Select(value => value!.AsObject()))
+            {
+                var entry = new JsonObject { { "layer", Layer(row["layer_name"]!.GetValue<string>()) }, { "x_size_internal", row["x_internal"]!.GetValue<int>() }, { "y_size_internal", row["y_internal"]!.GetValue<int>() }, { "shape", Shape(row["shape_name"]!.GetValue<string>()) } };
+                var layerOx = row["offset_x_internal"]!.GetValue<int>();
+                var layerOy = row["offset_y_internal"]!.GetValue<int>();
+                if (layerOx != midOx || layerOy != midOy) { entry["offset_x_internal"] = layerOx; entry["offset_y_internal"] = layerOy; }
+                if (entry["x_size_internal"]!.GetValue<int>() != midX || entry["y_size_internal"]!.GetValue<int>() != midY || entry["shape"]!.GetValue<string>() != midShape || entry.ContainsKey("offset_x_internal"))
+                    rows.Add(entry);
+            }
+            if (rows.Count > 0)
+                item["stack_layers"] = rows;
+        }
         if (s["custom_shapes"] is JsonArray customShapes)
             item["custom_shapes"] = customShapes.DeepClone(); // pad-local frame: no footprint-origin shift
         return item;
     }
+    internal static readonly string[] PadOffsetFields = ["offset_x_internal", "offset_y_internal", "mid_offset_x_internal", "mid_offset_y_internal", "bottom_offset_x_internal", "bottom_offset_y_internal"];
     private static JsonObject Via(JsonObject c, JsonObject s, int ox, int oy, List<JsonObject> blockers)
     {
         var item = Common(c, "via");

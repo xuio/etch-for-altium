@@ -109,6 +109,12 @@ which always share one version number.
   contract is unchanged (two compiled pairs, one Pair Group, polarity kept). Part swaps stay on `native-normalize`.
 - `design.annotation_swap.apply`: the receipt and the reply carry a top-level `unroute` block (`nets`, `removed`
   per object kind, `removed_total`); before, the counts were only in the journal's execution evidence.
+- Library pull and converge round-trip pad stacks: `pad_mode` 1 and 2, full-stack inner layers
+  (`stack_layers`, size and shape) and the pad's offset from the hole. Altium saves one offset per pad in every
+  pad mode, so differing mid/bottom or per-layer offsets are refused (`PAD_OFFSET_ONE_PER_PAD`) instead of lost.
+- Library pull and converge round-trip a pad's separate bottom solder mask expansion
+  (`solder_mask_bottom_expansion_internal`) and paste sized by percent (`paste_mask_percent`). Before, pull dropped
+  both silently. An absent field means off; the expansion Altium derives from a paste percent is not compared.
 
 ### Fixed
 

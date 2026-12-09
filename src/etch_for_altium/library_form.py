@@ -459,6 +459,9 @@ def _expand_pad(p: dict, where: str) -> None:
             p[field] = canonical_shape(p[field], f"{where}.{field}")
     if "shape" not in p and "top_shape" not in p:
         return  # not a pad etch can write; validation reports it
+    for row in p.get("stack_layers") or []:
+        if isinstance(row, dict) and "shape" in row:
+            row["shape"] = canonical_shape(row["shape"], f"{where}.stack_layers.{row.get('layer')}.shape")
     mode = p.get("pad_mode", 0)
     if "shape" in p and "top_shape" in p and p["shape"] != p["top_shape"]:
         rest = {p.get("mid_shape", p["top_shape"]), p.get("bottom_shape", p["top_shape"])}

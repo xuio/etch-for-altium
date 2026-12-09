@@ -48,9 +48,13 @@ public static class ProviderDocuments
             var urlParameter = kind == "parameter" && (textValue?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true || textValue?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true);
             var autoPositionedText = (kind is "parameter" or "designator") && obj["autoposition"]?.GetValue<bool>() == true;
             var hasSemanticFont = obj["font_spec"] is JsonObject;
+            // Paste sized by percent: Altium derives the expansion from the percent, so it is not identity.
+            var pastePercent = obj["paste_mask_percent"] is JsonNode;
             foreach (var pair in obj.OrderBy(value => value.Key, StringComparer.Ordinal))
             {
                 if (Volatile.Contains(pair.Key))
+                    continue;
+                if (pastePercent && pair.Key == "paste_mask_expansion_internal")
                     continue;
                 if (autoPositionedText && pair.Key == "at_internal")
                     continue;
@@ -419,6 +423,7 @@ public static class ProviderDocuments
         }
         var autoPositionedText = (isParameter || isDesignator) && obj["autoposition"]?.GetValue<bool>() == true;
         var hasSemanticFont = obj["font_spec"] is JsonObject;
+        var pastePercent = obj["paste_mask_percent"] is JsonNode;
         var pairs = new KeyValuePair<string, JsonNode?>[obj.Count];
         var count = 0;
         foreach (var pair in obj)
@@ -428,6 +433,8 @@ public static class ProviderDocuments
         foreach (var pair in pairs)
         {
             if (Volatile.Contains(pair.Key))
+                continue;
+            if (pastePercent && pair.Key == "paste_mask_expansion_internal")
                 continue;
             if (autoPositionedText && pair.Key == "at_internal")
                 continue;

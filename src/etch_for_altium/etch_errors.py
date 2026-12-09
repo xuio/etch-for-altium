@@ -68,6 +68,11 @@ CODES: dict[str, Entry] = {
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
+                               "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
+                               "offset_x_internal/offset_y_internal"),
+    "PAD_STACK_MID_LAYER1_IS_SUMMARY": (False, None, "in a full stack MidLayer1 is the mid summary: set "
+                                        "mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
