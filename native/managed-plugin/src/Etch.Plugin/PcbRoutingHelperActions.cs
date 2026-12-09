@@ -392,8 +392,10 @@ internal static partial class PcbRoutingPathActions
         return gap;
     }
 
+    /// <summary>The dominant SolderMaskExpansion rule's expansion. Its DRC flag is not consulted: Altium applies a mask rule
+    /// whether or not it is DRC-enabled (mask rules usually are not; STITCH-D2 missed 3 fence slivers that way).</summary>
     static double MaskExpansion(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive) =>
-        board.Internal_FindDominantRuleForObject(primitive, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_SolderMaskExpansion")) is { } found && ((PCB.IPCB_Rule)found).GetState_DRCEnabled()
+        board.Internal_FindDominantRuleForObject(primitive, (int)AltiumEnum.Value<PCB.TRuleKind>("eRule_SolderMaskExpansion")) is { } found
             ? Nm(((RT_PCB.IPCB_SolderMaskExpansionRule)found).GetState_Expansion()) : 0;
 
     static double Sliver(PCB.IPCB_Board board, PCB.IPCB_Primitive probe) =>

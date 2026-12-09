@@ -543,3 +543,30 @@ def test_fence_site_check_counts_mask_sliver_against_board_vias_by_geometry():
     assert "SliverGapViolates(d, " in conflict
     body = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S)
     assert body and "gap > 0 && gap < minSliver" in body.group(2) and "centreDistance - openingA - openingB" in body.group(2)
+
+
+def test_fence_sliver_mask_opening_honours_disabled_rule_and_via_override():
+    """STITCH-D3: the fence sliver check reads the SolderMaskExpansion rule whether or not its DRC is enabled (mask rules
+    usually are not), and a board via's own mask (manual expansion, no mask, from hole edge) overrides the rule."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    helper = (native / "PcbRoutingHelperActions.cs").read_text(encoding="utf-8")
+    rule = helper[helper.index("static double MaskExpansion("):helper.index("static double Sliver(")]
+    assert "eRule_SolderMaskExpansion" in rule and "DRCEnabled" not in rule
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    core = re.search(r"internal static double MaskOpeningRadius\(([^)]*)\)\s*(?:=>|\{)(.*?);\n", source, re.S)
+    assert core, "pure MaskOpeningRadius core missing"
+    body = core.group(2)
+    assert '"none"' in body and "-1" in body and "fromHoleEdge ? holeNm : diameterNm" in body and '"manual" ? manualNm : ruleNm' in body
+    reader = source[source.index("static double ViaMaskOpening("):]
+    reader = reader[:reader.index("\n    }\n")]
+    for token in ("GetState_SolderMaskExpansionMode(", "eMaskExpansionMode_Manual", "eMaskExpansionMode_NoMask",
+                  "GetState_SolderMaskExpansion()", "GetState_SolderMaskExpansionFromHoleEdge()", "MaskExpansion(board, via)"):
+        assert token in reader, token
+    sliver = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S).group(2)
+    assert "openingA < 0 || openingB < 0" in sliver
+    geometry = source[source.index("static bool SliverByGeometry("):source.index("static string[] PlaneNets(")]
+    conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
+    assert "ViaMaskOpening(board, other, " in geometry and "+ MaskExpansion(" not in geometry
+    assert "ViaMaskOpening(board, probe, " in conflict and "+ MaskExpansion(" not in conflict

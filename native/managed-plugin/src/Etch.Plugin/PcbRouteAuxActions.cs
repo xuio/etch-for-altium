@@ -464,7 +464,7 @@ internal static partial class PcbRoutingPathActions
             if (!Eq(other.Spec.Net, spec.Net) && GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, clearance, "PCB_VIA_FENCE_MUTATED").Violation is not null)
                 return "clearance site " + other.Spec.Id;
             if (GeometryDistanceActions.GatedActualCheck(board, probe, other.Probe, sliver, "PCB_VIA_FENCE_MUTATED").Violation is not null
-                || SliverGapViolates(d, spec.DiameterNm / 2.0 + MaskExpansion(board, probe), other.Spec.DiameterNm / 2.0 + MaskExpansion(board, other.Probe), Sliver(board, probe)))
+                || SliverGapViolates(d, ViaMaskOpening(board, probe, spec.DiameterNm, spec.HoleNm), ViaMaskOpening(board, other.Probe, other.Spec.DiameterNm, other.Spec.HoleNm), Sliver(board, probe)))
                 return "mask_sliver site " + other.Spec.Id;
         }
         return null;
@@ -477,6 +477,8 @@ internal static partial class PcbRoutingPathActions
     /// leave no sliver). Conservative for tented vias.</summary>
     internal static bool SliverGapViolates(double centreDistance, double openingA, double openingB, double minSliver)
     {
+        if (openingA < 0 || openingB < 0)   // a via without a mask opening leaves no sliver
+            return false;
         var gap = centreDistance - openingA - openingB;
         return minSliver > 0 && gap > 0 && gap < minSliver;
     }
@@ -489,7 +491,23 @@ internal static partial class PcbRoutingPathActions
         if (via.GetState_IsTenting_Top() && via.GetState_IsTenting_Bottom())   // no mask opening: no sliver
             return false;
         var d = Math.Sqrt(Math.Pow(Nm(via.GetState_XLocation()) - at.X, 2) + Math.Pow(Nm(via.GetState_YLocation()) - at.Y, 2));
-        return SliverGapViolates(d, diameter / 2.0 + MaskExpansion(board, probe), Nm(via.GetState_Size()) / 2.0 + MaskExpansion(board, other), Sliver(board, probe));
+        return SliverGapViolates(d, ViaMaskOpening(board, probe, diameter, Nm(((PCB.IPCB_Via)probe).GetState_HoleSize())),
+            ViaMaskOpening(board, other, Nm(via.GetState_Size()), Nm(via.GetState_HoleSize())), Sliver(board, probe));
+    }
+
+    /// <summary>STITCH-D3: mask opening radius of a round via: the via's own mask mode wins over the rule (manual expansion,
+    /// no mask = no opening), measured from the hole edge when the via says so; -1 = no opening.</summary>
+    internal static double MaskOpeningRadius(string mode, double manualNm, double ruleNm, bool fromHoleEdge, double diameterNm, double holeNm) =>
+        mode == "none" ? -1 : (fromHoleEdge ? holeNm : diameterNm) / 2.0 + (mode == "manual" ? manualNm : ruleNm);
+
+    static double ViaMaskOpening(PCB.IPCB_Board board, PCB.IPCB_Primitive via, double diameterNm, double holeNm)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)via;
+        var mode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
+        var name = mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual") ? "manual"
+            : mode == AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask") ? "none" : "rule";
+        return MaskOpeningRadius(name, Nm(primitive2.GetState_SolderMaskExpansion()), name == "rule" ? MaskExpansion(board, via) : 0,
+            ((PCB.IPCB_Via)via).GetState_SolderMaskExpansionFromHoleEdge(), diameterNm, holeNm);
     }
 
     /// <summary>Net names of the internal plane layers (a through via of that net connects to the plane).</summary>
