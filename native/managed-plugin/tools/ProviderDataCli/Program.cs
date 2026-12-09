@@ -1700,6 +1700,15 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "project-variant-snapshot":
+            {
+                // Altium-free projection of a design.variant.pull native snapshot; prints the loss blockers.
+                var projection = VariantMirrorCodec.Project(ProviderDocuments.Read(Required(options, "snapshot")));
+                var loss = projection.BundleInput["loss_report"]!.AsObject();
+                Console.WriteLine(new JsonObject { ["status"] = "projected", ["complete"] = loss["complete"]?.DeepClone(),
+                    ["blockers"] = loss["blockers"]?.DeepClone(), ["resources"] = projection.BundleInput["collections"]?["resources"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
             case "project-mba-snapshot":
             {
                 var snapshot = ProviderDocuments.Read(Required(options, "snapshot"));

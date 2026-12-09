@@ -9,6 +9,16 @@ which always share one version number.
 
 ### Added
 
+- `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
+  from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
+  parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
+  hand-built Merkle bundle.
+
+- `design.variant.pull` and the post-apply check of `design.variant.apply`: a fitted or not-fitted variation whose varied
+  Comment Altium also reports as its alternate part is no longer a COMPONENT_VARIATION_ALTERNATE_INCONSISTENT loss
+  blocker (before, a variant with a Comment parameter variation rolled back after apply). Other alternate-part text on a
+  non-alternate variation still blocks.
+
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and
@@ -1190,11 +1200,6 @@ which always share one version number.
 ## 1.8.5 - 2026-12-09
 
 ### Added
-
-- `python -m etch_for_altium.variant_edit`: builds the desired `project-variants` bundle for `design.variant.plan`
-  from a pulled bundle and a declarative edit (variant name, variant parameters, not-fitted/fitted designators,
-  parameter variations). New variants get a unique ID derived from the name. Before, a real variant edit needed a
-  hand-built Merkle bundle.
 
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
