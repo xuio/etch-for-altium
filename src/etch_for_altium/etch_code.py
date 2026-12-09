@@ -84,6 +84,66 @@ def _reader(stream: Any, lines: queue.Queue) -> None:
     lines.put(None)
 
 
+class _Runner:
+    """One sandbox process plus the queue its stdout lines arrive on. Used for exactly one run, then killed."""
+
+    def __init__(self, cmd: list[str]):
+        self.cmd = tuple(cmd)
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.lines: queue.Queue = queue.Queue()
+        threading.Thread(target=_reader, args=(self.proc.stdout, self.lines), daemon=True).start()
+
+    def kill(self) -> None:
+        try:
+            self.proc.kill()
+            self.proc.wait(5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+
+class RunnerPool:
+    """Keeps ONE fresh, never-used runner started so the next run skips the runtime start-up. A run takes the waiting
+    runner out of the pool (it is never handed out twice and never put back) and a new one starts at once; runners
+    stay one-use. Long-lived hosts (the MCP server) own a pool; one-shot callers (`etch run`) pass none."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._waiting: _Runner | None = None
+        self._closed = False
+
+    def take(self, cmd: list[str]) -> tuple[_Runner, bool]:
+        """(runner, warm): the waiting runner when it was started for ``cmd`` and is alive, else a new one; either
+        way a replacement for ``cmd`` starts before this returns."""
+        with self._lock:
+            waiting, self._waiting = self._waiting, None
+        warm = waiting is not None and waiting.cmd == tuple(cmd) and waiting.proc.poll() is None
+        if waiting is not None and not warm:
+            waiting.kill()
+        runner = waiting if warm else _Runner(cmd)
+        self._refill(cmd)
+        return runner, warm
+
+    def _refill(self, cmd: list[str]) -> None:
+        fresh = None if self._closed else _Runner(cmd)
+        with self._lock:
+            stale, self._waiting = self._waiting, fresh
+            if self._closed and fresh is not None:
+                stale, self._waiting = fresh, None
+        if stale is not None:
+            stale.kill()
+
+    def waiting_pid(self) -> int | None:
+        with self._lock:
+            return self._waiting.proc.pid if self._waiting is not None else None
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            waiting, self._waiting = self._waiting, None
+        if waiting is not None:
+            waiting.kill()
+
+
 def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"code": code, "message": message, **extra}
 
@@ -91,8 +151,10 @@ def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
 def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                surface_map: dict[str, dict[str, str]] | None = None, effects: dict[str, str] | None = None,
                max_calls: int = DEFAULT_MAX_CALLS, timeout_s: float = DEFAULT_TIMEOUT_S,
-               command: list[str] | None = None) -> dict[str, Any]:
-    """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}."""
+               command: list[str] | None = None, pool: RunnerPool | None = None) -> dict[str, Any]:
+    """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}.
+    ``pool`` supplies a pre-started runner (envelope ``runner``: warm) and starts the next one; without it every run
+    starts its own runner (cold)."""
     t0 = time.monotonic()
     caps = {"max_calls": max_calls, "timeout_s": timeout_s, "output_bytes": OUTPUT_CAP_BYTES}
     base = {"mode": "read-only", "caps": caps}
@@ -109,9 +171,9 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     except CodeModeUnavailable as exc:
         return _finish(base, t0, error=_error(exc.code, str(exc)))
     prelude = (SANDBOX_DIR / "prelude.py").read_text(encoding="utf-8")
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    lines: queue.Queue = queue.Queue()
-    threading.Thread(target=_reader, args=(proc.stdout, lines), daemon=True).start()
+    runner, warm = pool.take(cmd) if pool is not None else (_Runner(cmd), False)
+    base["runner"] = "warm" if warm else "cold"
+    proc, lines = runner.proc, runner.lines
     trace: list[dict[str, Any]] = []
     safety: list[dict[str, Any]] = []
     done: dict[str, Any] | None = None
@@ -158,8 +220,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     except OSError:
         error = _error("CODE_SANDBOX_CRASH", "the sandbox closed its input")
     finally:
-        proc.kill()
-        proc.wait(5)
+        runner.kill()   # one use per runner, whatever happened
     result = stdout = None
     if done is not None:
         result, stdout = done.get("result"), done.get("stdout") or ""

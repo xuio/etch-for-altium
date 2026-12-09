@@ -4,6 +4,7 @@ from .etch_product import env_get, env_has
 """Dependency-free stdio MCP adapter for the authenticated managed Altium API."""
 
 import argparse
+import atexit
 import contextvars
 import dataclasses
 import hashlib
@@ -2340,9 +2341,13 @@ class McpServer:
             finally:
                 _CODE_HOST_CALL.reset(token)
 
+        if getattr(self, "_code_pool", None) is None:
+            # started on the first etch_code call (a server that never runs code keeps no runner); closed at exit
+            self._code_pool = etch_code.RunnerPool()
+            atexit.register(self._code_pool.close)
         envelope = etch_code.run_script(arguments.get("script"), call_host=call_host,
                                         max_calls=etch_code.DEFAULT_MAX_CALLS if arguments.get("max_calls") is None
-                                        else arguments["max_calls"])
+                                        else arguments["max_calls"], pool=self._code_pool)
         return _text_result(envelope, failed=not envelope.get("ok"))
 
     def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:

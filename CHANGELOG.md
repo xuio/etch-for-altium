@@ -12,6 +12,9 @@ which always share one version number.
   hybrid set; `--profile all` / `--all-tools` are unchanged. Guideline (in the tool description and
   `docs/CLIENTS-AND-MCP.md`): use `etch_code` for three or more etch calls, filtering or aggregating large replies and
   loops; use a normal tool for a single lookup or change. The CLI twin `etch run` is unchanged.
+- Code mode start-up: the MCP server keeps one pre-started, never-used sandbox runner after its first `etch_code`
+  call; a run takes it and the next one starts at once. Runners stay one-use (killed after their run, never put
+  back). The envelope reports `runner: warm|cold`. `etch run` (one shot) starts its own runner as before.
 
 ## 1.8.9 - 2026-12-09
 
