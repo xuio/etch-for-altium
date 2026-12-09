@@ -32,6 +32,17 @@ def _error_code(exc: BaseException) -> str:
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and code else type(exc).__name__.upper()
 
+def _print_capped(value: object, inline: bool) -> int:
+    """`etch call` / `etch host` output under the same inline cap as the MCP reply (OUTCAP); --inline prints it all."""
+    if inline:
+        _print(value)
+        return 0
+    from .mcp_server import capped_reply
+    text, failed = capped_reply(value)
+    _print(json.loads(text))
+    return 1 if failed else 0
+
+
 def _options(raw: str | None, path: Path | None) -> dict:
     text = path.read_text(encoding="utf-8-sig") if path else (raw or "{}")
     value = json.loads(text)
@@ -904,7 +915,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     call_p.add_argument("--params", help="JSON object")
     call_p.add_argument("--params-file", type=Path)
     call_p.add_argument("--inline", action="store_true",
-                        help="print a file result in full even when it is over 16 MiB (default: print its reference)")
+                        help="print the reply in full even over 32 KiB, and a file result even over 16 MiB (default: "
+                             "a summary and the path of the full reply, as MCP)")
     call_p.add_argument("--read-only", action="store_true",
                         help="refuse unless the action is read-only and writes no file (MCP etch_exec_read)")
     call_p.add_argument("--idempotency-key", help="makes a retry of the same call safe (MCP idempotency_key)")
@@ -919,6 +931,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     host_p.add_argument("tool", choices=sorted(name.removeprefix("etch_").replace("_", "-") for name in RAW_TOOLS))
     host_p.add_argument("--args", help="JSON object of the tool's parameters (as etch_describe etch_<tool> lists)")
     host_p.add_argument("--args-file", type=Path)
+    host_p.add_argument("--inline", action="store_true",
+                        help="print the reply in full even over 32 KiB (default: a summary and the path of the full reply)")
     find_p = sub.add_parser("find", help="Find objects in a host PcbDoc/SchDoc with Altium's own query language (pcb.query/sch.query)")
     find_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
     find_p.add_argument("expression", help="e.g. \"InNet('GND') and IsPad\" or IsSchComponent")
@@ -2323,9 +2337,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0 if result["status"] == "passed" else 1
             if args.command == "host":
                 from .mcp_server import McpServer
-                _print(McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"),
-                                                       _options(args.args, args.args_file)))
-                return 0
+                value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
+                return _print_capped(value, args.inline)
             if args.command == "call":
                 params = _options(args.params, args.params_file)
                 if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
@@ -2345,8 +2358,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
-                _print(job)
-                return 0
+                return _print_capped(job, args.inline)
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
             if args.json or not sys.stdout.isatty():
                 _print(result)

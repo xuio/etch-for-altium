@@ -1426,12 +1426,14 @@ _KEPT_FIELDS = ("exit_code", "status", "id", "action", "partial", "failed_scopes
 
 
 def _summary(value: dict[str, Any]) -> dict[str, Any]:
-    """Shape of an over-size reply: list -> item count, object -> key count, long text -> length, else the value."""
+    """Shape of an over-size reply: list -> item count + the first rows (each small), object -> key count + key names,
+    long text -> length, else the value."""
     def shape(item: Any) -> Any:
         if isinstance(item, list):
-            return {"items": len(item)}
+            head = [row for row in item[:3] if len(json.dumps(row, default=str)) <= 400]
+            return {"items": len(item), **({"first": head} if head else {})}
         if isinstance(item, dict):
-            return {"keys": len(item)}
+            return {"keys": len(item), "names": list(item)[:_LIST_LIMIT]}
         if isinstance(item, str) and len(item) > 200:
             return {"chars": len(item)}
         return item
@@ -1439,10 +1441,9 @@ def _summary(value: dict[str, Any]) -> dict[str, Any]:
 
 
 def _file_reference(text: str) -> dict[str, Any] | None:
-    """A reply over etch_ops.INLINE_RESULT_MAX_BYTES (16 MiB, the bound of ``etch_call``'s file results) stays on disk:
-    written once to ``<state_dir>/results/mcp/<sha256[:12]>.json`` and named by path, bytes and sha256. None when it
-    fits inline."""
-    limit = etch_ops.INLINE_RESULT_MAX_BYTES
+    """A reply over etch_ops.reply_inline_max_bytes() (32 KiB) stays on disk: written once to
+    ``<state_dir>/results/mcp/<sha256[:12]>.json`` and named by path, bytes and sha256. None when it fits inline."""
+    limit = etch_ops.reply_inline_max_bytes()
     if len(text) <= limit // 4:                       # at most 4 UTF-8 bytes per character: fits without encoding
         return None
     data = text.encode("utf-8")
@@ -1458,19 +1459,18 @@ def _file_reference(text: str) -> dict[str, Any] | None:
     return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
 
 
-def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
-
-    A reply over 16 MiB (a large board's etch_export, etch_exec_read of a big inspection, a spilled job result) is
-    not sent inline: the text names the local file (result_file: local_path, bytes, sha256), says result_inline
-    false, and carries a short summary plus the small outcome fields (exit_code, warnings, partial, ...)."""
+def capped_reply(value: Any) -> tuple[str, bool]:
+    """(JSON text, failed) of one reply under the inline cap (OUTCAP): a reply over etch_ops.reply_inline_max_bytes()
+    becomes a compact summary (small outcome fields, top-level shape, first rows) plus result_file naming the full
+    reply on disk. MCP replies and `etch call` / `etch host` output share it, so both behave the same."""
+    failed = False
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
     except (OSError, ValueError) as exc:          # fail closed: never send the over-size reply inline
         reference, failed = None, True
         value = {"error": {"code": "RESULT_TOO_LARGE", "message": f"the reply is over "
-                           f"{etch_ops.INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB and could not be written to the "
+                           f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())} and could not be written to the "
                            f"etch state folder: {exc}"}}
         text = json.dumps(value, separators=(",", ":"), ensure_ascii=False)
     if reference is not None:
@@ -1481,8 +1481,19 @@ def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any
         text = json.dumps({**kept, "result_file": reference, "result_inline": False,
                            "summary": _summary(value) if isinstance(value, dict) else {"type": type(value).__name__},
                            "hint": f"the reply is {reference['bytes']} bytes (over "
-                                   f"{etch_ops.INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB); read "
+                                   f"{etch_ops.size_text(etch_ops.reply_inline_max_bytes())}); read "
                                    "result_file.local_path"}, separators=(",", ":"), default=str, ensure_ascii=False)
+    return text, failed
+
+
+def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
+
+    A reply over 16 MiB (a large board's etch_export, etch_exec_read of a big inspection, a spilled job result) is
+    not sent inline: the text names the local file (result_file: local_path, bytes, sha256), says result_inline
+    false, and carries a short summary plus the small outcome fields (exit_code, warnings, partial, ...)."""
+    text, capped_failed = capped_reply(value)
+    failed = failed or capped_failed
     result: dict[str, Any] = {"content": [{"type": "text", "text": text}, *(images or [])]}
     if failed:
         result["isError"] = True

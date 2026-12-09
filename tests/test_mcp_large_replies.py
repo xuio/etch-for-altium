@@ -23,6 +23,7 @@ def state(tmp_path, monkeypatch):
     monkeypatch.setenv("ETCH_CONFIG", str(tmp_path / "none.json"))
     monkeypatch.setenv("ETCH_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setattr(etch_ops, "INLINE_RESULT_MAX_BYTES", 1000)
+    monkeypatch.setattr(etch_ops, "REPLY_INLINE_MAX_BYTES", 1000)
     monkeypatch.setattr(etch_ops, "require_resolvable", lambda project: None)
     monkeypatch.setattr(etch_ops, "export", lambda bridge, stager, project, **_: DOCUMENT)
     return tmp_path / "state"
@@ -44,12 +45,13 @@ def test_etch_export_over_the_bound_returns_the_file_reference(state):
     assert not result.get("isError"), result["value"]
     value, full = _reference(result)
     assert full["components"] == DOCUMENT["components"] and full["exit_code"] == 0
-    assert value["exit_code"] == 0 and value["summary"]["components"] == {"items": 40}
+    assert value["exit_code"] == 0 and value["summary"]["components"]["items"] == 40
+    assert value["summary"]["components"]["first"] == DOCUMENT["components"][:3]      # the first rows, not only a count
     assert Path(value["result_file"]["local_path"]).is_relative_to(state / "results")
 
 
 def test_small_replies_stay_inline(state, monkeypatch):
-    monkeypatch.setattr(etch_ops, "INLINE_RESULT_MAX_BYTES", 16 * 1024 * 1024)
+    monkeypatch.setenv("ETCH_REPLY_INLINE_MAX_BYTES", str(16 * 1024 * 1024))     # the cap is one setting away
     server, _ = daily_server(Mock(name="daily"))
     value = call(server, "etch_export", {"project": "C:/w/Board.PrjPcb"})["value"]
     assert value["components"] == DOCUMENT["components"] and "result_file" not in value
@@ -83,3 +85,23 @@ def test_an_over_size_reply_that_cannot_be_written_fails_closed(state, tmp_path,
     result = call(server, "etch_export", {"project": "C:/w/Board.PrjPcb"})
     assert result.get("isError") and result["value"]["error"]["code"] == "RESULT_TOO_LARGE"
     assert "components" not in result["content"][0]["text"]
+
+
+def test_default_cap_is_32_kib_and_cli_host_output_obeys_it(state, monkeypatch, capsys):
+    """OUTCAP: MCP replies and `etch call` / `etch host` output share capped_reply: over 32 KiB a summary + path."""
+    from etch_for_altium import etch_cli
+    monkeypatch.setattr(etch_ops, "REPLY_INLINE_MAX_BYTES", 32 * 1024)          # the shipped default
+    monkeypatch.delenv("ETCH_REPLY_INLINE_MAX_BYTES", raising=False)
+    assert etch_ops.reply_inline_max_bytes() == 32 * 1024
+    small, failed = mcp_server.capped_reply({"rows": ["x" * 100] * 10})
+    assert not failed and "result_file" not in json.loads(small)
+    bridge = Mock()
+    bridge.wait_idle.return_value = {"exit_code": 0, "rows": [{"n": index, "pad": "y" * 80} for index in range(500)]}
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
+    assert etch_cli.main(["host", "wait-idle"]) == 0
+    value = json.loads(capsys.readouterr().out)
+    assert value["result_inline"] is False and value["exit_code"] == 0 and value["summary"]["rows"]["items"] == 500
+    full = json.loads(Path(value["result_file"]["local_path"]).read_text(encoding="utf-8"))
+    assert full == bridge.wait_idle.return_value
+    assert etch_cli.main(["host", "wait-idle", "--inline"]) == 0
+    assert json.loads(capsys.readouterr().out) == bridge.wait_idle.return_value

@@ -5,6 +5,14 @@ which always share one version number.
 
 ## Unreleased
 
+### Changed
+
+- Inline reply cap (OUTCAP): an MCP reply or `etch call` / `etch host` output over 32 KiB (was 16 MiB for MCP) is
+  not returned inline. It comes back as the small outcome fields (exit_code, warnings, ...), a summary (top-level
+  shape with list counts, the first rows and key names), `result_inline: false` and `result_file` (local path,
+  bytes, sha256 of the full JSON under the etch state folder). `ETCH_REPLY_INLINE_MAX_BYTES` changes the cap;
+  `etch call --inline` / `etch host --inline` print everything. MCP and CLI share one function (`capped_reply`).
+
 ### Added
 
 - CLI parity (H115): `etch host <tool> --args '{...}'` runs each of the 18 raw MCP host tools (health, activity,

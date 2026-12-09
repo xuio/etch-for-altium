@@ -12,8 +12,8 @@ options:
   --params PARAMS       JSON object
   --params-file PARAMS_FILE
                         Action parameters from a JSON file (portable across shells)
-  --inline              print a file result in full even when it is over 16 MiB (default: print
-                        its reference)
+  --inline              print the reply in full even over 32 KiB, and a file result even over 16
+                        MiB (default: a summary and the path of the full reply, as MCP)
   --read-only           refuse unless the action is read-only and writes no file (MCP
                         etch_exec_read)
   --idempotency-key IDEMPOTENCY_KEY
