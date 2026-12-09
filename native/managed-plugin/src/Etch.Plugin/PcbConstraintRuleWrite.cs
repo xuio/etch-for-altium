@@ -199,9 +199,6 @@ internal static class PcbConstraintRuleWrite
             CheckValues(newKind, request);
             return (project, board, null, newKind);
         }
-        // op delete on a missing rule: nothing to remove (plan and apply answer unchanged).
-        if (request.Delete && !Present(board, request))
-            return (project, board, null, null);
         var (rule, kind) = FindRule(board, request);
         return (project, board, rule, kind);
     }
@@ -233,14 +230,10 @@ internal static class PcbConstraintRuleWrite
             throw new ApiException(409, "CONSTRAINT_RULE_KIND_UNSUPPORTED", "The named rule's kind has no Constraint Manager write; supported kinds are listed.",
                 new { rule_name = request.RuleName, supported = Kinds.Select(value => value.Name).ToArray() });
         CheckValues(kind, request);
-        if (!request.Delete && kind.Refuse?.Invoke(rule) is { } refusal)
+        if (kind.Refuse?.Invoke(rule) is { } refusal)
             throw new ApiException(409, "CONSTRAINT_RULE_MODE_UNSUPPORTED", refusal, new { rule_name = request.RuleName, kind = kind.Name });
         return (rule, kind);
     }
-
-    /// <summary>True when the board has a rule of the requested name (names compare case-insensitively).</summary>
-    private static bool Present(PCB.IPCB_Board board, Request request) =>
-        PcbRuleActions.Rules(board).Any(value => string.Equals(value.GetState_Name(), request.RuleName, StringComparison.OrdinalIgnoreCase));
 
     private static string Operation(Request request) => request.Delete ? "delete" : request.Create ? "create" : "edit";
 
@@ -320,21 +313,6 @@ internal static class PcbConstraintRuleWrite
         var wasOpen = IClientHelper.GetDocumentByPath(client, request.Path) is not null;
         var sha = PcbRuleSystem.Sha256(request.Path);
         var (_, board, found, resolved) = Resolve(client, request);
-        if (request.Delete)
-        {
-            var present = found is null ? null : Show(ReadValues(board, found, resolved!));
-            var dirty = IClientHelper.GetDocumentByPath(client, request.Path)?.GetModified() == true;
-            if (PcbRuleSystem.Sha256(request.Path) != sha)
-                throw new ApiException(500, "PCB_CONSTRAINTS_PLAN_MUTATED_FILE", request.Path);
-            return new
-            {
-                status = found is null ? "unchanged" : "planned", operation = Operation(request), rule_exists = found is not null,
-                path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = resolved?.Name, rule_system = PcbRuleSystem.Of(board),
-                current = present, expected_sha256 = "sha256:" + sha, board_was_open = wasOpen, unsaved_changes = dirty,
-                apply = RuleApplyAction + " with the same params and expected_sha256",
-                authority = "IPCB_BoardEx.GetState_UseConstraintManager, board rule iterator, IPCB_RuleHelper.GetState_RuleKind; read-only"
-            };
-        }
         var kind = resolved!;
         var creating = found is null;
         var rule = found ?? NewRule(kind, request.RuleName);
@@ -389,18 +367,16 @@ internal static class PcbConstraintRuleWrite
         var (project, board, found, resolved) = Resolve(client, request);
         if (IProjectHelper.DM_ServerDocument(project) is { } projectDocument && projectDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.ProjectPath);
-        if (request.Delete && found is null)
-            return new { status = "unchanged", changed = false, operation = Operation(request), rule_exists = false, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, files_changed = Array.Empty<string>() };
         var kind = resolved!;
         var creating = found is null;
         var rule = found ?? NewRule(kind, request.RuleName);
         var before = ReadValues(board, rule, kind);
         RefuseExisting(request, creating, before);
         var beforeData = ((RT_PCB.IPCB_BoardEx)(object)board).GetState_ConstraintManagerData() ?? "";
-        if (!creating && !request.Delete && IsMatrix(rule, kind))
+        if (!creating && IsMatrix(rule, kind))
             throw new ApiException(409, "CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED", "The clearance constraint uses the per-object-type matrix; the apply writes the single minimum only.");
         CheckOrder(kind, before, request.Values);
-        if (!creating && !request.Delete && Holds(before, request.Values))
+        if (!creating && Holds(before, request.Values))
             return request.Generic
                 ? new { status = "unchanged", changed = false, operation = Operation(request), path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, values = Show(before), files_changed = Array.Empty<string>(), sha256 = actual }
                 : new { status = "unchanged", changed = false, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, minimum_nm = before["gap_mm"][0], files_changed = Array.Empty<string>(), sha256 = actual };
@@ -428,17 +404,11 @@ internal static class PcbConstraintRuleWrite
             // Route (live-proven 2026-12-09 on a CM board): the public rule object takes the new values; the board save
             // keeps them, and the Constraint Manager's open + Save below syncs them into the board's constraint data.
             phase = creating ? "create-object" : "edit-object";
-            if (request.Delete) phase = "delete-object";
             var layers = kind.Fields.Any(field => field.PerLayer) ? PcbRuleActions.SignalLayers(board) : [];
             var pcbServer = PCB.GlobalVars.PCBServer!;
             pcbServer.PreProcess();
             try
             {
-                // op delete: the rule leaves the board inside PreProcess (as pcb.rules.apply removes classic rules).
-                if (request.Delete)
-                    board.RemovePCBObject(rule);
-                else
-                {
                 if (!creating) rule.BeginModify();
                 try
                 {
@@ -454,11 +424,10 @@ internal static class PcbConstraintRuleWrite
                 // pcb.rules.apply on classic boards); the save + Constraint Manager sync below then carry it like an edit.
                 if (creating)
                     board.AddPCBObject(rule);
-                }
             }
             finally { pcbServer.PostProcess(); }
             IClientHelper.GetDocumentByPath(client, request.Path)?.SetModified(true);
-            model = new { route = kind.Route, live = request.Delete ? (object)new { present = Present(board, request) } : Show(ReadValues(board, rule, kind)) };
+            model = new { route = kind.Route, live = Show(ReadValues(board, rule, kind)) };
             phase = "save-board";
             if (IClientHelper.GetDocumentByPath(client, request.Path) is { } doc && doc.GetModified())
                 doc.DoSafeFileSave("");
@@ -483,14 +452,13 @@ internal static class PcbConstraintRuleWrite
             Pump(500);
             phase = "reopen-board";
             var reopened = PcbBoardConstraintMigration.OpenBoard(client, request.Path);
-            var stillThere = request.Delete && Present(reopened, request);
-            after = request.Delete ? new Dictionary<string, long[]>(StringComparer.Ordinal) : ReadValues(reopened, FindRule(reopened, request).Rule, kind);
+            after = ReadValues(reopened, FindRule(reopened, request).Rule, kind);
             afterData = ((RT_PCB.IPCB_BoardEx)(object)reopened).GetState_ConstraintManagerData() ?? "";
             phase = "readback";
             var problems = new List<string>();
             if (!PcbRuleSystem.UsesConstraintManager(reopened)) problems.Add("the board no longer uses the Constraint Manager");
-            if (request.Delete ? stillThere : !Holds(after, request.Values))
-                problems.Add(request.Delete ? "the rule is still on the board after a fresh open" : "the rule values after a fresh open differ from the requested values");
+            if (!Holds(after, request.Values))
+                problems.Add("the rule values after a fresh open differ from the requested values");
             if (problems.Count != 0)
                 throw new ApiException(422, "CONSTRAINT_WRITE_READBACK_MISMATCH", string.Join("; ", problems), new { before = Show(before), after = Show(after), model });
             {
@@ -505,7 +473,7 @@ internal static class PcbConstraintRuleWrite
                 NativeProcessPolicy.Dispatch(client, PcbBoardConstraintMigration.SaveProcess, ref cmSave, IClientHelper.GetCurrentView(client));
                 Pump(1500);
                 var liveAfterCm = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, request.Path);
-                object? cmLive = liveAfterCm is null ? null : request.Delete ? new { present = Present(liveAfterCm, request) } : Show(ReadValues(liveAfterCm, FindRule(liveAfterCm, request).Rule, kind));
+                object? cmLive = liveAfterCm is null ? null : Show(ReadValues(liveAfterCm, FindRule(liveAfterCm, request).Rule, kind));
                 if (IClientHelper.GetDocumentByPath(client, request.Path) is { } cmDoc && cmDoc.GetModified())
                     cmDoc.DoSafeFileSave("");
                 SaveProject(project, request.ProjectPath);
@@ -522,15 +490,14 @@ internal static class PcbConstraintRuleWrite
                 Pump(500);
                 phase = "sync-cm-reopen";
                 var again = PcbBoardConstraintMigration.OpenBoard(client, request.Path);
-                var cameBack = request.Delete && Present(again, request);
-                var againValues = request.Delete ? new Dictionary<string, long[]>(StringComparer.Ordinal) : ReadValues(again, FindRule(again, request).Rule, kind);
+                var againValues = ReadValues(again, FindRule(again, request).Rule, kind);
                 var againData = ((RT_PCB.IPCB_BoardEx)(object)again).GetState_ConstraintManagerData() ?? "";
                 model = new { route = kind.Route, first_reopen = Show(after), cm_views = cmViews, cm_live = cmLive, cm_reopen = Show(againValues), cm_data_changed = againData != beforeData, still_cm = PcbRuleSystem.UsesConstraintManager(again) };
                 var sync = new List<string>();
                 if (cmViews == 0) sync.Add("the Constraint Manager did not open");
                 if (!PcbRuleSystem.UsesConstraintManager(again)) sync.Add("the board no longer uses the Constraint Manager");
-                if (request.Delete ? cameBack : !Holds(againValues, request.Values))
-                    sync.Add(request.Delete ? "the rule came back after the Constraint Manager sync" : "the rule values after the Constraint Manager sync differ from the requested values");
+                if (!Holds(againValues, request.Values))
+                    sync.Add("the rule values after the Constraint Manager sync differ from the requested values");
                 if (againData.Length == 0 || againData == beforeData) sync.Add("the board's constraint data did not change");
                 if (sync.Count != 0)
                     throw new ApiException(422, "CONSTRAINT_MANAGER_SYNC_REVERTED", string.Join("; ", sync), model);
@@ -568,9 +535,9 @@ internal static class PcbConstraintRuleWrite
             };
         return new
         {
-            status = "applied", dialogs, changed = true, operation = Operation(request), created = creating, deleted = request.Delete,
+            status = "applied", dialogs, changed = true, operation = Operation(request), created = creating,
             path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name,
-            before = creating ? null : Show(before), factory_defaults = creating ? Show(before) : null, after = request.Delete ? null : Show(after), model, constraint_data_length = afterData.Length,
+            before = creating ? null : Show(before), factory_defaults = creating ? Show(before) : null, after = Show(after), model, constraint_data_length = afterData.Length,
             files_changed = changedFiles, backup, sha256 = PcbRuleSystem.Sha256(request.Path), authority
         };
     }

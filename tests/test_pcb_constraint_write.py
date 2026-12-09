@@ -204,10 +204,10 @@ def test_op_create_adds_a_missing_rule_through_the_public_factory_inside_preproc
 def test_op_create_never_replaces_an_existing_rule_and_is_idempotent():
     refuse = _between(SOURCE, "private static void RefuseExisting(", "private static Dictionary<string, long[]> ReadValues(")
     assert "CONSTRAINT_RULE_EXISTS" in refuse and "!Holds(state, request.Values)" in refuse
-    assert SOURCE.count("RemovePCBObject") == 1  # only op delete removes a rule
+    assert "RemovePCBObject" not in SOURCE  # no action path removes a rule (op delete is refused, B14E)
     # Guards run before the backup; an existing rule with the requested values answers unchanged.
     assert CREATE_APPLY.index("RefuseExisting(request, creating, before);") < CREATE_APPLY.index("Directory.CreateDirectory(backup);")
-    assert "!creating && !request.Delete && Holds(before, request.Values)" in CREATE_APPLY
+    assert "!creating && Holds(before, request.Values)" in CREATE_APPLY
 
 
 def test_op_is_accepted_by_mcp_for_both_rule_actions():
@@ -219,36 +219,11 @@ def test_op_is_accepted_by_mcp_for_both_rule_actions():
         assert '"op": "value"' in entry[: entry.index("}") + 1]
 
 
-DELETE_APPLY = _between(SOURCE, "private static object ApplyCore(", "private static void Pump(")
-
-
 def test_op_delete_is_parsed_takes_no_values_and_keeps_kind_optional():
     read_rule = _between(SOURCE, "private static Request ReadRule(", "private static (string Path, string ProjectPath, string RuleName) ReadTarget(")
     assert '"delete"' in read_rule and "CONSTRAINT_DELETE_VALUES_FORBIDDEN" in read_rule
     assert "Delete: op == \"delete\"" in read_rule or "op == \"delete\"" in read_rule
     assert "bool Delete = false" in SOURCE
-
-
-def test_op_delete_removes_the_rule_inside_preprocess_after_the_backup_and_reads_back_absence():
-    pre = DELETE_APPLY.index("pcbServer.PreProcess();")
-    remove = DELETE_APPLY.index("board.RemovePCBObject(rule);")
-    post = DELETE_APPLY.index("pcbServer.PostProcess();")
-    assert pre < remove < post
-    assert DELETE_APPLY.index("Directory.CreateDirectory(backup);") < remove < DELETE_APPLY.index('phase = "sync-cm-open";')
-    # Fresh-open readback and the Constraint Manager sync both check that the rule is gone.
-    assert DELETE_APPLY.count("Present(") >= 3
-    assert "the rule is still on the board after a fresh open" in DELETE_APPLY
-    assert "the rule came back after the Constraint Manager sync" in DELETE_APPLY
-
-
-def test_op_delete_of_a_missing_rule_is_unchanged_and_plan_stays_read_only():
-    assert "request.Delete && found is null" in DELETE_APPLY
-    assert DELETE_APPLY.index("request.Delete && found is null") < DELETE_APPLY.index("Directory.CreateDirectory(backup);")
-    # An empty value set must not make an existing rule look already done.
-    assert "!creating && !request.Delete && Holds(before, request.Values)" in DELETE_APPLY
-    plan = _between(SOURCE, "private static object PlanCore(", "internal static object Apply(")
-    assert "request.Delete" in plan and "RemovePCBObject" not in plan
-    assert "Operation(request)" in plan and "Operation(request)" in DELETE_APPLY
 
 
 def test_op_delete_is_documented_in_the_catalogue():
@@ -263,5 +238,9 @@ def test_op_delete_is_refused_on_constraint_manager_boards():
     resolve = _between(SOURCE, "private static (IProject Project, PCB.IPCB_Board Board, PCB.IPCB_Rule? Rule, Kind? Kind) Resolve(", "private static PCB.IPCB_Rule NewRule(")
     refuse = resolve.index('new ApiException(422, "CONSTRAINT_DELETE_CM_UNSUPPORTED"')
     assert resolve.index('"BOARD_NOT_CONSTRAINT_MANAGER"') < refuse
-    assert refuse < resolve.index("request.Delete && !Present(board, request)") or "request.Delete && !Present(board, request)" not in resolve
     assert "if (request.Delete)" in resolve[: refuse]
+    # Ruling main 21:03 (B14D): no apply- or plan-side delete branch stays behind the refusal (no removal, no presence readbacks).
+    apply = _between(SOURCE, "private static object ApplyCore(", "private static void Pump(")
+    plan = _between(SOURCE, "private static object PlanCore(", "internal static object Apply(")
+    assert "request.Delete" not in apply and "request.Delete" not in plan
+    assert "Present(" not in SOURCE and "the rule came back after the Constraint Manager sync" not in SOURCE
