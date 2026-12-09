@@ -381,7 +381,7 @@ internal static partial class ReusableBlockActions
                 {
                     if (op.op == "add_entry")
                     {
-                        var entry = SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")) as SCH.ISch_SheetEntry
+                        var entry = AltiumCast.Sch<SCH.ISch_SheetEntry>(SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")), "eSheetEntry")
                             ?? throw new ApiException(422, "SHEET_ENTRY_CREATE_FAILED", op.name);
                         entry.SetState_UniqueId(stableId + ":entry:" + op.name);
                         entry.SetState_Name(op.name);
