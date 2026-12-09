@@ -76,7 +76,8 @@ which always share one version number.
 - CLI parity: `etch host <tool> --args '{...}'` runs each of the 18 raw MCP host tools (health, activity,
   wait-idle, recovery, replay, artifacts, upload/download-artifact, capture-ui, converge, recover, ...) with the MCP
   tool's exact parameters through the same handler. `etch call` gains `--read-only` (the etch_exec_read guard),
-  `--idempotency-key`, `--compact` and `--fields` (the MCP reply shape); the default output is unchanged.
+  `--idempotency-key`, `--compact` and `--fields` (the MCP reply shape); the default output is unchanged up to the
+  inline reply cap (see Changed).
 - `tests/test_cli_mcp_parity.py`: every MCP tool (all profiles) and param, every raw host tool and every catalogue
   action must have a CLI twin, and every CLI command must be a catalogue verb or listed CLI-only. The remaining
   differences are listed with a reason; the test fails on a new gap and on a listed gap that has been closed.
@@ -130,6 +131,9 @@ which always share one version number.
   shape with list counts, the first rows and key names), `result_inline: false` and `result_file` (local path,
   bytes, sha256 of the full JSON under the etch state folder). `ETCH_REPLY_INLINE_MAX_BYTES` changes the cap;
   `etch call --inline` / `etch host --inline` print everything. MCP and CLI share one function (`capped_reply`).
+  Migration: a script that reads `.result` from `etch call` output (`etch call X | jq .result`) gets no `result`
+  for a reply over the cap, with exit code 0; add `--inline` or read `result_file`. If the full reply cannot be
+  written to the etch state folder, the output is the error `RESULT_TOO_LARGE` and the exit code is 1.
 - `etch check --json` (and the JSON on a pipe) is the compact reply of MCP `etch_check`: the first 40 messages and
   20 DRC rows per board with `*_truncated` counts and `message_count`; `--limit N` changes the row count and the new
   `--full` prints every row. The table keeps its 40-row default.
