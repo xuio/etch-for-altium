@@ -178,8 +178,12 @@ def search(query="", family=None, limit=None, detail="desc"):
 
 def _closest(name, n=3):
     import difflib
-    pool = list(_PATHS) + list(_PATHS.values())
-    picks = difflib.get_close_matches(name, pool, n, 0.4)
+    back = {action: path for path, action in _PATHS.items()}
+    picks = []   # a catalogue action name that matches is told as its stub path (the only callable spelling)
+    for m in difflib.get_close_matches(name, list(_PATHS) + list(back), 2 * n, 0.4):
+        path = m if m in _PATHS else back[m]
+        if path not in picks:
+            picks.append(path)
     if len(picks) < n:   # also try the bare function name
         tail = {p.split(".", 1)[1]: p for p in _PATHS}
         picks += [tail[m] for m in difflib.get_close_matches(name.split(".")[-1], list(tail), n, 0.5)

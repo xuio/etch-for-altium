@@ -175,6 +175,15 @@ def test_unknown_function_suggests_the_closest_names():
     assert "board_read_thing" in out["error"]["message"] and "etch_api.search" in out["error"]["message"]
 
 
+
+def test_closest_names_are_stub_paths_never_wire_names():
+    # the wire name board.read_thing is not callable as etch_api.board.read_thing: the hint names the stub path
+    out, _ = run("etch_api.board.read_thing()")
+    named = out["error"]["message"].split("closest: ", 1)[1].split(". Use", 1)[0].split(", ")
+    assert named[0] == "board.board_read_thing" and "board.read_thing" not in named
+    out, _ = run("result = etch_api.help('board.read_thng')")
+    assert "board.board_read_thing" in out["result"] and "'board.read_thing'" not in out["result"].split("closest")[1]
+
 def test_bad_arguments_get_the_expected_signature():
     from etch_for_altium.etch_code import CodeCallRefused
     surface_map, effects, ref = _fixture()
