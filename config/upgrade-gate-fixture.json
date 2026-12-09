@@ -161,6 +161,8 @@
     "pcb.constraints.rule.apply",
     "pcb.constraints.rule.plan",
     "pcb.construction.apply",
+    "pcb.convert.apply",
+    "pcb.convert.plan",
     "pcb.copper.inspect",
     "pcb.counterholes.apply",
     "pcb.counterholes.plan",

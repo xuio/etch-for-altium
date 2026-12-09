@@ -3,7 +3,7 @@
  "version": "1.0.0",
  "dialect": "https://json-schema.org/draft/2020-12/schema",
  "note": "params generated from generated/action-params.json (handler-source reading); verbs from the client argparse definitions (the rows etch_describe lists); results from etch_schemas.RESULTS (compact reply). A null param schema = not derivable from the source.",
- "counts": {"params":398,"params_missing":["system.worker.reload","system.worker.status"],"verbs":98,"results":5,"results_need_capture":["bom.inspect","design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","pcb.rules.export","variant.inspect"]},
+ "counts": {"params":400,"params_missing":["system.worker.reload","system.worker.status"],"verbs":98,"results":5,"results_need_capture":["bom.inspect","design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","pcb.rules.export","variant.inspect"]},
  "params": {
  "altium.selection.get":{"type":"object","properties":{"page":{"type":"integer","default":0},"page_size":{"type":"integer","default":200},"snapshot_id":{"type":"string"},"limit":{"type":"integer","description":"shared paging name: alias of page_size"}},"additionalProperties":false},
  "altium.selection.validate":{"type":"object","properties":{"objects":{"type":"string"},"snapshot_id":{"type":"string"}},"additionalProperties":false},
@@ -176,6 +176,8 @@
  "pcb.constraints.rule.apply":{"type":"object","properties":{"expected_sha256":{"type":"string"},"kind":{"type":"string"},"path":{"type":"string"},"project_path":{"type":"string"},"rule_name":{"type":"string"},"values":{"type":"object"}},"required":["expected_sha256"]},
  "pcb.constraints.rule.plan":{"type":"object","properties":{"kind":{"type":"string"},"path":{"type":"string"},"project_path":{"type":"string"},"rule_name":{"type":"string"},"values":{"type":"object"}}},
  "pcb.construction.apply":{"type":"object","properties":{"bending_lines":{"type":"array"},"expected_sha256":{"type":"string"},"pad_stacks":{"type":"array"},"path":{"type":"string"},"polygons":{"type":"array"},"replace_bending_lines":{"type":"boolean","default":false},"repour":{"type":"boolean","default":false},"rigid_flex_advanced":{"type":"boolean","default":false},"via_stacks":{"type":"array"}},"required":["expected_sha256","path"],"additionalProperties":false},
+ "pcb.convert.apply":{"type":"object","properties":{"expected_plan_hash":{"type":"string"},"expected_sha256":{"type":"string"},"operations":{"type":"array"},"path":{"type":"string"}},"required":["expected_plan_hash","expected_sha256","path"],"additionalProperties":false},
+ "pcb.convert.plan":{"type":"object","properties":{"expected_sha256":{"type":"string"},"operations":{"type":"array"},"path":{"type":"string"}},"required":["expected_sha256","path"],"additionalProperties":false},
  "pcb.copper.inspect":{"type":"object","properties":{"artifact_path":{"type":"string"},"designators":{},"frame":{},"include":{"type":"array","items":{"type":"string"}},"layers":{},"limit":{"type":"integer"},"max_contour_points":{},"nets":{},"path":{"type":"string"},"region_mm":{},"simplify_mm":{}},"required":["path"],"additionalProperties":false},
  "pcb.counterholes.apply":{"type":"object","properties":{"expected_sha256":{"type":"string"},"path":{"type":"string"},"targets":{"type":"array"}},"required":["expected_sha256"],"additionalProperties":false},
  "pcb.counterholes.plan":{"type":"object","properties":{"path":{"type":"string"},"targets":{"type":"array"}},"required":["path"],"additionalProperties":false},

@@ -170,6 +170,8 @@
  "pcb.constraints.rule.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
  "pcb.constraints.rule.plan":{},
  "pcb.construction.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "pcb.convert.apply":{"expected_plan_hash":"<expected_plan_hash>","expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "pcb.convert.plan":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.copper.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
  "pcb.counterholes.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000"},
  "pcb.counterholes.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

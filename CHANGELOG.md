@@ -39,6 +39,13 @@ which always share one version number.
   per action plus recorded replies are checked by a contract test; `scripts/generate_action_schemas.py --check` runs in CI.
   Client verbs have param schemas generated from their CLI options (closed, checked against what `etch_exec` accepts);
   `outjob.inspect` has a result schema; `counts.results_need_capture` lists the read-set names still without one.
+- `pcb.connectivity.plan`/`apply`: netlist editing - `merge-nets`, `remove-net`, `remove-empty-nets` and `assign-copper-nets`
+  (netlist from connected copper; copper that touches two nets is listed as a conflict and left without a net).
+- `pcb.convert.plan`/`apply`: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a
+  primitive on a chosen layer), with safe-save, readback after close/reopen and rollback.
+- `pcb.convert` operations name their source by exactly one of `unique_id`, `guid` or `fingerprint` (pcb.query locator
+  fields). Vias and other free primitives have no unique id, and their guid changes on every open, so use
+  `locator.fingerprint_sha256` for them.
 
 ### Fixed
 
@@ -107,6 +114,18 @@ which always share one version number.
   lines and rigid-flex mode stay in `pcb.construction.apply`.
 - The dialog policy registry admits Altium's "given key 'Advanced'" error box (exact fingerprint, close only, checked
   afterwards) during `pcb.constraints.rule.apply` too.
+- `merge-nets` plans list the moved members (unique id, otherwise a geometry key), and the apply receipt returns them as
+  `former_members`. A re-plan that passes them back is an empty plan once every member is on the target net.
+  Without them, or when a member is on another net or gone, the re-plan still fails with `NET_NOT_FOUND`.
+- A `pcb.convert` re-plan after apply returns an empty plan (`already_applied`) when the replacement object can still be
+  found. Objects that do not keep their unique id after save are read back by geometry (`created_read_back_by_geometry`).
+- via-to-pad records the via's solder mask and tenting (`via_mask` in the plan effect and the receipt); pad-to-via takes
+  it back as `via_mask` and restores it, so a via round trip no longer opens a tented via.
+- `pcb.connectivity.apply` and `pcb.convert.apply` write nothing when no operation changes the board (for example
+  `assign-copper-nets` where every island is a conflict): `status: "unchanged"`, same file hash, no backup.
+- `assign-copper-nets` gives nets to tracks, vias and pads only. Arcs and fills still carry the flood, but the plan
+  lists their assignments under `unsupported_free_shape`, and the apply refuses such a job with
+  `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` before it writes anything.
 
 ## 1.8.7 - 2026-12-09
 

@@ -3812,12 +3812,14 @@ never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
 fingerprint_sha256}` says how a later action finds the object again: `unique_id` for all
 schematic kinds and for PCB components, pads and rooms (they survive save/reopen),
-`guid` (public `IPCB_Primitive2.GetGUID`) for other PCB objects (durable across
-save/reopen only for documents Altium has saved: a legacy file that stores no GUIDs gets new
-ones on every load, so its locators then report `missing`, never a
-wrong object), `dimension_parent` for
-generated dimension tracks/text (their own GUIDs regenerate; resolve through the
-owning dimension), `fingerprint_only` when no usable id exists. The fingerprint hashes
+`fingerprint` for every other PCB object (vias, tracks, arcs, fills, regions, polygons,
+texts, generated dimension tracks/text): they have no persisted id, and their public
+`IPCB_Primitive2.GetGUID` regenerates on every load of a file that never stored GUIDs (live:
+AD26 example board, new GUID per open for every free kind), so they resolve by
+`fingerprint_sha256` and match only while the object is unchanged; `guid` and
+`dimension_guid` stay in the locator as handles valid for the current open only.
+Locators labelled `guid` or `dimension_parent` by older releases still resolve.
+`fingerprint_only` when no usable id exists. The fingerprint hashes
 kind, ids, owner, net, layer, native bounds and typed geometry; a mutating follow-up
 re-validates it and refuses when it changed.
 
@@ -3832,7 +3834,8 @@ row, optional `fallback_bounds_mm`); schematic `schematic-pin` (`unique_id`, or
 `designator`/`owner_unique_id` + `pad`) and `schematic-component` (`unique_id` or
 `designator`; every placed part of a multipart designator); and `locator` (an object
 record's `locator`, or the whole `record`). A locator resolves by its `identity`:
-`unique_id`, `guid` (`IPCB_Primitive2.GetGUID`) or `dimension_parent` (selects the owning
+`unique_id`, `fingerprint` (the PCB object whose current record has that
+`fingerprint_sha256`), legacy `guid` (`IPCB_Primitive2.GetGUID`) or legacy `dimension_parent` (selects the owning
 dimension, strategy `owner`); `fingerprint_only` is never selected, only its bounds are
 framed (PCB). A changed `document_sha256` is not a refusal: the object is resolved again
 and `fingerprint_matches` reports whether it changed. The document is shown without
@@ -3900,8 +3903,8 @@ Snapshots are immutable and kept in memory (16, least recently used evicted, no 
 eviction or a Worker reload a `snapshot_id` is `404 SNAPSHOT_MISSING`. A fresh call is "use what
 is selected now". `altium.selection.validate` takes `snapshot_id` or `objects` (records or bare
 locators) and re-finds each object in its already-open document (never opens one,
-`409 DOCUMENT_NOT_OPEN`): `unique_id`/`guid` must match exactly one object (else `missing` or
-`ambiguous`), a `dimension_parent` child is found through its dimension's GUID,
+`409 DOCUMENT_NOT_OPEN`): `unique_id`/`fingerprint`/`guid` must match exactly one object (else `missing` or
+`ambiguous`; a changed free primitive is `missing` under `fingerprint`), a legacy `dimension_parent` child is found through its dimension's GUID,
 `fingerprint_only` is `unverifiable`; a matched object is `unchanged` or `changed` by fingerprint
 (with `changed_fields` and the current record). A document SHA change alone is not stale. Any
 object that is not `unchanged` fails `409 SELECTION_STALE` with the per-object diff; mutating
@@ -5209,6 +5212,42 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 `on_disk_file_unchanged` and `flag_flipped_by` (`before_refresh`,
 `connectivity_refresh`, or `null` = flipped after the refresh). Altium on a 4-layer test board
 (clean copy): the refresh leaves the flag clear.
+
+### Netlist editing and object conversion (`pcb.connectivity`, `pcb.convert`)
+
+`merge-nets`: every member of the `from` nets moves to `into`, then the `from` nets are removed. The plan effect
+lists `members`: the unique id of each moved primitive, or a geometry key (object type, layer, bounding
+rectangle) when it has none. The apply receipt returns this list as `applied[].former_members`. A re-plan with
+`former_members` is an empty plan (`already_merged`) once every listed member is on `into`. Without the list,
+or when a member is on another net or gone, the re-plan fails with `NET_NOT_FOUND`.
+
+`assign-copper-nets` gives each free island of copper the net of the netted copper it touches (copper touching two
+nets is a `conflict` and stays without a net). It assigns tracks, vias and pads. Free shapes (arcs, fills) still
+conduct in the flood, but their assignments go to `unsupported_free_shape` (`{id, family, net}`) instead of
+`assignments`, and `assigned_count` counts only `assignments`. While `unsupported_free_shape` is not empty the apply
+refuses the job with `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` (409, first 16 rows in the details) before it takes a
+backup or writes. Give such a shape its net another way, or limit the job with `nets`.
+
+`pcb.convert` names each source by exactly one of `unique_id`, `guid` or `fingerprint`
+(`CONVERT_SOURCE_IDENTITY`, `CONVERT_SOURCE_GUID_INVALID`, `CONVERT_SOURCE_FINGERPRINT_INVALID`). On AD26, free
+vias have no unique id, and their guid changes on every open (a guid from `pcb.query` no longer resolves on the
+next call). The reopen-stable `locator.fingerprint_sha256` is the identity to use for them. Readback after
+close/reopen finds created objects by unique id, or by family, layer and geometry within 10 nm (vias lose their
+unique id on save). Removed objects are checked by unique id or geometry key. A re-plan after via-to-pad or
+outline is an empty plan (`already_applied`). After pad-to-via the new via has lost its derived unique id: pass the
+receipt's `created_geometry[].geometry_key` back as the op's `applied_geometry` and the re-plan is `already_applied`
+(no key: `PRIMITIVE_NOT_FOUND`; two matches: `PRIMITIVE_ID_AMBIGUOUS`).
+
+Via mask round trip: via-to-pad records the removed via's solder mask in the plan effect and the receipt
+(`created_geometry[].via_mask`: `mode` rule|manual|none, `expansion_nm` for manual, `tenting_top`, `tenting_bottom`,
+`from_hole_edge`). Pass it back as the pad-to-via op's `via_mask` and the new via gets that mask and tenting
+(readback after reopen compares it; invalid: `CONVERT_VIA_MASK_INVALID`). Without `via_mask` the new via uses the
+rule expansion. The pad created by via-to-pad keeps Altium's default pad mask (an opening), not the via's tenting.
+
+No-op apply: when every operation changes nothing (`pcb.convert`: all `already_applied`; `pcb.connectivity`:
+`assign-copper-nets` with no assignment, `remove-empty-nets` with no empty net), apply returns `status: "unchanged"`,
+takes no backup and does not save; `output_sha256` equals `input_sha256`. An apply with an empty operation list
+still saves (unchanged behaviour).
 
 ### Port cross references (`schematic.port_refs.*`)
 

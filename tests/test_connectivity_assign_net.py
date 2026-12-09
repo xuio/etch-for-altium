@@ -23,14 +23,19 @@ def test_assign_makes_the_primitive_a_net_member():
     order = [body.index(step) for step in (
         "touchedNets.Add(previous);",
         "touchedNets.Add(net.GetState_Name());",
+        "Reassign(primitive, net);",
+    )]
+    assert order == sorted(order)
+    helper = _section(source, "internal static void Reassign(", "private static bool IsNetMemberByReference(")
+    order = [helper.index(step) for step in (
         "primitive.BeginModify();",
         "primitive.SetState_Net(net);",
         "primitive.EndModify();",
-        "if (!IsNetMember(net, primitive))",
+        "IsNetMember(net, primitive)",
         "((PCB.IPCB_Group)net).AddPCBObject(primitive);",
     )]
     assert order == sorted(order)
-    member = _section(source, "private static bool IsNetMember(", "private static string? NetName(")
+    member = _section(source, "private static bool IsNetMember(", "internal static string? NetName(")
     assert "GroupIterator_Create(group)" in member and "GroupIterator_Destroy(group, ref owned)" in member
     assert "value.Internal_GetState_ObjectID() == kind && value.GetState_UniqueId() == id" in member
 

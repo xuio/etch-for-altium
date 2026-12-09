@@ -49,7 +49,7 @@ def test_apply_analyses_every_net_with_a_connection_object_before_the_save():
 def test_routed_pad_is_refused_in_the_plan_before_any_write():
     source = _source()
     plan = _section(source, "internal static object Plan(", "internal static object Apply(")
-    assert plan.index("ValidateTargets(board, Objects(board), values);") < plan.index("var plan = new")
+    assert plan.index("ValidateTargets(board, objects, values);") < plan.index("var plan = new")
     apply = _section(source, "internal static object Apply(", "private static object[] Classes(")
     # Apply re-plans first: the refusal is thrown before the backup, the open-document check and any mutation.
     assert apply.index("var planned = Plan(client, planParams, linksOnly);") < apply.index("var backup = Backup(path);")
