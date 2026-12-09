@@ -835,10 +835,10 @@ def entries(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for name in VERBS:
         summary = verb_parser(name)[1] + (f": {name.split()[-1]}" if verb_parser(name)[2] else "")
         if name in HUMAN_ONLY:
-            summary = "user step, not run over MCP: " + summary
+            summary = "user step: " + summary
         rows.append({**_entry("verb", name), "summary": etch_actions.summary(summary)})
     actions = [{**_entry("action", row["action"]),
-                "summary": etch_actions.summary(("user step, not run over MCP: " if row["action"] in HUMAN_ONLY else "")
+                "summary": etch_actions.summary(("user step: " if row["action"] in HUMAN_ONLY else "")
                                                 + row["description"])} for row in etch_actions.catalogue()]
     return rows + _raw_tool_rows(tools) + actions
 
@@ -907,13 +907,108 @@ def _hits(word: str, text: str) -> bool:
     return word in text or any(alt in text for alt in SEARCH_SYNONYMS.get(word, ()))
 
 
+#: Last name parts that make a set: one search row per name prefix holding two or more of them (same kind).
+TRIAD = ("pull", "plan", "apply")
+
+
+def _required_names(kind: str, name: str, tools: list[dict[str, Any]]) -> list[str] | None:
+    """The required params of one catalogued name in call order (None: not derivable from the source)."""
+    if kind == "action":
+        hint = etch_actions.params().get(name) or {}
+        if "params" not in hint:
+            return None
+        return [key for key, field in hint["params"].items() if key not in DENIED_PARAMS
+                and (field.get("required") is True or str(field.get("required", "")).startswith("required"))]
+    if kind == "tool":
+        tool = next((tool for tool in tools if tool["name"] == name), None) or {}
+        return [key for key in (tool.get("inputSchema") or {}).get("required", []) if key not in DENIED_PARAMS]
+    rows, _ = _arguments(name)
+    names = [action.dest for action in rows if _required(action)]
+    parser = verb_parser(name)[0]
+    names += ["|".join(action.dest for action in group._group_actions) for group in parser._mutually_exclusive_groups
+              if group.required]
+    return names
+
+
+def signature(kind: str, name: str, tools: list[dict[str, Any]]) -> str:
+    """`name(required, params)`; `name(?)` when the params are not derivable (etch_describe has the details)."""
+    names = _required_names(kind, name, tools)
+    return f"{name}({'?' if names is None else ', '.join(names)})"
+
+
+def hidden_reason(row: dict[str, Any]) -> str | None:
+    """Why a search row is not callable here (hidden unless include_hidden): a native action whose canary is not
+    promoted (MCP refuses it), or one that needs the private overlay when this build has none."""
+    if row["kind"] != "action":
+        return None
+    if not str((_catalogue_rows().get(row["name"]) or {}).get("maturity", "")).startswith("available"):
+        return "not promoted"
+    if row["name"] in etch_actions.overlay_requirements()["unavailable"] and not _overlay_build():
+        return "needs the private overlay (not in this build)"
+    return None
+
+
+@functools.lru_cache(maxsize=1)
+def _overlay_build() -> bool:
+    from . import etch_ops, etch_site
+    return etch_ops.re_overlay_root() is not None or etch_site.expect_re_overlay()
+
+
+def _triad_base(row: dict[str, Any]) -> tuple[str, str] | None:
+    sep = " " if row["kind"] == "verb" else "."
+    base, _, last = row["name"].rpartition(sep)
+    return (f"{row['kind']}:{base}", last) if base and last in TRIAD else None
+
+
+def _collapse(rows: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per pull/plan/apply set (the prefix named once, members as `plan(params)`), at the place of its
+    best-ranked member; a set with one member left after filtering stays a plain row."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        key = _triad_base(row)
+        if key:
+            groups.setdefault(key[0], []).append(row)
+    out, done = [], set()
+    for row in rows:
+        key = _triad_base(row)
+        if not key or len(groups[key[0]]) < 2:
+            out.append({**row, "sig": signature(row["kind"], row["name"], tools)})
+            continue
+        if key[0] in done:
+            continue
+        done.add(key[0])
+        members = sorted(groups[key[0]], key=lambda item: TRIAD.index(_triad_base(item)[1]))   # type: ignore[index]
+        lead = next((item for item in members if _triad_base(item)[1] == "plan"), members[0])   # type: ignore[index]
+        base = key[0].split(":", 1)[1]
+        out.append({"name": base, "kind": row["kind"], "read_only": all(item["read_only"] for item in members),
+                    "members": [signature(item["kind"], item["name"], tools)[len(base) + 1:] for item in members],
+                    "summary": lead["summary"], **({"hidden": lead["hidden"]} if lead.get("hidden") else {})})
+    return out
+
+
+def triad_members(name: str, tools: list[dict[str, Any]]) -> list[str]:
+    """The full names of the pull/plan/apply set a search row named ``name`` stands for ([] when none)."""
+    members = [row["name"] for row in entries(tools) if (_triad_base(row) or ("", ""))[0].split(":", 1)[-1] == name
+               and row["name"] != name]
+    members.sort(key=lambda member: TRIAD.index(member.rsplit(" " if " " in member else ".", 1)[-1]))
+    return members if len(members) >= 2 else []
+
+
 def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: bool | None = None,
-           kind: str | None = None, limit: int = 12) -> dict[str, Any]:
+           kind: str | None = None, limit: int = 12, include_hidden: bool = False) -> dict[str, Any]:
     """Rows whose name, summary, description or option help hold every query word (or a synonym of it), name hits
-    first. With no row holding every word, the rows holding the most words come back with match = partial."""
+    first. With no row holding every word, the rows holding the most words come back with match = partial.
+    Each row carries the required-param signature; a pull/plan/apply set is one row with its members. Rows that
+    are not callable here (hidden_reason) are left out and counted unless include_hidden. The reply stays under
+    the inline cap: rows beyond it count as truncated."""
+    from . import etch_ops
     words = (query or "").lower().split()
-    pool = [row for row in entries(tools)
-            if (read_only is None or row["read_only"] == read_only) and (not kind or row["kind"] == kind)]
+    pool = []
+    for row in entries(tools):
+        if (read_only is not None and row["read_only"] != read_only) or (kind and row["kind"] != kind):
+            continue
+        reason = hidden_reason(row)
+        pool.append({**row, "hidden": reason} if reason else row)
 
     def text(row: dict[str, Any]) -> str:
         return (f"{row['name']} {row['summary']} {(RECIPES.get(row['name']) or {}).get('keywords', '')} ".lower()
@@ -934,10 +1029,21 @@ def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: 
         rows = [row for score, _, row in sorted(scored, key=lambda item: (-item[0], item[1])) if score > 0]
         if rows:
             value["match"] = "partial"
+    hidden = sum(1 for row in rows if row.get("hidden"))
+    rows = _collapse(rows if include_hidden else [row for row in rows if not row.get("hidden")], tools)
     limit = max(1, int(limit))
     value = {"count": len(rows), "results": rows[:limit], **value}
-    if len(rows) > limit:
-        value["truncated"] = len(rows) - limit
+    budget = etch_ops.reply_inline_max_bytes() - 512
+    while len(value["results"]) > 1 and len(json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+                                            .encode("utf-8")) > budget:
+        value["results"] = value["results"][:max(1, len(value["results"]) * 9 // 10)]
+    if len(rows) > len(value["results"]):
+        value["truncated"] = len(rows) - len(value["results"])
+        if len(value["results"]) < limit:
+            value["truncated_by"] = "reply cap: narrow with query or kind"
+    if hidden and not include_hidden:
+        value["hidden"] = hidden
+        value["hidden_hint"] = "not callable here (not promoted, or needs the private overlay): include_hidden=true"
     if not rows:
         value["hint"] = "no match: try one word, a family (pcb, schematic, library, outjob) or etch_search with no query"
     return value
@@ -962,7 +1068,7 @@ RECIPES: dict[str, dict[str, Any]] = {
 }
 
 #: Keys of a native action description that only `verbose` returns (static source notes and side-effect tables).
-_DESCRIBE_VERBOSE_KEYS = ("note", "source", "guarantees", "errors", "common_errors")
+_DESCRIBE_VERBOSE_KEYS = ("source", "guarantees", "errors", "common_errors")
 
 
 def _example_tool(name: str, kind: str, read_only: bool, example: dict[str, Any]) -> str:
@@ -982,6 +1088,7 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
         value = {**etch_actions.describe(name), **entry}
         value.pop("action", None)                       # the same as name
         value.pop("mutating", None)                     # native "design bytes change" flag; effect is the one source
+        value.pop("note", None)                         # the same for every action: stated once in the MCP instructions
         if not verbose:
             stripped = [key for key in _DESCRIBE_VERBOSE_KEYS if value.pop(key, None) is not None]
             if stripped:

@@ -536,10 +536,12 @@ META_TOOLS = [
     {"name": "etch_search", "description": "Find anything else: client verbs (sync, eco, islands, spatial, model...), "
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
      "inputSchema": _schema({"query": _PATH, "read_only": _BOOL, "kind": {"enum": ["verb", "action", "tool"]},
-                             "limit": {"type": "integer", "description": "rows (default 12)"}})},
+                             "limit": {"type": "integer", "description": "rows (default 12)"},
+                             "include_hidden": _BOOL})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
-                                             "etch_search name or direct tool; verbose adds errors and source notes.",
-     "inputSchema": _schema({"name": _PATH, "verbose": _BOOL}, ["name"])},
+                                             "etch_search name or direct tool (names: several); verbose adds errors "
+                                             "and notes; sections keeps only those keys.",
+     "inputSchema": _schema({"name": _PATH, "names": _STRINGS, "sections": _STRINGS, "verbose": _BOOL})},
     {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused. "
                                               "fields keeps only these result keys; verbose returns the full job.",
      "inputSchema": _schema({"name": _PATH, "params": {"type": "object"}, "fields": _STRINGS, "verbose": _BOOL},
@@ -579,7 +581,11 @@ INSTRUCTIONS = (
     "etch drives Altium on a host. The direct tools cover daily work (etch_status first; etch_summary first for a project's "
     "design questions, then etch_exec_read name=ask; pull/apply libraries, check, render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
     "then etch_describe, then etch_exec_read (read-only, writes no file) or etch_exec (writes files or changes "
-    "documents; keep idempotency keys). A USER_STEP refusal (restricted access) means the user runs that step: "
+    "documents; keep idempotency keys). Search rows: sig = name(required params); a row with members is a "
+    "pull/plan/apply set (call <name>.<member>, verbs '<name> <member>'); rows not callable here are hidden "
+    "(include_hidden); 'user step:' rows are run by the user. etch_describe takes names=[...] and sections=[...]; "
+    "native action params are read from the handler source (hints, not a schema; unknown fields fail with "
+    "UNKNOWN_FIELD). A USER_STEP refusal (restricted access) means the user runs that step: "
     "ask them to run the etch command the refusal names. A READ_ONLY refusal means the user set read-only access: "
     "read, check and render only (renders go to etch's artifact folder). Design files change only through the daily "
     "verbs. Local "
@@ -1521,23 +1527,119 @@ def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
     """etch_search and `etch search` (one implementation, the same rows)."""
     return etch_mcp_catalog.search(PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
                                    kind=arguments.get("kind"),
-                                   limit=int(12 if arguments.get("limit") is None else arguments["limit"]))
+                                   limit=int(12 if arguments.get("limit") is None else arguments["limit"]),
+                                   include_hidden=bool(arguments.get("include_hidden")))
+
+
+#: A verbose describe entry above this many bytes drops its largest sections (named in omitted; sections= gets them).
+DESCRIBE_VERBOSE_CAP = 4096
+#: Keys every describe entry keeps whatever sections= selects.
+_DESCRIBE_CORE = ("name", "kind", "read_only", "effect")
 
 
 def describe_reply(arguments: dict[str, Any], listed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """etch_describe and `etch describe` (one implementation): a direct tool of the listed profile gives its schema,
-    every other name (verb, action, raw tool) its catalogue description; verbose adds errors and source notes."""
+    every other name (verb, action, raw tool) its catalogue description; verbose adds errors and source notes.
+    names=[...] describes several in one reply ({count, results}; an unknown name is an error entry, the rest
+    still come back); sections=[...] keeps only those keys (verbose ones included); a verbose entry over
+    DESCRIBE_VERBOSE_CAP bytes drops its largest sections and names them."""
+    names = arguments.get("names")
+    if names is not None:
+        if isinstance(names, str) or not isinstance(names, list) or not names:
+            raise etch_daily.InputError("ARGUMENT_INVALID", "etch_describe names must be a non-empty list of names")
+        results = []
+        for name in names:
+            try:
+                results.append(_describe_one({**arguments, "name": name}, listed))
+            except etch_mcp_catalog.PolicyRefusal as exc:
+                results.append({"name": name, "error": {"code": exc.code, "message": str(exc.args[0] if exc.args else exc)}})
+            except (KeyError, ValueError) as exc:
+                results.append({"name": name, "error": {"code": "UNKNOWN_NAME",
+                                                        "message": str(exc.args[0] if exc.args else exc)}})
+        return {"count": len(results), "results": results}
+    return _describe_one(arguments, listed)
+
+
+def _describe_one(arguments: dict[str, Any], listed: list[dict[str, Any]] | None) -> dict[str, Any]:
     target = arguments.get("name") or arguments.get("action")
     if not target:
-        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name (or names)")
+    sections = [str(key) for key in arguments.get("sections") or []]
+    verbose = bool(arguments.get("verbose")) or bool(sections)
     direct = next((tool for tool in (PROFILES["all"] if listed is None else listed) if tool["name"] == target), None)
     if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
             and etch_mcp_catalog.kind_of(str(target)) in (None, "tool"):
         schema = direct.get("inputSchema") or {}
-        return {"name": target, "kind": "direct-tool", "description": direct.get("description"),
-                "params": schema.get("properties") or {}, "required": schema.get("required", []),
-                "call": f"call {target} directly (not through etch_exec)"}
-    return etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=bool(arguments.get("verbose")))
+        value = {"name": target, "kind": "direct-tool", "description": direct.get("description"),
+                 "params": schema.get("properties") or {}, "required": schema.get("required", []),
+                 "call": f"call {target} directly (not through etch_exec)"}
+        return _sections(value, sections, verbose)
+    members = [] if etch_mcp_catalog.kind_of(str(target)) else etch_mcp_catalog.triad_members(str(target), PROFILES["all"])
+    if members:            # a search row standing for a pull/plan/apply set: describe every member
+        return {"name": target, "members": members,
+                "results": [_sections(etch_mcp_catalog.describe(name, PROFILES["all"], verbose=verbose), sections, verbose)
+                            for name in members]}
+    return _sections(etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=verbose), sections, verbose)
+
+
+#: Longest description, summary or param help in search rows and the short describe (the full text is verbose).
+SHORT_TEXT_CHARS = 120
+
+
+def _clip(text: str) -> str:
+    """The first sentence when it fits SHORT_TEXT_CHARS, else the text cut at a word with an ellipsis."""
+    if len(text) <= SHORT_TEXT_CHARS:
+        return text
+    first = text.split(". ", 1)[0].rstrip(".")
+    if len(first) <= SHORT_TEXT_CHARS:
+        return first
+    return text[:SHORT_TEXT_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
+def _short(value: dict[str, Any]) -> dict[str, Any]:
+    """Descriptions, summaries and param help clipped to SHORT_TEXT_CHARS (guarantees and full texts are verbose)."""
+    value = {key: _clip(item) if key in ("description", "summary") and isinstance(item, str) else item
+             for key, item in value.items()}
+    params = value.get("params")
+    if isinstance(params, list):
+        value["params"] = [{**row, **({"help": _clip(row["help"])} if isinstance(row.get("help"), str) else {})}
+                           for row in params]
+    elif isinstance(params, dict):
+        value["params"] = {key: ({**field, **{name: _clip(field[name]) for name in ("description", "help")
+                                              if isinstance(field.get(name), str)}} if isinstance(field, dict) else field)
+                           for key, field in params.items()}
+    return value
+
+
+def _sections(value: dict[str, Any], sections: list[str], verbose: bool) -> dict[str, Any]:
+    """Keep the core keys plus ``sections`` (all keys when none); the short form clips texts (_short); a verbose
+    entry over the cap drops its largest sections, largest first, and names them (omitted, more), then clips."""
+    def size(item: Any) -> int:
+        return len(json.dumps(item, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8"))
+    if sections:
+        unknown = [key for key in sections if key not in value]
+        value = {key: item for key, item in value.items() if key in _DESCRIBE_CORE or key in sections}
+        if unknown:
+            value["sections_absent"] = unknown
+        return value
+    if not verbose:
+        return _short(value)
+    if size(value) <= DESCRIBE_VERBOSE_CAP:
+        return value
+    value = dict(value)
+    dropped: list[str] = []
+    for key in sorted((key for key in value if key not in _DESCRIBE_CORE + ("description", "summary", "params")),
+                      key=lambda key: -size(value[key])):
+        dropped.append(key)
+        value.pop(key)
+        if size(value) <= DESCRIBE_VERBOSE_CAP - 120:
+            break
+    if size(value) > DESCRIBE_VERBOSE_CAP:
+        value = _short(value)
+        dropped.append("full texts")
+    value["omitted"] = sorted(set(value.get("omitted") or []) | set(dropped))
+    value["more"] = f"sections={json.dumps([key for key in dropped if key != 'full texts'] or ['params'])} returns them"
+    return value
 
 
 def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:

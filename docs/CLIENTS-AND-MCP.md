@@ -123,22 +123,33 @@ keeps these figures within 10 % of the measured size):
   hint) and `etch_exec_read {name: "erc-config", params: {project}}` (ERC levels and
   the connection matrix, no compile). With `--all-tools` they are the direct tools
   `etch_ask` and `etch_erc_config`.
-- `etch_search {query, read_only?, kind?}`: one catalog over the client verbs
+- `etch_search {query, read_only?, kind?, limit?, include_hidden?}`: one catalog over the client verbs
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,
   replay, artifacts, UI captures). Rows are name, kind (`verb`, `action`, `tool`),
-  read-only flag and a one-line summary; 12 rows unless `limit` says otherwise.
+  read-only flag, `sig` (name and required params) and a summary of at most 120
+  characters; 12 rows unless `limit` says otherwise. A pull/plan/apply set is one
+  row with `members` (`pull(path)`, `plan(...)`, `apply(...)`); call
+  `<name>.<member>` (verbs `<name> <member>`). Rows not callable here (not
+  promoted, or needing the private overlay) are left out and counted in `hidden`
+  unless `include_hidden`. Rows beyond the 32 KiB reply cap count in `truncated`.
   Every query word must appear in the name, summary, description or option help,
   or a listed synonym of it (`gerber` also matches `outputs`, `graph` matches
   `netlist`, `place` matches `placement`); rows with the words in their name come
   first. When no row holds every word, the rows holding the most words come back
   with `match: "partial"`; with none at all the reply carries a `hint`.
-- `etch_describe {name, verbose?}`: parameters (type, required, default, choices) and an
+- `etch_describe {name | names, sections?, verbose?}`: parameters (type, required, default, choices) and an
   example call. Verb parameters come from the `etch` argument parser, action
   parameters from the generated action catalogue, tool parameters from the tool
   schema, so they cannot drift. The example names `etch_exec` whenever the
   example call itself writes a file (a required output path). An action's static
-  notes (`note`, `source`, `guarantees`, `errors`) come only with `verbose: true`.
+  notes (`source`, `guarantees`, `errors`) and full texts come only with `verbose: true`
+  (the short form clips descriptions and param help to 120 characters; the shared
+  note on how action params are derived is in the MCP instructions). A verbose entry
+  over about 4 KB drops its largest sections and names them in `omitted`;
+  `sections: [...]` keeps only those keys. `names: [...]` describes several names in
+  one reply (`{count, results}`; an unknown name is an error entry), and a set's
+  prefix (`design.pcb`) describes its members.
   Actions whose parameters are nested recipes carry a worked `recipe` (for example
   `symbol.placement.apply`, which places a SchLib symbol on a sheet). A direct
   tool (`etch_pull`, `etch_check`, ...) is described too, as `kind: "direct-tool"`.

@@ -1489,8 +1489,8 @@ VERBS: dict[str, dict] = {
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
     'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
-    'search': _d('read', {"kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
-    'describe': _d('read', {"name": "value", "verbose": "value"}),
+    'search': _d('read', {"include_hidden": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'describe': _d('read', {"name": "value", "sections": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),
     'release plan': _d('write-design', {
         "assets": "input-path", "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
@@ -1691,7 +1691,7 @@ TOOLS: dict[str, dict] = {
         "rollback_on_failure": "value",
     }, restricted='convergence apply', forwards='project.convergence.apply'),
     'etch_actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
-    'etch_describe': _d('read', {"name": "value", "verbose": "value"}),
+    'etch_describe': _d('read', {"name": "value", "names": "value", "sections": "value", "verbose": "value"}),
     'etch_capabilities': _d('read', {}),
     'etch_activity': _d('read', {}),
     'etch_wait_idle': _d('read', {"stable_ms": "value", "timeout_ms": "value"}),
@@ -1777,7 +1777,7 @@ TOOLS: dict[str, dict] = {
     'etch_apply_release': _d('write-design', {
         "journal": "output-path", "manifest": "input-path",
     }, restricted='release apply'),
-    'etch_search': _d('read', {"kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'etch_search': _d('read', {"include_hidden": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
     'etch_exec_read': _d('read', {"fields": "value", "name": "value", "params": "value", "verbose": "value"}),
     'etch_exec': _d('write-design', {"fields": "value", "idempotency_key": "handle", "name": "value", "params": "value",
                                      "verbose": "value"}),

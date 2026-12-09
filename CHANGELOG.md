@@ -43,6 +43,11 @@ which always share one version number.
   follow-up call as MCP and CLI) from one registry covering every emitted code; a `*_STALE` refusal also returns
   `fresh_hash`. Exit codes are unchanged. Reference: docs/ERROR-CODES.md.
 - Successful `pull`, `release plan` and `release review` replies name the usual next call (`next`).
+- Search rows carry `sig`, the name with its required params; a pull/plan/apply set is one row with `members`.
+- `etch_describe names=[...]` and `sections=[...]` (CLI: `etch describe a b --sections KEY ...`); a set's prefix
+  describes its members.
+- `etch_search include_hidden` (CLI `--include-hidden`): rows not callable here (not promoted, or needing the
+  private overlay) are hidden by default and counted in `hidden`.
 
 ### Fixed
 
