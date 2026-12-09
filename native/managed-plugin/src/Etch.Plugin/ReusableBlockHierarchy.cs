@@ -118,6 +118,8 @@ internal static partial class ReusableBlockActions
         var parentHash = HashFile(path);
         if (apply && !parentHash.Equals(RequiredString(parameters, "expected_sha256"), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_sha256"), actual = parentHash });
+        // Read before this call opens anything: opening a hidden sheet can set the modified flag without an edit.
+        var parentModified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
         sheets.Open(path);
         var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
@@ -146,6 +148,17 @@ internal static partial class ReusableBlockActions
             return apply ? new { status = "unchanged", plan } : plan;
         if (state == "conflict")
             throw new ApiException(409, "CHILD_SHEET_EXISTS_DIFFERENT", childPath, plan);
+        // The apply saves the project file and restores it from the backup on failure; unsaved project or parent-sheet
+        // edits would be written without asking, or lost when the restored project is closed.
+        var projectModified = IProjectHelper.DM_ServerDocument(project)?.GetModified() == true;
+        if (projectModified || parentModified)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Save or close the project and the parent SchDoc before sheet_from_symbol.apply.", new
+            {
+                project_path = projectPath,
+                project_modified = projectModified,
+                path,
+                parent_modified = parentModified
+            });
         var projectBackup = Backup(projectPath);
         var created = false;
         try

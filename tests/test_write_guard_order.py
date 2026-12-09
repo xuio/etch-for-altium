@@ -1,0 +1,33 @@
+"""Source-order checks for write guards that need a live Altium host to exercise.
+
+Each test pins the order of a refusal against the first destructive step (backup, delete, save) so a refusal can
+never come after the files it protects were already touched.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+
+
+def body(source: str, signature: str) -> str:
+    start = source.index(signature)
+    depth = 0
+    for index in range(source.index("{", start), len(source)):
+        depth += {"{": 1, "}": -1}.get(source[index], 0)
+        if depth == 0:
+            return source[start:index + 1]
+    raise AssertionError(signature)
+
+
+def test_sheet_from_symbol_refuses_unsaved_project_or_parent_before_backup() -> None:
+    core = body((PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8"), "private static object SheetFromSymbolCore(")
+    # The parent flag is read before the call opens the sheet (a hidden open can set it without an edit).
+    assert core.index("GetDocumentByPath(client, path)?.GetModified() == true") < core.index("sheets.Open(path);")
+    refusal = core.index('"UNSAVED_DOCUMENT_CHANGES"')
+    assert core.index("IProjectHelper.DM_ServerDocument(project)?.GetModified() == true") < refusal
+    assert refusal < core.index("Backup(projectPath)") < core.index("DoSafeFileSave")
+    # Plans and unchanged applies still return before the refusal.
+    assert core.index('if (!apply || state == "unchanged")') < refusal
