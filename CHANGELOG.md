@@ -20,6 +20,10 @@ which always share one version number.
   `~/.cache/etch/code-sandbox/`). Each run still gets a new runner from the unchanged snapshot, so nothing a script
   sets survives into the next run. If the snapshot cannot be made the runner starts plainly;
   `ETCH_CODE_SNAPSHOT=0` turns it off.
+- Code mode: `etch_api.gather(f.defer(**params), ...)` runs independent reads concurrently (up to 4 at a time) and
+  returns the results in order; every call is checked (cap, catalogue, read-only) like a single call and counts
+  against `max_calls`; `return_exceptions=True` keeps failed calls in place. Altium itself still runs jobs one at a
+  time; what overlaps is HTTP, the plugin's result serialization and client-side shaping.
 
 ## 1.8.9 - 2026-12-09
 

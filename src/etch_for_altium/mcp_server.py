@@ -13,6 +13,7 @@ import os
 import re
 from pathlib import Path
 import sys
+import threading
 import time
 from typing import Any, Callable
 
@@ -590,7 +591,8 @@ CODE_TOOLS = [
                                          "etch_api is pre-bound (no import needed): "
                                          "etch_api.<family>.<function>(**params) runs one read-only catalogue action "
                                          "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
-                                         "full (never a result_file); set `result` to answer. Writes are refused "
+                                         "full (never a result_file); etch_api.gather(f.defer(**p), ...) runs "
+                                         "independent reads concurrently; set `result` to answer. Writes are refused "
                                          "(CODE_WRITE_REFUSED). "
                                          "Caps: max_calls (default 32), 120 s, 64 KB output; reply: ok, result, stdout, "
                                          "error, calls, trace.",
@@ -2058,6 +2060,9 @@ def _user_command(kind: str, name: str, params: dict[str, Any]) -> str:
     return f"etch call {name} --params-file <params.json>"
 
 
+_DAILY_BRIDGE_LOCK = threading.RLock()
+
+
 class McpServer:
     def __init__(self, bridge: ManagedBridge, daily_bridge_factory: Callable[[], Any] | None = None, *,
                  profile: str = "hybrid", cli_args: list[str] | None = None):
@@ -2075,9 +2080,10 @@ class McpServer:
     @property
     def daily_bridge(self) -> Any:
         """The daily tools' client; built lazily so host-only tools work without host credentials."""
-        if self._daily_bridge is None:
-            etch_snapshot.refuse_live(None, "building the daily host client")
-            self._daily_bridge = self._daily_bridge_factory() if self._daily_bridge_factory else self.bridge
+        with _DAILY_BRIDGE_LOCK:   # etch_api.gather calls arrive on several threads
+            if self._daily_bridge is None:
+                etch_snapshot.refuse_live(None, "building the daily host client")
+                self._daily_bridge = self._daily_bridge_factory() if self._daily_bridge_factory else self.bridge
         return self._daily_bridge
 
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:

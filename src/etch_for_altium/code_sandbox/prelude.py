@@ -29,9 +29,48 @@ def _call(action, params):
     raise EtchCallError(reply.get("code", "ERROR"), reply.get("message", ""), reply.get("data"))
 
 
+class _Deferred:
+    """One call for etch_api.gather, made by <function>.defer(**params); runs nothing by itself."""
+    __slots__ = ("action", "params")
+
+    def __init__(self, action, params):
+        self.action, self.params = action, params
+
+
+def _error_of(reply):
+    return EtchCallError(reply.get("code", "ERROR"), reply.get("message", ""), reply.get("data"))
+
+
+def gather(*calls, return_exceptions=False):
+    """Run independent read calls concurrently on the host and return their results in order:
+    ``a, b = etch_api.gather(etch_api.x.f.defer(p=1), etch_api.y.g.defer())``. Each call counts against
+    max_calls. A failed call raises its EtchCallError (the first one, after all ran) unless
+    return_exceptions=True, which puts the error in its place instead."""
+    if not all(isinstance(c, _Deferred) for c in calls):
+        raise TypeError("gather() takes etch_api.<family>.<function>.defer(**params) items")
+    if not calls:
+        return []
+    reply = _json.loads(_host(_json.dumps({"batch": [{"name": c.action, "params": c.params} for c in calls]},
+                                          default=str)))
+    if not reply.get("ok"):
+        raise _error_of(reply)
+    out, first = [], None
+    for item in reply.get("results", []):
+        if item.get("ok"):
+            out.append(item.get("result"))
+        else:
+            err = _error_of(item)
+            out.append(err)
+            first = first or err
+    if first is not None and not return_exceptions:
+        raise first
+    return out
+
+
 def _proxy(action, fn):
     def call(**params):
         return _call(action, params)
+    call.defer = lambda **params: _Deferred(action, params)
     call.__name__ = fn
     call.__qualname__ = fn
     call.__doc__ = f"etch action {action} (proxied; the host checks parameters and access)."
@@ -43,6 +82,7 @@ for _name in [n for n in _sys.modules if n == "etch_api" or n.startswith("etch_a
 _root = _types.ModuleType("etch_api")
 _root.__path__ = []
 _root.EtchCallError = EtchCallError
+_root.gather = gather
 _sys.modules["etch_api"] = _root
 for _family, _fns in sorted(_msg.get("surface", {}).items()):
     _mod = _types.ModuleType("etch_api." + _family)

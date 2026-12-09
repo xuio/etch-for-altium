@@ -304,41 +304,98 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
 
 
+def _refusal(name: Any, params: Any, effects: dict[str, str], max_calls: int, used: int) -> dict[str, Any] | None:
+    if used >= max_calls:
+        return {"ok": False, "code": "CODE_CALL_CAP", "message": f"more than {max_calls} etch calls in one script"}
+    if not isinstance(name, str) or name not in effects:
+        return {"ok": False, "code": "CODE_UNKNOWN_ACTION", "message": f"{str(name)[:120]!r} is not in the catalogue"}
+    if not isinstance(params, dict):
+        return {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
+    if effects[name] not in READ_EFFECTS:
+        return {"ok": False, "code": "CODE_WRITE_REFUSED",
+                "message": f"code mode is read-only: {name} has effect {effects[name] or 'unknown'}; "
+                           "run it as a direct etch call (plan/apply)"}
+    return None
+
+
+def _invoke(name: str, params: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any],
+            entry: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """(reply, lifted safety keys or None) for one authorized read."""
+    picked = None
+    try:
+        result = call_host(name, params)
+        reply = {"ok": True, "result": result}
+        if isinstance(result, dict):
+            if result.get("job_id"):
+                entry["job"] = result["job_id"]
+            picked = {key: result[key] for key in SAFETY_KEYS if result.get(key) not in (None, False, [], {}, "")} or None
+    except CodeCallRefused as exc:
+        reply = {"ok": False, "code": exc.code, "message": exc.message}
+    except Exception as exc:  # noqa: BLE001 (one failed call is the script's to handle)
+        reply = {"ok": False, "code": "CODE_HOST_ERROR", "message": f"{type(exc).__name__}: {exc}"[:500]}
+    return reply, picked
+
+
 def _handle_call(msg: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
                  max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
+    if "batch" in msg:
+        return _handle_batch(msg["batch"], call_host, effects, max_calls, trace, safety)
     name, params = msg.get("name"), msg.get("params")
     entry: dict[str, Any] = {"i": len(trace) + 1, "name": str(name)[:120]}
     t = time.monotonic()
-    reply: dict[str, Any]
-    if len(trace) >= max_calls:
-        reply = {"ok": False, "code": "CODE_CALL_CAP", "message": f"more than {max_calls} etch calls in one script"}
-    elif not isinstance(name, str) or name not in effects:
-        reply = {"ok": False, "code": "CODE_UNKNOWN_ACTION", "message": f"{str(name)[:120]!r} is not in the catalogue"}
-    elif not isinstance(params, dict):
-        reply = {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
-    elif effects[name] not in READ_EFFECTS:
-        reply = {"ok": False, "code": "CODE_WRITE_REFUSED",
-                 "message": f"code mode is read-only: {name} has effect {effects[name] or 'unknown'}; "
-                            "run it as a direct etch call (plan/apply)"}
-    else:
-        try:
-            result = call_host(name, params)
-            reply = {"ok": True, "result": result}
-            if isinstance(result, dict):
-                if result.get("job_id"):
-                    entry["job"] = result["job_id"]
-                picked = {key: result[key] for key in SAFETY_KEYS if result.get(key) not in (None, False, [], {}, "")}
-                if picked:
-                    safety.append({"call": entry["i"], "name": name, **picked})
-        except CodeCallRefused as exc:
-            reply = {"ok": False, "code": exc.code, "message": exc.message}
-        except Exception as exc:  # noqa: BLE001 (one failed call is the script's to handle)
-            reply = {"ok": False, "code": "CODE_HOST_ERROR", "message": f"{type(exc).__name__}: {exc}"[:500]}
+    reply = _refusal(name, params, effects, max_calls, len(trace))
+    picked = None
+    if reply is None:
+        reply, picked = _invoke(name, params, call_host, entry)
+    if picked:
+        safety.append({"call": entry["i"], "name": name, **picked})
     entry["code"] = "OK" if reply.get("ok") else reply["code"]
     entry["ms"] = round((time.monotonic() - t) * 1000, 1)
     if len(trace) <= max_calls:  # one over-cap entry is kept, later ones only count
         trace.append(entry)
     return reply
+
+
+#: Concurrent host calls per etch_api.gather. Altium runs jobs one at a time on its main thread (the plugin
+#: serializes them); what overlaps is the rest of each call: HTTP, the plugin's completion lane (result
+#: serialization) and client-side shaping. Code mode is read-only, so no write or plan/apply ever runs here.
+GATHER_PARALLEL = 4
+
+
+def _handle_batch(batch: Any, call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
+                  max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
+    """etch_api.gather: check every item in order (cap, catalogue, read-only) like single calls, then run the allowed
+    ones on up to GATHER_PARALLEL threads; trace and safety stay in item order."""
+    from concurrent.futures import ThreadPoolExecutor
+    if not isinstance(batch, list) or not batch:
+        return {"ok": False, "code": "CODE_BAD_PARAMS", "message": "gather needs at least one deferred call"}
+    t = time.monotonic()
+    used = len(trace)
+    slots: list[tuple[dict[str, Any], Any, Any, dict[str, Any] | None]] = []
+    for item in batch:
+        name, params = (item.get("name"), item.get("params")) if isinstance(item, dict) else (None, None)
+        entry = {"i": used + 1, "name": str(name)[:120], "gather": True}
+        refusal = _refusal(name, params, effects, max_calls, used)
+        used += 1
+        slots.append((entry, name, params, refusal))
+    todo = [slot for slot in slots if slot[3] is None]
+    replies: dict[int, tuple[dict[str, Any], dict[str, Any] | None]] = {}
+    if todo:
+        with ThreadPoolExecutor(max_workers=min(GATHER_PARALLEL, len(todo))) as pool:
+            futures = {slot[0]["i"]: pool.submit(_invoke, slot[1], slot[2], call_host, slot[0]) for slot in todo}
+            replies = {i: future.result() for i, future in futures.items()}
+    results = []
+    ms = round((time.monotonic() - t) * 1000, 1)
+    for entry, name, _params, refusal in slots:
+        reply, picked = (refusal, None) if refusal is not None else replies[entry["i"]]
+        if picked:
+            safety.append({"call": entry["i"], "name": name, **picked})
+        entry["code"] = "OK" if reply.get("ok") else reply["code"]
+        entry["ms"] = ms
+        if len(trace) <= max_calls:
+            trace.append(entry)
+        results.append(reply)
+    return {"ok": True, "results": results}
 
 
 def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, result: Any = None, stdout: str | None = None,

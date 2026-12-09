@@ -148,3 +148,78 @@ def test_real_snapshot_runs_leak_nothing_between_runs(tmp_path, monkeypatch):
     assert first["ok"] and first["result"] == {"a": 1} and "snapshot" in first["runtime"], first
     assert second["ok"] and second["result"] == [False, False, False] and second["runner"] == "warm", second
     assert open(snap, "rb").read() == before
+
+
+class SlowHost(FakeHost):
+    """Recorded-latency host: `serial` s under one lock (Altium's main thread), `free` s outside it (HTTP, completion
+    lane, client shaping)."""
+
+    def __init__(self, serial=0.0, free=0.3):
+        super().__init__()
+        import threading
+        self.lock, self.count, self.serial, self.free = threading.Lock(), threading.Lock(), serial, free
+        self.active = self.peak = 0
+
+    def __call__(self, name, params):
+        with self.count:
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+        with self.lock:
+            time.sleep(self.serial)
+        time.sleep(self.free)
+        with self.count:
+            self.active -= 1
+            return super().__call__(name, params)
+
+
+GATHER = ("a, b, c = etch_api.gather(etch_api.board.read_thing.defer(i=1), etch_api.board.read_thing.defer(i=2),\n"
+          "                         etch_api.board.read_thing.defer(i=3))\nresult = [a['echo'], b['echo'], c['echo']]")
+
+
+def test_gather_runs_independent_reads_in_parallel_in_order():
+    host = SlowHost(free=0.4)
+    t = time.monotonic()
+    out, _ = run(GATHER, host=host)
+    wall = time.monotonic() - t
+    assert out["ok"], out["error"]
+    assert out["result"] == [{"i": 1}, {"i": 2}, {"i": 3}] and out["calls"] == 3
+    assert [entry["i"] for entry in out["trace"]] == [1, 2, 3] and host.peak == 3 and wall < 1.0
+
+
+def test_gather_refuses_writes_and_counts_every_call_against_the_cap():
+    script = ("r = etch_api.gather(etch_api.board.read_thing.defer(i=1), etch_api.edit.move_part.defer(),\n"
+              "                    etch_api.board.read_thing.defer(i=3), return_exceptions=True)\n"
+              "result = [x.code if isinstance(x, etch_api.EtchCallError) else x['echo'] for x in r]")
+    out, host = run(script, max_calls=2)
+    assert out["ok"], out["error"]
+    assert out["result"] == [{"i": 1}, "CODE_WRITE_REFUSED", "CODE_CALL_CAP"] and host.calls == [("board.read_thing", {"i": 1})]
+    out, _ = run("etch_api.gather(etch_api.edit.move_part.defer())")
+    assert out["error"]["code"] == "CODE_WRITE_REFUSED"
+
+
+def test_gather_concurrency_is_capped():
+    host = SlowHost(free=0.2)
+    defers = ", ".join(f"etch_api.board.read_thing.defer(i={i})" for i in range(10))
+    out, _ = run(f"result = len(etch_api.gather({defers}))", host=host)
+    assert out["ok"] and out["result"] == 10 and host.peak == etch_code.GATHER_PARALLEL
+
+
+def test_mcp_gather_returns_full_replies_from_worker_threads(monkeypatch):
+    monkeypatch.setattr(etch_code, "runtime_command", lambda env=None: FAKE)
+    server = mcp_server.McpServer(Mock(), profile="hybrid+code")
+    seen = []
+
+    def fake_exec(arguments, *, read_only):
+        seen.append((arguments["name"], read_only, mcp_server._CODE_HOST_CALL.get(False)))
+        return mcp_server._text_result({"value": arguments["params"]})
+    monkeypatch.setattr(server, "_exec", fake_exec)
+    action = next(a for a, e in sorted(etch_code.surface()[1].items()) if e == "read")
+    fam, fn = next((f, n) for f, fns in etch_code.surface()[0].items() for n, a in fns.items() if a == action)
+    script = (f"r = etch_api.gather(*[etch_api.{fam}.{fn}.defer() for _ in range(3)])\n"
+              "result = [sorted(x) for x in r]")
+    reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": "etch_code", "arguments": {"script": script}}})
+    server._code_pool.close()
+    out = __import__("json").loads(reply["result"]["content"][0]["text"])
+    assert out["ok"], out["error"]
+    assert out["calls"] == 3 and len(seen) == 3 and all(ro and inside for _n, ro, inside in seen)
