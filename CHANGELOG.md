@@ -28,6 +28,13 @@ which always share one version number.
   constructor) and the generic `table`. `wiring-list` and `connection-table` are
   refused by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: placing either makes
   Altium 26.12 raise a blocking Error dialog when the drawing updates from the board.
+- `pcb.via_fence.plan` / `apply`: a fence or shield site that fails hole-to-hole or the
+  solder-mask sliver against an earlier site of the same generator (a segment joint) is now
+  moved along its path by the smallest shift (at most a quarter pitch, steps of 1/40 pitch)
+  that passes every site check; it is dropped only when no shifted position passes
+  (STITCH-D4 dropped it). Fence rows report `moved` (count per reason), `moved_count` and
+  `moved_sample`; a re-plan computes the same positions.
+
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and
@@ -124,6 +131,13 @@ which always share one version number.
   regions converge and re-plan to no change (live). An integral number such as `60.0` in a desired bundle hashes
   like `60` on the host, so the plan is no longer `LIBRARY_BUNDLE_HASH_STALE`. `paste_mask_percent` on a fill,
   region or other non-pad primitive is refused with `LIBRARY_PASTE_PERCENT_PAD_ONLY` (Altium does not keep it).
+- `pcb.via_fence.plan` / `apply`: a fence or shield site (new or moved) is now accepted only
+  if its copper edge-to-edge gap to every accepted site and every board via (grid vias
+  included), of ANY net, is at least the pair's dominant clearance rule gap, or the board's
+  minimum clearance when no rule resolves; touching copper always fails (`copper_gap`
+  reason). Before, two moved joint sites could end up touching (live: 0.600 mm apart with
+  0.6 mm vias; merged mask openings hid the sliver) and the fence write was rolled back with
+  `VIA_FENCE_DRC_REGRESSION` (+2 same-net via pairs).
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
