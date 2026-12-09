@@ -81,14 +81,13 @@ internal static class SnippetActions
         if (selection.Missing.Length > 0)
             throw new ApiException(409, "SNIPPET_CREATE_PLAN_BLOCKED", "Designators not found; nothing was created.", new { missing = selection.Missing });
         var phase = "view";
+        var focus = "current";
         try
         {
             var view = (document.GetCount() > 0 ? IServerDocumentHelper.GetView(document, 0) : null) ?? throw new ApiException(422, "SNIPPET_VIEW_UNAVAILABLE", request.Source);
             // The snippet writer works on the current view (the PCB editor answers CanCreateSnippet=false otherwise).
             phase = "focus";
-            IClientHelper.SetCurrentView(client, view);
-            document.Focus();
-            System.Windows.Forms.Application.DoEvents();
+            focus = FocusView(client, document, view, request.Source);
             phase = "select";
             selection.Select(true);
             System.Windows.Forms.Application.DoEvents();
@@ -130,6 +129,7 @@ internal static class SnippetActions
             designators = selection.Designators,
             selected_object_count = selection.Count,
             readback,
+            focus,
             authority = CreateAuthority
         };
     }
@@ -181,10 +181,12 @@ internal static class SnippetActions
         var backup = Backup(request.Path);
         var phase = "copy";
         int copied;
+        var added = new List<object>();
+        var countBefore = request.Kind == "sch" ? SchTopLevel(SchDocument(request.Path)).Count() : -1;
         try
         {
             _ = Open(client, request.Kind, request.Snippet);
-            copied = request.Kind == "sch" ? CopySch(request) : CopyPcb(request);
+            copied = request.Kind == "sch" ? CopySch(request, added) : CopyPcb(request, added);
             phase = "save";
             target = Open(client, request.Kind, request.Path);
             target.SetModified(true);
@@ -200,16 +202,20 @@ internal static class SnippetActions
         }
         catch (Exception error)
         {
+            int unplaced;
             try
             {
+                // The server keeps a project document loaded after its client close, so restoring the bytes alone leaves the
+                // copies in memory and the next apply saves them (three "U?" owners for one U1, live on par6). Remove them first.
+                unplaced = Unplace(request, added, countBefore);
                 IClientHelper.GetDocumentByPath(client, request.Path)?.SetModified(false);
                 Close(client, request.Path);
                 File.Copy(backup, request.Path, true);
                 if (!Hash(request.Path).Equals(expected, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("restored hash mismatch");
             }
-            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
-            throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup });
+            catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Snippet place failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup, copies_added = added.Count }); }
+            throw new ApiException(422, "SNIPPET_PLACE_ROLLED_BACK", "Snippet place failed; the original document was restored.", new { phase, error = error.Message, code = (error as ApiException)?.Code, details = (error as ApiException)?.Details, backup, copies_removed = unplaced });
         }
         finally
         {
@@ -449,7 +455,68 @@ internal static class SnippetActions
 
     [ThreadStatic] static (int X, int Y) lastDelta;
 
-    static int CopySch(PlaceReq request)
+    /// <summary>Removes the copies a failed place registered in the target's in-memory document; throws when one stays.</summary>
+    static int Unplace(PlaceReq request, List<object> added, int countBefore)
+    {
+        var removed = 0;
+        if (request.Kind == "sch")
+        {
+            var target = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(SCH.GlobalVars.SchServer, request.Path);
+            foreach (var copy in Enumerable.Reverse(added).Cast<SCH.ISch_BasicContainer>())
+            {
+                target?.RemoveSchObject(copy);
+                removed++;
+            }
+            if (target is not null && countBefore >= 0 && SchTopLevel(target).Count() != countBefore)
+                throw new IOException("snippet copies still in the in-memory document");
+            target?.GraphicallyInvalidate();
+            return removed;
+        }
+        var board = PCB.GlobalVars.PCBServer is { } server ? PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, request.Path) : null;
+        foreach (var copy in Enumerable.Reverse(added).Cast<PCB.IPCB_Primitive>())
+        {
+            board?.RemovePCBObject(copy);
+            removed++;
+        }
+        return removed;
+    }
+
+    /// <summary>Makes the source view current for the snippet writer. Skipped when it already is; otherwise one guarded
+    /// retry. The document is shown through the foreground lease (the plugin's route after OpenDocument): SetCurrentView on a
+    /// freshly opened, never shown document raised an access violation in the host after an instance restart (3 of 3 live).</summary>
+    static string FocusView(IClient client, IServerDocument document, IServerDocumentView view, string path)
+    {
+        if (CurrentViewPath(client) is { } current && current.Equals(path, StringComparison.OrdinalIgnoreCase))
+            return "current";
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                ForegroundLease.ShowDocument(client, document);
+                document.Focus();
+                System.Windows.Forms.Application.DoEvents();
+                return attempt == 0 ? "set" : "retried";
+            }
+            catch (Exception error) when (attempt == 0 && error is not ApiException)
+            {
+                AutomationModule.WriteDiagnostic("snippet-focus-retry", error.Message);
+                System.Windows.Forms.Application.DoEvents();
+                System.Threading.Thread.Sleep(500);
+            }
+        }
+    }
+
+    static string? CurrentViewPath(IClient client)
+    {
+        try
+        {
+            var view = IClientHelper.GetCurrentView(client);
+            return view is null ? null : IServerDocumentViewHelper.GetOwnerDocument(view)?.GetFileName();
+        }
+        catch (Exception error) when (error is not ApiException) { return null; }
+    }
+
+    static int CopySch(PlaceReq request, List<object> added)
     {
         var (dx, dy) = lastDelta;
         var target = SchDocument(request.Path);
@@ -469,6 +536,7 @@ internal static class SnippetActions
                 var copy = SCH.ISch_BasicContainerHelper.Replicate(source) ?? throw new ApiException(422, "SNIPPET_REPLICATE_FAILED", source.GetState_UniqueId());
                 step = "register";
                 target.RegisterSchObjectInContainer(copy);
+                added.Add(copy);
                 if (component)
                 {
                     // Register can keep the replicated owner but drop its symbol children (pins); rehydrate them before the move,
@@ -497,7 +565,7 @@ internal static class SnippetActions
         return copied;
     }
 
-    static int CopyPcb(PlaceReq request)
+    static int CopyPcb(PlaceReq request, List<object> added)
     {
         var (dx, dy) = lastDelta;
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
@@ -512,6 +580,7 @@ internal static class SnippetActions
                 var copy = PCB.IPCB_PrimitiveHelper.Replicate(source) ?? throw new ApiException(422, "SNIPPET_REPLICATE_FAILED", source.Internal_GetState_ObjectID().ToString());
                 copy.MoveByXY(dx, dy);
                 target.AddPCBObject(copy);
+                added.Add(copy);
                 foreach (var item in WithChildren(copy))
                 {
                     var name = NetName(item);

@@ -15,9 +15,9 @@ ACTIONS = {
     "design.snippet.create.apply": ("CreateApply", "write-design", "true", "available",
                                     ["path", "designators", "snippet_dir", "name", "include_copper", "expected_sha256"]),
     # Place is not live-proven yet: experimental until a live proof on a host.
-    "design.snippet.place.plan": ("PlacePlan", "read", "false", "available-experimental",
+    "design.snippet.place.plan": ("PlacePlan", "read", "false", "available",
                                   ["path", "snippet", "at_mm", "designators"]),
-    "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available-experimental",
+    "design.snippet.place.apply": ("PlaceApply", "write-design", "true", "available",
                                    ["path", "snippet", "at_mm", "designators", "expected_sha256"]),
 }
 
@@ -96,3 +96,34 @@ def test_place_apply_hash_bound_with_byte_exact_rollback():
     assert "File.Copy(backup, request.Path, true);" in apply
     assert 'if (!Hash(request.Path).Equals(expected, StringComparison.OrdinalIgnoreCase))' in apply
     assert 'return new { status = "noop", path = request.Path, output_sha256 = expected, change_count = 0 };' in apply
+
+
+def test_rollback_removes_in_memory_copies_before_restore():
+    # The server keeps a project document loaded after its client close: byte restore alone left the copies of failed
+    # applies in memory and the next apply saved them (three "U?" owners for one U1, live on par6).
+    apply = _body("PlaceApply")
+    assert "CopySch(request, added)" in apply and "CopyPcb(request, added)" in apply
+    assert apply.index("unplaced = Unplace(request, added, countBefore);") < apply.index("File.Copy(backup, request.Path, true);")
+    assert "copies_removed = unplaced" in apply
+    unplace = _body("Unplace")
+    assert "RemoveSchObject(copy)" in unplace and "RemovePCBObject(copy)" in unplace
+    assert "SchTopLevel(target).Count() != countBefore" in unplace
+    assert "added.Add(copy);" in _body("CopySch") and "added.Add(copy);" in _body("CopyPcb")
+
+
+def test_create_focus_skipped_when_current_else_one_guarded_retry():
+    create = _body("CreateApply")
+    assert "focus = FocusView(client, document, view, request.Source);" in create
+    assert "IClientHelper.SetCurrentView" not in create
+    focus = _body("FocusView")
+    assert 'return "current";' in focus and "when (attempt == 0 && error is not ApiException)" in focus
+    assert 'return attempt == 0 ? "set" : "retried";' in focus
+
+
+def test_create_focus_shows_document_through_foreground_lease():
+    # After an instance restart SetCurrentView on a freshly opened, never shown document raised an
+    # access violation in X2 on every try (3/3 live, retry included); the plugin's own route is ShowDocument.
+    focus = _body("FocusView")
+    assert "ForegroundLease.ShowDocument(client, document);" in focus
+    assert "SetCurrentView" not in focus
+    assert focus.index("ForegroundLease.ShowDocument") < focus.index("document.Focus();")

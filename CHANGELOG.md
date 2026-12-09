@@ -124,6 +124,8 @@ which always share one version number.
 - Generic approval channel: a supplied `approval_path` that is not a string
   now refuses with 409 `APPROVAL_INPUT_INVALID`, as documented (was 400
   `FIELD_REQUIRED`).
+- `design.snippet.place.apply`: a failed apply also removes the copies it had added to the open document
+  before the file is restored.
 
 ### Changed
 
@@ -137,6 +139,10 @@ which always share one version number.
   each end to the closest board-view point (outline vertex, pad or hole centre) within
   0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
   same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
+- `design.snippet.place.plan` / `.apply` are no longer marked "not yet proven": SchDoc and PcbDoc placement are
+  proven on a live host.
+- `design.snippet.create.apply` shows the source document through the foreground lease before it focuses the view,
+  and its result has a `focus` field (`current`, `set` or `retried`).
 
 ## 1.8.9 - 2026-12-09
 
