@@ -5,17 +5,6 @@ which always share one version number.
 
 ## Unreleased
 
-### Fixed
-
-- `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
-  now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
-  with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
-  the configuration modal is declared Cancel-then-fail (`SWAP_OPTIMIZER_CONFIGURATION_DIALOG`) as a safety net.
-- examples/audio4 system driver: reopens both board projects after every multi-board create and reuses an existing wiring diagram; `multiboard.inspect` leases the document it opens (no UNEXPECTED_DOCUMENT_OPENED on a PrjMbd).
-- examples/audio4 system driver: creates the wiring diagram before the multi-board project (after a PrjMbd create, Altium reported the new SupplyCable.WirDoc twice).
-
-- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
-
 ### Added
 
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
@@ -105,6 +94,16 @@ which always share one version number.
 
 ### Fixed
 
+- `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
+  now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
+  with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
+  the configuration modal is declared Cancel-then-fail (`SWAP_OPTIMIZER_CONFIGURATION_DIALOG`) as a safety net.
+- examples/audio4 system driver: reopens both board projects after every multi-board create and reuses an existing wiring diagram; `multiboard.inspect` leases the document it opens (no UNEXPECTED_DOCUMENT_OPENED on a PrjMbd).
+- examples/audio4 system driver: creates the wiring diagram before the multi-board project (after a PrjMbd create, Altium reported the new SupplyCable.WirDoc twice).
+
+- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
+
+
 - `etch dialog dismiss` (`system.dialog.dismiss`) can close a latched WPF dialog: the class check rejected every WPF host class (`HwndWrapper[<app-domain>;;<guid>]`) with `DIALOG_RECOVERY_CLASS_INVALID`. It now accepts exactly that shape (an 8-4-4-4-12 GUID, app-domain of letters, digits, `_ . -`) next to plain Win32 class names, and no longer accepts a class with a trailing newline. Main-window and account/license targets stay denied.
 - Model staging re-uploads models whose host folder was deleted. The client's slot manifest used to skip every
   model it had staged before without asking the host, so after a scratch folder was removed nothing was sent and
@@ -162,7 +161,6 @@ which always share one version number.
   reason). Before, two moved joint sites could end up touching (live: 0.600 mm apart with
   0.6 mm vias; merged mask openings hid the sliver) and the fence write was rolled back with
   `VIA_FENCE_DRC_REGRESSION` (+2 same-net via pairs).
-- Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
 - Etch pause: `POST /v1/artifacts/batch/write` is refused while agent changes are paused, like the single-object `POST /v1/artifacts/content`; the batch reads still work.
