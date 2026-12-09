@@ -2740,8 +2740,8 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:6b4ff97628a2499a0fac0f0f021cf6bcfeab3e84e451c1e6d0a6e5e8ce2a9be2",
-    "host_sha256": "sha256:39bf94b2a7e8a18c24b1bee3c0a8c14eae39b0e3b6604ef654db820746208594",
+    "content_hash": "sha256:bb5ac34ef005c24539adc314fe5b5c76b6b9deb26b7a3e44f5800bbfd7729ebf",
+    "host_sha256": "sha256:f100c9cc28b2260ce971bfd0a5fe5999647bce32c2bcb19d66adc7dea885af85",
     "native_modules": [
       {
         "name": "Altium.Dxf.dll",
@@ -2799,12 +2799,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:e245f296785f6ef6192414e52d3c9d7383ff6619646e832bced763d3f9857344",
+    "provider_data_sha256": "sha256:a899d4f7194f4327a367dfc1aef5bf4b378f8acdff89d525bec42e1e602bb8b9",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:6387c982b74c48832b956eaf723008f680e2837b21dea9d7cad7776d71aac3f4"
+    "worker_sha256": "sha256:e570810dbca973455679dfe439b5ce3d6aebc4d0ee68e377437a7b72c0daf979"
   },
-  "provider_fingerprint": "sha256:6b4ff97628a2499a0fac0f0f021cf6bcfeab3e84e451c1e6d0a6e5e8ce2a9be2",
+  "provider_fingerprint": "sha256:bb5ac34ef005c24539adc314fe5b5c76b6b9deb26b7a3e44f5800bbfd7729ebf",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
