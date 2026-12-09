@@ -77,3 +77,18 @@ def test_snapshot_compiles_through_the_guarded_route():
     body = body[:body.index("\n    }\n")]
     assert "WorkspaceActions.Compile(client," in body and 'load_mode = "loaded"' in body and "project.DM_Compile()" not in body
     assert 'version = "1.2.0"' in source and '"1.1.0" or "1.2.0"' in source
+
+
+def test_compile_incremental_uses_the_guarded_compile_and_leases_its_documents():
+    # COMPILE-EXPLAIN-DIVERGE (COMPILEX1, par4): on a freshly resolved hidden project a bare DM_Compile ran with
+    # unloaded, unleased sheets: verify_full gave INCREMENTAL_COMPILE_DIVERGED (vacuous incremental snapshot) and
+    # verify_full false gave UNEXPECTED_DOCUMENT_OPENED. Every full compile goes through the guarded route.
+    source = (PLUGIN / "ProjectSnapshotActions.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static object CompileIncremental(IClient client, JsonElement parameters)"):]
+    body = body[:body.index("\n    }\n")]
+    assert "project.DM_Compile()" not in body and body.count("GuardedFullCompile(client, project)") == 2
+    assert "AutomationModule.LeaseDocumentPaths(" in body and '"full-native-sources-not-loaded"' in body
+    helper = source[source.index("private static bool GuardedFullCompile("):]
+    assert "WorkspaceActions.Compile(client," in helper[:800] and 'load_mode = "loaded"' in helper[:800]
+    explain = (PLUGIN / "CompileExplainActions.cs").read_text(encoding="utf-8")
+    assert '"full-native-sources-not-loaded" =>' in explain
