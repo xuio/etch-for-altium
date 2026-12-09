@@ -1,0 +1,452 @@
+{
+ "action": "outjob.validate",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "editor_clean": {
+    "type": "boolean"
+   },
+   "error_count": {
+    "type": "integer"
+   },
+   "global_codes": {
+    "type": "array"
+   },
+   "model_project_paths": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "outjob_sha256": {
+    "type": "string"
+   },
+   "outputs": {
+    "items": {
+     "properties": {
+      "all_enabled_bindings_bound": {
+       "type": "boolean"
+      },
+      "bom_batch_mode": {
+       "type": "null"
+      },
+      "bom_mode": {
+       "type": "null"
+      },
+      "bom_template": {
+       "type": "null"
+      },
+      "bom_template_exists": {
+       "type": "boolean"
+      },
+      "bom_template_resolved": {
+       "type": "null"
+      },
+      "bound_binding_count": {
+       "type": "integer"
+      },
+      "codes": {
+       "type": "array"
+      },
+      "container_bindings": {
+       "items": {
+        "properties": {
+         "code": {
+          "type": "null"
+         },
+         "compatible": {
+          "type": "boolean"
+         },
+         "configuration_valid": {
+          "type": "boolean"
+         },
+         "enabled": {
+          "type": "boolean"
+         },
+         "medium": {
+          "type": "string"
+         },
+         "medium_kind": {
+          "enum": [
+           "folder",
+           "hard-copy",
+           "multimedia",
+           "pdf"
+          ],
+          "type": "string"
+         },
+         "page_compatible": {
+          "type": "boolean"
+         },
+         "source_resolved": {
+          "type": "boolean"
+         },
+         "status": {
+          "enum": [
+           "bound",
+           "disabled"
+          ],
+          "type": "string"
+         }
+        },
+        "required": [
+         "code",
+         "compatible",
+         "configuration_valid",
+         "enabled",
+         "medium",
+         "medium_kind",
+         "page_compatible",
+         "source_resolved",
+         "status"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "document_path": {
+       "type": "string"
+      },
+      "enabled_binding_count": {
+       "type": "integer"
+      },
+      "enabled_media": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "generator_name": {
+       "type": "string"
+      },
+      "incompatible_media": {
+       "type": "array"
+      },
+      "index": {
+       "type": "integer"
+      },
+      "missing_files": {
+       "type": "boolean"
+      },
+      "native_compatibility": {
+       "properties": {
+        "authority": {
+         "type": "string"
+        },
+        "current_output_generator_returned": {
+         "type": "boolean"
+        },
+        "current_output_generator_runtime_type": {
+         "type": "null"
+        },
+        "first_valid_document_returned": {
+         "type": "boolean"
+        },
+        "first_valid_document_runtime_type": {
+         "type": "string"
+        },
+        "page_options": {
+         "properties": {
+          "canonical_paper_kind": {
+           "type": "string"
+          },
+          "orientation": {
+           "type": "string"
+          },
+          "paper_kind": {
+           "type": "string"
+          },
+          "paper_kind_supported": {
+           "type": "boolean"
+          },
+          "paper_length": {
+           "type": "integer"
+          },
+          "paper_width": {
+           "type": "integer"
+          },
+          "print_kind": {
+           "type": "string"
+          },
+          "print_scale": {
+           "type": "integer"
+          },
+          "print_scale_mode": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "canonical_paper_kind",
+          "orientation",
+          "paper_kind",
+          "paper_kind_supported",
+          "paper_length",
+          "paper_width",
+          "print_kind",
+          "print_scale",
+          "print_scale_mode"
+         ],
+         "type": "object"
+        },
+        "project_configuration": {
+         "type": "boolean"
+        },
+        "supports_project_as_data_source": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "authority",
+        "current_output_generator_returned",
+        "current_output_generator_runtime_type",
+        "first_valid_document_returned",
+        "first_valid_document_runtime_type",
+        "page_options",
+        "project_configuration",
+        "supports_project_as_data_source"
+       ],
+       "type": "object"
+      },
+      "native_csv_bom": {
+       "type": "boolean"
+      },
+      "native_default_bom": {
+       "type": "boolean"
+      },
+      "output_category": {
+       "type": "string"
+      },
+      "resolved_source": {
+       "type": "string"
+      },
+      "source_binding": {
+       "properties": {
+        "code": {
+         "type": "null"
+        },
+        "exists": {
+         "type": "boolean"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "native_missing_files": {
+         "type": "boolean"
+        },
+        "project_member": {
+         "type": "boolean"
+        },
+        "resolved_path": {
+         "type": "string"
+        },
+        "status": {
+         "enum": [
+          "bound"
+         ],
+         "type": "string"
+        },
+        "token": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "exists",
+        "kind",
+        "native_missing_files",
+        "project_member",
+        "resolved_path",
+        "status",
+        "token"
+       ],
+       "type": "object"
+      },
+      "source_binding_valid": {
+       "type": "boolean"
+      },
+      "status": {
+       "enum": [
+        "ok"
+       ],
+       "type": "string"
+      },
+      "ui_indicator": {
+       "properties": {
+        "connector_color_semantics": {
+         "type": "string"
+        },
+        "semantic_status_source": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "connector_color_semantics",
+        "semantic_status_source"
+       ],
+       "type": "object"
+      },
+      "view_name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "all_enabled_bindings_bound",
+      "bom_batch_mode",
+      "bom_mode",
+      "bom_template",
+      "bom_template_exists",
+      "bom_template_resolved",
+      "bound_binding_count",
+      "codes",
+      "container_bindings",
+      "document_path",
+      "enabled_binding_count",
+      "enabled_media",
+      "generator_name",
+      "incompatible_media",
+      "index",
+      "missing_files",
+      "native_compatibility",
+      "native_csv_bom",
+      "native_default_bom",
+      "output_category",
+      "resolved_source",
+      "source_binding",
+      "source_binding_valid",
+      "status",
+      "ui_indicator",
+      "view_name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "project_binding_valid": {
+    "type": "boolean"
+   },
+   "project_member": {
+    "type": "boolean"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "project_pcb_documents": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "release_error_count": {
+    "type": "integer"
+   },
+   "release_ready": {
+    "type": "boolean"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "stale_output_paths": {
+    "type": "array"
+   },
+   "ui_indicator_policy": {
+    "properties": {
+     "authoritative_fields": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "connector_color_semantics": {
+      "type": "string"
+     },
+     "red_connection_requires_investigation": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "authoritative_fields",
+     "connector_color_semantics",
+     "red_connection_requires_investigation"
+    ],
+    "type": "object"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "editor_clean",
+   "error_count",
+   "global_codes",
+   "model_project_paths",
+   "outjob_sha256",
+   "outputs",
+   "path",
+   "project_binding_valid",
+   "project_member",
+   "project_path",
+   "project_pcb_documents",
+   "release_error_count",
+   "release_ready",
+   "resource_actuals",
+   "schema",
+   "stale_output_paths",
+   "ui_indicator_policy",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:outjob.validate/nodemcu-devkit-outjob.json",
+    "sha256": "29a4feb96b78e2fbd37cb1120167603a3aecaedb20eedcef8b6307144daf4ddb"
+   }
+  ],
+  "replies": 1,
+  "sha256": "83ad9dc2b16e2c5ed55df5b6089ce9b94750bc9a7496cce6550e555e8ceba2a8"
+ },
+ "version": "1.0.0"
+}

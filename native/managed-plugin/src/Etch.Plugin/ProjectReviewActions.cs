@@ -71,7 +71,7 @@ internal static class ProjectReviewActions
         AutomationModule.ReportActivity("project-review.compile", "Compiling the project exactly once");
         timer.Restart();
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project review compile failed.", new
             {
                 violation_count = project.DM_ViolationCount()

@@ -10,6 +10,7 @@ and lifts safety keys (partial, warnings, failed_scopes, receipts, hashes, comma
 cannot hide them. The runtime is optional and not packaged: ``deno`` (PATH or ETCH_DENO) plus ETCH_PYODIDE_DIR."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import queue
@@ -241,6 +242,136 @@ class RunnerPool:
             waiting.kill()
 
 
+SESSION_IDLE_S = 30 * 60
+SESSION_MAX = 8
+SESSION_STATE_CAP_BYTES = 8 * 1024 * 1024
+SESSION_DEFAULT = "default"
+SESSION_NAME_CHARS = 64
+_TOMBSTONES_MAX = 32
+CLEAR_NOTES = {
+    "write": "an etch write ran since the last run (every write clears all sessions)",
+    "fingerprint": "the open documents changed (workspace fingerprint differs or could not be read)",
+    "idle": f"idle for more than {SESSION_IDLE_S // 60} min",
+    "evicted": f"evicted: more than {SESSION_MAX} sessions, this one was used least recently",
+    "reset": "etch_api.session.reset() ran",
+    "too_large": f"the kept state was over {SESSION_STATE_CAP_BYTES // (1024 * 1024)} MB and was not kept",
+}
+
+
+#: Reply keys that change on every read of an unchanged workspace (never part of the fingerprint).
+_VOLATILE_KEYS = frozenset({"job_id", "id", "elapsed_ms", "duration_ms", "timing", "timings", "generated_at",
+                            "timestamp", "started_at", "finished_at", "now", "uptime_s", "receipt"})
+
+
+def _stable(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return value
+
+
+def workspace_fingerprint(reply: Any) -> str:
+    """sha256 of the canonical JSON of a workspace.inspect reply without its volatile keys: equal while the open
+    projects, documents, variants and their counts are unchanged (an etch_code session is cleared when it changes)."""
+    canon = json.dumps(_stable(reply), sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canon.encode()).hexdigest()
+
+
+class _Session:
+    __slots__ = ("name", "state", "fingerprint", "last", "runs", "bytes", "pending")
+
+    def __init__(self, name: str, now: float):
+        self.name, self.state, self.fingerprint, self.last = name, None, None, now
+        self.runs, self.bytes, self.pending = 0, 0, None
+
+
+class CodeSessions:
+    """REPL sessions of one host (the MCP server process = one agent connection). The state is opaque host-side
+    data (pickled variables + top-level def/class/import sources, made and read only inside the sandbox); runners stay
+    one-use. Cleared on every etch write (clear_all), on a fingerprint change, after SESSION_IDLE_S idle; LRU-evicted
+    above SESSION_MAX; a state over SESSION_STATE_CAP_BYTES is not kept. ``clock`` is injectable for tests."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, *, idle_s: float = SESSION_IDLE_S,
+                 max_sessions: int = SESSION_MAX, cap_bytes: int = SESSION_STATE_CAP_BYTES):
+        self.clock, self.idle_s, self.max_sessions, self.cap_bytes = clock, idle_s, max_sessions, cap_bytes
+        self._lock = threading.Lock()
+        self._sessions: dict[str, _Session] = {}
+        self._gone: dict[str, str] = {}        # name -> why it ended (idle | evicted), told on its next run
+
+    def _expire(self, now: float) -> None:
+        for name in [n for n, s in self._sessions.items() if now - s.last > self.idle_s]:
+            del self._sessions[name]
+            self._bury(name, "idle")
+
+    def _bury(self, name: str, why: str) -> None:
+        self._gone[name] = why
+        while len(self._gone) > _TOMBSTONES_MAX:
+            self._gone.pop(next(iter(self._gone)))
+
+    def clear_all(self, reason: str = "write") -> int:
+        """Drop the kept state of every session (an etch write changed the design); the next run says why."""
+        n = 0
+        with self._lock:
+            for sess in self._sessions.values():
+                if sess.state is not None:
+                    sess.state, sess.bytes, sess.pending, n = None, 0, reason, n + 1
+        return n
+
+    def begin(self, name: str, fingerprint: str | None) -> tuple[dict[str, Any] | None, str | None]:
+        """(state to restore or None, why the state was cleared or None) for a run of session ``name``."""
+        with self._lock:
+            now = self.clock()
+            sess = self._sessions.get(name)
+            if sess is not None and now - sess.last > self.idle_s:
+                del self._sessions[name]
+                self._bury(name, "idle")
+                sess = None
+            self._expire(now)
+            cleared = None
+            if sess is None:
+                cleared = self._gone.pop(name, None)
+                while len(self._sessions) >= self.max_sessions:
+                    lru = min(self._sessions.values(), key=lambda s: s.last)
+                    del self._sessions[lru.name]
+                    self._bury(lru.name, "evicted")
+                sess = self._sessions[name] = _Session(name, now)
+            cleared, sess.pending = sess.pending or cleared, None
+            if sess.state is not None and sess.fingerprint != fingerprint:
+                sess.state, sess.bytes, cleared = None, 0, "fingerprint"
+            sess.last = now
+            return sess.state, cleared
+
+    def end(self, name: str, state: dict[str, Any] | None, fingerprint: str | None) -> str | None:
+        """Keep ``state`` (from the sandbox) for the next run; returns "too_large" when it was not kept."""
+        with self._lock:
+            sess = self._sessions.get(name)
+            if sess is None:
+                return None
+            sess.runs += 1
+            sess.last = self.clock()
+            if sess.pending:             # an etch write ran while this script ran: its data is stale already
+                why, sess.pending, sess.state, sess.bytes = sess.pending, None, None, 0
+                return why
+            size = len(json.dumps(state).encode()) if state else 0
+            if size > self.cap_bytes:
+                sess.state, sess.bytes = None, 0
+                return "too_large"
+            sess.state, sess.bytes, sess.fingerprint = state, size, fingerprint
+            return None
+
+    def info(self, name: str) -> dict[str, Any]:
+        with self._lock:
+            sess = self._sessions.get(name)
+            return {"session": name, "runs": sess.runs if sess else 0, "bytes": sess.bytes if sess else 0,
+                    "sessions": len(self._sessions), "idle_limit_s": self.idle_s, "max_sessions": self.max_sessions,
+                    "state_cap_bytes": self.cap_bytes}
+
+    def names(self) -> list[str]:
+        with self._lock:
+            return sorted(self._sessions)
+
+
 def _error(code: str, message: str, **extra: Any) -> dict[str, Any]:
     return {"code": code, "message": message, **extra}
 
@@ -387,18 +518,26 @@ def _prelude() -> str:
     return _PRELUDE[0]
 
 
-def _run_message(*, script: str) -> dict[str, Any]:
-    return {"op": "run", "script": script}
+def _run_message(*, script: str, state: dict[str, Any] | None = None, keep: bool = False,
+                 info: dict[str, Any] | None = None) -> dict[str, Any]:
+    msg: dict[str, Any] = {"op": "run", "script": script}
+    if keep:
+        msg["state"] = json.dumps({**(state or {}), "info": info or {}})
+    return msg
 
 
 def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                surface_map: dict[str, dict[str, str]] | None = None, effects: dict[str, str] | None = None,
                reference: dict[str, dict[str, Any]] | None = None,
                max_calls: int = DEFAULT_MAX_CALLS, timeout_s: float = DEFAULT_TIMEOUT_S,
-               command: list[str] | None = None, pool: RunnerPool | None = None) -> dict[str, Any]:
+               command: list[str] | None = None, pool: RunnerPool | None = None,
+               sessions: CodeSessions | None = None, session: str | None = None,
+               fingerprint: Callable[[], str | None] | None = None) -> dict[str, Any]:
     """Run ``script`` read-only and return the envelope {ok, result, stdout, error, calls, trace, safety?, ...}.
     ``pool`` supplies a pre-started runner (envelope ``runner``: warm) and starts the next one; without it every run
-    starts its own runner (cold)."""
+    starts its own runner (cold). With ``sessions`` the run is a REPL step of ``session`` (default "default"):
+    the kept state is restored first and the new one kept after (envelope ``session``); ``fingerprint`` (the open
+    documents' hash, read before the script) clears the state when it changed."""
     t0 = time.monotonic()
     caps = {"max_calls": max_calls, "timeout_s": timeout_s, "output_bytes": OUTPUT_CAP_BYTES}
     base = {"mode": "read-only", "caps": caps}
@@ -408,6 +547,10 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
         return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"script is larger than {SCRIPT_CAP_BYTES} bytes"))
     if isinstance(max_calls, bool) or not isinstance(max_calls, int) or not 1 <= max_calls <= MAX_CALLS_LIMIT:
         return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"max_calls must be an integer 1..{MAX_CALLS_LIMIT}"))
+    name = SESSION_DEFAULT if session is None else session
+    if sessions is not None and (not isinstance(name, str) or not name.strip() or len(name) > SESSION_NAME_CHARS):
+        return _finish(base, t0, error=_error("CODE_BAD_PARAMS", f"session must be a non-empty string of at most "
+                                                                 f"{SESSION_NAME_CHARS} characters"))
     if surface_map is None or effects is None:
         surface_map, effects = surface()
         reference = _default_reference() if reference is None else reference
@@ -418,6 +561,15 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     fields_map = {action: list(entry["fields"]) for action, entry in (reference or {}).items()
                   if isinstance(entry, dict) and entry.get("fields")}
     setup = _setup_line(prelude=_prelude(), surface=surface_map, reference=reference or {})
+    fp = state = cleared = info = None
+    if sessions is not None:
+        try:
+            fp = fingerprint() if fingerprint is not None else None
+        except Exception:   # noqa: BLE001 (an unreadable fingerprint clears a kept state, it does not fail the run)
+            fp = None
+        state, cleared = sessions.begin(name, fp)
+        info = {**sessions.info(name), "cleared": cleared, "fingerprint": fp}
+        base["session"] = {"name": name, "run": info["runs"] + 1, "cleared": cleared}
     runner, warm = pool.take(cmd, setup) if pool is not None else (_Runner(cmd, setup), False)
     base["runner"] = "warm" if warm else "cold"
     proc, lines = runner.proc, runner.lines
@@ -461,7 +613,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                 if not runner.setup_written(t0 + timeout_s - time.monotonic()):
                     error = _error("CODE_TIMEOUT", f"the sandbox did not take its setup within {timeout_s:g} s")
                     break
-                send(_run_message(script=script))
+                send(_run_message(script=script, state=state, keep=sessions is not None, info=info))
             elif op == "call" and started:
                 send(_handle_call(msg, call_host, effects, max_calls, trace, safety, fields_map))
             elif op == "done" and started:
@@ -481,6 +633,8 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
         if script_error and error is None:
             error = _error(str(script_error.get("code") or "CODE_SCRIPT_ERROR"), str(script_error.get("message", "")),
                            type=script_error.get("type"), traceback=script_error.get("traceback"))
+    if sessions is not None:
+        base["session"] = _session_block(sessions, name, base["session"], done, state, fp)
     return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
 
 
@@ -604,6 +758,28 @@ def _handle_batch(batch: Any, call_host: Callable[[str, dict[str, Any]], Any], e
             trace.append(entry)
         results.append(reply)
     return {"ok": True, "results": results}
+
+
+def _session_block(sessions: CodeSessions, name: str, block: dict[str, Any], done: dict[str, Any] | None,
+                   before: dict[str, Any] | None, fp: str | None) -> dict[str, Any]:
+    """Keep the sandbox's new state (a run without a result keeps the old one) and say what is kept and why not."""
+    new = done.get("state") if isinstance(done, dict) else None
+    cleared = block.get("cleared")
+    if isinstance(new, dict):
+        if new.get("reset"):
+            cleared = "reset"
+        keep = {"defs": new.get("defs") or [], "vars": new.get("vars") or ""}
+        cleared = sessions.end(name, keep if keep["defs"] or keep["vars"] else None, fp) or cleared
+        block = {**block, "kept": list(new.get("kept") or []) if cleared != "too_large" else [],
+                 "skipped": new.get("skipped") or [], "restored_lost": new.get("lost") or []}
+    else:
+        sessions.end(name, before, fp)   # sandbox crash/timeout: the previous state stays as it was
+        block = {**block, "kept": None, "note_state": "no new state (the run did not finish); the previous one stays"}
+    block["cleared"] = cleared
+    block["bytes"] = sessions.info(name)["bytes"]
+    if cleared:
+        block["note"] = "session state cleared before or during this run: " + CLEAR_NOTES.get(cleared, cleared)
+    return {k: v for k, v in block.items() if v not in (None, [], "") or k in ("cleared", "kept")}
 
 
 def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, result: Any = None, stdout: str | None = None,

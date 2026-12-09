@@ -22,6 +22,7 @@ internal static class CompileExplainActions
         {
             "skipped" => "No source hash changed and Altium did not report DM_NeedsCompile.",
             "native-document-incremental" => "Only existing logical source documents changed; each was compiled through DM_CompileProjectOrDocument.",
+            "full-native-sources-not-loaded" => "The project's schematic sources were not loaded in this Altium session (fresh or hidden project), so no compiled state could be reused; a guarded full compile loaded and compiled them.",
             "full-native-structural-change" => "A logical document was removed, so document-local compilation cannot prove project structure.",
             _ => "Altium reported project state requiring a native full compile without a changed source hash."
         };

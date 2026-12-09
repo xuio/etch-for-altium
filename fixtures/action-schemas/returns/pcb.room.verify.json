@@ -1,0 +1,51 @@
+{
+ "action": "pcb.room.verify",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "checked_operation_count": {
+    "type": "integer"
+   },
+   "difference_count": {
+    "type": "integer"
+   },
+   "differences": {
+    "type": "array"
+   },
+   "native_state_hash": {
+    "type": "string"
+   },
+   "passed": {
+    "type": "boolean"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "checked_operation_count",
+   "difference_count",
+   "differences",
+   "native_state_hash",
+   "passed",
+   "plan_hash",
+   "read_only_unchanged"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.room.verify/audio4-channels.json",
+    "sha256": "bdb99dfa37d4feb22b774ba3c7d46d645774bf6b47cca194071645a84f8dd839"
+   }
+  ],
+  "replies": 1,
+  "sha256": "2c0bd00ebf7a64d5db398dd123e2c758dcdcce8d3769d82391d24a77b959bf7d"
+ },
+ "version": "1.0.0"
+}

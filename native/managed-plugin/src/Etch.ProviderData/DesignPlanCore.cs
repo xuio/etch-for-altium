@@ -87,11 +87,16 @@ public static class DesignPlanCore
             var unwritable = UnwritableChange(resourceType, changes);
             if (adopt && !Adoptable(resourceType))
                 unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
+            string? code = null;
+            if (unwritable is null && SetsUnreadableActiveLayer(after))
+                (code, unwritable) = ("PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ActiveLayerUnreadable);
             if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
                 blocker["action"] = "blocked";
                 blocker["reason"] = unwritable ?? (!promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent");
+                if (code is not null)
+                    blocker["code"] = code;
                 blockers.Add(blocker);
             }
         }
@@ -146,6 +151,11 @@ public static class DesignPlanCore
             ["approval_count"] = approvals.Count,
             ["affected_addresses"] = new JsonArray(affected.Select(value => (JsonNode?)value).ToArray())
         };
+        // Stable codes of coded blockers (twin of design_plan.py); absent when none, so existing plans keep their hash.
+        var blockerCodes = blockers.OfType<JsonObject>().Select(row => row["code"]?.GetValue<string>()).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray();
+        if (blockerCodes.Length > 0)
+            summary["blocker_codes"] = new JsonArray(blockerCodes);
         var plan = new JsonObject
         {
             ["schema"] = PlanSchema,
@@ -289,6 +299,15 @@ public static class DesignPlanCore
         && before is JsonValue left && after is JsonValue right
         && left.GetValueKind() == System.Text.Json.JsonValueKind.String && right.GetValueKind() == System.Text.Json.JsonValueKind.String
         && PcbLayerNames.Same(left.GetValue<string>(), right.GetValue<string>());
+
+    internal const string ActiveLayerUnreadable = "Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec";
+
+    /// <summary>A layer-set spec that sets active_layer_id (twin of design_plan._sets_unreadable_active_layer):
+    /// IPCB_BoardLayerSet exposes no per-set active layer read, so the value could never converge on re-plan; blocked at
+    /// plan time instead of the host's apply-time refusal.</summary>
+    internal static bool SetsUnreadableActiveLayer(JsonNode after) =>
+        after["resource_type"]?.GetValue<string>() == "layer-set"
+        && after["spec"] is JsonObject spec && spec.ContainsKey("active_layer_id");
 
     /// <summary>A change no native setter can make, refused at plan time. Altium 26.12 keeps a dielectric's loss tangent
     /// at its old value after IPCB_DielectricLayer.SetState_DielectricLossTangent (read back in memory before the save),

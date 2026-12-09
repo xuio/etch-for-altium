@@ -80,11 +80,16 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
                       "the family has no native per-object field for the etch ownership key (only text, fill, region, "
                       "keepout and dimension do); change the resource or leave it observe"
                       if adopt and resource_type not in ADOPTABLE else _unwritable_change(resource_type, changes))
+        code = None
+        if unwritable is None and _sets_unreadable_active_layer(after):
+            code, unwritable = "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ACTIVE_LAYER_UNREADABLE
         if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
             blocker["reason"] = unwritable or (f"writer not promoted for resource_type={resource_type}"
                                                if not promoted else "exact approval tuple is absent")
+            if code is not None:
+                blocker["code"] = code
             blockers.append(blocker)
     replace_collections = {resource.get("resource_type") for resource in desired.values()
                            if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout", "dimension"}}
@@ -130,6 +135,11 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             "affected_addresses": sorted(row["address"] for row in operations),
         },
     }
+    # Stable codes of coded blockers (e.g. PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE), so a compact reply names the cause;
+    # absent when no blocker has one, so every existing plan keeps its hash.
+    codes = sorted({row["code"] for row in blockers if "code" in row})
+    if codes:
+        plan["summary"]["blocker_codes"] = codes
     plan["content_hash"] = qualified_hash(plan)
     return plan
 
@@ -192,6 +202,8 @@ def _index(collections: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, 
     return result
 
 
+ACTIVE_LAYER_UNREADABLE = ("Altium reads no per-set active layer back, so it cannot be a desired value; drop "
+                           "active_layer_id from the layer-set spec")
 LOSS_TANGENT_UNWRITABLE = ("loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss "
                            "tangent); keep the observed value and set it in Altium's Layer Stack Manager")
 
@@ -212,6 +224,13 @@ def _layer_loss_tangents(node: Any) -> dict[int, int]:
                 visit(child)
     visit(node)
     return values
+
+
+def _sets_unreadable_active_layer(resource: dict[str, Any]) -> bool:
+    """A layer-set spec that sets active_layer_id (twin of DesignPlanCore.SetsUnreadableActiveLayer): Altium's
+    IPCB_BoardLayerSet exposes no per-set active layer read, so the value could never converge on re-plan; blocked at
+    plan time instead of the host's apply-time refusal (PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE, rolled back)."""
+    return resource.get("resource_type") == "layer-set" and "active_layer_id" in (resource.get("spec") or {})
 
 
 def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str | None:

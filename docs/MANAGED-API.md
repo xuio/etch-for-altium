@@ -35,7 +35,7 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   optional `X-Etch-Client` header (`cli`, `mcp; mode=<full|restricted|read-only>`, `; label=<text>`).
   See [ETCH-PANEL.md](ETCH-PANEL.md).
 - 409 `ETCH_PAUSED`: the user turned on **Pause changes by agents** in Altium's etch panel. Mutating jobs,
-  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/altium-compat/records`,
+  self-test jobs and changing routes (`POST /v1/artifacts/content`, `/v1/artifacts/batch/write`, `/v1/altium-compat/records`,
   `/v1/upgrade-check/cleanup`, `/v1/dialog-policy/dismiss`, `/v1/etch/sync`, `/v1/etch/user-save`) are
   refused; reads, job cancel and the dialog-latch clear still work, and a running job finishes. The message
   is the hint "etch changes are paused by the user in Altium's etch panel; reads still work". Only the panel
@@ -546,6 +546,10 @@ widen what a request may do.
   and records changed/removed documents, the reason for document-local versus
   full compilation, dependency scope, and optional full-compile semantic
   equivalence.
+  The `skipped` and `native-document-incremental` modes are live only on a
+  project the user already has open in Altium: etch closes the sheets it opened
+  after every action, so each call on a project that is not open loads it fresh
+  and compiles in full (mode `full-native-sources-not-loaded`).
 - `design.state.inspect` / `design.state.diff` / `design.state.plan` /
   `design.state.apply`: version 2.1 desired-state orchestration over selectable
   project, schematic-connectivity, PCB geometry/placement,
@@ -1514,6 +1518,15 @@ widen what a request may do.
   `<work root>\_results\`, where the work root is the host's own or any folder
   inside an allowed root (a client's `host_work_root`); a larger file is refused
   with `ARTIFACT_TOO_LARGE`.
+- `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read`, `/v1/artifacts/batch/write`:
+  batch forms of the artifact hash, content read and content write routes for
+  sparse design bundles. Each batch is one signed request (one replay nonce),
+  at most 512 items; a read batch returns at most 8 MiB in total. Every item
+  carries its own SHA-256, checked per item; a missing or changed item is
+  reported per path (404/409). A write batch checks every item (hash,
+  overwrite and expected-current binding) before writing any item, then
+  writes each through a temp file and move. Clients that get 404 for the
+  route fall back to the single-file routes; a 413 halves the batch.
 - `/v1/jobs/{id}/artifacts`: discovers only hash-bound files explicitly attached
   to that authenticated job's result or message diagnostics. Downloads use an
   opaque per-artifact identifier and revalidate SHA-256 before streaming.
@@ -1956,7 +1969,20 @@ widen what a request may do.
   apply and an empty second plan for assembly-view, component-view, note,
   center-mark, datum-feature, surface-finish, linear-dimension, ordinate-dimension and
   radial-dimension (`target_mm` on an arc or circle edge, `at_mm`, `value` radius | diameter).
-  Section, detail and region views, callouts, radial/diametral/angular
+  A radial target snaps only to arcs of board primitives (outline corners, cutouts, holes,
+  round pads); arcs drawn by component outline graphics in an assembly view are not snap
+  points, so a target on them fails with `DRAFTSMAN_ANCHOR_NOT_FOUND`.
+  An angular-dimension (`line1_mm`, `line2_mm`, `at_mm`, all required) snaps each line
+  point to the closest straight board-view edge within 0.5 mm (fields `line1_mm`,
+  `line2_mm` in the 422 details); the readback keeps the requested points, so the plan
+  compares them within the same 0.5 mm. It measures the sector between the two lines
+  that holds `at_mm`, with its arc through `at_mm` around the lines' intersection;
+  Altium keeps `at_mm` relative to that intersection, so a plan that moves a line
+  re-sends it, and parallel lines fail with 422 `DRAFTSMAN_ANGULAR_LINES_PARALLEL`.
+  Altium chooses the arrow layout (automatic): when the text and both arrows do not fit
+  on the arc, the arrows sit outside the sector. Live on 26.12.2.9 for two board-outline
+  edges (plan, apply, empty second plan, PDF value text at `at_mm`).
+  Section, detail and region views, callouts, diametral
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
   kind and occurrence; items the spec does not name stay. Only typed calls to the
@@ -2388,6 +2414,10 @@ widen what a request may do.
   snapshot, invokes Altium `DM_CompileProjectOrDocument` for changed documents,
   falls back to a full native compile for structural/project-only changes, and
   can require an incremental-versus-full semantic-hash equivalence proof.
+  The `skipped` and `native-document-incremental` modes are live only on a
+  project the user already has open in Altium: etch closes the sheets it opened
+  after every action, so each call on a project that is not open loads it fresh
+  and compiles in full (mode `full-native-sources-not-loaded`).
 - `vcs.inspect/initialize/stage/commit/update/revert/push`: use Altium's loaded
   VersionControl server, Git provider and typed VCS project/file-list APIs.
   These actions do not execute Git themselves (only the `git_refs` readback of
