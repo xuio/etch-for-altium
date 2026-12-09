@@ -258,7 +258,7 @@ internal static class SchematicActions
             phase = "set-modified";
             document.SetModified(true);
             phase = "save";
-            document.DoSafeFileSave("");
+            SchDocSave.Commit(document, request.Path);
             phase = "close";
             ClosePath(client, request.Path);
             phase = "reopen";
@@ -1904,4 +1904,20 @@ internal static class SchematicActions
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete, bool Compare);
     private sealed record Operation(string Action, string StableId, string Kind, JsonElement Properties);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
+}
+
+/// <summary>Altium's DoSafeFileSave can fail without an exception (read-only or locked file, a modal save error the
+/// operator dismissed): it returns false and the document stays modified, while a reopen still shows the in-memory
+/// edit. Every SchDoc write commits through here so a failed save fails its action (and any book apply rolls back).</summary>
+internal static class SchDocSave
+{
+    internal static void Commit(IServerDocument document, string path)
+    {
+        if (!document.DoSafeFileSave("") || document.GetModified())
+            throw new ApiException(422, "SCHDOC_SAVE_FAILED", "Altium did not save the sheet (read-only or locked file, or a save error); the in-memory edit is not on disk.", new
+            {
+                path,
+                read_only = File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0
+            });
+    }
 }
