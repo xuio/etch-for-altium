@@ -482,7 +482,8 @@ internal static class SnippetActions
     }
 
     /// <summary>Makes the source view current for the snippet writer. Skipped when it already is; otherwise one guarded
-    /// retry (the focus call raised an access violation in the host right after an instance restart, 2 of 3 tries live).</summary>
+    /// retry. The document is shown through the foreground lease (the plugin's route after OpenDocument): SetCurrentView on a
+    /// freshly opened, never shown document raised an access violation in the host after an instance restart (3 of 3 live).</summary>
     static string FocusView(IClient client, IServerDocument document, IServerDocumentView view, string path)
     {
         if (CurrentViewPath(client) is { } current && current.Equals(path, StringComparison.OrdinalIgnoreCase))
@@ -491,7 +492,7 @@ internal static class SnippetActions
         {
             try
             {
-                IClientHelper.SetCurrentView(client, view);
+                ForegroundLease.ShowDocument(client, document);
                 document.Focus();
                 System.Windows.Forms.Application.DoEvents();
                 return attempt == 0 ? "set" : "retried";

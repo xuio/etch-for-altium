@@ -118,3 +118,12 @@ def test_create_focus_skipped_when_current_else_one_guarded_retry():
     focus = _body("FocusView")
     assert 'return "current";' in focus and "when (attempt == 0 && error is not ApiException)" in focus
     assert 'return attempt == 0 ? "set" : "retried";' in focus
+
+
+def test_create_focus_shows_document_through_foreground_lease():
+    # After an instance restart SetCurrentView on a freshly opened, never shown document raised an
+    # access violation in X2 on every try (3/3 live, retry included); the plugin's own route is ShowDocument.
+    focus = _body("FocusView")
+    assert "ForegroundLease.ShowDocument(client, document);" in focus
+    assert "SetCurrentView" not in focus
+    assert focus.index("ForegroundLease.ShowDocument") < focus.index("document.Focus();")
