@@ -9,6 +9,9 @@ which always share one version number.
 
 ### Added
 
+- `pcb.constraints.rule.plan` / `.apply` take `op` `delete`: removes a named Constraint Manager
+  rule (backup, save, Constraint Manager sync, absence checked after a fresh open and after the sync;
+  a missing rule answers `unchanged`; `values` refused with `CONSTRAINT_DELETE_VALUES_FORBIDDEN`).
 - `ETCH_CLAUDE_DESKTOP_CONFIG` names the Claude Desktop config file that
   `etch mcp install --client claude-desktop` and the `etch doctor` `mcp roots`
   row use; unset, the per-OS default applies. The test suite points it, and

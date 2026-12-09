@@ -4987,8 +4987,12 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   joins the board inside the same PreProcess/PostProcess, backup, save, Constraint Manager sync and fresh-open
   readback as an edit; output says `operation` and `created`. A rule of that name that already holds the values
   answers `unchanged` (so a repeated create is safe); with other values it is refused with `CONSTRAINT_RULE_EXISTS`
-  (use `op` `edit`), never replaced. There is no delete op for Constraint Manager boards; on classic boards
-  `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
+  (use `op` `edit`), never replaced. `op` `delete` removes the named rule from the board with Altium's public
+  object API (inside the same PreProcess/PostProcess, after the backup), saves, syncs the Constraint Manager and
+  checks on a fresh open and again after the sync that the rule is gone (else the backup is restored). It takes no
+  `values` (`CONSTRAINT_DELETE_VALUES_FORBIDDEN`); `kind` is optional and, when given, must match the rule's kind.
+  A rule that is not on the board answers `unchanged` in plan and apply, so a repeated delete is safe. On classic
+  boards `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
