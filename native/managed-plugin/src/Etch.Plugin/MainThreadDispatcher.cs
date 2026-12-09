@@ -446,7 +446,7 @@ internal sealed class MainThreadDispatcher
     private IReadOnlyList<QueuedDocumentJob> QueuedDocumentJobs() => _queue.ToArray()
         .Where(job => job.Status == "queued" && !job.CancellationRequested)
         .Select(job => new QueuedDocumentJob(job.Action, job.SelfTest is not null || ReloadableWorkerHost.FindCapability(job.Action)?.Mutating != false,
-            DocumentHandoff.Drc(job.Params), DocumentHandoff.Paths(job.Params)))
+            DocumentHandoff.Drc(job.Params), DocumentHandoff.Paths(job.Params, job.Action)))
         .ToArray();
 
     /// <summary>Batchable: a read that is not judged by its native Messages errors (those keep a visit of their own).</summary>

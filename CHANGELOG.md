@@ -18,8 +18,8 @@ which always share one version number.
   a drive- or root-relative path is refused, and a template outside the allowed roots is refused at plan with
   `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`. The plan stores the resolved path; `TEMPLATE_NOT_FOUND` names it.
 - `schematic.sheet_book.plan`/`apply`: a relative `template_path` (e.g. `blank.SchDoc`) no longer fails with
-  `PATH_NOT_ALLOWED` naming `C:\WINDOWS\system32\...`: the host's generic path check now leaves the template to the
-  action's resolver, so `..` escapes and paths outside the allowed roots get `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and
+  `PATH_NOT_ALLOWED` naming `C:\WINDOWS\system32\...`: the host's generic path checks (document lease and the job
+  lifecycle's start snapshot) now leave the template to the action's resolver, so `..` escapes and paths outside the allowed roots get `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and
   an absent template gets `TEMPLATE_NOT_FOUND`. `C:\Etch\templates` is etch's built-in read-only template root for
   `project.scaffold` and the sheet book: templates there are read without the folder being an allowed root.
 

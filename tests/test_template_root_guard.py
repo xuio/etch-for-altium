@@ -21,11 +21,11 @@ BOOK = {"plan_path": WORK + "c\\book-plan.json", "target_path": WORK + "c\\bk\\T
         "project_path": WORK + "c\\bk\\V2.PrjPcb", "library_path": WORK + "c\\absent.SchLib"}
 
 
-def _guard(tmp_path: Path, params: dict, action: str) -> dict:
+def _guard(tmp_path: Path, params: dict, action: str, walk: str = "lease") -> dict:
     source = tmp_path / "params.json"
     source.write_text(json.dumps(params))
     done = subprocess.run(["dotnet", str(ensure_cli()), "declared-path-guard", "--params", str(source),
-                           "--root", WORK, "--action", action],
+                           "--root", WORK, "--action", action, "--walk", walk],
                           check=True, capture_output=True, text=True, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"})
     return json.loads(done.stdout)
 
@@ -51,6 +51,33 @@ def test_guard_keeps_template_path_of_other_actions(tmp_path):
     # Only the sheet book's template goes through the template resolver; pcb.initialize keeps the raw allowed-roots check.
     params = {"output_path": WORK + "a\\A.PcbDoc", "template_path": "C:\\Windows\\x.PcbDoc"}
     assert _guard(tmp_path, params, "pcb.initialize") == {"error": "PATH_NOT_ALLOWED", "path": "C:\\Windows\\x.PcbDoc"}
+
+
+@pytest.mark.parametrize("action", ["schematic.sheet_book.plan", "schematic.sheet_book.apply"])
+@pytest.mark.parametrize("template", ["blank.SchDoc", "..\\x.SchDoc", "C:\\Windows\\x.SchDoc", "C:x.SchDoc"])
+def test_lifecycle_snapshot_leaves_the_sheet_book_template_to_the_action(tmp_path, action, template):
+    # Live SCAFFOLD-FIX fb1/fb3: with the lease guard fixed, the job lifecycle's start snapshot
+    # (DocumentLifecycle.DeclaredDocumentPaths, every "*path*" key with a document extension) still resolved
+    # template_path raw -> PATH_NOT_ALLOWED C:\WINDOWS\system32\blank.SchDoc.
+    result = _guard(tmp_path, {**BOOK, "template_path": template}, action, "lifecycle")
+    assert result == {"paths": [BOOK[key] for key in ("target_path", "project_path", "library_path")]}
+
+
+def test_lifecycle_snapshot_still_checks_other_documents_and_other_actions(tmp_path):
+    params = {**BOOK, "template_path": "blank.SchDoc", "target_path": "D:\\Elsewhere\\Top.SchDoc"}
+    assert _guard(tmp_path, params, "schematic.sheet_book.plan", "lifecycle") == {
+        "error": "PATH_NOT_ALLOWED", "path": "D:\\Elsewhere\\Top.SchDoc"}
+    params = {"output_path": WORK + "a\\A.PcbDoc", "template_path": "C:\\Windows\\x.PcbDoc"}
+    assert _guard(tmp_path, params, "pcb.initialize", "lifecycle") == {"error": "PATH_NOT_ALLOWED", "path": "C:\\Windows\\x.PcbDoc"}
+
+
+def test_host_lifecycle_walk_passes_the_action():
+    # Both host callers of the start-snapshot walk hand over the job's action, so LeftToAction applies.
+    source = (ROOT / "native/managed-plugin/src/Etch.Plugin/DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert "DeclaredPathKeys.LifecycleDocumentPaths(value, action, null" in source
+    assert "DeclaredDocumentPaths(job.Params, job.Action)" in source
+    dispatcher = (ROOT / "native/managed-plugin/src/Etch.Plugin/MainThreadDispatcher.cs").read_text(encoding="utf-8")
+    assert "DocumentHandoff.Paths(job.Params, job.Action)" in dispatcher
 
 
 def test_relative_name_resolves_under_the_read_only_template_root():

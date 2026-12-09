@@ -154,8 +154,13 @@ static int Run(string[] args)
                 try
                 {
                     var paths = new JsonArray();
-                    foreach (var path in DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, supplied =>
-                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied)))
+                    // --walk lifecycle: the job lifecycle's start-snapshot walk (DeclaredPathKeys.LifecycleDocumentPaths).
+                    Func<string, string> check = supplied =>
+                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied);
+                    var walked = Values(options, "walk").FirstOrDefault() == "lifecycle"
+                        ? DeclaredPathKeys.LifecycleDocumentPaths(document.RootElement, action, null, check)
+                        : DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, check);
+                    foreach (var path in walked)
                         paths.Add((JsonNode?)path);
                     Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
                 }
