@@ -11,6 +11,22 @@ internal static class StepSemanticIdentity
     internal static string HashFile(string path) => Hash(File.ReadAllText(path, Encoding.UTF8));
 
     /// <summary>
+    /// True when <paramref name="expected"/> is the current semantic identity of
+    /// the file, or its identity under the v1 normalizer (bundles pulled before
+    /// the writer product counter was normalized stay valid).
+    /// </summary>
+    internal static bool Matches(string path, string expected, string? cacheRoot = null)
+    {
+        var want = NormalizeSha(expected);
+        if (want is null)
+            return false;
+        var current = cacheRoot is null ? HashFile(path) : HashFileCached(path, cacheRoot);
+        if (current == want)
+            return true;
+        return Hash(File.ReadAllText(path, Encoding.UTF8), legacy: true) == want;
+    }
+
+    /// <summary>
     /// Return the semantic identity of a STEP payload using a persistent,
     /// content-addressed cache.  The cache key is the raw payload SHA-256, so
     /// unchanged bytes are never parsed/normalized again.  There is
@@ -22,7 +38,7 @@ internal static class StepSemanticIdentity
         var raw = NormalizeSha(rawSha256);
         if (raw is null)
             raw = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
-        var directory = Path.Combine(cacheRoot, "step-semantic", "v1");
+        var directory = Path.Combine(cacheRoot, "step-semantic", "v2");
         var cachePath = Path.Combine(directory, raw + ".sha256");
         if (File.Exists(cachePath))
         {
@@ -38,11 +54,18 @@ internal static class StepSemanticIdentity
         return semantic;
     }
 
-    internal static string Hash(string payload)
+    internal static string Hash(string payload) => Hash(payload, legacy: false);
+
+    private static string Hash(string payload, bool legacy)
     {
         var text = payload.Replace("\r\n", "\n", StringComparison.Ordinal);
         text = Regex.Replace(text, "(FILE_NAME\\s*\\(\\s*'[^']*'\\s*,\\s*)'[^']*'", "$1'<timestamp>'", RegexOptions.CultureInvariant);
         text = Regex.Replace(text, "(NEXT_ASSEMBLY_USAGE_OCCURRENCE\\s*\\(\\s*)'[^']*'", "$1'<occurrence>'", RegexOptions.CultureInvariant);
+        // v2: the Open CASCADE writer names its assembly product
+        // 'Open CASCADE STEP translator <version> <n>' where <n> is a
+        // per-process counter, so every export of an unchanged model differed.
+        if (!legacy)
+            text = Regex.Replace(text, "'(Open CASCADE STEP translator [0-9.]+) [0-9]+'", "'$1 <n>'", RegexOptions.CultureInvariant);
         var presentation = text.IndexOf("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION", StringComparison.Ordinal);
         if (presentation >= 0)
             text = text[..presentation];

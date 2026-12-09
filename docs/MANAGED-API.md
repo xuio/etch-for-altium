@@ -673,6 +673,11 @@ widen what a request may do.
   the exact emitted approval is resubmitted; stale hashes never authorize a
   changed operation. Ignored properties are copied from observed state into
   the mutation request, not merely hidden from the diff.
+  The untouched-resource proof is semantic, not byte-level: Altium rewrites
+  every 3D body's model ID and checksum on each whole-library save, so the
+  guard compares canonical resource hashes and refuses with
+  `LIBRARY_COLLATERAL_CHANGE` when an untouched footprint or symbol reads back
+  differently.
 - For repeated multi-library work, submit ordered `library.converge` operations
   through one `bulk.execute` job (the Python convenience method is
   `converge_library_states`). Planning, mutation, save/reopen, re-export and the

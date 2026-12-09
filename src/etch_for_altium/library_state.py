@@ -312,7 +312,7 @@ def symbol_ir_refusals(document: dict) -> list[tuple[str, str]]:
     return refusals
 
 
-def semantic_step_hash(payload: bytes | str) -> str:
+def semantic_step_hash(payload: bytes | str, *, legacy: bool = False) -> str:
     """Hash stable STEP geometry while retaining raw bytes as a separate asset hash.
 
     Altium's Open CASCADE exporter changes timestamps, assembly occurrence IDs,
@@ -327,6 +327,10 @@ def semantic_step_hash(payload: bytes | str) -> str:
     text = text.replace("\r\n", "\n")
     text = re.sub(r"(FILE_NAME\s*\(\s*'[^']*'\s*,\s*)'[^']*'", r"\1'<timestamp>'", text)
     text = re.sub(r"(NEXT_ASSEMBLY_USAGE_OCCURRENCE\s*\(\s*)'[^']*'", r"\1'<occurrence>'", text)
+    # v2: the Open CASCADE writer's assembly product name ends in a per-process
+    # counter ('Open CASCADE STEP translator 7.9 240'), so unchanged models differed.
+    if not legacy:
+        text = re.sub(r"'(Open CASCADE STEP translator [0-9.]+) [0-9]+'", r"'\1 <n>'", text)
     presentation = text.find("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION")
     if presentation >= 0:
         text = text[:presentation]

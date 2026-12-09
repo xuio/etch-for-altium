@@ -23,7 +23,7 @@ internal static class LibraryStateActions
     private const string Version = "1.0.0";
     // Bump only when native->bundle observation semantics change. Mutation,
     // review and transport changes must not invalidate a proven observation.
-    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v1-angle-v1-schsave-v1-stable-id-v1";
+    private const string ObservationCodecFingerprint = "library-observation-v1-step-semantic-v2-angle-v1-schsave-v1-stable-id-v1";
     private sealed record Observation(JsonObject? Bundle, string NativeSha256, bool CacheHit, long ElapsedMs, string CachePath, string ContentHash, int ResourceCount, JsonObject LossReport, int StepExtractCount = 0, int StepCacheHits = 0, long BytesHashed = 0, int ComponentsExported = 0, int ComponentsReused = 0, int ComponentsRemoved = 0, bool Incremental = false);
     private sealed record Approval(string Address, string Risk, string? BeforeHash, string? AfterHash);
     private sealed record PlanSidecars(string? SummaryPath, string? ApprovalPath);
@@ -768,12 +768,35 @@ internal static class LibraryStateActions
                 path = staging,
                 restart_safe = true
             });
-            var verifiedObservation = ObserveApplyReadback(client, staging, executionAssetDirectory, parameters.TryGetProperty("layer_profile", out profile) ? profile : null, requireLayerProfile, observed, changes);
+            // Authoritative full readback of the staged library. The native save re-serializes EVERY
+            // footprint/symbol (IPCB_LibraryLoaderSaver.SaveToFile writes the whole file; a legacy-format
+            // PcbLib is upgraded and AD re-tessellates arc outlines of extruded 3D bodies, LIBEDGE7), so a
+            // readback that reuses the prior observation for untouched resources cannot see collateral
+            // changes and would publish (and cache) stale state for them.
+            var verifiedObservation = ObserveBundle(client, staging, executionAssetDirectory, parameters.TryGetProperty("layer_profile", out profile) ? profile : null, requireLayerProfile, allowCache: false);
             var verified = verifiedObservation.Bundle ?? ReadCanonical(verifiedObservation.CachePath, BundleSchema);
             RequireComplete(verified, "post-apply");
             Freeze(verified);
             Mark("readback");
             profStage = Prof.Span("library.apply.verify_close_publish");
+            // Untouched-resource guard: every resource the plan did not change must read back with the
+            // same semantic hash as before the apply. Any difference refuses before publish; the catch
+            // below restores the original byte-exact (hash-checked against the pre-apply native sha).
+            var collateral = LibraryApplyGuards.UntouchedChanges(Resources(observed), Resources(verified), changes, (before, after) => EffectiveSpecHash(before, after), value => CanonicalHash(value));
+            if (collateral.Count > 0)
+            {
+                var collateralObservedPath = journalPath + ".observed.json";
+                WriteCanonical(collateralObservedPath, verified);
+                journal["failed_observed_path"] = collateralObservedPath;
+                WriteJson(journalPath, journal);
+                throw new ApiException(422, "LIBRARY_COLLATERAL_CHANGE", "The native save changed resources the plan did not touch; nothing was published and the original library is restored unchanged.", new
+                {
+                    count = collateral.Count,
+                    resources = collateral,
+                    failed_observed_path = collateralObservedPath,
+                    hint = "Usually a legacy-format library that Altium upgrades on save (extruded 3D body outlines are re-tessellated). Re-save the library in Altium once, pull again, then converge."
+                });
+            }
             var drift = ResourceDiff(desired, verified, requiredAbsent);
             if (drift.Count > 0)
             {
@@ -1214,205 +1237,6 @@ internal static class LibraryStateActions
         source.Clear();
         foreach (var item in items)
             destination.Add(item);
-    }
-
-    private static Observation ObserveApplyReadback(IClient client, string path, string assetDirectory, JsonElement? layerProfile, bool requireLayerProfile, JsonObject priorObserved, IReadOnlyList<JsonNode?> changes)
-    {
-        using var profReadback = Prof.SpanN("library.readback", changes.Count);
-        try
-        {
-            if (priorObserved["loss_report"]?["complete"]?.GetValue<bool>() != true)
-                throw new InvalidOperationException("prior observed bundle is incomplete");
-            JobPhases.Restart();
-            var timer = Stopwatch.StartNew();
-            var pcb = path.EndsWith(".PcbLib", StringComparison.OrdinalIgnoreCase);
-            var kind = pcb ? "PcbLib" : "SchLib";
-            var profile = ResolveLayerProfile(layerProfile, kind, requireLayerProfile);
-            var nativeSha = HashFile(path);
-            var cachePath = ObservedCachePath(path, nativeSha, profile, assetDirectory);
-            var remove = new HashSet<string>(StringComparer.Ordinal);
-            var export = new List<string>();
-            foreach (var change in changes)
-            {
-                var action = change!["action"]!.GetValue<string>();
-                if (action == "delete")
-                {
-                    remove.Add(change["address"]!.GetValue<string>());
-                    continue;
-                }
-                if (action == "move")
-                    remove.Add(change["from_address"]!.GetValue<string>());
-                export.Add(change["name"]!.GetValue<string>());
-            }
-            export = export.Distinct(StringComparer.Ordinal).ToList();
-            // Incremental readback is ideal for a few edited components, but
-            // each SchLib component lookup crosses the native iterator. A
-            // large apply would therefore become quadratic (446 symbols took
-            // nearly eight minutes on the workstation). One authoritative
-            // full native census is faster and semantically identical.
-            if (!pcb && export.Count > 16)
-            {
-                AutomationModule.ReportActivity("library.apply.readback-full",
-                    "Large SchLib mutation uses one full native census", 0, export.Count,
-                    new
-                    {
-                        path,
-                        exported = export.Count,
-                        threshold = 16,
-                        restart_safe = true
-                    });
-                return ObserveBundle(client, path, assetDirectory, layerProfile, requireLayerProfile, allowCache: false);
-            }
-            var resources = priorObserved["resources"]!.AsArray().Where(value => !remove.Contains(value!["address"]!.GetValue<string>())).Select(value => value!.AsObject().DeepClone().AsObject()).ToList();
-            var assets = new JsonArray(priorObserved["assets"]!.AsArray().Select(value => value!.DeepClone()).ToArray());
-            var blockers = new JsonArray();
-            JobPhases.Mark("readback.clone_prior");
-            JsonObject? modelIndex = null;
-            var stepExtracts = 0;
-            var stepHits = 0;
-            var bytesHashed = 0L;
-            if (export.Count > 0)
-            {
-                var open = IClientHelper.GetDocumentByPath(client, path);
-                if (open is not null && open.GetModified())
-                    throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
-                if (pcb)
-                {
-                    var profModels = Prof.Span("library.readback.models");
-                    var models = ObjectNode(LibraryModelActions.Inspect(client, JsonElementOf(new
-                    {
-                        path,
-                        output_directory = assetDirectory,
-                        export_models = true,
-                        include_pads = false,
-                        components = export
-                    })));
-                    stepExtracts = models["models_extracted"]?.GetValue<int>() ?? 0;
-                    stepHits = models["models_skipped"]?.GetValue<int>() ?? 0;
-                    bytesHashed = models["bytes_hashed"]?.GetValue<long>() ?? 0;
-                    modelIndex = new JsonObject();
-                    var rows = models["components"]!.AsArray();
-                    while (rows.Count > 0)
-                    {
-                        var row = rows[0]!.AsObject();
-                        rows.RemoveAt(0);
-                        var footprint = row["footprint"]!.GetValue<string>();
-                        row.Remove("pads");
-                        row.Remove("assembly_bounds_mm");
-                        row.Remove("courtyard_bounds_mm");
-                        modelIndex[footprint] = row;
-                    }
-                    models.Clear();
-                    JobPhases.Mark("readback.model_pass");
-                    profModels.Dispose();
-                    // Model inspection and geometry inspection use independent
-                    // native passes.  Do not retain AD's full PcbLib cache from
-                    // the model pass while rebuilding every resource spec; a small
-                    // apply (one geometry batch) keeps the verified library and
-                    // skips the forced collections, whose memory bound it cannot reach.
-                    if (export.Count > 8)
-                    {
-                        ReleaseObservedComponent();
-                        LibraryActions.ReleasePcbLibrary(path);
-                        ReleaseObservedComponent();
-                    }
-                    RequireApplyReadbackMemory(path, 0, export.Count, "model-pass");
-                    JobPhases.Mark("readback.release");
-                }
-                for (var i = 0; i < export.Count; i++)
-                {
-                    var name = export[i];
-                    AutomationModule.ReportActivity("library.apply.readback", $"Readback {name}", i, export.Count, new
-                    {
-                        component = name,
-                        restart_safe = true
-                    });
-                    var local = new List<JsonObject>();
-                    JsonObject component;
-                    using (Prof.Span("library.readback.component"))
-                        component = InspectComponent(client, path, name, local);
-                    JobPhases.Mark("readback.inspect_component");
-                    var address = (pcb ? "pcblib.footprint." : "schlib.symbol.") + Slug(name);
-                    var spec = pcb ? PcbSpec(name, component, modelIndex?[name] as JsonObject, assets, local) : SchSpec(name, component, local);
-                    foreach (var blocker in local)
-                    {
-                        blocker["resource"] = address;
-                        blocker["id"] = Slug(address + "-" + blocker["code"]!.GetValue<string>() + "-" + blockers.Count);
-                        blockers.Add(blocker);
-                    }
-                    var resource = new JsonObject { { "address", address }, { "kind", pcb ? "footprint" : "symbol" }, { "name", name }, { "ownership", "managed" }, { "spec", spec } };
-                    var existing = resources.FindIndex(value => value["address"]!.GetValue<string>() == address);
-                    if (existing >= 0)
-                        resources[existing] = resource;
-                    else
-                        resources.Add(resource);
-                    // No forced collection per component: two aggressive full collections cost ~5 s each on a large
-                    // library (149 footprints: ~750 s of a 1,230 s apply). The batch boundary below still releases the
-                    // library, collects and checks the memory ceiling (fail closed) every 8 components, as the mutation
-                    // path does. SchLib readback keeps the per-component collection (no batch release there).
-                    if (!pcb && export.Count > 8)
-                        ReleaseObservedComponent();
-                    if (pcb && ((i + 1) % 8 == 0 || i + 1 == export.Count))
-                    {
-                        // AD26 retains per-component PcbLib caches even after
-                        // RCWs are collected.  Release/reload between bounded
-                        // read-only batches, matching the proven mutation path.
-                        LibraryActions.ReleasePcbLibrary(path);
-                        if (export.Count > 8)
-                            ReleaseObservedComponent();
-                        RequireApplyReadbackMemory(path, i + 1, export.Count, "geometry-batch");
-                    }
-                }
-            }
-            var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var resource in resources)
-                if (resource["spec"]?["primitives"] is JsonArray primitives)
-                    foreach (var primitive in primitives)
-                        if (primitive?["kind"]?.GetValue<string>() == "component-body" && primitive["model_sha256"] is JsonValue hash)
-                            referenced.Add(hash.GetValue<string>());
-            var filteredAssets = new JsonArray();
-            foreach (var asset in assets)
-                if (asset is JsonObject row && referenced.Contains(row["sha256"]?.GetValue<string>() ?? ""))
-                    filteredAssets.Add(row.DeepClone());
-            var loss = new JsonObject { { "schema", LossSchema }, { "version", Version }, { "complete", blockers.Count == 0 }, { "blockers", blockers } };
-            var fields = new JsonObject { { "schema", BundleSchema }, { "version", Version }, { "library_kind", kind }, { "library_name", Path.GetFileNameWithoutExtension(path) }, { "coordinate_system", priorObserved["coordinate_system"]!.DeepClone() }, { "layer_profile", profile }, { "assets", filteredAssets }, { "generator_sources", new JsonArray() }, { "loss_report", loss } };
-            var shardRoot = Path.Combine(assetDirectory, ".provider-cache", "observed", "parts", Path.GetFileNameWithoutExtension(cachePath));
-            if (Directory.Exists(shardRoot))
-                Directory.Delete(shardRoot, true);
-            Directory.CreateDirectory(shardRoot);
-            var shards = new List<(string Address, string Path)>();
-            for (var i = 0; i < resources.Count; i++)
-            {
-                var resource = resources[i];
-                var shardPath = Path.Combine(shardRoot, i.ToString("D4", CultureInfo.InvariantCulture) + ".json");
-                ProviderDocuments.Write(shardPath, resource);
-                shards.Add((resource["address"]!.GetValue<string>(), shardPath));
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
-            string contentHash;
-            using (Prof.SpanN("library.observe.bundle_write", shards.Count))
-                contentHash = "sha256:" + ProviderDocuments.HashAndWriteBundleFromParts(cachePath, fields, shards);
-            timer.Stop();
-            AutomationModule.ReportActivity("library.apply.receipt-patch", "Patched observed bundle from apply readback", export.Count, resources.Count, new
-            {
-                path,
-                native_sha256 = nativeSha,
-                exported = export.Count,
-                reused = resources.Count - export.Count,
-                restart_safe = true
-            });
-            return new Observation(null, nativeSha, false, timer.ElapsedMilliseconds, cachePath, contentHash, shards.Count, loss, stepExtracts, stepHits, bytesHashed, export.Count, resources.Count - export.Count, remove.Count, true);
-        }
-        // A refusal or a MEMORY_BUDGET_* ceiling propagates: a full observe would need more memory than this pass.
-        catch (Exception exception) when (Etch.ProviderData.PluginReliabilityCore.ApplyReadbackFallsBack((exception as ApiException)?.Code))
-        {
-            AutomationModule.ReportActivity("library.apply.readback-fail-closed", "Apply readback fell back to full observe: " + exception.Message, 0, 1, new
-            {
-                path,
-                restart_safe = true
-            });
-            return ObserveBundle(client, path, assetDirectory, layerProfile, requireLayerProfile, allowCache: false);
-        }
     }
 
     private static void PublishObservedCache(string path, string sourceCachePath, string assetDirectory, JsonElement? layerProfile, bool requireLayerProfile)
@@ -2320,14 +2144,19 @@ internal static class LibraryStateActions
                 throw new ApiException(422, "MODEL_ASSET_PATH_ESCAPE", relative);
             if (!File.Exists(resolved))
                 throw new ApiException(404, "MODEL_ASSET_NOT_FOUND", resolved);
-            var actual = StepSemanticIdentity.HashFileCached(resolved, Path.Combine(assetDirectory, ".provider-cache"));
-            if (!string.Equals(actual, semantic, StringComparison.OrdinalIgnoreCase))
+            if (!StepSemanticIdentity.Matches(resolved, semantic, Path.Combine(assetDirectory, ".provider-cache")))
                 throw new ApiException(409, "MODEL_ASSET_HASH_MISMATCH", relative, new
                 {
                     expected = semantic,
-                    actual
+                    actual = StepSemanticIdentity.HashFileCached(resolved, Path.Combine(assetDirectory, ".provider-cache"))
                 });
             body["model_path"] = resolved;
+            // The semantic identity is the authority (identity v2). The execution directory may hold a
+            // re-export of the same model (this apply's own observation writes it) whose raw bytes differ
+            // in the writer's product counter; bind the raw hash to the file actually imported so the
+            // native step's MODEL_HASH_MISMATCH check guards against a swap after this point only.
+            if (body.ContainsKey("model_asset_sha256"))
+                body["model_asset_sha256"] = HashFile(resolved);
         }
     }
     private static JsonObject Receipt(string path, JsonObject desired, JsonObject before, JsonObject after, string nativeBefore, JsonObject plan, JsonObject state, object nativeResult, string status, string? journal)
@@ -2593,33 +2422,6 @@ internal static class LibraryStateActions
     }
 
     private static string JournalRoot(string path) => Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.LibraryTransactions);
-    private static void ReleaseObservedComponent() => LibraryActions.ReleaseComAndCollect();
-
-    private static void RequireApplyReadbackMemory(string path, int completed, int total, string stage)
-    {
-        var privateBytes = Process.GetCurrentProcess().PrivateMemorySize64;
-        var ceiling = ServerConfig.Load().LifecycleMemoryCeilingBytes;
-        if (privateBytes > ceiling)
-            throw new ApiException(507, "MEMORY_BUDGET_EXCEEDED_DURING_STATE_READBACK", "Bounded PcbLib semantic readback exceeded the configured lifecycle memory ceiling.",
-            new
-            {
-                path,
-                stage,
-                actual = privateBytes,
-                maximum = ceiling,
-                completed_operations = completed,
-                total_operations = total
-            });
-        AutomationModule.ReportActivity("library.apply.readback-memory", "Released bounded native PcbLib semantic-readback batch", completed, total,
-            new
-            {
-                path,
-                stage,
-                restart_safe = true,
-                private_memory_bytes = privateBytes,
-                memory_ceiling_bytes = ceiling
-            });
-    }
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashText(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
     /// <summary>The open document for <paramref name="path"/> (Altium's lookup, then a case-insensitive full-path

@@ -1811,12 +1811,11 @@ internal static class LibraryMutationActions
                     var expectedSemanticHash = RequiredString(item, "model_sha256");
                     if (expectedSemanticHash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
                         expectedSemanticHash = expectedSemanticHash[7..];
-                    var actualSemanticHash = StepSemanticIdentity.HashFile(modelPath);
-                    if (!actualSemanticHash.Equals(expectedSemanticHash, StringComparison.OrdinalIgnoreCase))
+                    if (!StepSemanticIdentity.Matches(modelPath, expectedSemanticHash))
                         throw new ApiException(409, "MODEL_SEMANTIC_HASH_MISMATCH", modelPath, new
                         {
                             expected_sha256 = expectedSemanticHash,
-                            actual_sha256 = actualSemanticHash
+                            actual_sha256 = StepSemanticIdentity.HashFile(modelPath)
                         });
                 }
                 Int(item, "standoff_height_internal", 0);

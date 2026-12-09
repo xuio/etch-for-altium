@@ -43,10 +43,14 @@ def test_apply_readback_fallback_policy(tmp_path, code, falls_back):
     assert run(tmp_path, op="readback-fallback", code=code)["falls_back"] is falls_back
 
 
-def test_apply_readback_catch_uses_the_policy():
+def test_apply_reads_back_the_whole_staged_library_and_guards_untouched_resources():
+    # LIBEDGE7: the native save rewrites every footprint, so the readback must not reuse the prior
+    # observation for untouched resources; it observes the staged file fully and refuses before publish.
     text = source("Etch.Plugin/LibraryStateActions.cs")
-    assert "when (Etch.ProviderData.PluginReliabilityCore.ApplyReadbackFallsBack((exception as ApiException)?.Code))" in text
-    assert 'when (exception is not ApiException { Code: "UNSAVED_DOCUMENT_CHANGES" })' not in text
+    assert "ObserveApplyReadback" not in text
+    converge = text[text.index('var nativeResult = LibraryMutationActions.Apply('):text.index('File.Move(staging, path, true);')]
+    assert "ObserveBundle(client, staging, executionAssetDirectory" in converge and "allowCache: false" in converge
+    assert "LibraryApplyGuards.UntouchedChanges(" in converge and '"LIBRARY_COLLATERAL_CHANGE"' in converge
 
 
 # 2. The worker's exclusive lease releases every invocation field, and never those of a newer invocation.
