@@ -42,8 +42,54 @@ def _normalize(value: Any, *, root: bool = False) -> Any:
     raise ValueError(f"unsupported canonical JSON type: {type(value).__name__}")
 
 
+_SHORT_ESCAPES = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f"}
+_ESCAPED_CATEGORIES = frozenset(("Cc", "Cs", "Co", "Cn", "Zl", "Zp"))
+
+
+def _json_string(text: str) -> str:
+    """One JSON string as the C# content store writes it (System.Text.Json UnsafeRelaxedJsonEscaping): short escapes
+    for quote, backslash, \\n \\r \\t \\b \\f; uppercase \\uXXXX for other controls, unassigned, private-use, surrogate,
+    line/paragraph separator, non-ASCII space and U+FEFF characters; every non-BMP character as an uppercase surrogate
+    pair; a lone surrogate as \\uFFFD; everything else raw UTF-8. Unassigned follows this Python's Unicode version."""
+    out = ['"']
+    for char in text:
+        code = ord(char)
+        if 0x20 <= code < 0x7F and char not in _SHORT_ESCAPES:
+            out.append(char)
+        elif char in _SHORT_ESCAPES:
+            out.append(_SHORT_ESCAPES[char])
+        elif code > 0xFFFF:
+            code -= 0x10000
+            out.append(f"\\u{0xD800 + (code >> 10):04X}\\u{0xDC00 + (code & 0x3FF):04X}")
+        elif 0xD800 <= code <= 0xDFFF:
+            out.append("\\uFFFD")
+        elif code == 0xFEFF or unicodedata.category(char) in _ESCAPED_CATEGORIES or (unicodedata.category(char) == "Zs" and code != 0x20):
+            out.append(f"\\u{code:04X}")
+        else:
+            out.append(char)
+    out.append('"')
+    return "".join(out)
+
+
+def _canonical_text(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return _json_string(value)
+    if isinstance(value, list):
+        return "[" + ",".join(_canonical_text(item) for item in value) + "]"
+    # keys in ordinal UTF-16 order like C# StringComparer.Ordinal (equals code point order for BMP-only keys)
+    items = sorted(value.items(), key=lambda pair: pair[0].encode("utf-16-be", "surrogatepass"))
+    return "{" + ",".join(f"{_json_string(key)}:{_canonical_text(item)}" for key, item in items) + "}"
+
+
 def canonical_bytes(value: Any) -> bytes:
-    return json.dumps(_normalize(value, root=True), ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    """Compact canonical JSON bytes, byte-equal to C# DesignMerkle.CanonicalBytes (NFC, sorted keys, same escapes)."""
+    return _canonical_text(_normalize(value, root=True)).encode("utf-8", "surrogatepass")
 
 
 def qualified_hash(value: Any) -> str:

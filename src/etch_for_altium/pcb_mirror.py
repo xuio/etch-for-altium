@@ -5,7 +5,9 @@ from __future__ import annotations
 from collections import defaultdict
 from copy import deepcopy
 import hashlib
+from decimal import Decimal
 import json
+import math
 from typing import Any, Callable, Iterable
 from urllib.parse import quote
 
@@ -78,9 +80,76 @@ def _endpoint_key(values: Iterable[str]) -> str:
     return "\n".join(sorted(values))
 
 
+_SEED_SHORT_ESCAPES = {"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f"}
+_SEED_ESCAPED_ASCII = frozenset("\"&'+<>\\`")
+
+
+def _seed_string(text: str) -> str:
+    """One JSON string exactly as the System.Text.Json default encoder writes it (see _canonical_seed)."""
+    out = ['"']
+    for char in text:
+        code = ord(char)
+        if 0x20 <= code <= 0x7E and char not in _SEED_ESCAPED_ASCII:
+            out.append(char)
+        elif char in _SEED_SHORT_ESCAPES:
+            out.append(_SEED_SHORT_ESCAPES[char])
+        elif code > 0xFFFF:
+            code -= 0x10000
+            out.append(f"\\u{0xD800 + (code >> 10):04X}\\u{0xDC00 + (code & 0x3FF):04X}")
+        else:
+            out.append(f"\\u{code:04X}")
+    out.append('"')
+    return "".join(out)
+
+
+def _seed_number(value: float) -> str:
+    """A float exactly as .NET writes a double (shortest round-trip digits, like Python repr): fixed notation unless the
+    decimal point lies more than max(digit count, 17) places right of the first digit or 4+ places left of it, then
+    d[.ddd]E+NN / E-NN (at least two exponent digits); integral values without ".0"; negative zero as "-0".
+    C# twin: live in-memory doubles and PcbMirrorCodec.WriteSeed for parsed snapshot numbers."""
+    if not math.isfinite(value):
+        return json.dumps(value)
+    if value == 0:
+        return "-0" if math.copysign(1.0, value) < 0 else "0"
+    sign, digit_tuple, exponent = Decimal(repr(value)).normalize().as_tuple()
+    digits = "".join(map(str, digit_tuple))
+    scale = exponent + len(digits)
+    if scale > max(len(digits), 17) or scale < -3:
+        power = scale - 1
+        body = digits[0] + ("." + digits[1:] if len(digits) > 1 else "") + f"E{'+' if power >= 0 else '-'}{abs(power):02d}"
+    elif scale <= 0:
+        body = "0." + "0" * -scale + digits
+    elif scale >= len(digits):
+        body = digits + "0" * (scale - len(digits))
+    else:
+        body = digits[:scale] + "." + digits[scale:]
+    return ("-" if sign else "") + body
+
+
 def _canonical_seed(value: Any) -> str:
-    """Match System.Text.Json's compact insertion-ordered snapshot encoding."""
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    """The one seed rule for every row-hash mint and canonical row order (C# twin PcbMirrorCodec.CanonicalSeed).
+
+    Compact JSON in insertion key order (keys NOT sorted); strings escaped like the System.Text.Json default encoder:
+    printable ASCII kept except " & ' + < > \\ and backtick; \\n \\r \\t \\b \\f and \\\\ as short escapes; everything
+    else (quote, DEL, other controls, all non-ASCII, non-BMP as a surrogate pair) as an uppercase \\uXXXX escape.
+    Floats as .NET writes a double (_seed_number); other non-string scalars by json.dumps as before. Plain printable-ASCII rows give the same seed as the old
+    ensure_ascii=False rule, so their addresses do not move.
+    """
+    if isinstance(value, str):
+        return _seed_string(value)
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_seed_string(str(key))}:{_canonical_seed(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_canonical_seed(item) for item in value) + "]"
+    if isinstance(value, float):
+        return _seed_number(value)
+    return json.dumps(value)
+
+
+def _rule_seed(rule: dict) -> str:
+    """Rule mint seed as the plugin builds it (C# twin: native_kind JSON text, "" when absent, then ":" and the name)."""
+    kind = rule.get("native_kind")
+    return ("" if kind is None else _canonical_seed(kind)) + ":" + (rule.get("name") or "")
 
 
 def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
@@ -430,7 +499,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         for component_address in class_resource["spec"]["member_addresses"]:
             component_rooms[component_address].append(address)
         bound_rule_addresses = sorted(
-            _mint("pcb/rule/", f"{rule.get('native_kind')}:{rule.get('name', '')}")
+            _mint("pcb/rule/", _rule_seed(rule))
             for rule in snapshot.get("rules", [])
             if _references_room(rule.get("scope1"), name) or _references_room(rule.get("scope2"), name)
         )
@@ -466,7 +535,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         resource["spec"]["room_address"] = room_addresses[0] if len(room_addresses) == 1 else None
 
     for rule in sorted(snapshot.get("rules", []), key=lambda r: r.get("name", "").lower()):
-        name = rule.get("name", ""); address = _mint("pcb/rule/", f"{rule.get('native_kind')}:{name}")
+        name = rule.get("name", ""); address = _mint("pcb/rule/", _rule_seed(rule))
         constraints = deepcopy(rule.get("constraints") or {})
         if allowed := DURABLE_RULE_FIELDS.get(rule.get("rule_kind")):
             constraints = {key: value for key, value in constraints.items() if key in allowed}
@@ -482,7 +551,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         row_name, row_unique_id = row.get("name", ""), row.get("unique_id", "")
         row_managed = row_unique_id.removeprefix("etch:") if row_unique_id.startswith("etch:pcb/polygon/") else None
         return (row_managed or (prior_polygon.get(row_name) if polygon_name_counts[row_name.lower()] == 1 else None)
-                or _mint("pcb/polygon/", row.get("semantic_key") or _canonical_seed(row))), False
+                or _mint("pcb/polygon/", row["semantic_key"] if row.get("semantic_key") is not None else _canonical_seed(row))), False
 
     # Two polygons with the same name, layer, net and outline (or a copied etch polygon) share a semantic address.
     polygon_rows = list(snapshot.get("polygons", []))
