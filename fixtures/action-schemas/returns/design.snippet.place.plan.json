@@ -1,0 +1,141 @@
+{
+ "action": "design.snippet.place.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "at_mm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "blockers": {
+    "type": "array"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "at_mm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "lib_reference": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "at_mm",
+      "designator",
+      "lib_reference"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "designator_mode": {
+    "enum": [
+     "reset"
+    ],
+    "type": "string"
+   },
+   "kind": {
+    "enum": [
+     "sch"
+    ],
+    "type": "string"
+   },
+   "nets": {
+    "type": "null"
+   },
+   "object_count": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.snippet-place-plan"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "snippet": {
+    "type": "string"
+   },
+   "snippet_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "noop",
+     "planned"
+    ],
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "at_mm",
+   "blockers",
+   "components",
+   "designator_mode",
+   "kind",
+   "nets",
+   "object_count",
+   "path",
+   "read_only_unchanged",
+   "schema",
+   "sha256",
+   "snippet",
+   "snippet_sha256",
+   "status",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 6,
+  "listed": [
+   {
+    "path": "cache:par7/upgrade/20261209-123222/snippet_place_plan.job.json",
+    "sha256": "3327f8602a4dec0040d7ef4884ca8e18b1402a30b3d00d8534ec51de2607002a"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/snippet_place_replan.job.json",
+    "sha256": "7e0c6b148bedbd106c8fc07a89d331a947670ea443b88cb6f6d6a53fefe03e70"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-100443/snippet_place_plan.job.json",
+    "sha256": "2293afb7d051421fd29af7ff22981221250f32af776099180a8e9e6fae7ed3ed"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-100443/snippet_place_replan.job.json",
+    "sha256": "28964b5891d829bcfcd1ce5eded83416641c58b0d7cdc207d47aca83f2f84be0"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-150459/snippet_place_plan.job.json",
+    "sha256": "5bbe00ae94ad0a214e21ec823d8d8d6ebdb42f3868f6cf5168f071fb581c03e6"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-150459/snippet_place_replan.job.json",
+    "sha256": "9aee8d7efb2c9778ec422423139c9214113f4ee05acd69ecd24081643767e84d"
+   }
+  ],
+  "replies": 6,
+  "sha256": "793b15c76a3fe6f71d979bf41291dd051fc9f9246095fffb30040c452706ae82"
+ },
+ "version": "1.0.0"
+}

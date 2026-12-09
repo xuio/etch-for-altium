@@ -1,0 +1,357 @@
+{
+ "action": "pcb.rules.import",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "backup": {
+    "type": "string"
+   },
+   "census": {
+    "type": "null"
+   },
+   "dialogs": {
+    "items": {
+     "properties": {
+      "ackRechecks": {
+       "type": "null"
+      },
+      "action": {
+       "type": "string"
+      },
+      "controlClass": {
+       "type": "string"
+      },
+      "controlText": {
+       "type": "string"
+      },
+      "dialogClass": {
+       "type": "string"
+      },
+      "dialogTitle": {
+       "type": "string"
+      },
+      "monitorSettleMs": {
+       "type": "null"
+      },
+      "settleMs": {
+       "type": "null"
+      },
+      "status": {
+       "enum": [
+        "handled"
+       ],
+       "type": "string"
+      },
+      "structuralIdentitySha256": {
+       "type": "string"
+      },
+      "transientStructureSha256": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "action",
+      "controlClass",
+      "controlText",
+      "dialogClass",
+      "dialogTitle",
+      "monitorSettleMs",
+      "settleMs",
+      "status",
+      "structuralIdentitySha256",
+      "transientStructureSha256"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "editor_title": {
+    "type": "string"
+   },
+   "input_sha256": {
+    "type": "string"
+   },
+   "mode": {
+    "enum": [
+     "add-replace"
+    ],
+    "type": "string"
+   },
+   "oracle": {
+    "properties": {
+     "expected_rule_names_checked": {
+      "type": "boolean"
+     },
+     "failures": {
+      "type": "array"
+     },
+     "file_rules": {
+      "type": "integer"
+     },
+     "kept_matrix_roots_unchanged": {
+      "type": "integer"
+     },
+     "kept_unchanged": {
+      "type": "integer"
+     },
+     "mode": {
+      "enum": [
+       "add-replace"
+      ],
+      "type": "string"
+     },
+     "native_additions": {
+      "type": "array"
+     },
+     "passed": {
+      "type": "boolean"
+     },
+     "rules_after": {
+      "type": "integer"
+     },
+     "rules_before": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "expected_rule_names_checked",
+     "failures",
+     "file_rules",
+     "kept_matrix_roots_unchanged",
+     "kept_unchanged",
+     "mode",
+     "native_additions",
+     "passed",
+     "rules_after",
+     "rules_before"
+    ],
+    "type": "object"
+   },
+   "output_sha256": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "rules_after": {
+    "properties": {
+     "census_sha256": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "custom_rule_sets": {
+      "type": "array"
+     },
+     "matrix_roots": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "census_sha256",
+     "count",
+     "custom_rule_sets",
+     "matrix_roots",
+     "names"
+    ],
+    "type": "object"
+   },
+   "rules_before": {
+    "properties": {
+     "census_sha256": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "custom_rule_sets": {
+      "type": "array"
+     },
+     "matrix_roots": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "names": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "census_sha256",
+     "count",
+     "custom_rule_sets",
+     "matrix_roots",
+     "names"
+    ],
+    "type": "object"
+   },
+   "rules_file": {
+    "type": "string"
+   },
+   "rules_file_projection": {
+    "properties": {
+     "native_silk_region_records": {
+      "type": "integer"
+     },
+     "primary_records": {
+      "type": "integer"
+     },
+     "selector_rows": {
+      "type": "integer"
+     },
+     "selector_rows_sha256": {
+      "type": "string"
+     },
+     "supplement_records": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "native_silk_region_records",
+     "primary_records",
+     "selector_rows",
+     "selector_rows_sha256",
+     "supplement_records"
+    ],
+    "type": "object"
+   },
+   "rules_file_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "imported"
+    ],
+    "type": "string"
+   },
+   "ui_choice": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "backup",
+   "census",
+   "dialogs",
+   "editor_title",
+   "input_sha256",
+   "mode",
+   "oracle",
+   "output_sha256",
+   "path",
+   "rules_after",
+   "rules_before",
+   "rules_file",
+   "rules_file_projection",
+   "rules_file_sha256",
+   "status",
+   "ui_choice"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 24,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261207-012657/rules_import.job.json",
+    "sha256": "86b51bfe2f29a4aed4c6994fc1df05e5e0012932e8182508ee72c42b6d0e7077"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-021010/rules_import.job.json",
+    "sha256": "df55ee9ab4ae8c3e0662ea4df3b3bc73e19372d9934cf5e8101dd194746e66ca"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001931/rules_import.job.json",
+    "sha256": "d25fb8d1ff7630bb4371f3e602e9aa7dfc32c3072a46422e0d534b06585ddf02"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-012327/rules_import.job.json",
+    "sha256": "87b14fb0d60d0471bc24c5cbff2165227a2a53553339a85938cd9f7a21540de5"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/rules_import.job.json",
+    "sha256": "2b850f079c4476a3a2ad5e419a7d6d3344279bec7b0aa0d7d2857ee66a9f9ee1"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-030937/rules_import.job.json",
+    "sha256": "3ffe94b59938981e5be184f87fd66369aea5a4ba51466fe193c2466297f76dd6"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/rules_import.job.json",
+    "sha256": "13925f11b59400af6605c486888ce0c615c24b048422db3afbfd065c0bc5c4a1"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-053315/rules_import.job.json",
+    "sha256": "95f91253caf2fb174964c97ac2a0eb6f77896162ad22d2fbeb246f0a9e71ffbb"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/rules_import.job.json",
+    "sha256": "5a10fea18a7573e28edc0f413daede759b7fbcab569f86f0a636b321aeb8cbe3"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/rules_import.job.json",
+    "sha256": "cc644fb336844da1ee03c41d483b2e8c3a2bd5540bdc32545135002e1a94ef71"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/rules_import.job.json",
+    "sha256": "b7c2d1cd09092dcab9e95b8d534602f1b7d2c0f85ccd157e88251af180e19c9d"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/rules_import.job.json",
+    "sha256": "bfb5a239b997bae6ae69ca9f06ea9e756861bb7c885bdc3a4b057627610cd2af"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/rules_import.job.json",
+    "sha256": "35087c9f4e5f0e4c5becf4c0ad820fdfef0694f609d64df36258628bc8bcab0c"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/rules_import.job.json",
+    "sha256": "41f0d81b4d62f0e9a5e0eb39f66132e117bdfd7cc91f06e7ed29bb6dda3fcb97"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-204353/rules_import.job.json",
+    "sha256": "51b1915a48a14028be0b761bac3541e1a728b5163f3b49414c6b3d91cfb3b1d4"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-215615/rules_import.job.json",
+    "sha256": "ac5e5f40d6c2216418d25bf88116cfc499817c85ec7cc826ec17c5f37bf62e4e"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-181359/rules_import.job.json",
+    "sha256": "c02b96794535108ae0d138cda3f6e8ad622d4107efd143d4b4e34eb41b7481de"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/rules_import.job.json",
+    "sha256": "f11bcb47d3d217b472e5eeb1db28b8214b679622374ddc362f8e08dabef8a6b8"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/rules_import.job.json",
+    "sha256": "d97dddbc12b3d8af20bef92a78d069ade85e7bc87c76d9eb8f6575e78a2606c2"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/rules_import.job.json",
+    "sha256": "439df2bc880f57a3fe3b1d473827837d01993e7f00911667ce7895a45d41592e"
+   }
+  ],
+  "replies": 24,
+  "sha256": "cd0b857a94558b90435d1db38b02bf7417045829c56b0e7cbc88b830932cb602"
+ },
+ "version": "1.0.0"
+}

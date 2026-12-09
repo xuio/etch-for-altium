@@ -1,0 +1,178 @@
+{
+ "action": "pcb.silkscreen.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "auto": {
+    "type": "null"
+   },
+   "changes": {
+    "items": {
+     "properties": {
+      "commentFrom": {
+       "enum": [
+        "manual"
+       ],
+       "type": "string"
+      },
+      "commentTo": {
+       "enum": [
+        "manual"
+       ],
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "nameFrom": {
+       "enum": [
+        "top-center"
+       ],
+       "type": "string"
+      },
+      "nameTo": {
+       "enum": [
+        "top-center"
+       ],
+       "type": "string"
+      },
+      "op": {
+       "enum": [
+        "noop"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "commentFrom",
+      "commentTo",
+      "designator",
+      "nameFrom",
+      "nameTo",
+      "op"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "clip": {
+    "type": "null"
+   },
+   "path": {
+    "type": "string"
+   },
+   "placements": {
+    "type": "array"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-silkscreen-plan"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "changes",
+   "clip",
+   "path",
+   "schema",
+   "sha256",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 19,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/silkscreen_replan.job.json",
+    "sha256": "0e8014ea530f0ea0f90d7dcf2458c8494e67d612f503d6ed27442949820dff27"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/silkscreen_replan.job.json",
+    "sha256": "8ca5d02374d2b3705f3e874cf4aa9a74d27efce987bc81a425144cc039a22849"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/silkscreen_replan.job.json",
+    "sha256": "bd9808a6c3ab8348d972f1101a98caca0621cf98a3bec0dc530d83e1f92e0ec2"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/silkscreen_replan.job.json",
+    "sha256": "e6a027b11fb3115bad5679a5da1cd8fd3afc733335b70167ad8293f0f8d1ba1a"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/silkscreen_replan.job.json",
+    "sha256": "16926c96d1b3fd253c6ea8f000a9a0a8da56314d9a336f881bff9125f2e935d7"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/silkscreen_replan.job.json",
+    "sha256": "f14f3bac4dcdb683d5162189b1b6d03cbfb9c5b3422ca29ce7e7c32a224a1064"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/silkscreen_replan.job.json",
+    "sha256": "e29b7f5b786f59286e58c86dfd9a3981faea63ca847daa3e4d5b3b4c3e2d27bc"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/silkscreen_replan.job.json",
+    "sha256": "d277d127548d05c162da2d5b5322f7523da403f3f931938f253dead7e9123b98"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/silkscreen_replan.job.json",
+    "sha256": "7b74d5d73e85c679a4e8581848e4a341e857602d1ce127ee991716b5c36040e9"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/silkscreen_replan.job.json",
+    "sha256": "8bd6577113657345a9b8b6ec2d8dc8d15494d4400584b9a385df3a91b17a25d5"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/silkscreen_replan.job.json",
+    "sha256": "f425647b3747dd056489883cf31390b24edcffb6f4f223ac0b96c25d5e0e14b4"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/silkscreen_replan.job.json",
+    "sha256": "7bd6a8289f9780a4e90c1202ed06484b570ac7b3d72b62dd04548ec3be985658"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/silkscreen_replan.job.json",
+    "sha256": "df896ea1e1f246c0a4401ab7bab115fbb001649b5e30ea8066ed7f08894ada7c"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/silkscreen_replan.job.json",
+    "sha256": "5aa4233e3ccceb68c49ef516bc402171574bd74e29e7f2a3de63ec196bde039f"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/silkscreen_replan.job.json",
+    "sha256": "431407cf814d1066dea3d6391bd3e84fb18b37665de835275b0bce5d084e9e41"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/silkscreen_replan.job.json",
+    "sha256": "49a4998b221c2a5402cebd54716d6b794cba04d6d1f0f519612870536af075f5"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/silkscreen_replan.job.json",
+    "sha256": "bc24b8595a9ce2d308fbba50493067b383f02ca382932e119cd0085e365ace90"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-004033/silkscreen_replan.job.json",
+    "sha256": "af01cc45d43caac039b319629cc8622554a89492a261eb94f31830af8f325a69"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/silkscreen_replan.job.json",
+    "sha256": "5132bcf341d8fa7edb534e0c059a4626a4d20028ee7b17bc382372e726b8ffe8"
+   }
+  ],
+  "replies": 19,
+  "sha256": "0854f3d857ba1c252072d29fbb874e0459ef2d8c7302a33537c1f0095a50b61e"
+ },
+ "version": "1.0.0"
+}

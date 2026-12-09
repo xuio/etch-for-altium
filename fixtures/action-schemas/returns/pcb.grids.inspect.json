@@ -1,0 +1,218 @@
+{
+ "action": "pcb.grids.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "component_grid_nm": {
+    "type": "integer"
+   },
+   "custom_grid_count": {
+    "type": "integer"
+   },
+   "custom_grids": {
+    "items": {
+     "properties": {
+      "common": {
+       "properties": {
+        "component_grid": {
+         "type": "boolean"
+        },
+        "enabled": {
+         "type": "boolean"
+        },
+        "is_default": {
+         "type": "boolean"
+        },
+        "name": {
+         "type": "string"
+        },
+        "origin_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "priority": {
+         "type": "integer"
+        },
+        "units": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "component_grid",
+        "enabled",
+        "is_default",
+        "name",
+        "origin_nm",
+        "priority",
+        "units"
+       ],
+       "type": "object"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "step_x_nm": {
+       "type": "integer"
+      },
+      "step_y_nm": {
+       "type": "integer"
+      },
+      "type": {
+       "enum": [
+        "cartesian"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "common",
+      "rotation_deg",
+      "step_x_nm",
+      "step_y_nm",
+      "type"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "snap_grid_nm": {
+    "type": "integer"
+   },
+   "status": {
+    "enum": [
+     "succeeded"
+    ],
+    "type": "string"
+   },
+   "track_grid_nm": {
+    "type": "integer"
+   },
+   "units": {
+    "enum": [
+     "mm"
+    ],
+    "type": "string"
+   },
+   "via_grid_nm": {
+    "type": "integer"
+   },
+   "visible_grid_nm": {
+    "type": "integer"
+   }
+  },
+  "required": [
+   "authority",
+   "component_grid_nm",
+   "custom_grid_count",
+   "custom_grids",
+   "path",
+   "sha256",
+   "snap_grid_nm",
+   "status",
+   "track_grid_nm",
+   "units",
+   "via_grid_nm",
+   "visible_grid_nm"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 36,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/pcb_grids_readback.job.json",
+    "sha256": "38dc45bc20dbe058ab8dffbc915ee51d72c7607a008ac8f19e25005068c48acd"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/pcb_grids_readback.job.json",
+    "sha256": "99652e65ce7247599305447f430d9c3c7d6ada517a5f16c8907eb9f112054e37"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/pcb_grids_readback.job.json",
+    "sha256": "8a913d0f237c9782a43334c2adc20c4e45be08ed786a32a1d5dfa089f7644009"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/pcb_grids_readback.job.json",
+    "sha256": "2d8de7565976b82532b6b2c074bea94cd933ce4459dbac6d03fff31f2ca6face"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/pcb_grids_readback.job.json",
+    "sha256": "e981433f99cacd99cacdeb0b7a84aec56f3f53a7aa7bbdb6d4c25ca07c0cf2a8"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/pcb_grids_readback.job.json",
+    "sha256": "23ffbdb2d6a706bd2aac80e85b890381ab065be0c03bc547cd79c2b19543905e"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-021010/pcb_grids_readback.job.json",
+    "sha256": "7b13531f0bf14137770ea49236be2c0a6adbb7698497abcd048ed455c99f08d8"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/pcb_grids_readback.job.json",
+    "sha256": "00c3eb59b6deb01b0ed0f984233f6944bfb411c5462a2fb2b39ab00c2edeef08"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/pcb_grids_readback.job.json",
+    "sha256": "b3d281c2d094b60fbbfbec8f2bf1d6600d546d2aed60a8a2e47d779ace9c9b71"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/pcb_grids_readback.job.json",
+    "sha256": "c5262258443f6eab63e65fe3aad347bc6ebf99df47ad5f848c89011db8969178"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/pcb_grids_readback.job.json",
+    "sha256": "7a771ef033fda00389a38ea891ce325d19a19bae35c8f1c85d15c72589b98497"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001640/pcb_grids_readback.job.json",
+    "sha256": "f923a5f4ac9771789aad26b7dd35ccca50cb7a514838d4d6e1ab4b30a56fdf2b"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001931/pcb_grids_readback.job.json",
+    "sha256": "bb0adf7e192ca0c97ff51a9fdfe2408903f5288867c578e3cf7e7f0ad4437cc8"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/pcb_grids_readback.job.json",
+    "sha256": "5ae0b07b551eb0c605e45ddd3d8063f9d8268a2ac27ca03d0fd9609121afa9fb"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-012327/pcb_grids_readback.job.json",
+    "sha256": "9ce558dc33f10272e904bc649852b995cd672e55b6ffa01967f3eb74a4db8dad"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-023847/pcb_grids_readback.job.json",
+    "sha256": "ebfbe91ebaa5235285d0c9fa524f0c57e4440801fcc866dd0654c03f9b4e9911"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/pcb_grids_readback.job.json",
+    "sha256": "1a966d20f1762f4fd5b6ab4b77120d48241ae6ee753ec73022ecc27da3406b50"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-030937/pcb_grids_readback.job.json",
+    "sha256": "50bcd92216d30b0cec6664cf2e27d1b8912bb1dfd6df5a05bb3d55843cacc384"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/pcb_grids_readback.job.json",
+    "sha256": "c4b295ac3efd6d7f46a467cac6c3e39d6ac2afda35bec476a8e31d89ef038b14"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-053315/pcb_grids_readback.job.json",
+    "sha256": "2a04939af385b719e6a8a7198fed0a9d214620a2783e5f211069d234f7900125"
+   }
+  ],
+  "replies": 36,
+  "sha256": "2afbad5dd2acaab4d9e1edef20072b4710d2b28f70ff49538fd7596b02fd0900"
+ },
+ "version": "1.0.0"
+}

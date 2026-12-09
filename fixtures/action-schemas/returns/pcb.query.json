@@ -1,0 +1,503 @@
+{
+ "action": "pcb.query",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "columns_omitted": {
+    "properties": {
+     "locator": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "locator"
+    ],
+    "type": "object"
+   },
+   "expression": {
+    "type": "string"
+   },
+   "limit": {
+    "type": "integer"
+   },
+   "match_count": {
+    "type": "integer"
+   },
+   "matches": {
+    "items": {
+     "properties": {
+      "bounds_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "designator": {
+       "type": "null"
+      },
+      "document": {
+       "enum": [
+        "pcb"
+       ],
+       "type": "string"
+      },
+      "extra": {
+       "properties": {
+        "length_mm": {
+         "type": "number"
+        },
+        "net_length": {
+         "type": "null"
+        },
+        "pin_package_length_mm": {
+         "type": "null"
+        },
+        "unavailable_fields": {
+         "type": "array"
+        },
+        "width_mm": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "length_mm",
+        "net_length",
+        "pin_package_length_mm",
+        "unavailable_fields",
+        "width_mm"
+       ],
+       "type": "object"
+      },
+      "kind": {
+       "enum": [
+        "arc",
+        "track"
+       ],
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "locator": {
+       "properties": {
+        "dimension_guid": {
+         "type": "null"
+        },
+        "document_path": {
+         "type": "string"
+        },
+        "document_sha256": {
+         "type": "string"
+        },
+        "fingerprint_sha256": {
+         "type": "string"
+        },
+        "guid": {
+         "type": "string"
+        },
+        "identity": {
+         "enum": [
+          "fingerprint",
+          "guid"
+         ],
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "dimension_guid",
+        "document_path",
+        "document_sha256",
+        "fingerprint_sha256",
+        "guid",
+        "identity",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "mapping": {
+       "type": "null"
+      },
+      "net": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "object_id": {
+       "type": "integer"
+      },
+      "owner": {
+       "properties": {
+        "designator": {
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "component"
+         ],
+         "type": "string"
+        },
+        "physical_designator": {
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "designator",
+        "kind",
+        "unique_id"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "pad": {
+       "type": "null"
+      },
+      "physical_designator": {
+       "type": "null"
+      },
+      "unavailable_fields": {
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "bounds_mm",
+      "designator",
+      "document",
+      "extra",
+      "kind",
+      "layer",
+      "locator",
+      "mapping",
+      "net",
+      "object_id",
+      "owner",
+      "pad",
+      "physical_designator",
+      "unavailable_fields",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "items": {
+         "type": "number"
+        },
+        "properties": {
+         "designator": {
+          "type": "string"
+         },
+         "kind": {
+          "enum": [
+           "component"
+          ],
+          "type": "string"
+         },
+         "length_mm": {
+          "type": [
+           "null",
+           "number"
+          ]
+         },
+         "net_length": {
+          "properties": {
+           "pin_package_length_mm": {
+            "type": "integer"
+           },
+           "routed_length_mm": {
+            "type": "number"
+           },
+           "total_length_mm": {
+            "type": "number"
+           }
+          },
+          "required": [
+           "pin_package_length_mm",
+           "routed_length_mm",
+           "total_length_mm"
+          ],
+          "type": [
+           "null",
+           "object"
+          ]
+         },
+         "physical_designator": {
+          "type": "string"
+         },
+         "pin_package_length_mm": {
+          "type": [
+           "integer",
+           "null"
+          ]
+         },
+         "unavailable_fields": {
+          "type": "array"
+         },
+         "unique_id": {
+          "type": "string"
+         },
+         "width_mm": {
+          "type": [
+           "null",
+           "number"
+          ]
+         }
+        },
+        "required": [],
+        "type": [
+         "array",
+         "integer",
+         "null",
+         "object",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "paging": {
+    "properties": {
+     "hint": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "record_schema": {
+    "properties": {
+     "schema": {
+      "enum": [
+       "org.etch.object-record"
+      ],
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "returned": {
+    "type": "integer"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-query"
+    ],
+    "type": "string"
+   },
+   "selection_restored": {
+    "type": "boolean"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "truncated": {
+    "type": "boolean"
+   },
+   "units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "unresolved": {
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "expression",
+   "matches",
+   "truncated"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 114,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/c6_pcb.query_0.job.json",
+    "sha256": "967605f92d4ba2cdf5011025427e99bded2a0a6379b68b941e33d00076376fa3"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/c6_pcb.query_1.job.json",
+    "sha256": "16068b2f15512dbc17ef6f40d6aefe51485e3eecab4c91fd5bb93e4a0f5d17e5"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/c6_tracks.job.json",
+    "sha256": "f6829c2155893ad0a8968445a79a92b6133f3f148bc4a611cc560a50400f76c9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/c6_pcb.query_0.job.json",
+    "sha256": "39e3d72ef6c1404bf47ac582f23ccd0b321316899369f0b2340984e76b724f0a"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/c6_pcb.query_1.job.json",
+    "sha256": "d3ad3a8ca2af812dafdd91f579cdcabcf04490b71b675f361995e4225abea9c6"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/c6_tracks.job.json",
+    "sha256": "d4e21219025f71b29337309ab2b2f3356595d7d2395c83ff792ed9fc1c06da54"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/c6_pcb.query_0.job.json",
+    "sha256": "76f36b447f5ea9304462f0dcb529577513d9ccb27f2ec04ac7177b444ef5b741"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/c6_pcb.query_1.job.json",
+    "sha256": "6c204bc129842fa9f67a4815da3523f6ba5b54a471976a4f495c8947552615c7"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/c6_tracks.job.json",
+    "sha256": "36737549431b0c828b059ec67aa02fb03174f5d2e67c73b6763fb0abfd622cad"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/c6_pcb.query_0.job.json",
+    "sha256": "3355f58f433acf7a6c9ed8c8aff2022cb8360d7425aaa689cc202aba058220a1"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/c6_pcb.query_1.job.json",
+    "sha256": "643168da29cb6489d4ba1aa8d4898d491d8e2ba4a6b2917f78d87f3b3c5c5691"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/c6_tracks.job.json",
+    "sha256": "5e6e4a18f127d3addfc4b7629d2e1f7d94f9b73b5f56894fd86753864cdaa957"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/c6_pcb.query_0.job.json",
+    "sha256": "36618807ab5064d35e419efcb2e6071239860497a31e3fd77bd8fd74c7d3b040"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/c6_pcb.query_1.job.json",
+    "sha256": "3d8f34f3b3083d7533f8f313a361dc29d68faa0da5bb10a4d746674ac4d106f6"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/c6_tracks.job.json",
+    "sha256": "0211e654c6aa1a37d02b905b921f596077c060377d63e289a5c93ecfeebdd5eb"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/c6_pcb.query_0.job.json",
+    "sha256": "5d99b8ddcfd32a1922df76f17cdcc1a716b88a8a47fd7623cca6ee687b29e5fd"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/c6_pcb.query_1.job.json",
+    "sha256": "a18c6f4917288a53a805cfab950696c91729e60d908d4e2ecfeb0bb8c73c05c6"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/c6_tracks.job.json",
+    "sha256": "280a0f507843cded5546c7064f00a1ecac5e2e92e28b98887b60ad77bcf0243f"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-021010/c6_pcb.query_0.job.json",
+    "sha256": "acd74930819b1da3a9dcb5dcced24517332d7519647e49052e3825a6cb39f86f"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-021010/c6_pcb.query_1.job.json",
+    "sha256": "b1f8bec5693fc8c2bdb9723497ef649dbe323de9cd8d4a1139e56797854f10d5"
+   }
+  ],
+  "replies": 114,
+  "sha256": "63c7d2a4a6dcfd894809c4e3bc425eb71700211369a8c5107f68f5e57c69f9d8"
+ },
+ "version": "1.0.0"
+}

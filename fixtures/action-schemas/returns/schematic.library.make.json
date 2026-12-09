@@ -1,0 +1,129 @@
+{
+ "action": "schematic.library.make",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "lib_references": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "output_path": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "created"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "component_count",
+   "lib_references",
+   "output_path",
+   "path",
+   "sha256",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 19,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/library_make.job.json",
+    "sha256": "2ad9ff3350498e4ab27ad4e50378f9611c34c9df4ee2907618a019349c9eff28"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/library_make.job.json",
+    "sha256": "52e0c51be530cea002821947048614820ff843cfd1bfc1dc08be12fd823d8673"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/library_make.job.json",
+    "sha256": "41030e400c143fc594ecf610c4bb86166aaeaed7a8f5c889effcdb0a17e576d9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/library_make.job.json",
+    "sha256": "3b5a2df4f0fa4a19f6d3cf9a108e3e1cfdf48f3a9ef9d40ee6ce41acc20f481e"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/library_make.job.json",
+    "sha256": "b1bbc4b551abe357365c0d2a9d70ac6b8126cd6fba9cb84ab126de89606a96b5"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/library_make.job.json",
+    "sha256": "187c3316c92d0081cdef4f41a72f78a344591718216667d1bf51c9d185c47749"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/library_make.job.json",
+    "sha256": "1d526ec72f752d00b5210304c5d709775e7252b342e5eba67ac3836e0f86f5a7"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/library_make.job.json",
+    "sha256": "7917ed7fe62555233dc58589a7db6cf298535583576b90ecdfc185ccb1a9c2fc"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/library_make.job.json",
+    "sha256": "98065fd1780474d4a8dd47c31ab7244086d5481fbc51cf736a008610d7232520"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/library_make.job.json",
+    "sha256": "ef6a0e257790a41865eae9eca40ce00d06e69f10ac8e91f29f3ad8722b111248"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/library_make.job.json",
+    "sha256": "6b3f1eddeae62940a04f5ba43df76dfaf5d66c4e56b45660619860996e6fc19d"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/library_make.job.json",
+    "sha256": "9b58d611f64ebefd052c396c4c02bf75a7e45cc51ac5cbbcde3fbc114f0f1f03"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/library_make.job.json",
+    "sha256": "6b1aa4dc0cde793b9c532a279ca8b03f393c932cf9c1396751c1c4f54054689a"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/library_make.job.json",
+    "sha256": "fce7b0c4fbf8084e3a7158c369e5452b03d8796f6d88ef27e60ada5931ebd084"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/library_make.job.json",
+    "sha256": "cf9b14d5c4dc7d917437296ea3a38a0bbd6f56321da8fa643870fca84e165791"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/library_make.job.json",
+    "sha256": "9c94f944cf5ec2a069fbbdebe96d75dbf7cb86dda8a11c94d629aa2c2d1ea517"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/library_make.job.json",
+    "sha256": "6683acac6d6bb56bbac37b3bc0b737826b1680160b864ab13ed7b93330550a25"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-004033/library_make.job.json",
+    "sha256": "e5be57cd27b2080f689dc48797b0ee2f6108f130840a5e1604a9e8049e84ecdf"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/library_make.job.json",
+    "sha256": "a100977b8ff935f92e6b18c499fa747537b51059d20c6ba0a04124bd85feb697"
+   }
+  ],
+  "replies": 19,
+  "sha256": "0f49764eef7cccd55f3016301c936473d6f097d1fd0962f0153e7f7df405b5a4"
+ },
+ "version": "1.0.0"
+}

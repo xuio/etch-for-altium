@@ -1,0 +1,202 @@
+{
+ "action": "pcb.constraints.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_constraint_data": {
+    "properties": {
+     "data": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "length": {
+      "type": "integer"
+     },
+     "sha256": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "data",
+     "length",
+     "sha256",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "board_migration_pending": {
+    "type": "boolean"
+   },
+   "classic_rule_count": {
+    "type": "integer"
+   },
+   "document_modified_after": {
+    "type": "boolean"
+   },
+   "document_modified_before": {
+    "type": "null"
+   },
+   "path": {
+    "type": "string"
+   },
+   "project": {
+    "properties": {
+     "constraints": {
+      "type": "null"
+     },
+     "documents": {
+      "items": {
+       "properties": {
+        "constraint_manager_data_count": {
+         "type": "integer"
+        },
+        "error": {
+         "type": "null"
+        },
+        "has_constraints_manager": {
+         "type": "boolean"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "constraint_manager_data_count",
+        "error",
+        "has_constraints_manager",
+        "kind",
+        "path"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "rule_system": {
+      "enum": [
+       "classic",
+       "constraint_manager"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "constraints",
+     "documents",
+     "project_path",
+     "rule_system"
+    ],
+    "type": "object"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rule_system": {
+    "enum": [
+     "classic",
+     "constraint_manager"
+    ],
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-constraints-inspect"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "board_constraint_data",
+   "board_migration_pending",
+   "classic_rule_count",
+   "document_modified_after",
+   "document_modified_before",
+   "path",
+   "project",
+   "resource_actuals",
+   "rule_system",
+   "schema",
+   "sha256",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 4,
+  "listed": [
+   {
+    "path": "s8:cmwrite/c10/i0.json",
+    "sha256": "369107094caeab4a13df6ff8934a9cf52ee3deca1bfa0bab293ff5c40fc704b1"
+   },
+   {
+    "path": "s8:cmwrite/c10/i1.json",
+    "sha256": "57dfaf59168c3bf2f8a72cd834479a09998a42b4b61b4e6c35a3306263c3f7c7"
+   },
+   {
+    "path": "s8:cmwrite/c13/i1.json",
+    "sha256": "6dd76dbe8580e50a415b1415018fc9b8600b18cf29090baf46456e157f47f3c4"
+   },
+   {
+    "path": "s8:cmwrite/c3/insp-a0.json",
+    "sha256": "eb631cccf4592c31685eb04482fcdacc93a4270441a8ddcd40adfb3e70c4a92b"
+   }
+  ],
+  "replies": 4,
+  "sha256": "46acbb1a96b50f4b89e05124dbb961893e97b59d84f7786fa0b0bd8c8007a417"
+ },
+ "version": "1.0.0"
+}

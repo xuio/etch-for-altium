@@ -1,0 +1,172 @@
+{
+ "action": "outjob.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "media": {
+    "items": {
+     "properties": {
+      "enabled_outputs": {
+       "items": {
+        "properties": {
+         "document_path": {
+          "type": "string"
+         },
+         "generator_name": {
+          "type": "string"
+         },
+         "print_order": {
+          "type": "integer"
+         },
+         "supports_variants": {
+          "type": "boolean"
+         },
+         "variant": {
+          "type": "string"
+         },
+         "view_name": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "document_path",
+         "generator_name",
+         "print_order",
+         "supports_variants",
+         "variant",
+         "view_name"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "open_output": {
+       "type": [
+        "boolean",
+        "null"
+       ]
+      },
+      "output_base_path": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "output_path": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "targeted": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "enabled_outputs",
+      "kind",
+      "name",
+      "open_output",
+      "output_base_path",
+      "output_path",
+      "targeted"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "modified": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.outjob-native-state"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "target_output_medium": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "media",
+   "modified",
+   "path",
+   "resource_actuals",
+   "schema",
+   "sha256",
+   "target_output_medium",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "repo:outjob.inspect.json",
+    "sha256": "a2d5f47c13d19f7ffdb6e08b3a46f8cd887a52a159f0ecb6903e1718c591a360"
+   },
+   {
+    "path": "s8:outputs8/inspect1.json",
+    "sha256": "ccd55284cfe21dd52e8e14e0cd8a3ee487f4aa8b3972b77fdae0cb4c9db3b4cf"
+   }
+  ],
+  "replies": 2,
+  "sha256": "32eaeee195b6d6d152a43741cc400edb76feca47d01e95864a634af2b96fa657"
+ },
+ "version": "1.0.0"
+}

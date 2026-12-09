@@ -1,0 +1,62 @@
+{
+ "action": "design.draftsman.drawing.export",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "pages": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "pdf_bytes": {
+    "type": "integer"
+   },
+   "pdf_path": {
+    "type": "string"
+   },
+   "pdf_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "exported"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "native_sha256",
+   "pages",
+   "path",
+   "pdf_bytes",
+   "pdf_path",
+   "pdf_sha256",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "cache:par8/upgrade/20261209-095723/draftsman_export.job.json",
+    "sha256": "04f930b5a19bdcae5ac22e458c9d5104b2bcb69585de40a89ab1e72732c270d8"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-100443/draftsman_export.job.json",
+    "sha256": "33ecdd7d6fee4d2ae84b6398bcdb3ae0036cc6a87b13ce31f39c81b81aaf75e8"
+   }
+  ],
+  "replies": 2,
+  "sha256": "4169a59c77fb850403813d5c4e31fae6dc5765856b817e12c308bdf46abfed9c"
+ },
+ "version": "1.0.0"
+}

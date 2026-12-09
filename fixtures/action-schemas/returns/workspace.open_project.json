@@ -1,0 +1,169 @@
+{
+ "action": "workspace.open_project",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "compile_transient_cleanup": {
+    "type": "array"
+   },
+   "compiled": {
+    "type": "null"
+   },
+   "documents": {
+    "items": {
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "loaded": {
+       "type": "boolean"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "loaded",
+      "path"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "modified_before_compile": {
+    "type": "array"
+   },
+   "needs_compile": {
+    "type": "boolean"
+   },
+   "project_load_transient": {
+    "type": "array"
+   },
+   "project_modified": {
+    "type": "boolean"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "retained": {
+    "type": "integer"
+   },
+   "status": {
+    "enum": [
+     "open"
+    ],
+    "type": "string"
+   },
+   "was_open": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "authority",
+   "compile_transient_cleanup",
+   "compiled",
+   "documents",
+   "modified_before_compile",
+   "needs_compile",
+   "project_load_transient",
+   "project_modified",
+   "project_path",
+   "retained",
+   "status",
+   "was_open"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 24,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/workspace_open.job.json",
+    "sha256": "2254f715a2cf69b30725212211cabfb09fb78d1e433d714dff41026cd1e1b0f7"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/workspace_open.job.json",
+    "sha256": "07d4482b0e7b2e1cdb8cd031551b465583a95cf31ee754745a8f23162ec90222"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/workspace_open.job.json",
+    "sha256": "81f42af4cacfc85df97f2dec60545c712edc12064291b390f519de448604cc19"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/workspace_open.job.json",
+    "sha256": "6135f03a490861fd050c92f8dd6e7bfddf6391c66cc3b5ee2077a1f17f624e21"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/workspace_open.job.json",
+    "sha256": "7620b4db2abf58c7f033552682a4cb06b85a43498506c1d3c7aab6c5c8f8d0b9"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/workspace_open.job.json",
+    "sha256": "e361b01ec4309132efcf1b2d3b844b18fb4d61310c23cc011f0a3fad51674998"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/workspace_open.job.json",
+    "sha256": "74174f2225e75742faf8229db8908ca701c695bfa2a029404d2cc0da7c219881"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/workspace_open.job.json",
+    "sha256": "c9b741fd0a72cb27806463f160227e4451dc5659f814f498cd92b0477e79be89"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/workspace_open.job.json",
+    "sha256": "9da4ffdd0fbe65d572ebcf6adb2d74929df8f0dfebf65e3377348fe29e8f8190"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/workspace_open.job.json",
+    "sha256": "b30fc26a7849387da3f4c4abf6897fae3505d3ed07d22d9abd33d4ebeccda1c1"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/workspace_open.job.json",
+    "sha256": "bd9788df7fe1dca2908e4dcfc5a945bf1abedf8651e3789390ef217cb50be1ec"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/workspace_open.job.json",
+    "sha256": "e3e7d9f621df4c0b056c8125464cde3143a8e51f6d357a1a59ba1b6e802ce33b"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/workspace_open.job.json",
+    "sha256": "5af54c8d7aaf3ef982e014786a8d6db5c19b95c283ab0b3b88dcde9049aa3e68"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/workspace_open.job.json",
+    "sha256": "3e8b5db44539c51d09fd866801b9a4e9962022d0c9529e472b1984b920664677"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/workspace_open.job.json",
+    "sha256": "0dc132d4a7de4efde2fe2787ba09579af991b399cdaf6c3bb879ed5f6879f268"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/workspace_open.job.json",
+    "sha256": "6192005b3abe1ab746c06fa0d1fce979c5cf4450fcc2c2a215113a20a1736852"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/workspace_open.job.json",
+    "sha256": "f539ff7af386cfb6f386dcf4e7bab447632a0e03be5e894892d567cdb25951f1"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/workspace_open.job.json",
+    "sha256": "d240f7f390aeedffa83e99df840802eafa888c797018447769e740705cde8825"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/workspace_open.job.json",
+    "sha256": "ae972d064a0e3983edc49b68aad8e0188776ed2120fd2b2ff8426a3edbf35fc1"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/workspace_open.job.json",
+    "sha256": "509739ed131a187d6a904b0b39caa4ba98a40ffc818fddcc656efb284eb92e03"
+   }
+  ],
+  "replies": 24,
+  "sha256": "288a0b6464eeb8b2e5f12d81a7572cc4811246483a0bbba62036a2c70434bc90"
+ },
+ "version": "1.0.0"
+}

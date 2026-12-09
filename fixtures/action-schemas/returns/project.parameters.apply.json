@@ -1,0 +1,241 @@
+{
+ "action": "project.parameters.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "after_sha256": {
+    "type": "string"
+   },
+   "applied": {
+    "items": {
+     "properties": {
+      "name": {
+       "type": "string"
+      },
+      "op": {
+       "enum": [
+        "add"
+       ],
+       "type": "string"
+      },
+      "value": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "name",
+      "op",
+      "value"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "backup": {
+    "type": "string"
+   },
+   "before_sha256": {
+    "type": "string"
+   },
+   "project": {
+    "type": "string"
+   },
+   "readback": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "count": {
+      "type": "integer"
+     },
+     "project": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "variables": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "raw_text": {
+         "type": "null"
+        },
+        "value": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "kind",
+        "name",
+        "raw_text",
+        "value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "authority",
+     "count",
+     "project",
+     "sha256",
+     "variables"
+    ],
+    "type": "object"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "save_route": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "succeeded"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "after_sha256",
+   "applied",
+   "authority",
+   "backup",
+   "before_sha256",
+   "project",
+   "readback",
+   "resource_actuals",
+   "save_route",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 25,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/project_parameters.job.json",
+    "sha256": "fe11b100787d0baf2926733c79a2ce78e1c7fb9a113f588e90cf2a4aac985788"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/project_parameters.job.json",
+    "sha256": "392d73704ad01c95d4036464b4fdb49cec092f921aab037541c233d9a1645297"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/project_parameters.job.json",
+    "sha256": "bad1ad2236fa721ee7702a1e4acc0d696fcab3f03e94811b3634740c343a13a9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/project_parameters.job.json",
+    "sha256": "ceed1d2671b3a135b29c6b9793bc41d6c8d9da9483871128fa7fb1618a69265a"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/project_parameters.job.json",
+    "sha256": "5426de917dd66bb56256ddfa0946f846febabd0131bf490eadc7a8397dfff893"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/project_parameters.job.json",
+    "sha256": "84f70eae9d9f31de7f6b57aeed7e3bc1bb34de8c920cda41b4aa2a3df97c23f9"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/project_parameters.job.json",
+    "sha256": "23cd66f51f700593b58763b0b527961e921a8938f9f004730bfa74fd544b3d26"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/project_parameters.job.json",
+    "sha256": "305fbb05172abd1f8bbefc077218f127381085c3ccc93dfdea6a7137958f87f2"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/project_parameters.job.json",
+    "sha256": "d37c9a6553938946ec901d25a80d7519544ded47b0fb52a3e5c5341f07859af1"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/project_parameters.job.json",
+    "sha256": "e20c9df6d29524b4cd125f903874a175d82c957322bd9b5d05b37c50498f5643"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/project_parameters.job.json",
+    "sha256": "9c5430ee6ec63acea61d963adaa2bc6986003c77ed7ff9fde66b81aefd32d0dc"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/project_parameters.job.json",
+    "sha256": "b9024e79f651e59e8afa984e4078d9fa2fae0436a984de4d40535f64e1f3e144"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/project_parameters.job.json",
+    "sha256": "6ed1c41dd8d92f56d90e2c268badb677ffd529121c0a218f33913c6273d6c2fd"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/project_parameters.job.json",
+    "sha256": "10790801a7601afcdb2c4e9b24876ca28dbce49351a11a5e0b36f8235076e8c4"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/project_parameters.job.json",
+    "sha256": "01e05fb0c9ab56c304dccba15038b395db8dc01f32783575c5ab23d9f70cb233"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/project_parameters.job.json",
+    "sha256": "46dae324f91b8267313c7d26a6722c227d43f38326fcf3ed9ca25bcc9f6e5776"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/project_parameters.job.json",
+    "sha256": "5ad30b187e2c61087aa6ab39d8676c7e2975f7d8ca52fd1c84db706de23beca3"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/project_parameters.job.json",
+    "sha256": "a4271626de13442b9c666207ae00d065f8124f5c7b91ffc7386dcaf32850b9ff"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/project_parameters.job.json",
+    "sha256": "300f5cfa7309782443f5e1ec71716745382cf5df7f130ed4670f0f9753edbe97"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/project_parameters.job.json",
+    "sha256": "88e127e4ea50e63018874be059456eae09b697b9dc1640ef9462489a4c410812"
+   }
+  ],
+  "replies": 25,
+  "sha256": "40135bc9f320a25eac2afa20cdfe7978a6df46bf870f4fd27b8bbe6b46d65862"
+ },
+ "version": "1.0.0"
+}

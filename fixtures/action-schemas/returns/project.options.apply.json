@@ -1,0 +1,82 @@
+{
+ "action": "project.options.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "journal_path": {
+    "type": "string"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "project_options_hash": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "receipt_path": {
+    "type": "string"
+   },
+   "second_plan_empty": {
+    "type": "boolean"
+   },
+   "second_plan_hash": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "converged"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "journal_path",
+   "plan_hash",
+   "project_options_hash",
+   "project_path",
+   "receipt_path",
+   "second_plan_empty",
+   "second_plan_hash",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 7,
+  "listed": [
+   {
+    "path": "s8:params/p04/classgen-apply.out.json",
+    "sha256": "179ac525a1367fbf7f3e980b0f023147b314f119b5c1be1f1f00badcf60f902e"
+   },
+   {
+    "path": "s8:params/p04/compare-apply.out.json",
+    "sha256": "d9593edc8b5c085ed12403243ef05cd572ce2df4557459b58d979000f7844859"
+   },
+   {
+    "path": "s8:params/p04/diff-apply.out.json",
+    "sha256": "aaec043181d286e943b37b7e21be0d2c88f7556b1e9784ae219676f658a83500"
+   },
+   {
+    "path": "s8:params/p04/eco-apply.out.json",
+    "sha256": "044a4260b414fefc7b4c3d6680ef2e2c925fb829ef4b56d6dbaee7a0c4f97e5a"
+   },
+   {
+    "path": "s8:params/p04/erc-apply.out.json",
+    "sha256": "054d9213f87f02a44ebedb81b9c5bdac9f4a32a66e94a9ad6502bcd899212231"
+   },
+   {
+    "path": "s8:params/p04/matrix-apply.out.json",
+    "sha256": "982c8ab94c942c7a4231ce68ae41500ce3a71c7b5f9a4a1a32010327d135748f"
+   },
+   {
+    "path": "s8:params/p04/netid-apply.out.json",
+    "sha256": "0e6f829650edebc7eb2ab4dce93fdda69f0f15a389a49385203b95d1ed3179c1"
+   }
+  ],
+  "replies": 7,
+  "sha256": "4ac67fb08b9b3ad0bc1400a00c7cd4561f314bce822e623a6f8a93e57adaa857"
+ },
+ "version": "1.0.0"
+}

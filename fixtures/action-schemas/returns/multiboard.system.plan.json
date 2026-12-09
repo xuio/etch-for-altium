@@ -1,0 +1,304 @@
+{
+ "action": "multiboard.system.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "change_count": {
+    "type": "integer"
+   },
+   "changes": {
+    "items": {
+     "properties": {
+      "action": {
+       "enum": [
+        "create"
+       ],
+       "type": "string"
+      },
+      "detail": {
+       "properties": {
+        "board_file": {
+         "type": "null"
+        },
+        "child_project": {
+         "type": "string"
+        },
+        "connectors": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "from": {
+         "type": "string"
+        },
+        "height": {
+         "type": "integer"
+        },
+        "kind": {
+         "enum": [
+          "cable",
+          "wire"
+         ],
+         "type": "string"
+        },
+        "title": {
+         "type": "string"
+        },
+        "to": {
+         "type": "string"
+        },
+        "width": {
+         "type": "integer"
+        },
+        "x": {
+         "type": "integer"
+        },
+        "y": {
+         "type": "integer"
+        }
+       },
+       "required": [],
+       "type": "object"
+      },
+      "key": {
+       "type": "string"
+      },
+      "object": {
+       "enum": [
+        "connection",
+        "module"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "action",
+      "detail",
+      "key",
+      "object"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "child_connectors": {
+    "additionalProperties": {
+     "items": {
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "type": "object"
+   },
+   "conflicts": {
+    "items": {
+     "properties": {
+      "code": {
+       "type": "string"
+      },
+      "key": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "code",
+      "key",
+      "message"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "kept": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "mbsdoc": {
+    "type": "string"
+   },
+   "notes": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "pending_import": {
+    "type": "integer"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "planned"
+    ],
+    "type": "string"
+   },
+   "unmanaged": {
+    "type": "array"
+   },
+   "warnings": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "change_count",
+   "changes",
+   "child_connectors",
+   "conflicts",
+   "kept",
+   "mbsdoc",
+   "notes",
+   "plan_hash",
+   "project_path",
+   "resource_actuals",
+   "sha256",
+   "status",
+   "unmanaged"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 38,
+  "listed": [
+   {
+    "path": "cache:par8/upgrade/20261209-004033/system_plan.job.json",
+    "sha256": "c6646d63ecfaa486bff2cd922f6e5d989fbdf9f271b2691333ce2e7792b0a0bd"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-004033/system_replan.job.json",
+    "sha256": "4266ed701273f64a145f680a17976f055794ce3a8fb3a8e7e4a783a5fec41df7"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-025220/system_plan.job.json",
+    "sha256": "5c92fffadc4a8a63bae50d23dc05701f52ca2bf0b0451c3fb55639247459ebf0"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-025220/system_replan.job.json",
+    "sha256": "6a8c132bbd46872e0c5d7d9265fbac249e05ef459f2885a61af195f3fc241f9a"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-051109/system_plan.job.json",
+    "sha256": "45bfa5dcd75bd6eeaa309e15e95666c208099300c3abc78079e8619328cc7098"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-051109/system_replan.job.json",
+    "sha256": "0f56b52633dfa7bdc9ab42b957ebe103f837be571a70b55177a8443a0efaaad3"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-065544/system_plan.job.json",
+    "sha256": "4c2f7af4258fb87bcd8e62e9e578d4ad717fbe724f97e3a044f2d69bf1b3e4cb"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-065544/system_replan.job.json",
+    "sha256": "62a3e275244e1392fd501d353a231da601ee2406b5b88cc408f9ac140958f8b2"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-083544/system_plan.job.json",
+    "sha256": "14fa83a3066d9e2152b266c1ed91fbd6641fcef230554a288267268131b825a7"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-083544/system_replan.job.json",
+    "sha256": "2ab3be99d1c96cb8ee4d2aaea559e2c67f83f5de0256694df08d708e87c08793"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/system_plan.job.json",
+    "sha256": "62fc03c39931fb0ae7f52672267f2e48f18416661d62f650d870432670240e8d"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/system_replan.job.json",
+    "sha256": "b41220a9c82a93f21c41bf335d54996ac0d34db42ba4c18444600c0509a5aadb"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-120510/system_plan.job.json",
+    "sha256": "1312adb3ae618c085a84850e6b4f2462aeba11d61234ed21514478d7e3bc6e79"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-120510/system_replan.job.json",
+    "sha256": "9ef9b53018108f22179aedada81c320283d99d45b24903907a7ddebb4736be93"
+   },
+   {
+    "path": "s8:mbsys2/out/d1-plan.json",
+    "sha256": "bb3b6ab41f173a35659aefea49e2fa18165b64999bcf32ee591b4702307edb4c"
+   },
+   {
+    "path": "s8:mbsys2/out/d1-replan.json",
+    "sha256": "3267df1130c37b5416529af20415b09ef7a06f41b786e4a03c280be314e15cc3"
+   },
+   {
+    "path": "s8:mbsysa/out/plan0.json",
+    "sha256": "dbfc9256a6d2d3f365b845ae714dfb42c0f6a5b39fae3992e748de597e95e741"
+   },
+   {
+    "path": "s8:mbsysa/out/plan1.json",
+    "sha256": "27e7601bd46ea3411e2c5bc618726a7a4a913bdbfc2483b03e08f42780b5812a"
+   },
+   {
+    "path": "s8:mbsysa/out/r1-plan.json",
+    "sha256": "0ba2d4d4a5bacb4c493c5f84aa42d5b0f8e57ddbe8ca30cd6fd011e6945ebc27"
+   },
+   {
+    "path": "s8:mbsysa/out/r1-replan.json",
+    "sha256": "a8e782ba8370822f2a47f21c477fc5b87722702a4d10d1bb2bca7a88ae9486fa"
+   }
+  ],
+  "replies": 38,
+  "sha256": "e84e6188ea592aed6ab785ffd96f9c5eb66ec5a9cf7327c39af681ab92b8cf4b"
+ },
+ "version": "1.0.0"
+}

@@ -1,0 +1,405 @@
+{
+ "action": "bom.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "applied": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "removed": {
+       "type": "array"
+      },
+      "set": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "sourceUniqueId": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "path",
+      "removed",
+      "set",
+      "sourceUniqueId"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "backups": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "type": "object"
+   },
+   "input_sha256": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "type": "object"
+   },
+   "output_sha256": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "type": "object"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "readback": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "compiled": {
+      "type": "boolean"
+     },
+     "component_count": {
+      "type": "integer"
+     },
+     "content_sha256": {
+      "type": "string"
+     },
+     "fitted_count": {
+      "type": "integer"
+     },
+     "generated_utc": {
+      "type": "string"
+     },
+     "groups": {
+      "items": {
+       "properties": {
+        "designators": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "fitted_quantity": {
+         "type": "integer"
+        },
+        "group_id": {
+         "type": "string"
+        },
+        "item": {
+         "properties": {
+          "alternate": {
+           "type": "string"
+          },
+          "description": {
+           "type": "string"
+          },
+          "designator": {
+           "type": "string"
+          },
+          "fitted": {
+           "type": "boolean"
+          },
+          "footprint": {
+           "type": "string"
+          },
+          "libraryReference": {
+           "type": "string"
+          },
+          "logicalDesignator": {
+           "type": "string"
+          },
+          "parameters": {
+           "additionalProperties": {
+            "type": "string"
+           },
+           "type": "object"
+          },
+          "sourceDesignator": {
+           "type": "string"
+          },
+          "sourceLibrary": {
+           "type": "string"
+          },
+          "sourcePath": {
+           "type": "string"
+          },
+          "sourceUniqueId": {
+           "type": "string"
+          },
+          "uniqueId": {
+           "type": "string"
+          },
+          "uniqueIdPath": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "alternate",
+          "description",
+          "designator",
+          "fitted",
+          "footprint",
+          "libraryReference",
+          "logicalDesignator",
+          "parameters",
+          "sourceDesignator",
+          "sourceLibrary",
+          "sourcePath",
+          "sourceUniqueId",
+          "uniqueId",
+          "uniqueIdPath"
+         ],
+         "type": "object"
+        },
+        "quantity": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "designators",
+        "fitted_quantity",
+        "group_id",
+        "item",
+        "quantity"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "native_source_hashes": {
+      "items": {
+       "properties": {
+        "path": {
+         "type": "string"
+        },
+        "sha256": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "path",
+        "sha256"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "parameter_aliases": {
+      "properties": {
+       "manufacturer": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "manufacturer_part_number": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "supplier": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "supplier_part_number": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "manufacturer",
+       "manufacturer_part_number",
+       "supplier",
+       "supplier_part_number"
+      ],
+      "type": "object"
+     },
+     "parts": {
+      "items": {
+       "properties": {
+        "alternate": {
+         "type": "string"
+        },
+        "description": {
+         "type": "string"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "fitted": {
+         "type": "boolean"
+        },
+        "footprint": {
+         "type": "string"
+        },
+        "libraryReference": {
+         "type": "string"
+        },
+        "logicalDesignator": {
+         "type": "string"
+        },
+        "parameters": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "sourceDesignator": {
+         "type": "string"
+        },
+        "sourceLibrary": {
+         "type": "string"
+        },
+        "sourcePath": {
+         "type": "string"
+        },
+        "sourceUniqueId": {
+         "type": "string"
+        },
+        "uniqueId": {
+         "type": "string"
+        },
+        "uniqueIdPath": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "alternate",
+        "description",
+        "designator",
+        "fitted",
+        "footprint",
+        "libraryReference",
+        "logicalDesignator",
+        "parameters",
+        "sourceDesignator",
+        "sourceLibrary",
+        "sourcePath",
+        "sourceUniqueId",
+        "uniqueId",
+        "uniqueIdPath"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "schema": {
+      "enum": [
+       "org.etch.bom"
+      ],
+      "type": "string"
+     },
+     "variant_name": {
+      "type": "null"
+     },
+     "version": {
+      "type": "string"
+     },
+     "violation_count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "compiled",
+     "component_count",
+     "content_sha256",
+     "fitted_count",
+     "generated_utc",
+     "groups",
+     "native_source_hashes",
+     "parameter_aliases",
+     "parts",
+     "project_path",
+     "schema",
+     "variant_name",
+     "version",
+     "violation_count"
+    ],
+    "type": "object"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "applied"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "applied",
+   "authority",
+   "backups",
+   "input_sha256",
+   "output_sha256",
+   "plan_hash",
+   "readback",
+   "resource_actuals",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "s8:mbsysa/out/bomapply-aud.json",
+    "sha256": "7169e113705f15f8bfc5ed4125db92774149650d4703f673d02062b34336f9e1"
+   },
+   {
+    "path": "s8:mbsysa/out/bomapply-sup.json",
+    "sha256": "1ba20fa54702be4340a91e5c33b5eade08d3d5407240684ca392811717b0baeb"
+   }
+  ],
+  "replies": 2,
+  "sha256": "e67e8ed51353e60cbe3d591e8916428a6e2e36650258b8e6605dfe7c393986ba"
+ },
+ "version": "1.0.0"
+}

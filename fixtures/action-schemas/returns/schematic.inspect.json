@@ -1,0 +1,514 @@
+{
+ "action": "schematic.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "document_modified_before_inspection": {
+    "type": "boolean"
+   },
+   "paging": {
+    "properties": {
+     "aliases": {
+      "properties": {
+       "page_limit": {
+        "type": "string"
+       },
+       "page_offset": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "page_limit",
+       "page_offset"
+      ],
+      "type": "object"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "aliases",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "primitive_count": {
+    "type": "integer"
+   },
+   "primitive_counts": {
+    "items": {
+     "properties": {
+      "count": {
+       "type": "integer"
+      },
+      "object_id": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "count",
+      "object_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "primitive_details_included": {
+    "type": "boolean"
+   },
+   "primitive_page": {
+    "properties": {
+     "limit": {
+      "type": "integer"
+     },
+     "next_offset": {
+      "type": "null"
+     },
+     "offset": {
+      "type": "integer"
+     },
+     "returned": {
+      "type": "integer"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "limit",
+     "next_offset",
+     "offset",
+     "returned",
+     "total"
+    ],
+    "type": "object"
+   },
+   "primitives": {
+    "items": {
+     "properties": {
+      "area_color": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "color": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "description": {
+       "type": "string"
+      },
+      "identifier": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "location": {
+       "properties": {
+        "data": {
+         "type": "object"
+        },
+        "x": {
+         "type": "integer"
+        },
+        "y": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "data",
+        "x",
+        "y"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "native_parameters": {
+       "type": "null"
+      },
+      "object_id": {
+       "type": "integer"
+      },
+      "specific": {
+       "properties": {
+        "active": {
+         "type": "boolean"
+        },
+        "alignment": {
+         "enum": [
+          "left"
+         ],
+         "type": "string"
+        },
+        "author": {
+         "type": "null"
+        },
+        "auto_size": {
+         "type": "boolean"
+        },
+        "child_primitive_count": {
+         "type": "integer"
+        },
+        "clip_to_rect": {
+         "type": "boolean"
+        },
+        "collapsed": {
+         "type": "null"
+        },
+        "comment": {
+         "type": "string"
+        },
+        "comment_text": {
+         "properties": {
+          "at_internal": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "rotation": {
+           "type": "integer"
+          },
+          "visible": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "at_internal",
+          "rotation",
+          "visible"
+         ],
+         "type": "object"
+        },
+        "connection_pairs": {
+         "type": "string"
+        },
+        "corner": {
+         "properties": {
+          "data": {
+           "type": "object"
+          },
+          "x": {
+           "type": "integer"
+          },
+          "y": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "data",
+          "x",
+          "y"
+         ],
+         "type": "object"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "designator_text": {
+         "properties": {
+          "at_internal": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "rotation": {
+           "type": "integer"
+          },
+          "visible": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "at_internal",
+          "rotation",
+          "visible"
+         ],
+         "type": "object"
+        },
+        "error_kinds": {
+         "type": "string"
+        },
+        "harness_type": {
+         "type": "null"
+        },
+        "height_internal": {
+         "type": "integer"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "lib_reference": {
+         "type": "string"
+        },
+        "library_path": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "line_width": {
+         "type": "integer"
+        },
+        "mirrored": {
+         "type": "boolean"
+        },
+        "name": {
+         "type": "string"
+        },
+        "orientation": {
+         "type": "integer"
+        },
+        "parameters": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "part_id": {
+         "type": "integer"
+        },
+        "pin_count": {
+         "type": "integer"
+        },
+        "rotation": {
+         "type": "integer"
+        },
+        "show_border": {
+         "type": "boolean"
+        },
+        "solid": {
+         "type": "boolean"
+        },
+        "source_library_name": {
+         "type": "string"
+        },
+        "style": {
+         "type": "integer"
+        },
+        "style_name": {
+         "enum": [
+          "bar",
+          "power_gnd"
+         ],
+         "type": "string"
+        },
+        "suppress_all": {
+         "type": "boolean"
+        },
+        "suppressable_errors": {
+         "type": "null"
+        },
+        "symbol": {
+         "enum": [
+          "cross-thin"
+         ],
+         "type": "string"
+        },
+        "symbol_child_counts": {
+         "additionalProperties": {
+          "type": "integer"
+         },
+         "type": "object"
+        },
+        "text": {
+         "type": "string"
+        },
+        "text_margin": {
+         "type": "integer"
+        },
+        "transparent": {
+         "type": "boolean"
+        },
+        "vertices": {
+         "items": {
+          "properties": {
+           "data": {
+            "type": "object"
+           },
+           "x": {
+            "type": "integer"
+           },
+           "y": {
+            "type": "integer"
+           }
+          },
+          "required": [
+           "data",
+           "x",
+           "y"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "width_internal": {
+         "type": "integer"
+        },
+        "word_wrap": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "kind"
+       ],
+       "type": "object"
+      },
+      "unique_id": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "area_color",
+      "color",
+      "description",
+      "identifier",
+      "location",
+      "native_parameters",
+      "object_id",
+      "specific",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "document_modified_before_inspection",
+   "path",
+   "primitive_count",
+   "primitive_counts",
+   "primitive_details_included",
+   "primitive_page",
+   "primitives",
+   "read_only_unchanged",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 85,
+  "listed": [
+   {
+    "path": "cache:par2/results/mcp/d8f885bc6fc9.json",
+    "sha256": "d8f885bc6fc983c1c2ce044e6e01acd05dcf073700146609a51d848b68a3c9f8"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/harness_gone.job.json",
+    "sha256": "56c288805a56ef1d11a936cfa8c9a73af2c02ea1b18f4d7692f525167bd92166"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/harness_readback.job.json",
+    "sha256": "6ee48355aae7356a989aec2eb64be89e1ddcc043275caa010f0139addcf27480"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/schematic-apply_gone.job.json",
+    "sha256": "62f2bae457ca1e6144a7e74d3b792b23d3b8e0e9e1cf70dda6d6ef9670251455"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/schematic-apply_readback.job.json",
+    "sha256": "5db808d084b4853dec5f0d00ab38a50b41923ee2d1a43aa7b497e398632954aa"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/harness_gone.job.json",
+    "sha256": "ad02f7cca56a227a7eeb0c98511d862b566d842cf8f1dfb2122e50aaac999ec5"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/harness_readback.job.json",
+    "sha256": "06254d67754b71e1388a93b80a22563ebfecda4df6ab20077e3c73373066ea82"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/schematic-apply_gone.job.json",
+    "sha256": "538acd9cea8271647e9ea6f9f981d51786c3b95624be5fe74b2f1a46d6025e77"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/schematic-apply_readback.job.json",
+    "sha256": "f8e577f0c0d8e671e1adb558679d194325b55c91b9c18af1ce63a69e4e541926"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/harness_gone.job.json",
+    "sha256": "df79a140d2dffe18969833e563751c2413acff70029f11118ad712cab45a46b2"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/harness_readback.job.json",
+    "sha256": "43c627b5102e7fed8ac1d229c2aa1b77532033e82ff5f7c03d048b328e34949c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/schematic-apply_gone.job.json",
+    "sha256": "2f6ef94acbd35a09fd3b1c609034cefa97ef7c1bac36bd9cae383cbce124860f"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/schematic-apply_readback.job.json",
+    "sha256": "d6a7dd78ab7703d8b373bc3f3dbf8fc5afd65f2a1a2ada0553963ee60227e4bf"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/harness_gone.job.json",
+    "sha256": "b00e56bf7024a6ceb571423c50a1fe82a7d93f53af76155e0364cc26de63af9b"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/harness_readback.job.json",
+    "sha256": "9a90c7e68602b1d8c94feaacf1f840c420645e3efb3beb8cf587edf5305bc180"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/harness_gone.job.json",
+    "sha256": "7ce0c4d9084e5fa8384e49ae288dad695e6a3780a3c38fb60db6eaba8210db5d"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/harness_readback.job.json",
+    "sha256": "ca79bab20a33ba0ef248b8298dc8e42305f100ddd785ab5e7fb3ca5084e960f3"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/schematic-apply_gone.job.json",
+    "sha256": "224e99be52d6e96246da9fa9ef90510fdea104ff85a2ff6f96465f1b5a6f81cc"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/schematic-apply_readback.job.json",
+    "sha256": "99c26f4c88ca6e609238b5296bc1673486199ea902ef41d5db22631555f8709c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/harness_gone.job.json",
+    "sha256": "b1b7230ac6d5f0cad038883ea7b10e690baa924c4453c8bcae4f5913e11df5e9"
+   }
+  ],
+  "replies": 85,
+  "sha256": "b295faf113ede0ef587e1496454d9da9ff95061b9f4a7e1ce1182fa0dfa72402"
+ },
+ "version": "1.0.0"
+}

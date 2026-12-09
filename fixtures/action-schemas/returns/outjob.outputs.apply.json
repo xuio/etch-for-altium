@@ -1,0 +1,357 @@
+{
+ "action": "outjob.outputs.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "applied": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "created": {
+      "properties": {
+       "kind": {
+        "type": "string"
+       },
+       "native_filename": {
+        "type": "string"
+       },
+       "path": {
+        "type": "string"
+       },
+       "route": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "kind",
+       "native_filename",
+       "path",
+       "route"
+      ],
+      "type": "object"
+     },
+     "gerber_copper_layers": {
+      "items": {
+       "properties": {
+        "native_id": {
+         "type": "integer"
+        },
+        "plot_id": {
+         "type": "integer"
+        },
+        "v6": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "native_id",
+        "plot_id",
+        "v6"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "outjob_backup": {
+      "type": "null"
+     },
+     "outjob_before_sha256": {
+      "type": "null"
+     },
+     "outjob_sha256": {
+      "type": "string"
+     },
+     "outputs": {
+      "items": {
+       "properties": {
+        "configuration_record": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "container": {
+         "type": "string"
+        },
+        "enabled": {
+         "type": "boolean"
+        },
+        "generator": {
+         "type": "string"
+        },
+        "kind": {
+         "enum": [
+          "gerber",
+          "nc-drill",
+          "pick-place",
+          "step"
+         ],
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "raw_source": {
+         "type": "string"
+        },
+        "report": {
+         "type": "null"
+        },
+        "settings": {
+         "type": "null"
+        },
+        "source": {
+         "type": "string"
+        },
+        "type": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "configuration_record",
+        "container",
+        "enabled",
+        "generator",
+        "kind",
+        "name",
+        "source"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "plan_sha256": {
+      "type": "string"
+     },
+     "project_backup": {
+      "type": "string"
+     },
+     "project_before_sha256": {
+      "type": "string"
+     },
+     "project_sha256": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "outjob_sha256",
+     "outputs",
+     "project_sha256"
+    ],
+    "type": "object"
+   },
+   "operations": {
+    "items": {
+     "properties": {
+      "category": {
+       "type": "string"
+      },
+      "container": {
+       "type": "string"
+      },
+      "generator": {
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "gerber",
+        "nc-drill",
+        "pick-place",
+        "step"
+       ],
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "op": {
+       "enum": [
+        "add-output",
+        "attach",
+        "bind-project",
+        "create-outjob"
+       ],
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "project": {
+       "type": "string"
+      },
+      "settings": {
+       "type": "null"
+      },
+      "source": {
+       "type": "string"
+      },
+      "type": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "op"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "outjob_exists": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan_sha256": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "applied",
+     "unchanged"
+    ],
+    "type": "string"
+   },
+   "warnings": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "applied",
+   "operations",
+   "outjob_exists",
+   "path",
+   "plan_sha256",
+   "project_path",
+   "resource_actuals",
+   "status",
+   "warnings"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 82,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261207-005309/outjob_run_outjob.job.json",
+    "sha256": "eade00ea15f82df5226261ed6de18bf5773030a58afac061c3d80bb099246f59"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/outjob_run_outjob_again.job.json",
+    "sha256": "58d19cba1a3ca140701f193e6d9997804d5979007ca58c7ac8d0c55245709596"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/board_step_outjob.job.json",
+    "sha256": "53dcadcc2e8790b26394d65dd69d76e283cef33bc982a547118fd3eb7f9b27bc"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/board_step_outjob_again.job.json",
+    "sha256": "caaf7e4b2c57c05ba620a4016b1f85fc909382186d66318878a2c83af6f53507"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/outjob_run_outjob.job.json",
+    "sha256": "49c20f6620b95ffba27ccf7249ecd3c6b44f9c7da6b5209c5dc093c39fab5e33"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/outjob_run_outjob_again.job.json",
+    "sha256": "d9ed0e3d59f199f5444296ddd36acf266e52055837a9869fd13c152a066497bc"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/board_step_outjob.job.json",
+    "sha256": "b5289633396e4616b1aa5186814fbb193a2fce074c630c2c907a4677876d2790"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/board_step_outjob_again.job.json",
+    "sha256": "c59c0018598636bd3cc784883563a9dcf4638f99e16812de8abd030b063258ec"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/outjob_run_outjob.job.json",
+    "sha256": "f3d812ac50791b3f83ed83b07ce11403a5d105740d9d766f046f3ca218f0c813"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/outjob_run_outjob_again.job.json",
+    "sha256": "f452b9402cf9cc38ae59c6f6bab1e9c9f8beffb31e262fa2b16be89de50546f1"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/board_step_outjob.job.json",
+    "sha256": "64a53bd3cde13ed70573d40f13101768e8f6e3b1dbb398e21e3674a254613d11"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/board_step_outjob_again.job.json",
+    "sha256": "cda97adbfdaf95f6330c2d097ac78e3542a1ce2234d74965f6e385dc1f3bea94"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/outjob_run_outjob.job.json",
+    "sha256": "4d19107b2d39936f869d048638541068a83aa9aad26796d15c228f3967081a6f"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/outjob_run_outjob_again.job.json",
+    "sha256": "81d4dfcb4a27098a942f99080c185c1700dacf1e6d2d24af14f2f7c56c99749b"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/board_step_outjob.job.json",
+    "sha256": "3e78574a1ea3db667e999f885e5c2cd379cbde063598886b45f6b34794258d0c"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/board_step_outjob_again.job.json",
+    "sha256": "bdf402a3538800793108a674ee181ebec95c5608bbecc17967895de295503625"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/outjob_run_outjob.job.json",
+    "sha256": "00dee1f8cca5e0b654333fe9e91a0d1c1f00bd179f3ceeab265d87c75297bc4e"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/outjob_run_outjob_again.job.json",
+    "sha256": "f48771717474e69f692f57e649a4413a84f1454dafe6fab9a4d360b1f4fea872"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001640/board_step_outjob.job.json",
+    "sha256": "fa5989892d34d198b08f132859d2ce6361b9b0481e9a7cf3b3c33c017794fe30"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001640/board_step_outjob_again.job.json",
+    "sha256": "f73e847cd5ff909e62a0a57834bf67ebf0178f714b1bad77d67d9a8e336abef3"
+   }
+  ],
+  "replies": 82,
+  "sha256": "69d66434687b0bc6a12722c27e65ad3e92ba55e1fd60979230b726afd83f05f9"
+ },
+ "version": "1.0.0"
+}

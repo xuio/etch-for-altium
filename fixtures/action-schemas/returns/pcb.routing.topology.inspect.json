@@ -1,0 +1,279 @@
+{
+ "action": "pcb.routing.topology.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "copper_only": {
+    "type": "boolean"
+   },
+   "keys": {
+    "type": "integer"
+   },
+   "layer_kind_counts": {
+    "properties": {
+     "copper": {
+      "type": "integer"
+     },
+     "keepout": {
+      "type": "integer"
+     },
+     "mechanical": {
+      "type": "integer"
+     },
+     "overlay": {
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "managed_prefix": {
+    "type": [
+     "null",
+     "string"
+    ]
+   },
+   "names": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "route_count": {
+    "type": "integer"
+   },
+   "routes": {
+    "items": {
+     "properties": {
+      "family": {
+       "enum": [
+        "arc",
+        "track",
+        "via"
+       ],
+       "type": "string"
+      },
+      "geometry": {
+       "properties": {
+        "at_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "center_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "diameter_nm": {
+         "type": "integer"
+        },
+        "end_angle_udeg": {
+         "type": "integer"
+        },
+        "end_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "hole_diameter_nm": {
+         "type": "integer"
+        },
+        "line_width_nm": {
+         "type": "integer"
+        },
+        "radius_nm": {
+         "type": "integer"
+        },
+        "start_angle_udeg": {
+         "type": "integer"
+        },
+        "start_layer": {
+         "type": "string"
+        },
+        "start_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "stop_layer": {
+         "type": "string"
+        },
+        "width_nm": {
+         "type": "integer"
+        }
+       },
+       "required": [],
+       "type": "object"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "layer_kind": {
+       "enum": [
+        "copper"
+       ],
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "net_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "stable_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "unique_id_reason": {
+       "enum": [
+        "altium-none"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "family",
+      "geometry",
+      "layer",
+      "layer_kind",
+      "locked",
+      "net_name",
+      "ownership_index",
+      "stable_id",
+      "unique_id",
+      "unique_id_reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-routing-topology"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [],
+  "type": "object"
+ },
+ "source": {
+  "files": 64,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/topology_gone.job.json",
+    "sha256": "d168167cfd39bc89a2c7fbd9d1e08295f4b61a19d837d8fa2eaa2bd21339712c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/topology_readback.job.json",
+    "sha256": "b41211d4fec4f392f4ea1dfb2a21affc24ed177264f8954947bf76516d844b4a"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/unions_routes.job.json",
+    "sha256": "2b6992d12651d9db122e520f86f843618d501281387fce57196cf30b9c1f3baa"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/topology_gone.job.json",
+    "sha256": "3b8e916b6d9633d6b57b2081f614d33cfc8e2221cd101f3289b7084dfad72b8f"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/topology_readback.job.json",
+    "sha256": "4ba7172ed47148ab157413e3a486c8527d2fc0c080159e71415a43d7079bffb5"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/unions_routes.job.json",
+    "sha256": "d16729074fe8f0cdc90b867addd2df3ff3a23d68fc3fb64c8816cb37081ecbeb"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/topology_gone.job.json",
+    "sha256": "aa7316c1ba9042240d67c4ed15a8aee1d5b3608977369b2a1282ea353be23baa"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/topology_readback.job.json",
+    "sha256": "f8ff0cb3d1dd339c9015f3f4729a7a835be271bab008df0d9764d2d7a2e46731"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/unions_routes.job.json",
+    "sha256": "c55d5a84f099d71d278ced80262243bb3c484d83df461baca2791fa59f1c19c6"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/topology_gone.job.json",
+    "sha256": "adeb4c60aff0d53925dc86f69a4e6848de484aa2821870faad5b77649fe8d4d8"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/topology_readback.job.json",
+    "sha256": "d413f6c2f56ef4d2f74b419e38104a1a1dbcb5e2672f24e67576b74c588f64a9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/unions_routes.job.json",
+    "sha256": "072adab58ee211cfd6d7ebb6713fb8a7a747b2a4f660b3aa94e9451220b37754"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/topology_gone.job.json",
+    "sha256": "51bd677638e79091b9ab59c127d6c4515c29669ed570d211859eadee1a8a06b5"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/topology_readback.job.json",
+    "sha256": "46df6b0bede86d4508fbf37857a915b60f4189dd7a39fad197b48dc36c4cb864"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/unions_routes.job.json",
+    "sha256": "f603706845b53b4b4d415ae41a9174542243d7f0faf4fb79239644b4baee23a3"
+   },
+   {
+    "path": "cache:par3/results/mcp/9dc60325f46d.json",
+    "sha256": "9dc60325f46dbcab8c857aa2316e1d194c9dc68910236a77a8171a054dee57bd"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/topology_readback.job.json",
+    "sha256": "c630992394488fec2b7164c289b7dcaf01456c2f0b5197c4875dc422e593d212"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-174406/topology_gone.job.json",
+    "sha256": "a463c7587c5fd98f6c50dbd2ed950927362602e27f152e534eec2b3cb484b76b"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-174406/topology_readback.job.json",
+    "sha256": "8f8338b51724695a0222a308a97d0176e529aef631c420e43212eaebe748b9ad"
+   },
+   {
+    "path": "cache:par7/results/mcp/6097163fb7c7.json",
+    "sha256": "6097163fb7c70ccd86c0995b1419432e48c47cd523676f9b2184879053a382f6"
+   }
+  ],
+  "replies": 64,
+  "sha256": "92e98b434c56f7726f8708bfe7091ba106865976cfd20e48f5e9f7688b10fec1"
+ },
+ "version": "1.0.0"
+}

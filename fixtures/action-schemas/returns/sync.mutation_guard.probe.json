@@ -1,0 +1,130 @@
+{
+ "action": "sync.mutation_guard.probe",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "file_mutated": {
+    "type": "boolean"
+   },
+   "inside_dispatcher_self_write_lease": {
+    "type": "boolean"
+   },
+   "native_sha256_after": {
+    "type": "string"
+   },
+   "native_sha256_before": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "passed"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "file_mutated",
+   "inside_dispatcher_self_write_lease",
+   "native_sha256_after",
+   "native_sha256_before",
+   "path",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 22,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/mutation_guard.job.json",
+    "sha256": "1df431a8cfb318b977ea6d4fe42595ff8be8874bb4cbd9a03624d6ecf85e03b0"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/mutation_guard.job.json",
+    "sha256": "d35324a4e2fece4be35f3703fb10a46536f52d1e620a5dbb5f33fce780060608"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/mutation_guard.job.json",
+    "sha256": "b003b60ace26acdde72ac491ceaf7bbc6ccc5402b894efc93898ea9308ccad8b"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/mutation_guard.job.json",
+    "sha256": "ed8abc55d8bbc2a8a567b49441f1c9f0a8df42179c719a5f723ddd0cdf8327e3"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/mutation_guard.job.json",
+    "sha256": "ac15d32d001f3349335632f96587b31c21370400fdc2fe274a9ed92e3fb7a16d"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/mutation_guard.job.json",
+    "sha256": "0a99e17a0dabb316dfdbeaba09b89b288d34e05532c1bd800030ee0759821cbe"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/mutation_guard.job.json",
+    "sha256": "ea79997eb622f22e344973c12bc15737732de7bd60d9158e47ab9ba29f8cdcb2"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/mutation_guard.job.json",
+    "sha256": "ef3b550a05dc0aca507edfd9792fdbaef7efc4ba240ac472e7a26e8ae3d62fc8"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/mutation_guard.job.json",
+    "sha256": "d4907fa39177e730b6487e1fed2b07f10783037293f894e22413c13204074aec"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/mutation_guard.job.json",
+    "sha256": "232128777ead3203cb2a472bf1c69f4d7fc7c9e8c8ccf16aaf17b1de72e93383"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/mutation_guard.job.json",
+    "sha256": "d05afe9433525fbc8703714b8ff887785010ef7f1fdb40d5509f87cdacf6dcb5"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/mutation_guard.job.json",
+    "sha256": "65a6f0ddba24e7217cf5ce8d304ee417dfa211ce4002749e8dbb79fb932288db"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/mutation_guard.job.json",
+    "sha256": "94b40e34f82afa405cc9c20a8c826e4e0cbe1b96d9f238a1fbe69cc454c1e51a"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/mutation_guard.job.json",
+    "sha256": "c9ec0a5c19b74f08adb9cbb2bf02f43be99e57c2bc6cff6e23d2241916ebf738"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/mutation_guard.job.json",
+    "sha256": "d7be5fbbe426161d1504c2a814785fcc1478ba4f7a7a9ae2198a9076fdd82917"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/mutation_guard.job.json",
+    "sha256": "2d220caf15a8fe39513c1b9462e858de109cbf7f6be3bc2bdb67128f23381090"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/mutation_guard.job.json",
+    "sha256": "57cd368c3cb70734aa913cdcaa894b9a29abf209e99b4ac78daf2a105de31e4d"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/mutation_guard.job.json",
+    "sha256": "4709c99fed1c2c0872f5215d48105b9346d4e1d445fbb5f8ea63f139fd891fe8"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/mutation_guard.job.json",
+    "sha256": "317595d40ccffd02f7f6956b8b6a07c50b5629b26b2cd50cc1594de1599d3657"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/mutation_guard.job.json",
+    "sha256": "e26e53477d8a9fbf4029035abf571aa6a0ff006a83d3f5da447fac6d3b7fe425"
+   }
+  ],
+  "replies": 22,
+  "sha256": "fa05a71cff51c7bec0010a484bd063d57fd51575ededdd858c468b7e6c829fc7"
+ },
+ "version": "1.0.0"
+}

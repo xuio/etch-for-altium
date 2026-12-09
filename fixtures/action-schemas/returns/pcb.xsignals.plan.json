@@ -1,0 +1,324 @@
+{
+ "action": "pcb.xsignals.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "change_count": {
+    "type": "integer"
+   },
+   "current": {
+    "properties": {
+     "truncated": {
+      "type": "boolean"
+     },
+     "xsignal_classes": {
+      "items": {
+       "properties": {
+        "members": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "members",
+        "name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "xsignal_count": {
+      "type": "integer"
+     },
+     "xsignals": {
+      "items": {
+       "properties": {
+        "broken": {
+         "type": "boolean"
+        },
+        "classes": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "length_mm": {
+         "type": "number"
+        },
+        "name": {
+         "type": "string"
+        },
+        "nets": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "pins": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "routed_length_mm": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "broken",
+        "classes",
+        "length_mm",
+        "name",
+        "nets",
+        "pins",
+        "routed_length_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "truncated",
+     "xsignal_classes",
+     "xsignal_count",
+     "xsignals"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan": {
+    "properties": {
+     "blockers": {
+      "type": "array"
+     },
+     "change_count": {
+      "type": "integer"
+     },
+     "classes": {
+      "items": {
+       "properties": {
+        "before": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "members": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "name": {
+         "type": "string"
+        },
+        "op": {
+         "enum": [
+          "create",
+          "noop"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "before",
+        "members",
+        "name",
+        "op"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "skipped": {
+      "type": "array"
+     },
+     "xsignals": {
+      "items": {
+       "properties": {
+        "existing_name": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "name": {
+         "type": "string"
+        },
+        "op": {
+         "enum": [
+          "create",
+          "delete",
+          "noop",
+          "rename"
+         ],
+         "type": "string"
+        },
+        "pins": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "source": {
+         "enum": [
+          "between_components",
+          "pins"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "existing_name",
+        "name",
+        "op",
+        "pins",
+        "source"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "blockers",
+     "change_count",
+     "classes",
+     "skipped",
+     "xsignals"
+    ],
+    "type": "object"
+   },
+   "rule_system": {
+    "enum": [
+     "classic",
+     "constraint_manager"
+    ],
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-xsignals-plan"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "noop",
+     "planned"
+    ],
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "change_count",
+   "current",
+   "path",
+   "plan",
+   "rule_system",
+   "schema",
+   "sha256",
+   "status",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 18,
+  "listed": [
+   {
+    "path": "cache:par6/results/mcp/02d157b2d387.json",
+    "sha256": "02d157b2d387a151a78d7f216de8213f73ea68a92817cd246d75d5563e3df8a6"
+   },
+   {
+    "path": "cache:par6/results/mcp/49195376ed8f.json",
+    "sha256": "49195376ed8fb942c76b4ac82ff96ce91c1e21dbdec3bd00b85108feb6dd7856"
+   },
+   {
+    "path": "cache:par6/results/mcp/7836fa995f3a.json",
+    "sha256": "7836fa995f3a6b5f991981230e2e44eff76da32a8c40d9b3b188a38544933d40"
+   },
+   {
+    "path": "cache:par6/results/mcp/91c3768a9e62.json",
+    "sha256": "91c3768a9e62bf6e7dc683f34270dc08be977da7ad5a84d447672518d686ffcb"
+   },
+   {
+    "path": "cache:par6/results/mcp/9bfa6af31856.json",
+    "sha256": "9bfa6af31856725138275a3e70e3db890df93bce951b4d719bceb4fd470931fe"
+   },
+   {
+    "path": "cache:par6/results/mcp/b3fd0cf7df11.json",
+    "sha256": "b3fd0cf7df1152078e3077dbb7ed6b9cd07cfb6117f31cea5d8d43707dba3b25"
+   },
+   {
+    "path": "cache:par6/results/mcp/c17e838b103b.json",
+    "sha256": "c17e838b103b169d38658182171901250a71b250c0a3f58afcf140a99cfd664d"
+   },
+   {
+    "path": "cache:par6/results/mcp/c302758ba311.json",
+    "sha256": "c302758ba311066c21b085d45e5f7ee0dc1dc574337fac8d5ec4138a3632dee9"
+   },
+   {
+    "path": "cache:par6/results/mcp/dc3e76568886.json",
+    "sha256": "dc3e765688862e8ad1ba2ab5c644e2cdbe2f348f256aa0d6f86a05688e36ef40"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/xsignals_delete_replan.job.json",
+    "sha256": "0025bdad464dfb506a9110fd1bb92912c4e3c64abe8b26384763f5c20b63d856"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/xsignals_plan.job.json",
+    "sha256": "47133695ccf3f5d4aa520e12790cb36ee62225b73ae12bf1861bdedcebadfe7d"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/xsignals_replan.job.json",
+    "sha256": "c997c04ef7cd32c805087f1323492c114c427677804f97483627874d12544e80"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/xsignals_delete_replan.job.json",
+    "sha256": "b48e47919acccdecbafcfe78efcbf0e7950fc4ca3d5fe686e8963996196058d6"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/xsignals_plan.job.json",
+    "sha256": "f4eb11cfd3db03e5d3c0727676df18bb1a39098cff4a064484bb64937e82100f"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/xsignals_replan.job.json",
+    "sha256": "b34d732e379305b74af2225ce0d6a32edd5aba6c53217b0c05d24e1e821a78f5"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/xsignals_delete_replan.job.json",
+    "sha256": "55e626ab70cb0fda302069f67e135b61c507b0256e33c4c564afae068a287f75"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/xsignals_plan.job.json",
+    "sha256": "59c1bedf159d0ed9919bbb16630d65efd8b3b4f3d714c029545b70026dbc1676"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/xsignals_replan.job.json",
+    "sha256": "b645b29cf11337318dac579e87abd369e890c8ef9e1ab9f87df059b694966126"
+   }
+  ],
+  "replies": 18,
+  "sha256": "16b42b964ee24f8cad78e19aed11a2914afb81979752a14cfff739f91b3af0dc"
+ },
+ "version": "1.0.0"
+}

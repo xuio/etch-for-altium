@@ -1,0 +1,235 @@
+{
+ "action": "schematic.annotate.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "change_count": {
+    "type": "integer"
+   },
+   "plan": {
+    "properties": {
+     "changes": {
+      "items": {
+       "properties": {
+        "after": {
+         "type": "string"
+        },
+        "before": {
+         "type": "string"
+        },
+        "sheet_path": {
+         "type": "string"
+        },
+        "stable_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "after",
+        "before",
+        "sheet_path",
+        "stable_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "content_hash": {
+      "type": "string"
+     },
+     "duplicates_after": {
+      "type": "integer"
+     },
+     "duplicates_before": {
+      "type": "integer"
+     },
+     "mode": {
+      "enum": [
+       "reset_all"
+      ],
+      "type": "string"
+     },
+     "order": {
+      "enum": [
+       "across-then-down"
+      ],
+      "type": "string"
+     },
+     "part_count": {
+      "type": "integer"
+     },
+     "parts": {
+      "items": {
+       "properties": {
+        "at_internal": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "lib_reference": {
+         "type": "string"
+        },
+        "locked": {
+         "type": "boolean"
+        },
+        "part_count": {
+         "type": "integer"
+        },
+        "part_id": {
+         "type": "integer"
+        },
+        "sheet_path": {
+         "type": "string"
+        },
+        "stable_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "at_internal",
+        "designator",
+        "lib_reference",
+        "locked",
+        "part_count",
+        "part_id",
+        "sheet_path",
+        "stable_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "renumber": {
+      "type": "boolean"
+     },
+     "schema": {
+      "enum": [
+       "org.etch.schematic-annotate-plan"
+      ],
+      "type": "string"
+     },
+     "sheets": {
+      "items": {
+       "properties": {
+        "path": {
+         "type": "string"
+        },
+        "sha256": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "path",
+        "sha256"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "skipped": {
+      "type": "array"
+     },
+     "start_index": {
+      "type": "integer"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "changes",
+     "content_hash",
+     "duplicates_after",
+     "duplicates_before",
+     "mode",
+     "order",
+     "part_count",
+     "parts",
+     "renumber",
+     "schema",
+     "sheets",
+     "skipped",
+     "start_index",
+     "version"
+    ],
+    "type": "object"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "authority",
+   "change_count",
+   "plan",
+   "plan_hash",
+   "read_only_unchanged",
+   "resource_actuals"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 3,
+  "listed": [
+   {
+    "path": "s8:mbsys2/out/m1-an-plan.json",
+    "sha256": "a4df05bfa9a0fb45020aa574682373bfa66eb872c4b0154ff719c0eb96990fb8"
+   },
+   {
+    "path": "s8:mbsys2/out/m1-an-plan2.json",
+    "sha256": "b109f31921de6e20fffde78bb9b3ca978ad404b2af7276a08be23d92cfb22ffe"
+   },
+   {
+    "path": "s8:mbsys2/out/m2-an-plan.json",
+    "sha256": "734b6ffecff4f1a7ae148877edc8d2829afb5e93f13dd7dee433195543a03753"
+   }
+  ],
+  "replies": 3,
+  "sha256": "ac323f8509273773668153fd2746a06988a158170de2fcf954d173ca50f7503d"
+ },
+ "version": "1.0.0"
+}

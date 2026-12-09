@@ -1,0 +1,539 @@
+{
+ "action": "multiboard.author",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "after_connection_count": {
+    "type": "integer"
+   },
+   "after_module_count": {
+    "type": "integer"
+   },
+   "before_connection_count": {
+    "type": "integer"
+   },
+   "before_module_count": {
+    "type": "integer"
+   },
+   "connections_logical": {
+    "type": "integer"
+   },
+   "input": {
+    "properties": {
+     "calibration": {
+      "properties": {
+       "ox": {
+        "type": "number"
+       },
+       "oy": {
+        "type": "number"
+       },
+       "sx": {
+        "type": "number"
+       },
+       "sy": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "ox",
+       "oy",
+       "sx",
+       "sy"
+      ],
+      "type": "object"
+     },
+     "canvas": {
+      "properties": {
+       "className": {
+        "type": "string"
+       },
+       "height": {
+        "type": "integer"
+       },
+       "width": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "className",
+       "height",
+       "width"
+      ],
+      "type": "object"
+     },
+     "input_ms": {
+      "type": "integer"
+     },
+     "restoration": {
+      "properties": {
+       "cursor_after": {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       "cursor_before": {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       "cursor_restored": {
+        "type": "boolean"
+       },
+       "foreground_restored": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "cursor_after",
+       "cursor_before",
+       "cursor_restored",
+       "foreground_restored"
+      ],
+      "type": "object"
+     },
+     "session": {
+      "properties": {
+       "abort": {
+        "type": "null"
+       },
+       "events": {
+        "type": "integer"
+       },
+       "notice": {
+        "type": "string"
+       },
+       "notice_error": {
+        "type": "null"
+       },
+       "real_input_events": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "abort",
+       "events",
+       "notice",
+       "notice_error",
+       "real_input_events"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "calibration",
+     "canvas",
+     "input_ms",
+     "restoration",
+     "session"
+    ],
+    "type": [
+     "null",
+     "object"
+    ]
+   },
+   "input_sha256": {
+    "type": "string"
+   },
+   "log": {
+    "items": {
+     "properties": {
+      "client_a": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "client_b": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "created": {
+       "enum": [
+        "module"
+       ],
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "ms": {
+       "type": "integer"
+      },
+      "rect": {
+       "type": "string"
+      },
+      "via": {
+       "enum": [
+        "input"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "created",
+      "designator",
+      "rect"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "modules": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "entries": {
+       "type": "array"
+      },
+      "rect": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "entries",
+      "rect"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "modules_logical": {
+    "type": "integer"
+   },
+   "ms": {
+    "type": "integer"
+   },
+   "ms_to_save": {
+    "type": "integer"
+   },
+   "ms_total": {
+    "type": "integer"
+   },
+   "output_sha256": {
+    "type": "string"
+   },
+   "page": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "phase": {
+    "enum": [
+     "modules"
+    ],
+    "type": "string"
+   },
+   "readback": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "conflicts": {
+      "type": "array"
+     },
+     "connection_detail": {
+      "enum": [
+       "full"
+      ],
+      "type": "string"
+     },
+     "connections": {
+      "type": "array"
+     },
+     "document": {
+      "properties": {
+       "document_id": {
+        "type": "string"
+       },
+       "document_path": {
+        "type": "string"
+       },
+       "native_type": {
+        "type": "string"
+       },
+       "unique_id": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "document_id",
+       "document_path",
+       "native_type",
+       "unique_id"
+      ],
+      "type": "object"
+     },
+     "drawing_object_count": {
+      "type": "integer"
+     },
+     "drawing_object_types": {
+      "items": {
+       "properties": {
+        "count": {
+         "type": "integer"
+        },
+        "native_type": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "count",
+        "native_type"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "harness_definitions": {
+      "type": "array"
+     },
+     "modules": {
+      "items": {
+       "properties": {
+        "board_file": {
+         "type": "null"
+        },
+        "component_count": {
+         "type": "integer"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "entry_count": {
+         "type": "integer"
+        },
+        "is_system": {
+         "type": "boolean"
+        },
+        "source": {
+         "type": "null"
+        },
+        "source_guid": {
+         "type": "null"
+        },
+        "summary": {
+         "properties": {
+          "board_file_name": {
+           "type": "null"
+          },
+          "designator": {
+           "type": "string"
+          },
+          "is_system": {
+           "type": "string"
+          },
+          "native_type": {
+           "type": "string"
+          },
+          "source": {
+           "type": "null"
+          },
+          "source_g_u_i_d": {
+           "type": "null"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "board_file_name",
+          "designator",
+          "is_system",
+          "native_type",
+          "source",
+          "source_g_u_i_d",
+          "title"
+         ],
+         "type": "object"
+        },
+        "title": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "board_file",
+        "component_count",
+        "designator",
+        "entry_count",
+        "is_system",
+        "source",
+        "source_guid",
+        "summary",
+        "title"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "native_contract": {
+      "type": "null"
+     },
+     "path": {
+      "type": "string"
+     },
+     "schema": {
+      "enum": [
+       "org.etch.multiboard-native"
+      ],
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "virtual_modules": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "authority",
+     "conflicts",
+     "connection_detail",
+     "connections",
+     "document",
+     "drawing_object_count",
+     "drawing_object_types",
+     "harness_definitions",
+     "modules",
+     "native_contract",
+     "path",
+     "schema",
+     "sha256",
+     "version",
+     "virtual_modules"
+    ],
+    "type": "object"
+   },
+   "route": {
+    "enum": [
+     "input",
+     "re"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "sheet": {
+    "additionalProperties": {
+     "type": "string"
+    },
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "applied",
+     "probe"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "path",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 44,
+  "listed": [
+   {
+    "path": "s8:mbsys/a1-probe.json",
+    "sha256": "6dd9f216e1f1b8bf712792e6c04c4a1e74f41bcfc599824d0c677c66df11a41b"
+   },
+   {
+    "path": "s8:mbsys/runs/a1/modules.json",
+    "sha256": "d7738e47cb9496584a12fbfdc05ab093625f73b88e7428f2cf9587f775e73d68"
+   },
+   {
+    "path": "s8:mbsys/runs/a1/probe0.json",
+    "sha256": "904bf3bd6b1b14e546413949c97dab11352e8863cfcc81ac2509490166a8c51b"
+   },
+   {
+    "path": "s8:mbsys/runs/a1/probe2.json",
+    "sha256": "e8483b23a11af3d276c85d70d75da52338401cf3ae3a10e861d3d53231da166b"
+   },
+   {
+    "path": "s8:mbsys/runs/a1/probe5.json",
+    "sha256": "3d9b1bc817d7ed43f4bb885c74f52a1ffc1676ee4fc4208bc88a43fa9279fe3f"
+   },
+   {
+    "path": "s8:mbsys/runs/a2/modules.json",
+    "sha256": "c359741561959ee658c1fcf6211076e23887219fcfb2a4da1c9d3ea605277b5f"
+   },
+   {
+    "path": "s8:mbsys/runs/a2/probe0.json",
+    "sha256": "010d8ed82dfce10202d39b28c9ef8c02c24a9852732d48fa2ed10f64f903801f"
+   },
+   {
+    "path": "s8:mbsys/runs/a2/probe2.json",
+    "sha256": "e989f6a97e5308036999d6eb1bf8365c2b8a91c3f2089bc2d0ef0f66bf138154"
+   },
+   {
+    "path": "s8:mbsys/runs/a2/probe5.json",
+    "sha256": "cd7cff81e0ef8d95a3879d2f86400e542cc4a69c5b034dd2051b041a0f0627c9"
+   },
+   {
+    "path": "s8:mbsys/runs/a2/probe7.json",
+    "sha256": "7932b578e992a3bb309bb650682b1dd32885bb35ba3df642eaeb538566975713"
+   },
+   {
+    "path": "s8:mbsys/runs/a3/modules.json",
+    "sha256": "818e25128265fb6a45cf0dfeef5c9ad9a636312baf0480775d893f2a46fdfdb4"
+   },
+   {
+    "path": "s8:mbsys/runs/a3/probe0.json",
+    "sha256": "8f12bd41231ee7099ceb89b49ac676ef9d10a4cbce0bd5a366365008babe141f"
+   },
+   {
+    "path": "s8:mbsys/runs/a3/probe2.json",
+    "sha256": "d51f0040ad0c10eafa9cbcd715f7df5215cf277132587bf7ad9c79a6b051af8b"
+   },
+   {
+    "path": "s8:mbsys/runs/a3/probe5.json",
+    "sha256": "f42952f5dc7fe0c583a6743d8904a46fd07d1c9eb899c2d15304846898b630ba"
+   },
+   {
+    "path": "s8:mbsys/runs/a3/probe7.json",
+    "sha256": "e744e24d00e6d35645826f6abb9bc00db5a06ce7984e92c4761190b535b5aaf0"
+   },
+   {
+    "path": "s8:mbsys/runs/a4/modules.json",
+    "sha256": "c38aa09f48fa2397c296584366016b992d4100a51580da62d9079a7d2d5b5e95"
+   },
+   {
+    "path": "s8:mbsys/runs/a4/probe0.json",
+    "sha256": "e2da8b64a059de920597adaf60528c41281d5e47cb9ffd8bcfbf89cc0a47327b"
+   },
+   {
+    "path": "s8:mbsys/runs/a4/probe2.json",
+    "sha256": "3264a0da7ce1539e745e35a4f0e2023f36eed58406bc7cab3803a69f07c20e6d"
+   },
+   {
+    "path": "s8:mbsys/runs/a4/probe5.json",
+    "sha256": "f85794a268ef2c1f9014063263358774278a197ed9f6255acd8cdfe48812ca6d"
+   },
+   {
+    "path": "s8:mbsys/runs/a4/probe7.json",
+    "sha256": "592d485edeb78d6edce804bd4effbf5b588de7ce5417ef94a35aeb68af1137de"
+   }
+  ],
+  "replies": 44,
+  "sha256": "31ef4757ef892f0ecf0148e497192350bb21b0d78d791d3d959a2f69a4e49208"
+ },
+ "version": "1.0.0"
+}

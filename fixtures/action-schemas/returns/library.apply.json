@@ -1,0 +1,304 @@
+{
+ "action": "library.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "applied": {
+    "items": {
+     "properties": {
+      "action": {
+       "enum": [
+        "create",
+        "delete"
+       ],
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "primitive_count": {
+       "type": "integer"
+      },
+      "source_name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "action",
+      "name",
+      "primitive_count"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "backup": {
+    "type": "string"
+   },
+   "changed_readback": {
+    "items": {
+     "properties": {
+      "component": {
+       "type": "string"
+      },
+      "primitive_count": {
+       "type": "integer"
+      },
+      "validated": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "component",
+      "primitive_count",
+      "validated"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "input_sha256": {
+    "type": "string"
+   },
+   "mutation_batch_count": {
+    "type": "integer"
+   },
+   "mutation_batch_size": {
+    "type": "integer"
+   },
+   "output_sha256": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "preserves_unmanaged_resources": {
+    "type": "boolean"
+   },
+   "readback": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "component_count": {
+      "type": "integer"
+     },
+     "components": {
+      "items": {
+       "properties": {
+        "component_kind": {
+         "enum": [
+          "standard"
+         ],
+         "type": "string"
+        },
+        "description": {
+         "type": "null"
+        },
+        "height_internal": {
+         "type": "integer"
+        },
+        "height_mm": {
+         "type": "integer"
+        },
+        "index": {
+         "type": "integer"
+        },
+        "item_guid": {
+         "type": "null"
+        },
+        "item_revision_guid": {
+         "type": "null"
+        },
+        "pattern": {
+         "type": "string"
+        },
+        "primitive_count": {
+         "type": "null"
+        },
+        "primitive_counts_on_page": {
+         "type": "null"
+        },
+        "primitive_details_included": {
+         "type": "boolean"
+        },
+        "primitive_page": {
+         "type": "null"
+        },
+        "primitives": {
+         "type": "array"
+        },
+        "x_internal": {
+         "type": "integer"
+        },
+        "x_mm": {
+         "type": "integer"
+        },
+        "y_internal": {
+         "type": "integer"
+        },
+        "y_mm": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "description",
+        "height_internal",
+        "height_mm",
+        "index",
+        "item_guid",
+        "item_revision_guid",
+        "pattern",
+        "primitive_count",
+        "primitive_counts_on_page",
+        "primitive_details_included",
+        "primitive_page",
+        "primitives",
+        "x_internal",
+        "x_mm",
+        "y_internal",
+        "y_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "inspection_complete": {
+      "type": "boolean"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "path": {
+      "type": "string"
+     },
+     "sha256": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "component_count",
+     "components",
+     "inspection_complete",
+     "kind",
+     "path",
+     "sha256"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "enum": [
+     "applied"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "applied",
+   "authority",
+   "backup",
+   "changed_readback",
+   "input_sha256",
+   "mutation_batch_count",
+   "mutation_batch_size",
+   "output_sha256",
+   "path",
+   "preserves_unmanaged_resources",
+   "readback",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 42,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-200500/library_create.job.json",
+    "sha256": "4ad87dc028f21a62c53677b60208b0e0fc8d8d0e6e537d79ec880c91bc109045"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/library_delete.job.json",
+    "sha256": "b8e25640ce771f53b00726f15d2dde40d07f1e5c0c5f7bf00a2f41c59e84d42b"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/library_create.job.json",
+    "sha256": "d776f8c98c939fc9e8a6f70b348f471a14304e7cd112b9580f7b5f709c4c7943"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/library_delete.job.json",
+    "sha256": "1856e8071254613b1f61ac346256e27b821e672002791addb3e6b397c08aeb1b"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/library_create.job.json",
+    "sha256": "728adcc260535c1a290097e611a63c76b236306fd61f174e7a243d579b556ca5"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/library_delete.job.json",
+    "sha256": "2634646a63995da42fd767a89bce6743afe588563dce897c7410d6e030331e31"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/library_create.job.json",
+    "sha256": "3cadcc125054c197c487ea9571f88eef26aaa35fb8e0cb10f7cc9f8d988973ad"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/library_delete.job.json",
+    "sha256": "9443ec4234d8ff54d70e7f10f16b55375518ab939d92f28f24934f2c6bd238c2"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/library_create.job.json",
+    "sha256": "eda80d62aa6a84797309fc922b2285dd468aa497663c22e067935d1f4021c0da"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/library_delete.job.json",
+    "sha256": "40e54cff4deda0733ead98f40f292c218b60248ea617a6caa2ffa5fb560ae50a"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/library_create.job.json",
+    "sha256": "eb45dffd0b8b2eb8957e9b57a29c067fba3fef9cf97adeef4712e730a0e0f7c6"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/library_delete.job.json",
+    "sha256": "eae0d787fb63354d721f4854f9ecfca69c76dfe796d2d485970edc259d8f29f6"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-023847/library_create.job.json",
+    "sha256": "94db24b1c628e5000c2f06568d4ebcedce4901ee824be2183208117691132531"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-023847/library_delete.job.json",
+    "sha256": "326a1f369393651fd99b03bd92c882525c2bd813677e8855f4cf9b14c1d2fc8a"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/library_create.job.json",
+    "sha256": "939220db2acd6cdb3e8518b58319db3dda1731b9b4e4b28d08f024ae43efe68d"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/library_delete.job.json",
+    "sha256": "4ffff6b268eb28a85ad28827a54f8b16991fb6bb5886260e44b53eaac088bf3b"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/library_create.job.json",
+    "sha256": "67892340398243f91521ac28a37c3fcad613b895b90c141a924afa9363c2a169"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/library_delete.job.json",
+    "sha256": "1d818d14180e1c13602c6e0ff95b51d68d6701a47a5b9522bcbb0b919e70dd75"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/library_create.job.json",
+    "sha256": "2d9add13ccc13873ff2be789740ec0296dd32e27938b63c36147bdc84bdcc0b8"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/library_delete.job.json",
+    "sha256": "dd9731c52f7746738a4b1b723256b5c25a934da6aa22d89beeb131a571de3124"
+   }
+  ],
+  "replies": 42,
+  "sha256": "fd7cb381d92a14c54fb857e1c2d6d410bc2d11b920cfaf7c88143f323b6f9c7d"
+ },
+ "version": "1.0.0"
+}

@@ -1,0 +1,141 @@
+{
+ "action": "pcb.constraints.clearance.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "apply": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "board_was_open": {
+    "type": "boolean"
+   },
+   "current_minimum_nm": {
+    "type": "integer"
+   },
+   "expected_sha256": {
+    "type": "string"
+   },
+   "is_matrix": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "planned_minimum_nm": {
+    "type": "integer"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rule_name": {
+    "type": "string"
+   },
+   "rule_system": {
+    "enum": [
+     "constraint_manager"
+    ],
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "planned",
+     "unchanged"
+    ],
+    "type": "string"
+   },
+   "unsaved_changes": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "apply",
+   "authority",
+   "board_was_open",
+   "current_minimum_nm",
+   "expected_sha256",
+   "is_matrix",
+   "path",
+   "planned_minimum_nm",
+   "project_path",
+   "resource_actuals",
+   "rule_name",
+   "rule_system",
+   "status",
+   "unsaved_changes"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 7,
+  "listed": [
+   {
+    "path": "s8:cmwrite/c3/cl-plan.json",
+    "sha256": "3b57155290040f6de983933e9c47bde5642cc5cea61007239b68ccb255b813c7"
+   },
+   {
+    "path": "s8:cmwrite/c4/plan.json",
+    "sha256": "986f2c1ab6359b16abc19a5aa14496b306b5f83dddf4635e0853c9ac52c8b263"
+   },
+   {
+    "path": "s8:cmwrite/c4/plan2.json",
+    "sha256": "454363342128473317f6a8833eaa5236d4c70f3623603727fecb11968b941a2a"
+   },
+   {
+    "path": "s8:cmwrite/c6/plan.json",
+    "sha256": "905d5dbca6d7fb14836c656622d2e2bf6fa78b59942f4a8ce507c295ee92b932"
+   },
+   {
+    "path": "s8:cmwrite/c6/plan2.json",
+    "sha256": "bf9a5e5dc09355586e63ca2df561db81096e7a033d53efe820ac6bff1317aded"
+   },
+   {
+    "path": "s8:cmwrite/c6/plan3.json",
+    "sha256": "354133e06320528efcb88a90e4062f4f55cd6fba3b39d16948aec51a17c7c4da"
+   },
+   {
+    "path": "s8:cmwrite/c7/pc.json",
+    "sha256": "208bab8720c8672454c91cd96ec51c30cce03d1dc4adb597fea33aa6baee5966"
+   }
+  ],
+  "replies": 7,
+  "sha256": "6abe6ad2ba6858bbf99e809d67165b79b45fcb424bce46d3a0d65458fa3c11ca"
+ },
+ "version": "1.0.0"
+}

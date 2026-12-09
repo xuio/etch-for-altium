@@ -1,0 +1,376 @@
+{
+ "action": "pcb.constraints.rule.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "apply": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "board_was_open": {
+    "type": "boolean"
+   },
+   "current": {
+    "properties": {
+     "air_gap_nm": {
+      "type": "integer"
+     },
+     "clearance_nm": {
+      "type": "integer"
+     },
+     "expansion_nm": {
+      "type": "integer"
+     },
+     "gap_nm": {
+      "type": "integer"
+     },
+     "max_diameter_nm": {
+      "type": "integer"
+     },
+     "max_gap_nm": {
+      "type": "integer"
+     },
+     "max_hole_nm": {
+      "type": "integer"
+     },
+     "max_nm": {
+      "type": "integer"
+     },
+     "max_uncoupled_nm": {
+      "type": "integer"
+     },
+     "max_width_nm": {
+      "type": "integer"
+     },
+     "min_diameter_nm": {
+      "type": "integer"
+     },
+     "min_gap_nm": {
+      "type": "integer"
+     },
+     "min_hole_nm": {
+      "type": "integer"
+     },
+     "min_nm": {
+      "type": "integer"
+     },
+     "min_width_nm": {
+      "type": "integer"
+     },
+     "minimum_nm": {
+      "type": "integer"
+     },
+     "preferred_diameter_nm": {
+      "type": "integer"
+     },
+     "preferred_gap_nm": {
+      "type": "integer"
+     },
+     "preferred_hole_nm": {
+      "type": "integer"
+     },
+     "preferred_nm": {
+      "type": "integer"
+     },
+     "preferred_width_nm": {
+      "type": "integer"
+     },
+     "relief_width_nm": {
+      "type": "integer"
+     },
+     "sliver_nm": {
+      "type": "integer"
+     },
+     "tolerance_nm": {
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "type": [
+     "null",
+     "object"
+    ]
+   },
+   "expected_sha256": {
+    "type": "string"
+   },
+   "factory_defaults": {
+    "properties": {
+     "max_nm": {
+      "type": "integer"
+     },
+     "min_nm": {
+      "type": "integer"
+     },
+     "minimum_nm": {
+      "type": "integer"
+     },
+     "tolerance_nm": {
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "type": [
+     "null",
+     "object"
+    ]
+   },
+   "fields": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "is_matrix": {
+    "type": "boolean"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "layer_scope": {
+    "type": [
+     "null",
+     "string"
+    ]
+   },
+   "operation": {
+    "enum": [
+     "create"
+    ],
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "planned": {
+    "properties": {
+     "air_gap_nm": {
+      "type": "integer"
+     },
+     "clearance_nm": {
+      "type": "integer"
+     },
+     "expansion_nm": {
+      "type": "integer"
+     },
+     "gap_nm": {
+      "type": "integer"
+     },
+     "max_nm": {
+      "type": "integer"
+     },
+     "max_uncoupled_nm": {
+      "type": "integer"
+     },
+     "min_diameter_nm": {
+      "type": "integer"
+     },
+     "min_gap_nm": {
+      "type": "integer"
+     },
+     "min_hole_nm": {
+      "type": "integer"
+     },
+     "min_nm": {
+      "type": "integer"
+     },
+     "minimum_nm": {
+      "type": "integer"
+     },
+     "preferred_diameter_nm": {
+      "type": "integer"
+     },
+     "preferred_gap_nm": {
+      "type": "integer"
+     },
+     "preferred_hole_nm": {
+      "type": "integer"
+     },
+     "preferred_nm": {
+      "type": "integer"
+     },
+     "relief_width_nm": {
+      "type": "integer"
+     },
+     "sliver_nm": {
+      "type": "integer"
+     },
+     "tolerance_nm": {
+      "type": "integer"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rule_exists": {
+    "type": "boolean"
+   },
+   "rule_name": {
+    "type": "string"
+   },
+   "rule_system": {
+    "enum": [
+     "constraint_manager"
+    ],
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "planned",
+     "unchanged"
+    ],
+    "type": "string"
+   },
+   "unsaved_changes": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "apply",
+   "authority",
+   "board_was_open",
+   "current",
+   "expected_sha256",
+   "fields",
+   "is_matrix",
+   "kind",
+   "layer_scope",
+   "path",
+   "planned",
+   "project_path",
+   "resource_actuals",
+   "rule_name",
+   "rule_system",
+   "status",
+   "unsaved_changes"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 40,
+  "listed": [
+   {
+    "path": "s8:cmwrite/c10/hole-size-1plan.json",
+    "sha256": "70dbfcb2921f0b6663e1168d4e07f908392a7a425f0982b3ca6f77404af4f219"
+   },
+   {
+    "path": "s8:cmwrite/c10/hole-size-3replan.json",
+    "sha256": "2aec738326d602709f9cc263328ba5427f857b5b028a1bdc1dce70a24f325172"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-hole-size.json",
+    "sha256": "a1373ec01d27ae3f310972b7cd81c36597ee84b5bbf2837f774dd334facc2b01"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-minimum-solder-mask-sliver.json",
+    "sha256": "9958a578c5d30a4b16ab8724d5d44c5e5fe49c60177ca79c0ee79d2628e4b057"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-paste-mask-expansion.json",
+    "sha256": "cbfa1f6ba3d862203977d3e81977da8c176fbe6d5853efafa9dd3bd6574dc00a"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-plane-clearance.json",
+    "sha256": "c2fcfc431a7001fc0e27d8df89813b14cf4ff57e8b67b12f1237518bf0c2e9ec"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-plane-connect.json",
+    "sha256": "e382f6dc5ee9e85dce048eae1a2d42e6d4b7ec7e148b980043c91f4613f1ef53"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-polygon-connect.json",
+    "sha256": "1ce73ed1da8e8b1b2956c075fd35359220d1cec75b27b63e64decc933286ff2d"
+   },
+   {
+    "path": "s8:cmwrite/c10/p-solder-mask-expansion.json",
+    "sha256": "43557c24b9140a6bddb29968e055e66d1d48215c93f6e4cbc13269cd59424147"
+   },
+   {
+    "path": "s8:cmwrite/c11/hole-size-6plan.json",
+    "sha256": "88b12cc69c8fbd5440ffc5984f1838ab189c13094a01d672d789ec1c78257794"
+   },
+   {
+    "path": "s8:cmwrite/c11/hole-to-hole-clearance-1plan.json",
+    "sha256": "9b14de260d9ac780d00f98ee6f8ae20d267912c97afd4cbebda19b7d2c2b0a9d"
+   },
+   {
+    "path": "s8:cmwrite/c11/hole-to-hole-clearance-3replan.json",
+    "sha256": "576ce24d89ef0ed162f9740c4644434ecb889f476705194f91a4d8ff31d875b1"
+   },
+   {
+    "path": "s8:cmwrite/c11/minimum-solder-mask-sliver-1plan.json",
+    "sha256": "9f23389d8a9c6b0969c8799c8283920932c8a13fd6960b2d43cb111674678e06"
+   },
+   {
+    "path": "s8:cmwrite/c11/minimum-solder-mask-sliver-3replan.json",
+    "sha256": "11998e3d7cc8081366e1fb7a9f855566a9ad3af38ac0f9755fc58cec74192e2b"
+   },
+   {
+    "path": "s8:cmwrite/c11/paste-mask-expansion-1plan.json",
+    "sha256": "c3a5d3b3944ef7e24872fc38a85cc25b1f9f831e6717d78f45d310a86fc3bd66"
+   },
+   {
+    "path": "s8:cmwrite/c11/paste-mask-expansion-3replan.json",
+    "sha256": "fc809db4013425edf483d8c136337534da244852e0b093a08a46b877d61b6174"
+   },
+   {
+    "path": "s8:cmwrite/c11/plane-clearance-1plan.json",
+    "sha256": "d477f1bcaf814da45e0f9b520322a4daaa3c048510d0b2665d8496f2c61d3b06"
+   },
+   {
+    "path": "s8:cmwrite/c11/plane-clearance-3replan.json",
+    "sha256": "dd2f401cf37c2c872feb6d589c8e668f588573d498c8b3f447cb684035380661"
+   },
+   {
+    "path": "s8:cmwrite/c11/plane-connect-1plan.json",
+    "sha256": "cce89b6770f53660d7fa713367e408d5fb4c9c26805ee0de705952c2c378adc3"
+   },
+   {
+    "path": "s8:cmwrite/c11/plane-connect-3replan.json",
+    "sha256": "b0c241ec03706a5263cb3b8c3dc54e1f3702cb9e70d983172a37cded69a54cf1"
+   }
+  ],
+  "replies": 40,
+  "sha256": "5ca3bed7e081441339e4bf89861882cdbbb0a5f827ed4e201d23d579778efb55"
+ },
+ "version": "1.0.0"
+}

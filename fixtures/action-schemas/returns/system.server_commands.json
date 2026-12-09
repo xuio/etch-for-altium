@@ -1,0 +1,70 @@
+{
+ "action": "system.server_commands",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "command_count": {
+    "type": "integer"
+   },
+   "commands": {
+    "items": {
+     "properties": {
+      "index": {
+       "type": "integer"
+      },
+      "name": {
+       "type": "string"
+      },
+      "parameters": {
+       "type": "array"
+      },
+      "summary": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "index",
+      "name",
+      "parameters",
+      "summary"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "executable": {
+    "type": "string"
+   },
+   "server": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "command_count",
+   "commands",
+   "executable",
+   "server",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "s8:reuse6/pcbcmds.json",
+    "sha256": "671978d9a896353524e5671d7a354e00ada6b012fa8d1b19324aa5cec9ebf91a"
+   }
+  ],
+  "replies": 1,
+  "sha256": "01e75acd8d09be199d85b1e39f930d0815b295d9ed46951abb9bd4ec74e984cc"
+ },
+ "version": "1.0.0"
+}

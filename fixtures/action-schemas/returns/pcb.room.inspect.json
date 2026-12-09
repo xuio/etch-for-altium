@@ -1,0 +1,215 @@
+{
+ "action": "pcb.room.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "class_count": {
+    "type": "integer"
+   },
+   "classes": {
+    "type": "array"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "bottom_side": {
+       "type": "boolean"
+      },
+      "channel_offset": {
+       "type": "integer"
+      },
+      "component_kind": {
+       "enum": [
+        "standard"
+       ],
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "overlay": {
+       "properties": {
+        "comment": {
+         "properties": {
+          "at_nm": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "layer": {
+           "type": "string"
+          },
+          "mirror": {
+           "type": "boolean"
+          },
+          "rotation_udeg": {
+           "type": "integer"
+          },
+          "stroke_width_nm": {
+           "type": "integer"
+          },
+          "text_height_nm": {
+           "type": "integer"
+          },
+          "visible": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "at_nm",
+          "layer",
+          "mirror",
+          "rotation_udeg",
+          "stroke_width_nm",
+          "text_height_nm",
+          "visible"
+         ],
+         "type": "object"
+        },
+        "designator": {
+         "properties": {
+          "at_nm": {
+           "items": {
+            "type": "integer"
+           },
+           "type": "array"
+          },
+          "layer": {
+           "type": "string"
+          },
+          "mirror": {
+           "type": "boolean"
+          },
+          "rotation_udeg": {
+           "type": "integer"
+          },
+          "stroke_width_nm": {
+           "type": "integer"
+          },
+          "text_height_nm": {
+           "type": "integer"
+          },
+          "visible": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "at_nm",
+          "layer",
+          "mirror",
+          "rotation_udeg",
+          "stroke_width_nm",
+          "text_height_nm",
+          "visible"
+         ],
+         "type": "object"
+        }
+       },
+       "required": [
+        "comment",
+        "designator"
+       ],
+       "type": "object"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "source_designator": {
+       "type": "string"
+      },
+      "source_hierarchical_path": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "x_nm": {
+       "type": "integer"
+      },
+      "y_nm": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "bottom_side",
+      "channel_offset",
+      "component_kind",
+      "designator",
+      "locked",
+      "overlay",
+      "rotation_deg",
+      "source_designator",
+      "source_hierarchical_path",
+      "source_unique_id",
+      "unique_id",
+      "x_nm",
+      "y_nm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "geometry": {
+    "type": "array"
+   },
+   "managed_address_count": {
+    "type": "null"
+   },
+   "managed_geometry_count": {
+    "type": "integer"
+   },
+   "managed_prefix": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "class_count",
+   "classes",
+   "component_count",
+   "components",
+   "geometry",
+   "managed_address_count",
+   "managed_geometry_count",
+   "managed_prefix",
+   "path",
+   "read_only_unchanged",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "s8:reuse6/comps0.json",
+    "sha256": "ec6c23809349d1d021ece4b21d5efd5017c329149592a867eba18640ff5ce650"
+   }
+  ],
+  "replies": 1,
+  "sha256": "5cd0ee76d0d6dc2d630758a629035107810ac84418f08094d161f1cd4fe215da"
+ },
+ "version": "1.0.0"
+}

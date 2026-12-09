@@ -1,0 +1,299 @@
+{
+ "action": "library.refresh",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "bundle_hash": {
+    "type": "string"
+   },
+   "bundle_path": {
+    "type": "string"
+   },
+   "bytes_hashed": {
+    "type": "integer"
+   },
+   "cache_hit": {
+    "type": "boolean"
+   },
+   "complete": {
+    "type": "boolean"
+   },
+   "components_exported": {
+    "type": "integer"
+   },
+   "components_removed": {
+    "type": "integer"
+   },
+   "components_reused": {
+    "type": "integer"
+   },
+   "incremental": {
+    "type": "boolean"
+   },
+   "loss_report": {
+    "properties": {
+     "blockers": {
+      "items": {
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "id": {
+         "type": "string"
+        },
+        "message": {
+         "type": "string"
+        },
+        "native": {
+         "items": {
+          "type": "string"
+         },
+         "properties": {
+          "common": {
+           "properties": {
+            "area_color": {
+             "type": "integer"
+            },
+            "color": {
+             "type": "integer"
+            },
+            "description": {
+             "type": "string"
+            },
+            "identifier": {
+             "type": "string"
+            },
+            "object_id": {
+             "type": "integer"
+            },
+            "object_kind": {
+             "type": "string"
+            },
+            "owner_display_mode": {
+             "type": "integer"
+            },
+            "owner_part_id": {
+             "type": "integer"
+            },
+            "unique_id": {
+             "type": "string"
+            },
+            "x_internal": {
+             "type": "integer"
+            },
+            "y_internal": {
+             "type": "integer"
+            }
+           },
+           "required": [
+            "area_color",
+            "color",
+            "description",
+            "identifier",
+            "object_id",
+            "object_kind",
+            "owner_display_mode",
+            "owner_part_id",
+            "unique_id",
+            "x_internal",
+            "y_internal"
+           ],
+           "type": "object"
+          },
+          "specific": {
+           "properties": {
+            "kind": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "kind"
+           ],
+           "type": "object"
+          }
+         },
+         "required": [
+          "common",
+          "specific"
+         ],
+         "type": [
+          "array",
+          "object"
+         ]
+        },
+        "resource": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "code",
+        "id",
+        "message",
+        "native",
+        "resource"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "complete": {
+      "type": "boolean"
+     },
+     "schema": {
+      "enum": [
+       "org.etch.library-loss-report"
+      ],
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "blockers",
+     "complete",
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "models_extracted": {
+    "type": "integer"
+   },
+   "models_skipped": {
+    "type": "integer"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "observe_profile": {
+    "properties": {
+     "accounted_ms": {
+      "type": "integer"
+     },
+     "components": {
+      "type": "integer"
+     },
+     "hash_ms": {
+      "type": "integer"
+     },
+     "inspect_ms": {
+      "type": "integer"
+     },
+     "models_ms": {
+      "type": "integer"
+     },
+     "primitives": {
+      "type": "integer"
+     },
+     "residual_ms": {
+      "type": "integer"
+     },
+     "setup_ms": {
+      "type": "integer"
+     },
+     "shard_ms": {
+      "type": "integer"
+     },
+     "spec_ms": {
+      "type": "integer"
+     },
+     "summary_ms": {
+      "type": "integer"
+     },
+     "total_ms": {
+      "type": "integer"
+     },
+     "write_ms": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "accounted_ms",
+     "components",
+     "hash_ms",
+     "inspect_ms",
+     "models_ms",
+     "primitives",
+     "residual_ms",
+     "setup_ms",
+     "shard_ms",
+     "spec_ms",
+     "summary_ms",
+     "total_ms",
+     "write_ms"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "publication_registry_path": {
+    "type": "null"
+   },
+   "recycle_scheduled": {
+    "type": "boolean"
+   },
+   "resource_count": {
+    "type": "integer"
+   },
+   "status": {
+    "type": "string"
+   },
+   "step_cache_hits": {
+    "type": "integer"
+   },
+   "step_extract_count": {
+    "type": "integer"
+   }
+  },
+  "required": [
+   "authority",
+   "bundle_hash",
+   "bundle_path",
+   "bytes_hashed",
+   "cache_hit",
+   "complete",
+   "components_exported",
+   "components_removed",
+   "components_reused",
+   "incremental",
+   "loss_report",
+   "models_extracted",
+   "models_skipped",
+   "native_sha256",
+   "observe_profile",
+   "path",
+   "publication_registry_path",
+   "recycle_scheduled",
+   "resource_count",
+   "status",
+   "step_cache_hits",
+   "step_extract_count"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 3,
+  "listed": [
+   {
+    "path": "s8:libout/sl-refresh0.json",
+    "sha256": "984d7ae072701e06f68bf126be1c74deab413c3ed6216db09c5e31179d52a2af"
+   },
+   {
+    "path": "s8:libout/sl-refresh1.json",
+    "sha256": "1b035c8c22bc0f541a844e6cf78a44948c195d06e3c6a5004e14d0def046ab31"
+   },
+   {
+    "path": "s8:libout/sl-sl.observed.json.json",
+    "sha256": "190623dc29fe09a74a5c97702daaa3aead134f71cf55f4c48277b8756660fa63"
+   }
+  ],
+  "replies": 3,
+  "sha256": "a4b20039c4b2bf909fea6004cf762f50a566508f472c7ff006a88f5ce67609ac"
+ },
+ "version": "1.0.0"
+}

@@ -1,0 +1,386 @@
+{
+ "action": "render.library",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "cache_version": {
+    "type": "string"
+   },
+   "camera_mode": {
+    "type": "string"
+   },
+   "capture_backend": {
+    "type": "string"
+   },
+   "capture_count": {
+    "type": "integer"
+   },
+   "captures": {
+    "items": {
+     "properties": {
+      "cache": {
+       "enum": [
+        "miss"
+       ],
+       "type": "string"
+      },
+      "camera_state": {
+       "properties": {
+        "altium_colors": {
+         "type": "null"
+        },
+        "camera_fov_deg": {
+         "type": "null"
+        },
+        "framing": {
+         "properties": {
+          "mode": {
+           "enum": [
+            "verified-native-2d-frame"
+           ],
+           "type": "string"
+          },
+          "readback_validated": {
+           "type": "boolean"
+          },
+          "zoom_out_fraction": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "mode",
+          "readback_validated",
+          "zoom_out_fraction"
+         ],
+         "type": "object"
+        },
+        "is_3d": {
+         "type": "boolean"
+        },
+        "is_perspective": {
+         "type": "boolean"
+        },
+        "look_at": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "projection": {
+         "enum": [
+          "orthographic"
+         ],
+         "type": "string"
+        },
+        "quaternion": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "requested_view": {
+         "type": "string"
+        },
+        "up_vector": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "zoom": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "framing",
+        "is_3d",
+        "is_perspective",
+        "look_at",
+        "projection",
+        "quaternion",
+        "requested_view",
+        "up_vector",
+        "zoom"
+       ],
+       "type": "object"
+      },
+      "cold_visual_comparison": {
+       "properties": {
+        "baseline_sha256": {
+         "type": "string"
+        },
+        "fresh_sha256": {
+         "type": "string"
+        },
+        "policy": {
+         "type": "string"
+        },
+        "status": {
+         "enum": [
+          "exact"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "baseline_sha256",
+        "fresh_sha256",
+        "policy",
+        "status"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "editor_bounds": {
+       "properties": {
+        "max_attempts": {
+         "type": "integer"
+        },
+        "retry_policy": {
+         "type": "string"
+        },
+        "typed_destination_bounds": {
+         "type": "boolean"
+        },
+        "typed_source_bounds": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "max_attempts",
+        "retry_policy",
+        "typed_destination_bounds",
+        "typed_source_bounds"
+       ],
+       "type": "object"
+      },
+      "height": {
+       "type": "integer"
+      },
+      "layer": {
+       "type": "null"
+      },
+      "name": {
+       "type": "string"
+      },
+      "part": {
+       "type": "integer"
+      },
+      "path": {
+       "type": "string"
+      },
+      "pixel_mapping": {
+       "type": "null"
+      },
+      "render_backend": {
+       "type": "string"
+      },
+      "sampled_frames": {
+       "type": "integer"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "stable": {
+       "type": "boolean"
+      },
+      "stable_frames": {
+       "type": "integer"
+      },
+      "view": {
+       "type": "string"
+      },
+      "width": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "cache",
+      "camera_state",
+      "cold_visual_comparison",
+      "editor_bounds",
+      "height",
+      "layer",
+      "name",
+      "part",
+      "path",
+      "render_backend",
+      "sampled_frames",
+      "sha256",
+      "stable",
+      "stable_frames",
+      "view",
+      "width"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "elapsed_ms": {
+    "type": "number"
+   },
+   "formats": {
+    "items": {
+     "enum": [
+      "png"
+     ],
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "layer_render_mode": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "schedule": {
+    "enum": [
+     "view-major"
+    ],
+    "type": "string"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "succeeded"
+    ],
+    "type": "string"
+   },
+   "timings_ms": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "type": "object"
+   },
+   "vector_backend": {
+    "type": "null"
+   },
+   "vector_count": {
+    "type": "integer"
+   },
+   "vectors": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "cache_version",
+   "camera_mode",
+   "capture_backend",
+   "capture_count",
+   "captures",
+   "elapsed_ms",
+   "formats",
+   "kind",
+   "layer_render_mode",
+   "path",
+   "schedule",
+   "source_sha256",
+   "status",
+   "timings_ms",
+   "vector_backend",
+   "vector_count",
+   "vectors"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 48,
+  "listed": [
+   {
+    "path": "cache:h9b/upgrade/20260930-194728/capture_cold_hash.job.json",
+    "sha256": "412fd68104a721c3b039a13f7c5d8a23664ff7017f3fb6ce60cd962f07f124d7"
+   },
+   {
+    "path": "cache:h9b/upgrade/20260930-194728/capture_warm.job.json",
+    "sha256": "6286c2bea689c2fe49b0f0b11dfb819617fd06abf5362f3c451d1c321dc1e30c"
+   },
+   {
+    "path": "cache:h9b/upgrade/20260930-195610/capture_cold_hash.job.json",
+    "sha256": "e00bcb149025d0de60d6b241e3ba09b06aa41f4b95aca55035ff58de68117fc6"
+   },
+   {
+    "path": "cache:h9b/upgrade/20260930-195610/capture_warm.job.json",
+    "sha256": "11e77e8b8770514884081bd4ed542ef85f4cd91bcc09f106c0d5c5e8ff58ff54"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/capture_cold_hash.job.json",
+    "sha256": "1479ba1f41045b6e7ef9c93b311a94a4268ca2eed5ceb0c1e76cbcb4731a943c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/capture_warm.job.json",
+    "sha256": "fd15954962797e681e5f3136b206f73748617a16f337c9ba610987eebb254979"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/capture_cold_hash.job.json",
+    "sha256": "fe44b07c0fdf08e62c8b380bcadabf886da04e8f897f9684c2fa49aeb79abb30"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/capture_warm.job.json",
+    "sha256": "e00c554177ce06c9cb735be5bd99ea915b8de6fa17ce52907940e86138fbcde9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/capture_cold_hash.job.json",
+    "sha256": "bbcfccf7b041df906245c94300874630ccdd2e022eff00970b1b48d0f9cd11ac"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/capture_warm.job.json",
+    "sha256": "428837822cea2810bc950ed963a6ab18cddae526705fb4c7a3a7fdc1f8af51f9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/capture_cold_hash.job.json",
+    "sha256": "69c8b0d74bfe1d0197ae664909ada312c5f0f7b774bf1b84b9f708da810b4ded"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/capture_warm.job.json",
+    "sha256": "69cd5452e5fa1526096fbb25570366ab5557c16a157e632636238309035152d0"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/capture_cold_hash.job.json",
+    "sha256": "0d580eeb2b7181bc68fe998de8afc1e1057433365c42e8d7c36fa672d4987b74"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/capture_warm.job.json",
+    "sha256": "3ed89997ec9203859504beeeed20c450b39e4ade9e2de55a5b9513313d4caddd"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/capture_cold_hash.job.json",
+    "sha256": "2a545db598511be7e16bff1d577c7ece3f37c91a21b0b6e9ef0a14bfb97770c7"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/capture_warm.job.json",
+    "sha256": "64d2d9966bcb5f905b269629fbb2d1b47ec9f9b3b321823d68e8caddbec97d40"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/capture_cold_hash.job.json",
+    "sha256": "916b2c560cb1f0d6b60aa49965dff16d741fb53587c82b7658e80f7383d18336"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/capture_warm.job.json",
+    "sha256": "be21a518f2e9023b024e9703442c5b21aabb59aada42f6b229f99623276ccfde"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/capture_cold_hash.job.json",
+    "sha256": "c16c7bac967efa6ab95139a4f4ad9e8f33c2498cef177e1e5fe81498b8a37bb3"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/capture_warm.job.json",
+    "sha256": "13c4fd15bad60ccfafff472ba203e899c4a91f988d8a8fbc79ef2221757d8b6b"
+   }
+  ],
+  "replies": 48,
+  "sha256": "f88a8ef8562514b6c481813675b493361131dfca136e217c3728e76e331420be"
+ },
+ "version": "1.0.0"
+}

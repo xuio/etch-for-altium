@@ -1,0 +1,262 @@
+{
+ "action": "pcb.unions.create",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "backup": {
+    "type": "string"
+   },
+   "census": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "etch_owned_union_count": {
+      "type": "integer"
+     },
+     "native_union_count": {
+      "type": "integer"
+     },
+     "next_native_union_index": {
+      "type": "integer"
+     },
+     "next_smart_union_index": {
+      "properties": {
+       "eDrillTable": {
+        "type": "integer"
+       },
+       "eViaShielding": {
+        "type": "integer"
+       },
+       "eViaStitching": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "eDrillTable",
+       "eViaShielding",
+       "eViaStitching"
+      ],
+      "type": "object"
+     },
+     "path": {
+      "type": "string"
+     },
+     "schema": {
+      "enum": [
+       "org.etch.pcb-unions"
+      ],
+      "type": "string"
+     },
+     "union_groups": {
+      "items": {
+       "properties": {
+        "etch_owner": {
+         "type": "null"
+        },
+        "fingerprint": {
+         "type": "string"
+        },
+        "kinds": {
+         "properties": {
+          "eTrackObject": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "eTrackObject"
+         ],
+         "type": "object"
+        },
+        "member_count": {
+         "type": "integer"
+        },
+        "native_type": {
+         "type": "string"
+        },
+        "union_index": {
+         "type": "integer"
+        },
+        "union_index_hex": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "etch_owner",
+        "fingerprint",
+        "kinds",
+        "member_count",
+        "native_type",
+        "union_index",
+        "union_index_hex"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "union_manager": {
+      "type": "string"
+     },
+     "union_table": {
+      "items": {
+       "properties": {
+        "name": {
+         "type": "string"
+        },
+        "type": {
+         "type": "string"
+        },
+        "union_index": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "name",
+        "type",
+        "union_index"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "union_table_error": {
+      "type": "null"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "etch_owned_union_count",
+     "native_union_count",
+     "next_native_union_index",
+     "next_smart_union_index",
+     "path",
+     "schema",
+     "union_groups",
+     "union_manager",
+     "union_table",
+     "union_table_error",
+     "version"
+    ],
+    "type": "object"
+   },
+   "output_sha256": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "persisted_union_indexes": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "status": {
+    "enum": [
+     "applied"
+    ],
+    "type": "string"
+   },
+   "union_index": {
+    "type": "integer"
+   }
+  },
+  "required": [
+   "backup",
+   "census",
+   "output_sha256",
+   "path",
+   "persisted_union_indexes",
+   "status",
+   "union_index"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 19,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/unions_create.job.json",
+    "sha256": "1669716749b775aab587397b1a221f67dd9376a5f9f5adfcc4f1ef49b8d5cd96"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/unions_create.job.json",
+    "sha256": "ea033635fdb05f7c5f93d1ebe0e9253f2baa4c2389bd6341f4aaabb486136968"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/unions_create.job.json",
+    "sha256": "7a21704d68cad749875c68b5dbc9773c0862c5c1c4b3e531ac48719fa090e456"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/unions_create.job.json",
+    "sha256": "376aea8cad218d202b41e879818b1192c08c45394995f163f8bc5ca0dd442b51"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/unions_create.job.json",
+    "sha256": "76b311d1f213ee0512208ec11a62b3e5418d747688a6c188dae7a0b93f97d5db"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/unions_create.job.json",
+    "sha256": "5a7cecaa40220ee7ecf655c1d17a684c2f36f9dc94c25666969c024a8114e813"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/unions_create.job.json",
+    "sha256": "34151a8d30309dd3334a2f610fe6f64d3a5a11903b898ffe49bc4ba016fd8e8b"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/unions_create.job.json",
+    "sha256": "3709611ed4129b70a3644547b5a008ed1a0b85f0721580ac4c831f9046d642f5"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/unions_create.job.json",
+    "sha256": "9b6376e7e849dfb1f363084d5859cee82c57a7008432613fdda852796647200a"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/unions_create.job.json",
+    "sha256": "24b3fd266ac6e7ec07d0e362a0e7c2f55fa772b21e72c72b7201f47b1ba1e4b9"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/unions_create.job.json",
+    "sha256": "92bb4960947dae2d32f22da34ec4711c94b719b09f0bdc08f1e1e097f6b9927a"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/unions_create.job.json",
+    "sha256": "33ccaf05fff19c919dffe1f1da485c56448729fe9743dce12787c15074bb235d"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/unions_create.job.json",
+    "sha256": "75484f2a664d99b63c2fe855aba5c687ec16cfd95d87f15d795de00fe9d0a29d"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/unions_create.job.json",
+    "sha256": "856d4eab57fc24d7f5a7aa83b556a4872397cb7024dbbeac46a630a18aa4c5e4"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/unions_create.job.json",
+    "sha256": "46b52373b786afdaf83f29849e29c526d9938fd23187a0390c6c7b9fd1b2fee1"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/unions_create.job.json",
+    "sha256": "8dd0fe626634a988ff5154e5de66ec2ab329769f649aa8905ce63ce1df36afa2"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/unions_create.job.json",
+    "sha256": "c9da920355044e1d3e36945820ee7affb6e1ea0fe9f3833283a3a86a453ba8be"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-004033/unions_create.job.json",
+    "sha256": "5a1c5f24dcef17809e7066d9bb43561ce891422f90247c0016de3a50e331a50b"
+   },
+   {
+    "path": "cache:par8/upgrade/20261209-093555/unions_create.job.json",
+    "sha256": "69df1bdf663700a54d6f7ea7a3461c96037d188e5f722f3719ee750cf031517e"
+   }
+  ],
+  "replies": 19,
+  "sha256": "a4adaa4a979695201d8b15752c18829cc991e1f793fa0d8a926ec6f2956e1e94"
+ },
+ "version": "1.0.0"
+}

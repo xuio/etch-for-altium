@@ -1,0 +1,472 @@
+{
+ "action": "pcb.geometry.distance",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authorities": {
+    "properties": {
+     "bbox_gap_lower_bound_mm": {
+      "type": "string"
+     },
+     "center_distance_mm": {
+      "type": "string"
+     },
+     "distance": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "bbox_gap_lower_bound_mm",
+     "center_distance_mm",
+     "distance"
+    ],
+    "type": "object"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "bbox_gap_lower_bound_mm": {
+    "type": "number"
+   },
+   "center_distance_mm": {
+    "type": "number"
+   },
+   "distance_internal": {
+    "type": "integer"
+   },
+   "distance_mm": {
+    "type": "number"
+   },
+   "distance_ms": {
+    "type": "number"
+   },
+   "distance_nm": {
+    "type": "integer"
+   },
+   "elapsed_ms": {
+    "type": "number"
+   },
+   "first": {
+    "properties": {
+     "bounds_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "designator": {
+      "type": "null"
+     },
+     "document": {
+      "enum": [
+       "pcb"
+      ],
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "track"
+      ],
+      "type": "string"
+     },
+     "layer": {
+      "type": "string"
+     },
+     "locator": {
+      "properties": {
+       "dimension_guid": {
+        "type": "null"
+       },
+       "document_path": {
+        "type": "string"
+       },
+       "document_sha256": {
+        "type": "string"
+       },
+       "fingerprint_sha256": {
+        "type": "string"
+       },
+       "guid": {
+        "type": "string"
+       },
+       "identity": {
+        "enum": [
+         "guid"
+        ],
+        "type": "string"
+       },
+       "unique_id": {
+        "type": "null"
+       }
+      },
+      "required": [
+       "dimension_guid",
+       "document_path",
+       "document_sha256",
+       "fingerprint_sha256",
+       "guid",
+       "identity",
+       "unique_id"
+      ],
+      "type": "object"
+     },
+     "mapping": {
+      "type": "null"
+     },
+     "net": {
+      "type": "string"
+     },
+     "object_id": {
+      "type": "integer"
+     },
+     "owner": {
+      "type": "null"
+     },
+     "pad": {
+      "type": "null"
+     },
+     "physical_designator": {
+      "type": "null"
+     },
+     "unavailable_fields": {
+      "type": "array"
+     },
+     "unique_id": {
+      "type": "null"
+     }
+    },
+    "required": [
+     "kind",
+     "layer",
+     "net"
+    ],
+    "type": "object"
+   },
+   "layer": {
+    "type": "string"
+   },
+   "method": {
+    "enum": [
+     "native"
+    ],
+    "type": "string"
+   },
+   "pair": {
+    "items": {
+     "enum": [
+      "track"
+     ],
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "record_schema": {
+    "properties": {
+     "schema": {
+      "enum": [
+       "org.etch.object-record"
+      ],
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "resolved_by": {
+    "properties": {
+     "first": {
+      "enum": [
+       "locator"
+      ],
+      "type": "string"
+     },
+     "second": {
+      "enum": [
+       "locator"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "first",
+     "second"
+    ],
+    "type": "object"
+   },
+   "rule": {
+    "type": "null"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-geometry-distance"
+    ],
+    "type": "string"
+   },
+   "second": {
+    "properties": {
+     "bounds_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "designator": {
+      "type": "null"
+     },
+     "document": {
+      "enum": [
+       "pcb"
+      ],
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "track"
+      ],
+      "type": "string"
+     },
+     "layer": {
+      "type": "string"
+     },
+     "locator": {
+      "properties": {
+       "dimension_guid": {
+        "type": "null"
+       },
+       "document_path": {
+        "type": "string"
+       },
+       "document_sha256": {
+        "type": "string"
+       },
+       "fingerprint_sha256": {
+        "type": "string"
+       },
+       "guid": {
+        "type": "string"
+       },
+       "identity": {
+        "enum": [
+         "guid"
+        ],
+        "type": "string"
+       },
+       "unique_id": {
+        "type": "null"
+       }
+      },
+      "required": [
+       "dimension_guid",
+       "document_path",
+       "document_sha256",
+       "fingerprint_sha256",
+       "guid",
+       "identity",
+       "unique_id"
+      ],
+      "type": "object"
+     },
+     "mapping": {
+      "type": "null"
+     },
+     "net": {
+      "type": "string"
+     },
+     "object_id": {
+      "type": "integer"
+     },
+     "owner": {
+      "type": "null"
+     },
+     "pad": {
+      "type": "null"
+     },
+     "physical_designator": {
+      "type": "null"
+     },
+     "unavailable_fields": {
+      "type": "array"
+     },
+     "unique_id": {
+      "type": "null"
+     }
+    },
+    "required": [
+     "kind",
+     "layer",
+     "net"
+    ],
+    "type": "object"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "touching_or_overlapping": {
+    "type": "boolean"
+   },
+   "units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "distance_internal",
+   "distance_mm",
+   "distance_nm",
+   "first",
+   "layer",
+   "pair",
+   "path",
+   "read_only",
+   "read_only_unchanged",
+   "rule",
+   "schema",
+   "second",
+   "source_sha256",
+   "touching_or_overlapping",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 36,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/c6_distance.job.json",
+    "sha256": "314c983cf7e77b6080043c6c0ea8ee98f915bfc98cead78a611bc79b1253eae9"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/c6_distance.job.json",
+    "sha256": "0a93dc7677b9481e2a9ffdf12df6f67e98f0ae4a49027728525d15bb26b0237c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/c6_distance.job.json",
+    "sha256": "5e5500ba6d7f6648805bd66c4760b98eeb3997c7b08dac8dd3ceada516760bdc"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/c6_distance.job.json",
+    "sha256": "a03838e5528bf7c7899e98c2152daefbe0204976659f13a60ed9326924b61c9f"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/c6_distance.job.json",
+    "sha256": "7fc8597d522b0765d3e7036dc25ad5daac801b51553e48e9fa1e6e6d486d798d"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/c6_distance.job.json",
+    "sha256": "6741d028fa14446c3a6ce7345e4f7bcf5270263b2bf72419a5364f7ee9b65654"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-021010/c6_distance.job.json",
+    "sha256": "986d7a96fe435933a6b82e73d83984c2369987bb00340a8dd29f3e0da7984ea9"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/c6_distance.job.json",
+    "sha256": "d446fd72bd6f13cf251a5c9636472214430936391cf459654592eafbe9a43871"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/c6_distance.job.json",
+    "sha256": "af2c101c7559cc6322801249916f410774f10bdab06ac1079456cb1418b4830b"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/c6_distance.job.json",
+    "sha256": "f62226004d8fd02f9bcf26a7ee7a9c803dd2342d4eeb2a0191c8d1145130d30d"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/c6_distance.job.json",
+    "sha256": "0a923e0f1743c6010cc4871126f898d3123ef5fff3c060eb9977d666f1b23dc0"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001640/c6_distance.job.json",
+    "sha256": "be923f4b9d74d1b2d7a825ae03096593e79e7db94a4cb24da02c2e3891e12a15"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001931/c6_distance.job.json",
+    "sha256": "5e6c75fc2b2324ddb0930fc1de03b7781b3d4a660213040905db1eef138831ea"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/c6_distance.job.json",
+    "sha256": "d40eb794022d6a426e3352be5dfc7cd61878332c47cb387353a503be175aa50b"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-012327/c6_distance.job.json",
+    "sha256": "7535d72748719ea11bf6bf8f3976d5b41d9dc616bb8a2189f0ea83eb0005de7b"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-023847/c6_distance.job.json",
+    "sha256": "bf754921919758b8c6b52b0b0f4c909b463bc04206bac8e69d9ebdae74bc76f1"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/c6_distance.job.json",
+    "sha256": "edf71f5888d6b79785f0178e9ba7ce2caad387f89ccffa21381b8a71dce583c0"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-030937/c6_distance.job.json",
+    "sha256": "1bc13752be73f344e87762a01cd9a17afab7f98c4c6a02dc08e6f32b9141340e"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/c6_distance.job.json",
+    "sha256": "f580d598f160bf593a105695e4384e989c9023da8eec22f8719f4a2329731d59"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-053315/c6_distance.job.json",
+    "sha256": "138c7689fbc0c15ea3d8411af25d2fb3d5075e6bb8941d828f9bc17a9624c02a"
+   }
+  ],
+  "replies": 36,
+  "sha256": "11af262702147d0e4820dcd4ef3bc1faf5409870e2dd0701455ca9e20f8d13df"
+ },
+ "version": "1.0.0"
+}

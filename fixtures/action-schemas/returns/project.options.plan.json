@@ -1,0 +1,504 @@
+{
+ "action": "project.options.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "blockers": {
+    "type": "array"
+   },
+   "content_hash": {
+    "type": "string"
+   },
+   "desired_hash": {
+    "type": "string"
+   },
+   "desired_path": {
+    "type": "string"
+   },
+   "desired_state": {
+    "properties": {
+     "comparison_options": {
+      "items": {
+       "properties": {
+        "include_all_rules": {
+         "type": "boolean"
+        },
+        "min_match_count": {
+         "type": "integer"
+        },
+        "min_match_percentage": {
+         "type": "integer"
+        },
+        "object_kind": {
+         "type": "string"
+        },
+        "object_kind_value": {
+         "type": "integer"
+        },
+        "show_match_dialog": {
+         "type": "boolean"
+        },
+        "use_name_matching": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "include_all_rules",
+        "min_match_count",
+        "min_match_percentage",
+        "object_kind",
+        "object_kind_value",
+        "show_match_dialog",
+        "use_name_matching"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "connection_matrix": {
+      "items": {
+       "properties": {
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        },
+        "source": {
+         "type": "string"
+        },
+        "source_value": {
+         "type": "integer"
+        },
+        "target": {
+         "type": "string"
+        },
+        "target_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "level",
+        "level_value",
+        "source",
+        "source_value",
+        "target",
+        "target_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "difference_levels": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "eco_generation": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "erc_severity": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "kind_value": {
+         "type": "integer"
+        },
+        "level": {
+         "type": "string"
+        },
+        "level_value": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "kind",
+        "kind_value",
+        "level",
+        "level_value"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "net_identifier": {
+      "properties": {
+       "allow_port_net_names": {
+        "type": "boolean"
+       },
+       "allow_sheet_entry_net_names": {
+        "type": "boolean"
+       },
+       "append_sheet_number_to_local_nets": {
+        "type": "boolean"
+       },
+       "scope": {
+        "type": "string"
+       },
+       "scope_value": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "allow_port_net_names",
+       "allow_sheet_entry_net_names",
+       "append_sheet_number_to_local_nets",
+       "scope",
+       "scope_value"
+      ],
+      "type": "object"
+     },
+     "options": {
+      "properties": {
+       "class_generation": {
+        "properties": {
+         "component_manual": {
+          "type": "boolean"
+         },
+         "component_manual_room": {
+          "type": "boolean"
+         },
+         "net_auto_bus": {
+          "type": "boolean"
+         },
+         "net_auto_component": {
+          "type": "boolean"
+         },
+         "net_auto_named_harness": {
+          "type": "boolean"
+         },
+         "net_manual": {
+          "type": "boolean"
+         },
+         "net_separate_bus_sections": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "component_manual",
+         "component_manual_room",
+         "net_auto_bus",
+         "net_auto_component",
+         "net_auto_named_harness",
+         "net_manual",
+         "net_separate_bus_sections"
+        ],
+        "type": "object"
+       },
+       "default_pcb_pcad": {
+        "type": "boolean"
+       },
+       "default_pcb_protel": {
+        "type": "boolean"
+       },
+       "log_folder_path": {
+        "type": "string"
+       },
+       "name_nets_hierarchically": {
+        "type": "boolean"
+       },
+       "netlist_single_pin_nets": {
+        "type": "boolean"
+       },
+       "open_outputs": {
+        "type": "boolean"
+       },
+       "output_path": {
+        "type": "string"
+       },
+       "pin_swap_by_net_label": {
+        "type": "boolean"
+       },
+       "pin_swap_by_pin_position": {
+        "type": "boolean"
+       },
+       "power_port_names_take_priority": {
+        "type": "boolean"
+       },
+       "push_eco_to_annotation_file": {
+        "type": "boolean"
+       },
+       "relative_output_path": {
+        "type": "string"
+       },
+       "release_folder_path": {
+        "type": "string"
+       },
+       "release_zip_path": {
+        "type": "string"
+       },
+       "reorder_documents_on_compile": {
+        "type": "boolean"
+       },
+       "report_suppressed_errors_in_messages": {
+        "type": "boolean"
+       },
+       "separate_folder_for_each_output": {
+        "type": "boolean"
+       },
+       "timestamp_output_folder": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "class_generation",
+       "default_pcb_pcad",
+       "default_pcb_protel",
+       "log_folder_path",
+       "name_nets_hierarchically",
+       "netlist_single_pin_nets",
+       "open_outputs",
+       "output_path",
+       "pin_swap_by_net_label",
+       "pin_swap_by_pin_position",
+       "power_port_names_take_priority",
+       "push_eco_to_annotation_file",
+       "relative_output_path",
+       "release_folder_path",
+       "release_zip_path",
+       "reorder_documents_on_compile",
+       "report_suppressed_errors_in_messages",
+       "separate_folder_for_each_output",
+       "timestamp_output_folder"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "comparison_options",
+     "connection_matrix",
+     "difference_levels",
+     "eco_generation",
+     "erc_severity",
+     "net_identifier",
+     "options"
+    ],
+    "type": "object"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "observed_hash": {
+    "type": "string"
+   },
+   "operations": {
+    "items": {
+     "properties": {
+      "action": {
+       "enum": [
+        "update"
+       ],
+       "type": "string"
+      },
+      "address": {
+       "type": "string"
+      },
+      "after_hash": {
+       "type": "string"
+      },
+      "before_hash": {
+       "type": "string"
+      },
+      "required_tier": {
+       "enum": [
+        "top"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "action",
+      "address",
+      "after_hash",
+      "before_hash",
+      "required_tier"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "policy_hash": {
+    "type": "string"
+   },
+   "project_options_hash": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "provider_fingerprint": {
+    "type": "string"
+   },
+   "required_tier": {
+    "enum": [
+     "top"
+    ],
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.project-options-plan"
+    ],
+    "type": "string"
+   },
+   "summary": {
+    "properties": {
+     "empty": {
+      "type": "boolean"
+     },
+     "operation_count": {
+      "type": "integer"
+     },
+     "required_tier": {
+      "enum": [
+       "top"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "empty",
+     "operation_count",
+     "required_tier"
+    ],
+    "type": "object"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "blockers",
+   "content_hash",
+   "desired_hash",
+   "desired_path",
+   "desired_state",
+   "native_sha256",
+   "observed_hash",
+   "operations",
+   "policy_hash",
+   "project_options_hash",
+   "project_path",
+   "provider_fingerprint",
+   "required_tier",
+   "schema",
+   "summary",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 14,
+  "listed": [
+   {
+    "path": "s8:params/p04/classgen-plan.out.json",
+    "sha256": "4fceccd383a6de582d129ff7db4a8508e086e232c3fefd4e996add6970e7e2dc"
+   },
+   {
+    "path": "s8:params/p04/classgen-replan.out.json",
+    "sha256": "a8b3dd2323db0561c0986a1c9f25ba20610a00d310d3877981695c798616ee07"
+   },
+   {
+    "path": "s8:params/p04/compare-plan.out.json",
+    "sha256": "32aa9c5d0df7117ad462521ec8b5a5b32be0f5fa006b75a38c8ee35af5821d7c"
+   },
+   {
+    "path": "s8:params/p04/compare-replan.out.json",
+    "sha256": "f60fa1ed8f2646f417aa598d774866f6fe074e3939b133a04f7c74fe8f7a846c"
+   },
+   {
+    "path": "s8:params/p04/diff-plan.out.json",
+    "sha256": "c16702bad2fd7d44c5030d7abbb342253065c7e8f2d52879696d5fd1d652468f"
+   },
+   {
+    "path": "s8:params/p04/diff-replan.out.json",
+    "sha256": "5e4c5760e43c6dd1aae2bb175c1a44bc59111a0e68bc1bd98ca414f026ac24ec"
+   },
+   {
+    "path": "s8:params/p04/eco-plan.out.json",
+    "sha256": "606b834ecc56533f29ccf0ad15c903238824afef4ed85562c0cf8b73f8fa9f91"
+   },
+   {
+    "path": "s8:params/p04/eco-replan.out.json",
+    "sha256": "5e7cb5cc7641be98b097991f79189ec732fb2eb5e7b43c315a87de59ba182e33"
+   },
+   {
+    "path": "s8:params/p04/erc-plan.out.json",
+    "sha256": "c81a89a69384b3e3321cfb9fd6ea69104cccd34788a00e20eed60045f98370b1"
+   },
+   {
+    "path": "s8:params/p04/erc-replan.out.json",
+    "sha256": "7cf52baad4d064d8e1dd624dc534bd6a62f946235a86d1a404b1019acd785145"
+   },
+   {
+    "path": "s8:params/p04/matrix-plan.out.json",
+    "sha256": "a4645c90859cc25968fe59c96b3bb5890b21d4dd7c1dbbe253adaac92385c1cf"
+   },
+   {
+    "path": "s8:params/p04/matrix-replan.out.json",
+    "sha256": "7fc99fee7e22fa4ccedd0176c12da3eba0ab545c60dfaf36c0fc9a69e9418f81"
+   },
+   {
+    "path": "s8:params/p04/netid-plan.out.json",
+    "sha256": "178dfb395d76812b4d7d597f4c48621c6305e9253e6b1665cb1e55db7e45e1f3"
+   },
+   {
+    "path": "s8:params/p04/netid-replan.out.json",
+    "sha256": "f44e660432cc25785b1ed0c882fad58fbc04c0534fd3ae1dca9cbe76cb405022"
+   }
+  ],
+  "replies": 14,
+  "sha256": "dc911a80712b6d6948b9c2fcf8156e8db45f64730ee7ec5dfaa8294a3eff7ee7"
+ },
+ "version": "1.0.0"
+}

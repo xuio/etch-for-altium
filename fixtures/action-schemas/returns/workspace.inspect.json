@@ -1,0 +1,227 @@
+{
+ "action": "workspace.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "focused_document": {
+    "type": [
+     "null",
+     "string"
+    ]
+   },
+   "focused_project": {
+    "type": "string"
+   },
+   "project_count": {
+    "type": "integer"
+   },
+   "projects": {
+    "items": {
+     "properties": {
+      "compiling": {
+       "type": "boolean"
+      },
+      "documents": {
+       "items": {
+        "properties": {
+         "component_count": {
+          "type": "integer"
+         },
+         "file_name": {
+          "type": "string"
+         },
+         "harness_connector_count": {
+          "type": "integer"
+         },
+         "kind": {
+          "type": "string"
+         },
+         "loaded": {
+          "type": "boolean"
+         },
+         "net_count": {
+          "type": "integer"
+         },
+         "path": {
+          "type": "string"
+         },
+         "port_count": {
+          "type": "integer"
+         },
+         "primary_implementation": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "component_count",
+         "file_name",
+         "harness_connector_count",
+         "kind",
+         "loaded",
+         "net_count",
+         "path",
+         "port_count",
+         "primary_implementation"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "file_name": {
+       "type": "string"
+      },
+      "needs_compile": {
+       "type": "boolean"
+      },
+      "path": {
+       "type": "string"
+      },
+      "variant_count": {
+       "type": "integer"
+      },
+      "variants": {
+       "items": {
+        "properties": {
+         "internal_name": {
+          "type": "string"
+         },
+         "name": {
+          "type": "string"
+         },
+         "overwrites_pcb_footprint": {
+          "type": "boolean"
+         },
+         "unique_id": {
+          "type": "string"
+         },
+         "variation_count": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "internal_name",
+         "name",
+         "overwrites_pcb_footprint",
+         "unique_id",
+         "variation_count"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "violation_count": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "compiling",
+      "documents",
+      "file_name",
+      "needs_compile",
+      "path",
+      "variant_count",
+      "variants",
+      "violation_count"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "focused_document",
+   "focused_project",
+   "project_count",
+   "projects"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 24,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/workspace_readback.job.json",
+    "sha256": "5651662b88a89bba7bac0228600035a951adf68a5798fd6fb75ad2480784c605"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/workspace_readback.job.json",
+    "sha256": "5594000984e0ac4c9139d30bc049f642b69e7fc6057d6e90178011022ef4b5a7"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/workspace_readback.job.json",
+    "sha256": "5683cfa3ac9a7b39f512527809d1a8227c171eee28e0c109443fe60d9fe18a33"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/workspace_readback.job.json",
+    "sha256": "79a1107122676f507481388269955da1d9173236e50d407262df9180928e5d19"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/workspace_readback.job.json",
+    "sha256": "7d596c502b47de3de1e49b535c296dc101a5ce45d0540e0d919fd58a01593b28"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/workspace_readback.job.json",
+    "sha256": "24bbdc903ac211f4faa41c950a01fbc277fa93e1030ddfe7b59a8f0d949e298d"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/workspace_readback.job.json",
+    "sha256": "182ef62c43d09e305304b328ef8f19e6445c3a2ec1a644af9bfc88345e24b973"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/workspace_readback.job.json",
+    "sha256": "1b5fd2fa997623ff6b3eec72727ce2105b9ff00c67a4dffb2087fe27f70e78f8"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/workspace_readback.job.json",
+    "sha256": "eaba7e151b8ed1c65685f53741a9e031c1e5d6d09d7824c58233fa0a7c6b9bd3"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/workspace_readback.job.json",
+    "sha256": "3909ff18caad31ab727e3d96e623dc93f7b9b28e0450cfa9e6c9baa41b8c0fcb"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/workspace_readback.job.json",
+    "sha256": "24787fae600e2d9cf426022d845a223a9f8fde565985dae4bca4d94db6b0f34f"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/workspace_readback.job.json",
+    "sha256": "3b66508acd204676cc0bc820e57a6f5a2c76e759cfc72c322f21c405125db3f0"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/workspace_readback.job.json",
+    "sha256": "0e766943a43508a72bb644495db39211a3b96cb551c8594f262e1b414ed82b9d"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/workspace_readback.job.json",
+    "sha256": "1325532e91206b7d14014d41238dee25474aa68964a4f73ccd6b163863741a79"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/workspace_readback.job.json",
+    "sha256": "390c41debe37afcbce25439525f336ec302fc96c14e65a0f433bc6929052adc1"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/workspace_readback.job.json",
+    "sha256": "0844495a433f9604920d676e14773b4fb28d63d645aa32bab2fa0a8e29bd35b6"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/workspace_readback.job.json",
+    "sha256": "8d13b997f59dcca224c5b8ec88392dfa2aae8f7617cbe277b84ab987c57e3ee5"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/workspace_readback.job.json",
+    "sha256": "1a2f5f85157d3f113c86640a254f9fdadc5ffd772ec0f58b02354952077a1df7"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211049/workspace_readback.job.json",
+    "sha256": "7b1be8a548d8d2cb9843cfe736e0e5e77f1358c184231abb28165b8d9e9094c3"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-211925/workspace_readback.job.json",
+    "sha256": "006b079ef5cc54c80e82439aac040f9f472ce2f1f068cfef97672f87ec2f7159"
+   }
+  ],
+  "replies": 24,
+  "sha256": "9bffbb120957ba600d36939a8223a8838d55ff49202986207a5bdcfe5831d462"
+ },
+ "version": "1.0.0"
+}

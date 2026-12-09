@@ -1,0 +1,129 @@
+{
+ "action": "library.recover",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "mode": {
+    "enum": [
+     "inspect"
+    ],
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "inspected"
+    ],
+    "type": "string"
+   },
+   "transaction_count": {
+    "type": "integer"
+   },
+   "transactions": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "mode",
+   "path",
+   "status",
+   "transaction_count",
+   "transactions"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 24,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/library_recover.job.json",
+    "sha256": "1ef16bbcc5ee8fe2080ef20529641894c99827b8469f3ba0b354a5569cf482eb"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/library_recover.job.json",
+    "sha256": "719a6ee6587b5248ac3da8273de0ed5ee37b23bef5ac997c259d262ef6b85f9f"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/library_recover.job.json",
+    "sha256": "241113f866d635f32f349f07bd30cb42710f0fa14f63b7a6f1bf89947ceaa653"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/library_recover.job.json",
+    "sha256": "19a38655161ddf79a14b367613a6785025357959594ca227111bd1cfb3b8ae31"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/library_recover.job.json",
+    "sha256": "ad344d5566d2cc1604a24be2b5be256060606a96b4a4080a2f3faed087d8c5e7"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/library_recover.job.json",
+    "sha256": "f9161911ffc1a5428d1200320b3447f238ec63618cb3bbd5e0987847c7a82109"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/library_recover.job.json",
+    "sha256": "888cefe83f7e2e285c740df7955e1516748e4565d6e78fd8900c86f931c45e6c"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/library_recover.job.json",
+    "sha256": "7adfbe58b8fe216aa3b87ff74ce3a31a8fa3078ea4252ff1656d02ad24e20f4a"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/library_recover.job.json",
+    "sha256": "9fc63b08a2c16f94e93b74effb3ba87b936c12567e69664bfae557c90c863d75"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-023847/library_recover.job.json",
+    "sha256": "b193eebfea2bc7b1b24b67db670605fbdf52e4cd6e45db101a17e8eebb89f2de"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/library_recover.job.json",
+    "sha256": "eacb1aeb247a4ee66ecc47f2712e392abc9a292a5c12af7c2784e5526eeac09a"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/library_recover.job.json",
+    "sha256": "5248db3527faa03375f7b5b97b2ec7075bf90c9564102719e4bff34a0ba88108"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/library_recover.job.json",
+    "sha256": "7cc58c01086991d5db2a487dab6e010703454b4ab394e297b050f284923d4057"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/library_recover.job.json",
+    "sha256": "96c45bdab0038087ce300a1169906c722b8cfff0f3f208fef2f6d5318c0eb29c"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/library_recover.job.json",
+    "sha256": "1bd5e85223a31b8fc873cf7d1de347db218cea4f94822152067d49695db85070"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/library_recover.job.json",
+    "sha256": "f544d6a27553c8a6ee00658eb0b5bbe1cba1fb6f7291db5f8c56a2a494e82023"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/library_recover.job.json",
+    "sha256": "e6b6ab1d175153793b4986ed6eab79ee1addf9b6e428c6669a3ddd567bd7b0d6"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/library_recover.job.json",
+    "sha256": "2b34ad7245ee7d8555c8e9112a80a4a91e994934a21b341e09330cd2de04040f"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/library_recover.job.json",
+    "sha256": "1c43057ddffaff016fb0eb308e2e73ad560dcbebcfd84089b9faa458d0a9d46d"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-202001/library_recover.job.json",
+    "sha256": "1dca04666aed3afeb859a1eba138b1e82b7a1e10d0ee4e0971ba27756662d99e"
+   }
+  ],
+  "replies": 24,
+  "sha256": "900ea0d3471de3196e1a3f86bc60b4bb09db841848d070873375f2c920fb8bfe"
+ },
+ "version": "1.0.0"
+}

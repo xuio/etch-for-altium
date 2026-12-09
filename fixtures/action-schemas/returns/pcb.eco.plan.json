@@ -1,0 +1,182 @@
+{
+ "action": "pcb.eco.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "blocker_count": {
+    "type": "integer"
+   },
+   "native_timings_ms": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "type": "object"
+   },
+   "operation_count": {
+    "type": "integer"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "plan_path": {
+    "type": "string"
+   },
+   "report_path": {
+    "type": "string"
+   },
+   "required_tier": {
+    "enum": [
+     "elevated"
+    ],
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "selected_operation_count": {
+    "type": "integer"
+   },
+   "status": {
+    "enum": [
+     "planned"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "blocker_count",
+   "native_timings_ms",
+   "operation_count",
+   "plan_hash",
+   "plan_path",
+   "report_path",
+   "required_tier",
+   "resource_actuals",
+   "selected_operation_count",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 32,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/eco_replan.job.json",
+    "sha256": "fbd51f45e56591477aae1eb0260e582b0dfa3a6721ecc6a6144d6d6b8e0d6009"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/eco_replan.job.json",
+    "sha256": "3c35a2a0b7fa8e0593a5b7990b60bc3678d0b01df66b7345e85b162f7e264922"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/eco_replan.job.json",
+    "sha256": "8f773c0a7b13abc1d1dcf8773a3321b784e4e1c06400319396c9ad38829ecd0d"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/eco_replan.job.json",
+    "sha256": "519f91bca9d4947b34855d7dc8cbb5a91e44a6dd075fe1c85d463a025e39c051"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/eco_replan.job.json",
+    "sha256": "6e7c771f7bfd5a29fcc68e9ce8d09371902d3972b596fc4f2999962c878cffce"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/eco_replan.job.json",
+    "sha256": "93265274977a48929e14df68ec4a24016438b1612aa918b60680860479f8c70d"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-021010/eco_replan.job.json",
+    "sha256": "bcc1b4d5eb8ee26bbec14ed68e149e445e36835d995e81c738cbe20b52558ff1"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-223639/eco_replan.job.json",
+    "sha256": "9922bb04e5212636a704f0b5b502e68421441c607f4a1d934690b4353ab76bb2"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-224814/eco_replan.job.json",
+    "sha256": "54ac68431c127cf85ea46f4adfe96010d0be9f745d8305620f6a47d0331cea74"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001640/eco_replan.job.json",
+    "sha256": "a249ef3d333f150d37f0d4f7b240a897ba0709612c6c05c387950944b5b8e735"
+   },
+   {
+    "path": "cache:par4/upgrade/20261207-001931/eco_replan.job.json",
+    "sha256": "ac56714f1324894fa9392c54b306bb129f904f2a2bc2f52fbeaaaa5318f99b91"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-012327/eco_replan.job.json",
+    "sha256": "2cabc11a4a2a753f430c3067b833e875ebdab4deb4301567ae1cb494b02fb47e"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/eco_replan.job.json",
+    "sha256": "35f28ff0839d842134a1fc1e0d5faa09309c11d172c89297b37febd82a6bb957"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-030937/eco_replan.job.json",
+    "sha256": "9c6ed4f8ac1d3a6a219aa1fc009436a4efd0390f4324e8e8082e5720bf951bb6"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/eco_replan.job.json",
+    "sha256": "ecf94ae80e28ea22df5f40c02ec0df03a921fc4dc65f835e18c1b9c9e2e8b231"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-053315/eco_replan.job.json",
+    "sha256": "8c64efed103d02c696e547cf25a7f7f28c1c03211f6a5270ebeb73385f1c0909"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/eco_replan.job.json",
+    "sha256": "f98a5f50dee13374090c3bdc1af52623024b03e7a00713cc4be2258abdc19c9c"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/eco_replan.job.json",
+    "sha256": "be050701500040904f14450e26bd7d9d0af77b561aa731d46a5d9767367daee4"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/eco_replan.job.json",
+    "sha256": "fb85041205d15df7cd1c0576d1339662d4e6a69d688e6b5058ba8e8f850e63d3"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/eco_replan.job.json",
+    "sha256": "7e1648da29d7dbcd4b4d2bdec191194fdda58b948b280054b49a8f09b4114bbf"
+   }
+  ],
+  "replies": 32,
+  "sha256": "d0e2127158f9963a373a8f7f6480edc371da19ecad152023111a41378aa8824b"
+ },
+ "version": "1.0.0"
+}

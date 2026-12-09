@@ -1,0 +1,317 @@
+{
+ "action": "system.process_policy.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "compile_stage_probe": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "compile_count": {
+      "type": "integer"
+     },
+     "compiled_component_count": {
+      "type": "integer"
+     },
+     "compiled_net_count": {
+      "type": "integer"
+     },
+     "needs_compile_after": {
+      "type": "boolean"
+     },
+     "phase_reassertions": {
+      "items": {
+       "enum": [
+        "compile",
+        "flattened-read",
+        "snapshot"
+       ],
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "project_sha256": {
+      "type": "string"
+     },
+     "schematic_sha256": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "source_unchanged": {
+      "type": "boolean"
+     },
+     "status": {
+      "enum": [
+       "passed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "compile_count",
+     "compiled_component_count",
+     "compiled_net_count",
+     "needs_compile_after",
+     "phase_reassertions",
+     "project_path",
+     "project_sha256",
+     "schematic_sha256",
+     "source_unchanged",
+     "status"
+    ],
+    "type": [
+     "null",
+     "object"
+    ]
+   },
+   "declared_excluded_actions": {
+    "items": {
+     "enum": [
+      "pcb.diff_pair.route.interactive",
+      "pcb.route.interactive",
+      "pcb.route.manual",
+      "schematic.place.interactive"
+     ],
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "declared_interactive_processes": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "governed_candidate_dispatch": {
+    "type": "string"
+   },
+   "ordinary_dispatch": {
+    "type": "string"
+   },
+   "pin_frame_probe": {
+    "properties": {
+     "assertion": {
+      "type": "string"
+     },
+     "at_internal": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
+     "lib_reference": {
+      "type": "string"
+     },
+     "library_path": {
+      "type": "string"
+     },
+     "library_sha256": {
+      "type": "string"
+     },
+     "native_sha256": {
+      "type": "string"
+     },
+     "owner_bounds": {
+      "properties": {
+       "x1": {
+        "type": "integer"
+       },
+       "x2": {
+        "type": "integer"
+       },
+       "y1": {
+        "type": "integer"
+       },
+       "y2": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "x1",
+       "x2",
+       "y1",
+       "y2"
+      ],
+      "type": "object"
+     },
+     "path": {
+      "type": "string"
+     },
+     "pin_count": {
+      "type": "integer"
+     },
+     "status": {
+      "enum": [
+       "passed"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "assertion",
+     "at_internal",
+     "lib_reference",
+     "library_path",
+     "library_sha256",
+     "native_sha256",
+     "owner_bounds",
+     "path",
+     "pin_count",
+     "status"
+    ],
+    "type": [
+     "null",
+     "object"
+    ]
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.native-process-policy"
+    ],
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "compile_stage_probe",
+   "declared_excluded_actions",
+   "declared_interactive_processes",
+   "governed_candidate_dispatch",
+   "ordinary_dispatch",
+   "pin_frame_probe",
+   "schema",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 29,
+  "listed": [
+   {
+    "path": "cache:h9b/upgrade/20260930-194728/compile_stage_reassertion.job.json",
+    "sha256": "e27b99ca439ea0c8909b609d7d530e3f6f57bd5e9ad2d1cd5b099439da99d393"
+   },
+   {
+    "path": "cache:h9b/upgrade/20260930-194728/pin_frame.job.json",
+    "sha256": "c3b94d355a6add018bc871cfe631d4b4d10c82d15209e1abee5adcb155011826"
+   },
+   {
+    "path": "cache:h9b/upgrade/20260930-195610/compile_stage_reassertion.job.json",
+    "sha256": "30978373dedc25a06eb718cf1c933dabba1938264185eec7ccf6ecbe479989d5"
+   },
+   {
+    "path": "cache:h9b/upgrade/20260930-195610/pin_frame.job.json",
+    "sha256": "1d6a673772185ddd065905671d405f08683664f94927558825836e7c6c96174b"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-194447/compile_stage_reassertion.job.json",
+    "sha256": "7a7c9007fae9c421db281e22f561a2374e688a30b9e37e57277c7955bc530621"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/compile_stage_reassertion.job.json",
+    "sha256": "e40edb1abe118756b109507e360fbed5340d8c5ec0827475326ca9a33a3d5c78"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/compile_stage_reassertion.job.json",
+    "sha256": "bb7d27bc8ef58fa9b5226a02fc173feed0b24373fe27763a4ac21df8a0d92f3c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/compile_stage_reassertion.job.json",
+    "sha256": "baf4cdc62a76b30e3601012df474508d16dfea56051c887e9441d9457fbedf7a"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/compile_stage_reassertion.job.json",
+    "sha256": "efeb4f48c14cf759c27e11d3a7c615d88fd73354045100603321e585f44ba107"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/compile_stage_reassertion.job.json",
+    "sha256": "927ecbdf5a65f8b0010c66135af95d203acca4522143175a622d9771db22cf59"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/pin_frame.job.json",
+    "sha256": "9a45dccfbd6693615bf062ab4b81c2d883d4121576f544a73b7ac6eee1af28d1"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/compile_stage_reassertion.job.json",
+    "sha256": "c25791e27e349d6d9419f3e815c48fcadec6b6c910eb78e1235faf09138c729b"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/pin_frame.job.json",
+    "sha256": "ed68528a66fd697e45b12cf21b21f58dcc996b693a7fa68c5e68531bb844517c"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/compile_stage_reassertion.job.json",
+    "sha256": "4c3846cd42964aac6007b5fe1f328c9a898c985a0e3041b67b5982bf73cb4b95"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/pin_frame.job.json",
+    "sha256": "8d7985473b82e15a46f797c2e6056a2e140b16891424ca260f289723266856ba"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/compile_stage_reassertion.job.json",
+    "sha256": "91ebc49a06f16a903414a5bcfe4739b9bae2f0f59826651bf73e2c17b8b69213"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/compile_stage_reassertion.job.json",
+    "sha256": "3de8d126710c9d7b192b6b1afd03b63917d0feeaa3efd9be6b7fdfd930c8e67b"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/compile_stage_reassertion.job.json",
+    "sha256": "07c32a5ee44df009a29d143f57891a2fc2a670d628d9886bd2f2948e789e6a22"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/compile_stage_reassertion.job.json",
+    "sha256": "388d98a4ad8c42d48170b7281ebf25bcf80dc37abd31919fc1dd10d34a71eca3"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/compile_stage_reassertion.job.json",
+    "sha256": "f984a2a1df2f484a514207a74c12f1b5ae160afa57cab890a282afa98715392c"
+   }
+  ],
+  "replies": 29,
+  "sha256": "eabcda2cd967d2bec334152ae759141476c1f9eb973266f0a9596f506ea4084f"
+ },
+ "version": "1.0.0"
+}

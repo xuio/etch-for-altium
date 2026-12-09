@@ -1,0 +1,561 @@
+{
+ "action": "pcb.mcad.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "bounds_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "comment": {
+       "type": "string"
+      },
+      "correlation_key": {
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "footprint": {
+       "type": "string"
+      },
+      "height_nm": {
+       "type": "integer"
+      },
+      "library_address": {
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "rotation_udeg": {
+       "type": "integer"
+      },
+      "side": {
+       "enum": [
+        "bottom",
+        "top"
+       ],
+       "type": "string"
+      },
+      "source_designator": {
+       "type": "string"
+      },
+      "source_hierarchical_path": {
+       "type": "string"
+      },
+      "source_library": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "source_reference": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "at_nm",
+      "bounds_nm",
+      "comment",
+      "correlation_key",
+      "designator",
+      "footprint",
+      "height_nm",
+      "library_address",
+      "locked",
+      "rotation_udeg",
+      "side",
+      "source_designator",
+      "source_hierarchical_path",
+      "source_library",
+      "source_reference",
+      "source_unique_id",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "cutout_notes": {
+    "type": "array"
+   },
+   "cutouts": {
+    "items": {
+     "properties": {
+      "detail": {
+       "properties": {
+        "family": {
+         "enum": [
+          "region"
+         ],
+         "type": "string"
+        },
+        "geometry": {
+         "properties": {
+          "contours": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "keepout": {
+           "type": "boolean"
+          },
+          "name": {
+           "type": "null"
+          },
+          "region_kind": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "contours",
+          "keepout",
+          "name",
+          "region_kind"
+         ],
+         "type": "object"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "locked": {
+         "type": "boolean"
+        },
+        "net_name": {
+         "type": "null"
+        },
+        "ownership_index": {
+         "type": "integer"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "family",
+        "geometry",
+        "layer",
+        "locked",
+        "net_name",
+        "ownership_index",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "owner": {
+       "enum": [
+        "ecad"
+       ],
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "detail",
+      "owner",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "excluded_cutouts": {
+    "items": {
+     "properties": {
+      "detail": {
+       "properties": {
+        "family": {
+         "enum": [
+          "region"
+         ],
+         "type": "string"
+        },
+        "geometry": {
+         "properties": {
+          "contours": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "keepout": {
+           "type": "boolean"
+          },
+          "name": {
+           "type": "string"
+          },
+          "region_kind": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "contours",
+          "keepout",
+          "name",
+          "region_kind"
+         ],
+         "type": "object"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "locked": {
+         "type": "boolean"
+        },
+        "net_name": {
+         "type": "null"
+        },
+        "ownership_index": {
+         "type": "integer"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "family",
+        "geometry",
+        "layer",
+        "locked",
+        "net_name",
+        "ownership_index",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "owner": {
+       "enum": [
+        "ecad"
+       ],
+       "type": "string"
+      },
+      "reason": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "detail",
+      "owner",
+      "reason",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "excluded_cutouts_reason": {
+    "type": "string"
+   },
+   "height_zones": {
+    "type": "array"
+   },
+   "holes": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "designator": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "hole_nm": {
+       "type": "integer"
+      },
+      "hole_rotation_deg": {
+       "type": "integer"
+      },
+      "hole_type": {
+       "type": "integer"
+      },
+      "kind": {
+       "enum": [
+        "component-pad",
+        "free-pad"
+       ],
+       "type": "string"
+      },
+      "net": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "owner": {
+       "enum": [
+        "ecad"
+       ],
+       "type": "string"
+      },
+      "pad": {
+       "type": "string"
+      },
+      "pad_nm": {
+       "type": "integer"
+      },
+      "plated": {
+       "type": "boolean"
+      },
+      "slot_length_nm": {
+       "type": [
+        "integer",
+        "null"
+       ]
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "at_nm",
+      "designator",
+      "hole_nm",
+      "hole_rotation_deg",
+      "hole_type",
+      "kind",
+      "net",
+      "owner",
+      "pad",
+      "pad_nm",
+      "plated",
+      "slot_length_nm",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "keepouts": {
+    "items": {
+     "properties": {
+      "family": {
+       "enum": [
+        "region"
+       ],
+       "type": "string"
+      },
+      "geometry": {
+       "properties": {
+        "contours": {
+         "items": {
+          "properties": {
+           "hole": {
+            "type": "boolean"
+           },
+           "points_nm": {
+            "type": "array"
+           }
+          },
+          "required": [
+           "hole",
+           "points_nm"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "name": {
+         "type": "null"
+        },
+        "region_kind": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "contours",
+        "name",
+        "region_kind"
+       ],
+       "type": "object"
+      },
+      "keepout_class": {
+       "enum": [
+        "placement"
+       ],
+       "type": "string"
+      },
+      "layer_id": {
+       "type": "integer"
+      },
+      "layer_kind": {
+       "type": "string"
+      },
+      "layer_name": {
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "owner": {
+       "enum": [
+        "ecad"
+       ],
+       "type": "string"
+      },
+      "ownership_index": {
+       "type": "integer"
+      },
+      "source_mode": {
+       "enum": [
+        "is-keepout"
+       ],
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "family",
+      "geometry",
+      "keepout_class",
+      "layer_id",
+      "layer_kind",
+      "layer_name",
+      "locked",
+      "owner",
+      "ownership_index",
+      "source_mode",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "keys": {
+    "type": "integer"
+   },
+   "names": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "outline": {
+    "items": {
+     "properties": {
+      "center_nm": {
+       "type": "null"
+      },
+      "end_angle_udeg": {
+       "type": "null"
+      },
+      "kind": {
+       "enum": [
+        "line"
+       ],
+       "type": "string"
+      },
+      "radius_nm": {
+       "type": "null"
+      },
+      "start_angle_udeg": {
+       "type": "null"
+      },
+      "vertex_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "center_nm",
+      "end_angle_udeg",
+      "kind",
+      "radius_nm",
+      "start_angle_udeg",
+      "vertex_nm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.mcad-board-native"
+    ],
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "thickness_nm": {
+    "type": "integer"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [],
+  "type": "object"
+ },
+ "source": {
+  "files": 4,
+  "listed": [
+   {
+    "path": "cache:par7/results/mcp/4419cbadc94b.json",
+    "sha256": "4419cbadc94b8041e49c08b05afbb08dc2919160cf45220cb747c0fbac9241be"
+   },
+   {
+    "path": "cache:par7/results/mcp/981ba861704f.json",
+    "sha256": "981ba861704f87c390e40f766e7e976a9a7918217bc5e52e2d37e45b582011b3"
+   },
+   {
+    "path": "s8:routeq/ko-inspect.json",
+    "sha256": "8d28d3f9fa052cd76f01d085d02c7ebe57981d2a7fdd4ac4653130bdaf870ffd"
+   },
+   {
+    "path": "s8:stitch7/e-mcad.json",
+    "sha256": "f227ed15a66a08a0b26012f51ac0750e522f10fb5fce08fce46f90e80d97b6e4"
+   }
+  ],
+  "replies": 4,
+  "sha256": "390d0a63ee6c02b12efc9e27b486ddba576cb5eca741e9fba3b813df73031a05"
+ },
+ "version": "1.0.0"
+}

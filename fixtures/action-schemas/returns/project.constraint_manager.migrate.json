@@ -1,0 +1,271 @@
+{
+ "action": "project.constraint_manager.migrate",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "advanced_constraint_rules": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "after": {
+    "properties": {
+     "boards": {
+      "items": {
+       "properties": {
+        "path": {
+         "type": "string"
+        },
+        "rule_system": {
+         "enum": [
+          "classic"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "path",
+        "rule_system"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "constraint_data_length": {
+      "type": "integer"
+     },
+     "constraint_data_sha256": {
+      "type": "string"
+     },
+     "project": {
+      "enum": [
+       "constraint_manager"
+      ],
+      "type": "string"
+     },
+     "rule_count": {
+      "type": "integer"
+     },
+     "rule_system": {
+      "enum": [
+       "constraint_manager"
+      ],
+      "type": "string"
+     },
+     "rules_sha256": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "backup": {
+    "type": "string"
+   },
+   "before": {
+    "properties": {
+     "boards": {
+      "items": {
+       "properties": {
+        "path": {
+         "type": "string"
+        },
+        "rule_system": {
+         "enum": [
+          "classic"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "path",
+        "rule_system"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "constraint_data_length": {
+      "type": "integer"
+     },
+     "constraint_data_sha256": {
+      "type": "null"
+     },
+     "project": {
+      "enum": [
+       "classic"
+      ],
+      "type": "string"
+     },
+     "rule_count": {
+      "type": "integer"
+     },
+     "rule_system": {
+      "enum": [
+       "classic"
+      ],
+      "type": "string"
+     },
+     "rules_sha256": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "type": "object"
+   },
+   "boards_pending": {
+    "type": "integer"
+   },
+   "constraint_data_read": {
+    "enum": [
+     "xml"
+    ],
+    "type": "string"
+   },
+   "dialog_absorbed": {
+    "type": "array"
+   },
+   "dialogs": {
+    "type": "array"
+   },
+   "files_changed": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "files_removed": {
+    "type": "array"
+   },
+   "migrated": {
+    "type": "boolean"
+   },
+   "native_returned": {
+    "type": "boolean"
+   },
+   "note": {
+    "type": "string"
+   },
+   "one_way": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "project_modified": {
+    "properties": {
+     "after_board_save": {
+      "type": "boolean"
+     },
+     "after_constraint_manager_save": {
+      "type": "boolean"
+     },
+     "after_open": {
+      "type": "boolean"
+     },
+     "after_reopen": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "after_board_save",
+     "after_constraint_manager_save",
+     "after_open",
+     "after_reopen"
+    ],
+    "type": "object"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rules_equal_classic_rules": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "migrated"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "after",
+   "authority",
+   "backup",
+   "before",
+   "files_changed",
+   "files_removed",
+   "migrated",
+   "one_way",
+   "project_path",
+   "resource_actuals",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 4,
+  "listed": [
+   {
+    "path": "s8:cmwrite/c10/m1.json",
+    "sha256": "d3988cc3c3519978ad4a6d6e5730fb4123f9c94eee2f8167259fdc926e22ed10"
+   },
+   {
+    "path": "s8:cmwrite/c10/m2.json",
+    "sha256": "03f41112ee38d797c38a616de915dc73479b0b9f2b42ad880df3ae52020e8762"
+   },
+   {
+    "path": "s8:cmwrite/c3/mig-b.json",
+    "sha256": "10a1806ba7295b00048c20d317eaa28a19bf5f6ba88b83fed282467665a2b4ea"
+   },
+   {
+    "path": "s8:cmwrite/c3/mig-p.json",
+    "sha256": "7304000e8722e1c17ff13589aa540b2d8703242033d237e89a5cffb409b2ce06"
+   }
+  ],
+  "replies": 4,
+  "sha256": "776f9b1460379f3e6e78560ebfe617993eeab936c94fb1745005441fc694c5e3"
+ },
+ "version": "1.0.0"
+}

@@ -254,8 +254,8 @@ def _default_reference() -> dict[str, dict[str, Any]]:
 SEARCH_LIMIT_DEFAULT = 5
 SEARCH_LIMIT_MAX = 50
 HELP_CHARS_MAX = 4000
-#: The return line of an action without a result schema (etch_schemas.RESULTS covers a growing read set).
-NO_RESULT_SCHEMA = "dict (no result schema yet: inspect the reply keys)"
+#: The return line of an action without a recorded reply (etch_schemas.RESULTS: generated from recordings).
+NO_RESULT_SCHEMA = "dict (no recorded reply yet: inspect the reply keys)"
 RETURNS_CHARS = 700
 
 
@@ -273,6 +273,8 @@ def _shape(schema: Any, depth: int = 0) -> str:
     kind = schema.get("type")
     if kind == "array":
         return f"[{_shape(schema.get('items'), depth + 1)}]" if schema.get("items") else "list"
+    if isinstance(schema.get("additionalProperties"), dict) and not schema.get("properties") and depth < 2:
+        return "{str: " + _shape(schema["additionalProperties"], depth + 1) + "}"
     props = schema.get("properties")
     if (kind == "object" or props) and isinstance(props, dict) and depth < 2:
         required = set(schema.get("required") or [])

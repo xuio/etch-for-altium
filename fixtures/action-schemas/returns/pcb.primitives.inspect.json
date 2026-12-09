@@ -1,0 +1,104 @@
+{
+ "action": "pcb.primitives.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "count": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "primitives": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "bbox_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "height_nm": {
+       "type": "integer"
+      },
+      "id": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      },
+      "region_kind": {
+       "type": "integer"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "text": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "kind",
+      "layer"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "sha256": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "board_origin_nm",
+   "count",
+   "path",
+   "primitives",
+   "read_only_unchanged",
+   "sha256"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "s8:c04text/live/insp-sl1.json",
+    "sha256": "3abcf93cae1c30d2e541db948065b3f9c5a1a9ab729b7bfc0ce9b2088fd36324"
+   },
+   {
+    "path": "s8:int187b/pi1.json",
+    "sha256": "e6cce0fe36b5912c4d6967c4dd6ac7637ea76e3f9cca06bfe2f6d2695b1a5832"
+   }
+  ],
+  "replies": 2,
+  "sha256": "10baac3102ad30e174dc446a682c6feba9f65df9a4f75a8efe8e09e2b57514c9"
+ },
+ "version": "1.0.0"
+}

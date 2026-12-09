@@ -1,0 +1,558 @@
+{
+ "action": "multiboard.assembly.validate",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "collision_count": {
+    "type": "integer"
+   },
+   "cross_board": {
+    "properties": {
+     "errors": {
+      "type": "array"
+     },
+     "native_agreement": {
+      "type": "null"
+     },
+     "primary": {
+      "type": "boolean"
+     },
+     "report": {
+      "properties": {
+       "aabb_clear_body_pairs": {
+        "type": "integer"
+       },
+       "bodies": {
+        "items": {
+         "properties": {
+          "component_id": {
+           "type": "integer"
+          },
+          "frame_error_mm": {
+           "type": [
+            "null",
+            "number"
+           ]
+          },
+          "local_bounds": {
+           "type": "boolean"
+          },
+          "name": {
+           "type": "string"
+          },
+          "native_label": {
+           "type": [
+            "null",
+            "string"
+           ]
+          },
+          "part_id": {
+           "type": "integer"
+          },
+          "solids": {
+           "type": "integer"
+          },
+          "source": {
+           "enum": [
+            "mba-world-step",
+            "native-pcb-brep"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "component_id",
+          "frame_error_mm",
+          "local_bounds",
+          "name",
+          "native_label",
+          "part_id",
+          "solids",
+          "source"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "candidate_body_pairs": {
+        "type": "integer"
+       },
+       "candidate_part_pairs": {
+        "items": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       "checked_solid_pairs": {
+        "type": "integer"
+       },
+       "clear_body_pairs": {
+        "type": "integer"
+       },
+       "clearance_mm": {
+        "type": "integer"
+       },
+       "elapsed_s": {
+        "type": "number"
+       },
+       "frame": {
+        "properties": {
+         "largest_world_assemblies": {
+          "items": {
+           "properties": {
+            "child_names": {
+             "type": "array"
+            },
+            "children": {
+             "type": "integer"
+            },
+            "label": {
+             "type": "string"
+            },
+            "name": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "child_names",
+            "children",
+            "label",
+            "name"
+           ],
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "qualified": {
+          "type": "boolean"
+         },
+         "reference": {
+          "type": "string"
+         },
+         "tolerance_mm": {
+          "type": "number"
+         },
+         "world_assemblies": {
+          "type": "integer"
+         },
+         "world_solids": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "largest_world_assemblies",
+         "qualified",
+         "reference",
+         "tolerance_mm",
+         "world_assemblies",
+         "world_solids"
+        ],
+        "type": "object"
+       },
+       "kernel": {
+        "type": "string"
+       },
+       "kernel_limits": {
+        "properties": {
+         "boolean_input_check": {
+          "type": "boolean"
+         },
+         "brep_validity_check": {
+          "type": "boolean"
+         },
+         "fuzzy_value": {
+          "type": "boolean"
+         },
+         "non_destructive_flag": {
+          "type": "boolean"
+         },
+         "overlap_rule": {
+          "type": "string"
+         },
+         "suspect_common_thickness_mm": {
+          "type": "number"
+         },
+         "suspect_common_volume_mm3": {
+          "type": "number"
+         },
+         "unresolved_rule": {
+          "type": "string"
+         },
+         "volume": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "boolean_input_check",
+         "brep_validity_check",
+         "fuzzy_value",
+         "non_destructive_flag",
+         "overlap_rule",
+         "suspect_common_thickness_mm",
+         "suspect_common_volume_mm3",
+         "unresolved_rule",
+         "volume"
+        ],
+        "type": "object"
+       },
+       "lower_bound_skipped_solid_pairs": {
+        "type": "integer"
+       },
+       "native_exports": {
+        "items": {
+         "properties": {
+          "elapsed_s": {
+           "type": "number"
+          },
+          "export_options": {
+           "type": "string"
+          },
+          "labels": {
+           "type": "integer"
+          },
+          "outline_mm": {
+           "properties": {
+            "max": {
+             "type": "array"
+            },
+            "min": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "max",
+            "min"
+           ],
+           "type": "object"
+          },
+          "source_sha256": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "elapsed_s",
+          "export_options",
+          "labels",
+          "outline_mm",
+          "source_sha256"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "parts": {
+        "items": {
+         "properties": {
+          "board_label": {
+           "type": "string"
+          },
+          "candidates": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "components": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "kind": {
+           "enum": [
+            "pcb"
+           ],
+           "type": "string"
+          },
+          "native_replacements": {
+           "type": "integer"
+          },
+          "part_id": {
+           "type": "integer"
+          },
+          "world_assembly": {
+           "type": "string"
+          },
+          "world_assembly_name": {
+           "type": "string"
+          },
+          "world_frame": {
+           "enum": [
+            "sdk-part-matrix",
+            "stored-world"
+           ],
+           "type": "string"
+          },
+          "world_frame_error_mm": {
+           "type": "integer"
+          }
+         },
+         "required": [
+          "board_label",
+          "candidates",
+          "components",
+          "kind",
+          "native_replacements",
+          "part_id",
+          "world_assembly",
+          "world_assembly_name",
+          "world_frame",
+          "world_frame_error_mm"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "provenance": {
+        "properties": {
+         "board_body": {
+          "type": "string"
+         },
+         "component_bodies": {
+          "type": "string"
+         },
+         "input_hashes": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "type": "object"
+         },
+         "scratch_directory": {
+          "type": "null"
+         },
+         "world_reference": {
+          "type": "string"
+         }
+        },
+        "required": [
+         "board_body",
+         "component_bodies",
+         "input_hashes",
+         "scratch_directory",
+         "world_reference"
+        ],
+        "type": "object"
+       },
+       "status": {
+        "enum": [
+         "ran"
+        ],
+        "type": "string"
+       },
+       "timings_s": {
+        "properties": {
+         "bodies_s": {
+          "type": "number"
+         },
+         "pairs_common_s": {
+          "type": "integer"
+         },
+         "pairs_distance_s": {
+          "type": "integer"
+         },
+         "pairs_s": {
+          "type": "number"
+         },
+         "world_export_s": {
+          "type": "number"
+         },
+         "world_load_s": {
+          "type": "number"
+         }
+        },
+        "required": [
+         "bodies_s",
+         "pairs_common_s",
+         "pairs_distance_s",
+         "pairs_s",
+         "world_export_s",
+         "world_load_s"
+        ],
+        "type": "object"
+       },
+       "verdict_counts": {
+        "properties": {
+         "clear": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "clear"
+        ],
+        "type": "object"
+       }
+      },
+      "required": [
+       "aabb_clear_body_pairs",
+       "bodies",
+       "candidate_body_pairs",
+       "candidate_part_pairs",
+       "checked_solid_pairs",
+       "clear_body_pairs",
+       "clearance_mm",
+       "elapsed_s",
+       "frame",
+       "kernel",
+       "kernel_limits",
+       "lower_bound_skipped_solid_pairs",
+       "native_exports",
+       "parts",
+       "provenance",
+       "status",
+       "timings_s",
+       "verdict_counts"
+      ],
+      "type": "object"
+     },
+     "status": {
+      "enum": [
+       "ran"
+      ],
+      "type": "string"
+     },
+     "unwaived": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "errors",
+     "native_agreement",
+     "primary",
+     "report",
+     "status",
+     "unwaived"
+    ],
+    "type": "object"
+   },
+   "elapsed_s": {
+    "type": "number"
+   },
+   "engine": {
+    "properties": {
+     "name": {
+      "enum": [
+       "opencascade"
+      ],
+      "type": "string"
+     },
+     "source": {
+      "type": "string"
+     },
+     "use_open_cascade": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "name",
+     "source",
+     "use_open_cascade"
+    ],
+    "type": "object"
+   },
+   "findings": {
+    "type": "array"
+   },
+   "gating": {
+    "type": "string"
+   },
+   "native": {
+    "properties": {
+     "reason": {
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "skipped"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason",
+     "status"
+    ],
+    "type": "object"
+   },
+   "part_count": {
+    "type": "integer"
+   },
+   "passed": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "passed"
+    ],
+    "type": "string"
+   },
+   "unwaived_collision_count": {
+    "type": "integer"
+   },
+   "unwaived_contact_count": {
+    "type": "integer"
+   },
+   "version": {
+    "type": "string"
+   },
+   "waived_collision_count": {
+    "type": "integer"
+   },
+   "waiver_path": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "collision_count",
+   "cross_board",
+   "elapsed_s",
+   "engine",
+   "findings",
+   "gating",
+   "native",
+   "part_count",
+   "passed",
+   "path",
+   "schema",
+   "sha256",
+   "status",
+   "unwaived_collision_count",
+   "unwaived_contact_count",
+   "version",
+   "waived_collision_count",
+   "waiver_path"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "s8:mbsysa/out/r1-validate.json",
+    "sha256": "b8336e877c536871e5bfc66cb8b60003cbc86e810239f9d778833d3c7efc74b5"
+   },
+   {
+    "path": "s8:mbsysa/out/r6-validate.json",
+    "sha256": "2f8f530462cb17efcef0f20618e20984f4036a76a9253c3f6544b278a2495ece"
+   }
+  ],
+  "replies": 2,
+  "sha256": "90fef2edefebe61f64bdbce8e509fd1e7360da22c6a561f91b8d5a41ed75ff16"
+ },
+ "version": "1.0.0"
+}

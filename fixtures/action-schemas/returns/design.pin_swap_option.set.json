@@ -1,0 +1,337 @@
+{
+ "action": "design.pin_swap_option.set",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "canonical": {
+    "properties": {
+     "after": {
+      "items": {
+       "properties": {
+        "configured_pad_count": {
+         "type": "integer"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "enable_pin_swapping": {
+         "type": "boolean"
+        },
+        "pads": {
+         "items": {
+          "properties": {
+           "net": {
+            "type": "string"
+           },
+           "owner_part_id": {
+            "type": "integer"
+           },
+           "pad": {
+            "type": "string"
+           },
+           "part_swap_id": {
+            "type": "string"
+           },
+           "pin_descriptor": {
+            "type": "string"
+           },
+           "pin_swap_id": {
+            "type": "string"
+           },
+           "unique_id": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "net",
+           "owner_part_id",
+           "pad",
+           "part_swap_id",
+           "pin_descriptor",
+           "pin_swap_id",
+           "unique_id"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "pin_swap_ids": {
+         "type": "array"
+        },
+        "source_unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "configured_pad_count",
+        "designator",
+        "enable_pin_swapping",
+        "pads",
+        "pin_swap_ids",
+        "source_unique_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "authority": {
+      "type": "string"
+     },
+     "before": {
+      "items": {
+       "properties": {
+        "configured_pad_count": {
+         "type": "integer"
+        },
+        "designator": {
+         "type": "string"
+        },
+        "enable_pin_swapping": {
+         "type": "boolean"
+        },
+        "pads": {
+         "items": {
+          "properties": {
+           "net": {
+            "type": "string"
+           },
+           "owner_part_id": {
+            "type": "integer"
+           },
+           "pad": {
+            "type": "string"
+           },
+           "part_swap_id": {
+            "type": "string"
+           },
+           "pin_descriptor": {
+            "type": "string"
+           },
+           "pin_swap_id": {
+            "type": "string"
+           },
+           "unique_id": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "net",
+           "owner_part_id",
+           "pad",
+           "part_swap_id",
+           "pin_descriptor",
+           "pin_swap_id",
+           "unique_id"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "pin_swap_ids": {
+         "type": "array"
+        },
+        "source_unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "configured_pad_count",
+        "designator",
+        "enable_pin_swapping",
+        "pads",
+        "pin_swap_ids",
+        "source_unique_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "changed_component_count": {
+      "type": "integer"
+     },
+     "content_hash": {
+      "type": "string"
+     },
+     "desired_checked": {
+      "type": "boolean"
+     },
+     "document_modified": {
+      "type": "boolean"
+     },
+     "explicit_scope": {
+      "type": "boolean"
+     },
+     "focus_required": {
+      "type": "boolean"
+     },
+     "global_interactive_routing_preference_touched": {
+      "type": "boolean"
+     },
+     "pcb_path": {
+      "type": "string"
+     },
+     "pcb_sha256": {
+      "type": "string"
+     },
+     "pin_pairs_manager": {
+      "properties": {
+       "available": {
+        "type": "boolean"
+       },
+       "pin_pair_count": {
+        "type": "integer"
+       },
+       "pin_pairs": {
+        "items": {
+         "properties": {
+          "index": {
+           "type": "integer"
+          },
+          "name": {
+           "type": "string"
+          },
+          "primitive_count": {
+           "type": "integer"
+          },
+          "primitives": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "index",
+          "name",
+          "primitive_count",
+          "primitives"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "pin_pairs_sha256": {
+        "type": "string"
+       },
+       "readback_error": {
+        "type": "null"
+       },
+       "runtime_type": {
+        "type": "string"
+       },
+       "state_id": {
+        "type": "integer"
+       },
+       "touched_pin_pair_count": {
+        "type": "integer"
+       },
+       "touched_pin_pairs": {
+        "items": {
+         "properties": {
+          "index": {
+           "type": "integer"
+          },
+          "name": {
+           "type": "string"
+          },
+          "primitive_count": {
+           "type": "integer"
+          },
+          "primitives": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "index",
+          "name",
+          "primitive_count",
+          "primitives"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "available",
+       "pin_pair_count",
+       "readback_error",
+       "runtime_type",
+       "state_id"
+      ],
+      "type": "object"
+     },
+     "schema": {
+      "enum": [
+       "org.etch.pin-swap-option-state"
+      ],
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     },
+     "visibility_required": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "after",
+     "authority",
+     "before",
+     "changed_component_count",
+     "content_hash",
+     "desired_checked",
+     "document_modified",
+     "explicit_scope",
+     "focus_required",
+     "global_interactive_routing_preference_touched",
+     "pcb_path",
+     "pcb_sha256",
+     "pin_pairs_manager",
+     "schema",
+     "version",
+     "visibility_required"
+    ],
+    "type": "object"
+   },
+   "content_hash": {
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pin-swap-option-receipt"
+    ],
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "canonical",
+   "content_hash",
+   "schema",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "cache:par3/results/mcp/4d6d948a4700.json",
+    "sha256": "4d6d948a47006e63921ce2c2fbe7e96b4d445b329409488191354dfeb1220e47"
+   },
+   {
+    "path": "cache:par3/results/mcp/9b3414f28661.json",
+    "sha256": "9b3414f28661af2d004ee1611c8aab6fcfa86d6185cd56733433abb82e827c5c"
+   }
+  ],
+  "replies": 2,
+  "sha256": "2e64c44b48528d17b43c74ffc56514c954c0c204129b560686a59e4c2414a217"
+ },
+ "version": "1.0.0"
+}

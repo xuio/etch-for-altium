@@ -1,0 +1,518 @@
+{
+ "action": "project.scaffold.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "approval_class": {
+    "enum": [
+     "scaffolding"
+    ],
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "compile_success": {
+    "type": "boolean"
+   },
+   "desired_hash": {
+    "type": "string"
+   },
+   "destination": {
+    "type": "string"
+   },
+   "outjobs": {
+    "type": "array"
+   },
+   "pcbs": {
+    "items": {
+     "properties": {
+      "id": {
+       "enum": [
+        "pcb"
+       ],
+       "type": "string"
+      },
+      "initialized": {
+       "properties": {
+        "authority": {
+         "type": "string"
+        },
+        "backup": {
+         "type": "null"
+        },
+        "path": {
+         "type": "string"
+        },
+        "readback": {
+         "properties": {
+          "authority": {
+           "type": "string"
+          },
+          "board_content_bounds": {
+           "properties": {
+            "height_internal": {
+             "type": "integer"
+            },
+            "height_mm": {
+             "type": "integer"
+            },
+            "object_count": {
+             "type": "integer"
+            },
+            "object_samples": {
+             "type": "array"
+            },
+            "object_type_counts": {
+             "type": "object"
+            },
+            "width_internal": {
+             "type": "integer"
+            },
+            "width_mm": {
+             "type": "integer"
+            },
+            "x1_internal": {
+             "type": "integer"
+            },
+            "x1_mm": {
+             "type": "integer"
+            },
+            "x2_internal": {
+             "type": "integer"
+            },
+            "x2_mm": {
+             "type": "integer"
+            },
+            "y1_internal": {
+             "type": "integer"
+            },
+            "y1_mm": {
+             "type": "integer"
+            },
+            "y2_internal": {
+             "type": "integer"
+            },
+            "y2_mm": {
+             "type": "integer"
+            }
+           },
+           "required": [
+            "height_internal",
+            "height_mm",
+            "object_count",
+            "object_samples",
+            "object_type_counts",
+            "width_internal",
+            "width_mm",
+            "x1_internal",
+            "x1_mm",
+            "x2_internal",
+            "x2_mm",
+            "y1_internal",
+            "y1_mm",
+            "y2_internal",
+            "y2_mm"
+           ],
+           "type": "object"
+          },
+          "board_dimensions": {
+           "properties": {
+            "height_internal": {
+             "type": "integer"
+            },
+            "height_mm": {
+             "type": "number"
+            },
+            "width_internal": {
+             "type": "integer"
+            },
+            "width_mm": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "height_internal",
+            "height_mm",
+            "width_internal",
+            "width_mm"
+           ],
+           "type": "object"
+          },
+          "board_file_name": {
+           "type": "string"
+          },
+          "board_outline": {
+           "properties": {
+            "arc_count": {
+             "type": "integer"
+            },
+            "arcs": {
+             "type": "array"
+            },
+            "outline_hash": {
+             "type": "string"
+            },
+            "track_count": {
+             "type": "integer"
+            },
+            "tracks": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "arc_count",
+            "arcs",
+            "outline_hash",
+            "track_count",
+            "tracks"
+           ],
+           "type": "object"
+          },
+          "impedance_profiles": {
+           "type": "array"
+          },
+          "impedance_rule_constraints": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "layers": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "native_state_hash": {
+           "type": "string"
+          },
+          "path": {
+           "type": "string"
+          },
+          "physical_plausibility": {
+           "properties": {
+            "plausible": {
+             "type": "boolean"
+            },
+            "warnings": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "plausible",
+            "warnings"
+           ],
+           "type": "object"
+          },
+          "rule_system": {
+           "enum": [
+            "classic"
+           ],
+           "type": "string"
+          },
+          "rules": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "authority",
+          "board_content_bounds",
+          "board_dimensions",
+          "board_file_name",
+          "board_outline",
+          "impedance_profiles",
+          "impedance_rule_constraints",
+          "layers",
+          "native_state_hash",
+          "path",
+          "physical_plausibility",
+          "rule_system",
+          "rules"
+         ],
+         "type": "object"
+        },
+        "removed_inherited_object_count": {
+         "type": "integer"
+        },
+        "sha256": {
+         "type": "string"
+        },
+        "shape": {
+         "properties": {
+          "after_hash": {
+           "type": "string"
+          },
+          "authority": {
+           "type": "string"
+          },
+          "backup": {
+           "type": "string"
+          },
+          "before_hash": {
+           "type": "string"
+          },
+          "edge_count": {
+           "type": "integer"
+          },
+          "path": {
+           "type": "string"
+          },
+          "readback": {
+           "properties": {
+            "arc_count": {
+             "type": "integer"
+            },
+            "arcs": {
+             "type": "array"
+            },
+            "outline_hash": {
+             "type": "string"
+            },
+            "track_count": {
+             "type": "integer"
+            },
+            "tracks": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "arc_count",
+            "arcs",
+            "outline_hash",
+            "track_count",
+            "tracks"
+           ],
+           "type": "object"
+          },
+          "removed_orphaned_polygon_region_count": {
+           "type": "integer"
+          },
+          "removed_redundant_stack_region_count": {
+           "type": "integer"
+          },
+          "status": {
+           "enum": [
+            "applied"
+           ],
+           "type": "string"
+          }
+         },
+         "required": [
+          "after_hash",
+          "authority",
+          "backup",
+          "before_hash",
+          "edge_count",
+          "path",
+          "readback",
+          "removed_orphaned_polygon_region_count",
+          "removed_redundant_stack_region_count",
+          "status"
+         ],
+         "type": "object"
+        },
+        "source": {
+         "enum": [
+          "altium-new-document"
+         ],
+         "type": "string"
+        },
+        "status": {
+         "enum": [
+          "initialized"
+         ],
+         "type": "string"
+        },
+        "template": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "authority",
+        "backup",
+        "path",
+        "readback",
+        "removed_inherited_object_count",
+        "sha256",
+        "shape",
+        "source",
+        "status",
+        "template"
+       ],
+       "type": "object"
+      },
+      "path": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "source": {
+       "enum": [
+        "altium-new-document"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "initialized",
+      "path",
+      "sha256",
+      "source"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "project_sha256": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rule_system": {
+    "enum": [
+     "classic"
+    ],
+    "type": "string"
+   },
+   "sheets": {
+    "items": {
+     "properties": {
+      "id": {
+       "enum": [
+        "top"
+       ],
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "sheet": {
+       "properties": {
+        "customX": {
+         "type": "null"
+        },
+        "customY": {
+         "type": "null"
+        },
+        "orientation": {
+         "type": "integer"
+        },
+        "style": {
+         "type": "integer"
+        },
+        "useCustom": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "customX",
+        "customY",
+        "orientation",
+        "style",
+        "useCustom"
+       ],
+       "type": "object"
+      },
+      "source": {
+       "enum": [
+        "altium-new-document"
+       ],
+       "type": "string"
+      }
+     },
+     "required": [
+      "id",
+      "path",
+      "sha256",
+      "sheet",
+      "source"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "status": {
+    "enum": [
+     "applied"
+    ],
+    "type": "string"
+   }
+  },
+  "required": [
+   "approval_class",
+   "authority",
+   "compile_success",
+   "desired_hash",
+   "destination",
+   "outjobs",
+   "pcbs",
+   "project_path",
+   "project_sha256",
+   "resource_actuals",
+   "rule_system",
+   "sheets",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "s8:cmwrite/c3/scapply-a.json",
+    "sha256": "2cc0c09c4d46d6a455da8eee7e3f1e0fcb2527612349278446295859317196c6"
+   },
+   {
+    "path": "s8:cmwrite/c3/scapply-b.json",
+    "sha256": "80085b9b62b33f9bdc9acbe15cea9ad35bd2d42da1950de235774636c1885955"
+   }
+  ],
+  "replies": 2,
+  "sha256": "82a78794a1f788d159aadef605e2d0c59904421cd3b147c6998dea79d7bd6671"
+ },
+ "version": "1.0.0"
+}

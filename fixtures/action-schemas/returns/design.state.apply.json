@@ -1,0 +1,339 @@
+{
+ "action": "design.state.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "converged": {
+    "type": "boolean"
+   },
+   "keys": {
+    "type": "integer"
+   },
+   "names": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "native_result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "backup_root": {
+      "type": "string"
+     },
+     "change_set_id": {
+      "type": "string"
+     },
+     "documents": {
+      "items": {
+       "properties": {
+        "error": {
+         "type": "null"
+        },
+        "id": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "open_before_apply": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "reopen_flag_cleared": {
+         "type": "boolean"
+        },
+        "state": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "error",
+        "id",
+        "kind",
+        "open_before_apply",
+        "path",
+        "reopen_flag_cleared",
+        "state"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "operations": {
+      "items": {
+       "properties": {
+        "action": {
+         "type": "string"
+        },
+        "elapsed_ms": {
+         "type": "number"
+        },
+        "operation": {
+         "type": "string"
+        },
+        "result": {
+         "properties": {
+          "applied": {
+           "items": {
+            "type": "object"
+           },
+           "type": "array"
+          },
+          "authority": {
+           "type": "string"
+          },
+          "backup": {
+           "type": "string"
+          },
+          "input_sha256": {
+           "type": "string"
+          },
+          "output_sha256": {
+           "type": "string"
+          },
+          "path": {
+           "type": "string"
+          },
+          "preserves_unmanaged_resources": {
+           "type": "boolean"
+          },
+          "readback": {
+           "properties": {
+            "matched_count": {
+             "type": "integer"
+            },
+            "path": {
+             "type": "string"
+            },
+            "primitive_count": {
+             "type": "integer"
+            },
+            "primitives": {
+             "type": "array"
+            }
+           },
+           "required": [
+            "matched_count",
+            "path",
+            "primitive_count",
+            "primitives"
+           ],
+           "type": "object"
+          },
+          "status": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "applied",
+          "authority",
+          "backup",
+          "input_sha256",
+          "output_sha256",
+          "path",
+          "preserves_unmanaged_resources",
+          "readback",
+          "status"
+         ],
+         "type": "object"
+        },
+        "status": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "action",
+        "elapsed_ms",
+        "operation",
+        "result",
+        "status"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "plan_hash": {
+      "type": "string"
+     },
+     "resources": {
+      "items": {
+       "properties": {
+        "id": {
+         "type": "string"
+        },
+        "input_sha256": {
+         "type": "string"
+        },
+        "output_sha256": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "id",
+        "input_sha256",
+        "output_sha256",
+        "path"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "status": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "backup_root",
+     "change_set_id",
+     "documents",
+     "operations",
+     "plan_hash",
+     "resources",
+     "status"
+    ],
+    "type": "object"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "type": "string"
+   }
+  },
+  "required": [],
+  "type": "object"
+ },
+ "source": {
+  "files": 26,
+  "listed": [
+   {
+    "path": "cache:par2/upgrade/20261206-194447/state_apply.job.json",
+    "sha256": "d6403d072f61f6e9fd63af44e78846f52bd56d330d5bca2779d9e87b89d5184c"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-200500/state_apply.job.json",
+    "sha256": "e676270f2ac691719d021de2edccb000f599f9f20c65a9b2a85cb71cf9c885a7"
+   },
+   {
+    "path": "cache:par2/upgrade/20261206-211124/state_apply.job.json",
+    "sha256": "0a8a3ecc989eb0c7c66df0e68e95cc912c48a9a62e327e0755799b178e9f5d92"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005309/state_apply.job.json",
+    "sha256": "d2d462b691063bcd4a8db2dfe7f7898626cd5489a76433a47f3f6f1644ac26b4"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-005855/state_apply.job.json",
+    "sha256": "56c6de3e4c542e55c2acc8c1b5a89b6b61ee0c71f947b9704d2d493b93b4a924"
+   },
+   {
+    "path": "cache:par2/upgrade/20261207-012657/state_apply.job.json",
+    "sha256": "dfe7fc424449a5b59383875f6f8174882e609e8576e1cc81f06183c749afb806"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-161948/state_apply.job.json",
+    "sha256": "7fb5183245efde7270fc1b14a1446d8bbb58fa53a993a406480381029e1370ab"
+   },
+   {
+    "path": "cache:par4/upgrade/20261206-163239/state_apply.job.json",
+    "sha256": "315d9abd34eec0a8f7443949b75f1223a8dc50a1365ab1b0673d282bd6d04990"
+   },
+   {
+    "path": "cache:par5/upgrade/20261206-173649/state_apply.job.json",
+    "sha256": "e4e49b993fceb82a4a03dac1725927ee7055b1700543c510ea584b4bcaf7e815"
+   },
+   {
+    "path": "cache:par7/results/mcp/16fc81f2554e.json",
+    "sha256": "16fc81f2554e3fbdbe2d3a7cd557aa50839c52529f2f9bac766b72b5390a8cb1"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-023847/state_apply.job.json",
+    "sha256": "fd2795cfa33be9e9c3604c8160ff695a92be8df4a77af012090e2763c00dd633"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-024329/state_apply.job.json",
+    "sha256": "06e8d769cbe6f99e9d161fe1843e61618d1adb4c1c117da358a45249bb0f9144"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-050211/state_apply.job.json",
+    "sha256": "736980f8d3ac4bf9610799f55bf691adde5bccb4234a1bb127bb820421beece7"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-065542/state_apply.job.json",
+    "sha256": "8c982e7efb1c4016cfe66a0eb60705e45bf3f767b003aff731d8db5d90731971"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-083544/state_apply.job.json",
+    "sha256": "1b7314d873941002d083255e8713300bdb249b4b9bff8e26d2e0625ae542fa8d"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-120510/state_apply.job.json",
+    "sha256": "47346d5d2ad32ba5dcba06a982d47b23174dc89dfbdae621d27bd4e074f11a57"
+   },
+   {
+    "path": "cache:par7/upgrade/20261209-123222/state_apply.job.json",
+    "sha256": "4513c74c57e28638160e20977a8419f1bc03c833f5e16c58731f98c0a5fedefa"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-184455/state_apply.job.json",
+    "sha256": "690194d609402db1247c03ddcaf6cae96dcdf62fcc708ff2069574bf3ceb7148"
+   },
+   {
+    "path": "cache:par8/upgrade/20261207-194513/state_apply.job.json",
+    "sha256": "575918c2ef960f69f6003f90f1be1302fa797de26617f5a4d97cda2d304df648"
+   },
+   {
+    "path": "cache:par8/upgrade/20261208-183743/state_apply.job.json",
+    "sha256": "98e3d8d64ff73081cb59a1880bf2c8e2468d26c360eab9be6b04034e35efaf1a"
+   }
+  ],
+  "replies": 26,
+  "sha256": "b19dc15731c97f3f97ba41b2f68f26b259ceca3ceb96dd055c95bfdbd876f01d"
+ },
+ "version": "1.0.0"
+}

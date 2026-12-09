@@ -1,0 +1,1160 @@
+{
+ "action": "pcb.copper.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "arcs": {
+    "type": "array"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "bounds_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "pattern": {
+       "type": "string"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "x_mm": {
+       "type": "number"
+      },
+      "y_mm": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "bounds_mm",
+      "designator",
+      "layer",
+      "pattern",
+      "rotation_deg",
+      "unique_id",
+      "x_mm",
+      "y_mm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "components_note": {
+    "type": "string"
+   },
+   "coordinate_frame": {
+    "type": "string"
+   },
+   "counts": {
+    "properties": {
+     "arcs_matching": {
+      "type": "integer"
+     },
+     "arcs_on_board": {
+      "type": "integer"
+     },
+     "arcs_returned": {
+      "type": "integer"
+     },
+     "arcs_skipped": {
+      "properties": {
+       "non_copper_layer": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "non_copper_layer"
+      ],
+      "type": "object"
+     },
+     "components_matching": {
+      "type": "integer"
+     },
+     "components_on_board": {
+      "type": "integer"
+     },
+     "components_returned": {
+      "type": "integer"
+     },
+     "fills_matching": {
+      "type": "integer"
+     },
+     "fills_non_copper_layers": {
+      "type": "object"
+     },
+     "fills_on_board": {
+      "type": "integer"
+     },
+     "fills_returned": {
+      "type": "integer"
+     },
+     "fills_skipped": {
+      "type": "object"
+     },
+     "pads_matching": {
+      "type": "integer"
+     },
+     "pads_on_board": {
+      "type": "integer"
+     },
+     "pads_returned": {
+      "type": "integer"
+     },
+     "polygons_matching": {
+      "type": "integer"
+     },
+     "polygons_not_up_to_date": {
+      "type": "integer"
+     },
+     "polygons_on_board": {
+      "type": "integer"
+     },
+     "polygons_returned": {
+      "type": "integer"
+     },
+     "regions_matching": {
+      "type": "integer"
+     },
+     "regions_non_copper_layers": {
+      "type": "object"
+     },
+     "regions_on_board": {
+      "type": "integer"
+     },
+     "regions_returned": {
+      "type": "integer"
+     },
+     "regions_skipped": {
+      "properties": {
+       "board_cutout": {
+        "type": "integer"
+       },
+       "polygon_owned": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "board_cutout",
+       "polygon_owned"
+      ],
+      "type": "object"
+     },
+     "rows_with_unavailable": {
+      "type": "integer"
+     },
+     "tracks_matching": {
+      "type": "integer"
+     },
+     "tracks_on_board": {
+      "type": "integer"
+     },
+     "tracks_returned": {
+      "type": "integer"
+     },
+     "tracks_skipped": {
+      "properties": {
+       "non_copper_layer": {
+        "type": "integer"
+       },
+       "polygon_owned": {
+        "type": "integer"
+       }
+      },
+      "required": [
+       "non_copper_layer",
+       "polygon_owned"
+      ],
+      "type": "object"
+     },
+     "vias_matching": {
+      "type": "integer"
+     },
+     "vias_on_board": {
+      "type": "integer"
+     },
+     "vias_returned": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "pads_matching",
+     "pads_on_board",
+     "pads_returned",
+     "rows_with_unavailable",
+     "vias_matching",
+     "vias_on_board",
+     "vias_returned"
+    ],
+    "type": "object"
+   },
+   "fills": {
+    "type": "array"
+   },
+   "filter": {
+    "properties": {
+     "designators": {
+      "type": "null"
+     },
+     "frame": {
+      "enum": [
+       "board"
+      ],
+      "type": "string"
+     },
+     "include": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "layers": {
+      "type": "null"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "max_contour_points": {
+      "type": "null"
+     },
+     "nets": {
+      "type": "null"
+     },
+     "region_mm": {
+      "type": "null"
+     },
+     "simplify_mm": {
+      "type": "null"
+     }
+    },
+    "required": [
+     "designators",
+     "frame",
+     "include",
+     "layers",
+     "limit",
+     "max_contour_points",
+     "nets",
+     "region_mm",
+     "simplify_mm"
+    ],
+    "type": "object"
+   },
+   "frame": {
+    "enum": [
+     "board"
+    ],
+    "type": "string"
+   },
+   "keys": {
+    "type": "integer"
+   },
+   "layer_stack": {
+    "items": {
+     "properties": {
+      "kind": {
+       "enum": [
+        "plane",
+        "signal"
+       ],
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "lines_note": {
+    "type": "string"
+   },
+   "names": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "new_kinds_note": {
+    "type": "string"
+   },
+   "outline": {
+    "properties": {
+     "bbox_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     },
+     "bbox_source": {
+      "enum": [
+       "contours"
+      ],
+      "type": "string"
+     },
+     "closed": {
+      "type": "boolean"
+     },
+     "contours": {
+      "items": {
+       "properties": {
+        "hole": {
+         "type": "boolean"
+        },
+        "points_mm": {
+         "items": {
+          "items": {
+           "type": "number"
+          },
+          "type": "array"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "hole",
+        "points_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "cutouts": {
+      "items": {
+       "properties": {
+        "contours": {
+         "items": {
+          "properties": {
+           "hole": {
+            "type": "boolean"
+           },
+           "points_mm": {
+            "type": "array"
+           }
+          },
+          "required": [
+           "hole",
+           "points_mm"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "object_id": {
+         "type": "integer"
+        },
+        "object_kind": {
+         "type": "string"
+        },
+        "owner": {
+         "enum": [
+          "ecad"
+         ],
+         "type": "string"
+        },
+        "point_count": {
+         "type": "integer"
+        },
+        "supports_board_region_interface": {
+         "type": "boolean"
+        },
+        "unavailable": {
+         "type": "array"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "contours",
+        "layer",
+        "object_id",
+        "object_kind",
+        "owner",
+        "point_count",
+        "supports_board_region_interface",
+        "unavailable",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "excluded_cutouts": {
+      "items": {
+       "properties": {
+        "contours": {
+         "items": {
+          "properties": {
+           "hole": {
+            "type": "boolean"
+           },
+           "points_mm": {
+            "type": "array"
+           }
+          },
+          "required": [
+           "hole",
+           "points_mm"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "layer": {
+         "type": "string"
+        },
+        "object_id": {
+         "type": "integer"
+        },
+        "object_kind": {
+         "type": "string"
+        },
+        "owner": {
+         "enum": [
+          "ecad"
+         ],
+         "type": "string"
+        },
+        "point_count": {
+         "type": "integer"
+        },
+        "reason": {
+         "type": "string"
+        },
+        "supports_board_region_interface": {
+         "type": "boolean"
+        },
+        "unavailable": {
+         "type": "array"
+        },
+        "unique_id": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "contours",
+        "layer",
+        "object_id",
+        "object_kind",
+        "owner",
+        "point_count",
+        "reason",
+        "supports_board_region_interface",
+        "unavailable",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "segments": {
+      "items": {
+       "properties": {
+        "center_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        },
+        "end_angle_deg": {
+         "type": "integer"
+        },
+        "kind": {
+         "enum": [
+          "arc",
+          "line"
+         ],
+         "type": "string"
+        },
+        "radius_mm": {
+         "type": "number"
+        },
+        "start_angle_deg": {
+         "type": "integer"
+        },
+        "vertex_mm": {
+         "items": {
+          "type": "number"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "kind",
+        "vertex_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "size_mm": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "bbox_mm",
+     "bbox_source",
+     "closed",
+     "contours",
+     "cutouts",
+     "excluded_cutouts",
+     "segments",
+     "size_mm"
+    ],
+    "type": "object"
+   },
+   "pads": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "hole": {
+       "properties": {
+        "diameter_mm": {
+         "type": "number"
+        },
+        "plated": {
+         "type": "boolean"
+        },
+        "rotation_deg": {
+         "type": "integer"
+        },
+        "shape": {
+         "enum": [
+          "round",
+          "slot"
+         ],
+         "type": "string"
+        },
+        "slot_length_mm": {
+         "type": [
+          "null",
+          "number"
+         ]
+        }
+       },
+       "required": [
+        "diameter_mm",
+        "plated",
+        "rotation_deg",
+        "shape",
+        "slot_length_mm"
+       ],
+       "type": [
+        "null",
+        "object"
+       ]
+      },
+      "layer": {
+       "type": "string"
+      },
+      "layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "mode": {
+       "type": "integer"
+      },
+      "mode_name": {
+       "enum": [
+        "simple"
+       ],
+       "type": "string"
+      },
+      "net": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "no_copper_layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "pin": {
+       "type": "string"
+      },
+      "plane_layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "removed_pad_layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "rotation_deg": {
+       "type": "integer"
+      },
+      "shape": {
+       "enum": [
+        "rectangular",
+        "rounded"
+       ],
+       "type": "string"
+      },
+      "side": {
+       "enum": [
+        "bottom",
+        "multilayer",
+        "top"
+       ],
+       "type": "string"
+      },
+      "size_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "x_mm": {
+       "type": "number"
+      },
+      "y_mm": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "designator",
+      "hole",
+      "layer",
+      "layers",
+      "mode",
+      "mode_name",
+      "net",
+      "pin",
+      "plane_layers",
+      "rotation_deg",
+      "shape",
+      "side",
+      "size_mm",
+      "unique_id",
+      "x_mm",
+      "y_mm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "paging": {
+    "properties": {
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "polygons": {
+    "items": {
+     "properties": {
+      "bbox_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "child_counts": {
+       "properties": {
+        "arcs": {
+         "type": "integer"
+        },
+        "other": {
+         "type": "integer"
+        },
+        "regions": {
+         "type": "integer"
+        },
+        "tracks": {
+         "type": "integer"
+        }
+       },
+       "required": [
+        "arcs",
+        "other",
+        "regions",
+        "tracks"
+       ],
+       "type": "object"
+      },
+      "copper_pour_invalid": {
+       "type": "boolean"
+      },
+      "hatch_style": {
+       "enum": [
+        "solid"
+       ],
+       "type": "string"
+      },
+      "in_repour": {
+       "type": "boolean"
+      },
+      "kind": {
+       "enum": [
+        "polygon"
+       ],
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      },
+      "outline": {
+       "properties": {
+        "segments": {
+         "items": {
+          "properties": {
+           "center_mm": {
+            "type": "array"
+           },
+           "end_angle_deg": {
+            "type": "number"
+           },
+           "kind": {
+            "type": "string"
+           },
+           "radius_mm": {
+            "type": "number"
+           },
+           "start_angle_deg": {
+            "type": "number"
+           },
+           "vertex_mm": {
+            "type": "array"
+           }
+          },
+          "required": [
+           "kind",
+           "vertex_mm"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        }
+       },
+       "required": [
+        "segments"
+       ],
+       "type": "object"
+      },
+      "outline_bbox_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "piece_count": {
+       "type": "integer"
+      },
+      "pieces": {
+       "items": {
+        "properties": {
+         "area_mm2": {
+          "type": "number"
+         },
+         "contours": {
+          "items": {
+           "type": "object"
+          },
+          "type": "array"
+         },
+         "unique_id": {
+          "type": "null"
+         }
+        },
+        "required": [
+         "area_mm2",
+         "contours",
+         "unique_id"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "polygon_type": {
+       "enum": [
+        "signal"
+       ],
+       "type": "string"
+      },
+      "pour_index": {
+       "type": "integer"
+      },
+      "pour_state": {
+       "enum": [
+        "poured"
+       ],
+       "type": "string"
+      },
+      "pour_state_note": {
+       "type": "string"
+      },
+      "poured": {
+       "type": "boolean"
+      },
+      "poured_area_mm2": {
+       "type": "number"
+      },
+      "shelved": {
+       "type": "boolean"
+      },
+      "unique_id": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "bbox_mm",
+      "child_counts",
+      "copper_pour_invalid",
+      "hatch_style",
+      "in_repour",
+      "kind",
+      "layer",
+      "name",
+      "net",
+      "outline",
+      "outline_bbox_mm",
+      "piece_count",
+      "pieces",
+      "polygon_type",
+      "pour_index",
+      "pour_state",
+      "pour_state_note",
+      "poured",
+      "poured_area_mm2",
+      "shelved",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "regions": {
+    "type": "array"
+   },
+   "regions_note": {
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-copper"
+    ],
+    "type": "string"
+   },
+   "simplification": {
+    "properties": {
+     "applied": {
+      "type": "boolean"
+     },
+     "contours": {
+      "type": "integer"
+     },
+     "contours_simplified": {
+      "type": "integer"
+     },
+     "contours_still_over_cap": {
+      "type": "integer"
+     },
+     "max_contour_points": {
+      "type": "null"
+     },
+     "max_tolerance_used_mm": {
+      "type": "null"
+     },
+     "method": {
+      "type": "string"
+     },
+     "points_after": {
+      "type": "integer"
+     },
+     "points_before": {
+      "type": "integer"
+     },
+     "simplify_mm": {
+      "type": "null"
+     },
+     "topology_violations": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "applied",
+     "contours",
+     "contours_simplified",
+     "contours_still_over_cap",
+     "max_contour_points",
+     "max_tolerance_used_mm",
+     "method",
+     "points_after",
+     "points_before",
+     "simplify_mm",
+     "topology_violations"
+    ],
+    "type": "object"
+   },
+   "tracks": {
+    "items": {
+     "properties": {
+      "bbox_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "copper": {
+       "type": "boolean"
+      },
+      "designator": {
+       "type": "null"
+      },
+      "end_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "keepout": {
+       "type": "boolean"
+      },
+      "kind": {
+       "enum": [
+        "track"
+       ],
+       "type": "string"
+      },
+      "layer": {
+       "type": "string"
+      },
+      "length_mm": {
+       "type": "number"
+      },
+      "net": {
+       "type": "string"
+      },
+      "owner": {
+       "enum": [
+        "free"
+       ],
+       "type": "string"
+      },
+      "start_mm": {
+       "items": {
+        "type": "number"
+       },
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "width_mm": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "bbox_mm",
+      "copper",
+      "designator",
+      "end_mm",
+      "keepout",
+      "kind",
+      "layer",
+      "length_mm",
+      "net",
+      "owner",
+      "start_mm",
+      "unique_id",
+      "width_mm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "truncated": {
+    "type": "boolean"
+   },
+   "truncated_kinds": {
+    "type": "array"
+   },
+   "unavailable_fields": {
+    "type": "object"
+   },
+   "units": {
+    "enum": [
+     "mm"
+    ],
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   },
+   "vias": {
+    "items": {
+     "properties": {
+      "diameter_mm": {
+       "type": "number"
+      },
+      "high_layer": {
+       "type": "string"
+      },
+      "hole_mm": {
+       "type": "number"
+      },
+      "layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "low_layer": {
+       "type": "string"
+      },
+      "net": {
+       "type": "string"
+      },
+      "no_copper_layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "plane_layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "removed_pad_layers": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "null"
+      },
+      "x_mm": {
+       "type": "number"
+      },
+      "y_mm": {
+       "type": "number"
+      }
+     },
+     "required": [
+      "diameter_mm",
+      "high_layer",
+      "hole_mm",
+      "layers",
+      "low_layer",
+      "net",
+      "plane_layers",
+      "unique_id",
+      "x_mm",
+      "y_mm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [],
+  "type": "object"
+ },
+ "source": {
+  "files": 4,
+  "listed": [
+   {
+    "path": "cache:par6/results/mcp/d47083d26a71.json",
+    "sha256": "d47083d26a71f0087168b7f5f355a218c38bd18752ad350a162cdd6e431c7379"
+   },
+   {
+    "path": "cache:par7/results/mcp/623a3c04c348.json",
+    "sha256": "623a3c04c34833bab3b33dac43e1af2578e84fc33d95b7d2afb06f092d2620cb"
+   },
+   {
+    "path": "cache:par7/results/mcp/d3464679c0f8.json",
+    "sha256": "d3464679c0f8d6ef8a2555c6446324244ec77e19ec31216e5e75669b61d05a8c"
+   },
+   {
+    "path": "s8:stitch7/e-geom.json",
+    "sha256": "45e50b5af5a679558489c159b431c71756046f0295f99ce07b638e24cfd92956"
+   }
+  ],
+  "replies": 4,
+  "sha256": "21bd399b51e5903562fa57480f584f92faeedb5cfa8352d1bf6330cde14af026"
+ },
+ "version": "1.0.0"
+}
