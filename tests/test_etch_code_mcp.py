@@ -168,3 +168,12 @@ def test_etch_code_description_carries_the_usage_guideline():
     tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
     text = tool["description"]
     assert ">=3 etch calls" in text and "single lookup or change" in text and "Preview" not in text
+
+
+def test_call_cap_default_is_64_on_mcp_and_cli():
+    """MCP etch_code and `etch run` both default to 64 calls (max 200) and say so."""
+    tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
+    schema = tool["inputSchema"]["properties"]["max_calls"]
+    assert "max_calls (default 64, max 200)" in tool["description"]
+    assert schema["maximum"] == 200 and "default 64" in schema["description"]
+    assert etch_cli.build_parser().parse_args(["run", "s.py"]).max_calls == 64

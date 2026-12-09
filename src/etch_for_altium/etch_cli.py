@@ -934,8 +934,24 @@ def build_parser() -> argparse.ArgumentParser:
     return _main([], parser_only=True)
 
 
-def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
-    from . import __version__
+#: Environment variables the parser reads while it is built (option defaults). The parser is built once per process and
+#: rebuilt only when one of these (or the lab verbs module) changes; a build costs ~30 ms.
+_PARSER_ENV = ("ETCH_URL", "ETCH_TOKEN_FILE", "ETCH_SERVER_CONFIG", "ETCH_TIMEOUT", "ETCH_VERBOSE", "ETCH_SNAPSHOT")
+#: [(key, (parser, subparsers action))] of the last build; one slot, so changed variables never pile up parsers.
+_PARSER_CACHE: list[Any] = [None]
+
+
+def _parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
+    """The cached (root parser, its subparsers action); built on first use and when a build input changed."""
+    key = (tuple(os.environ.get(name) for name in _PARSER_ENV), id(etch_lab), id(ux.EtchParser))
+    cached = _PARSER_CACHE[0]
+    if cached is None or cached[0] != key:
+        cached = _PARSER_CACHE[0] = (key, _build_parser_parts())
+    return cached[1]
+
+
+def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
+    from . import __version__, etch_code
     parser = ux.EtchParser(
         prog="etch",
         usage="etch [global options] COMMAND [args]",
@@ -1054,7 +1070,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (code mode; needs Deno "
                                        "and ETCH_PYODIDE_DIR)")
     run_p.add_argument("script", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`")
-    run_p.add_argument("--max-calls", type=int, default=32, help="etch calls allowed (default 32, MCP max_calls)")
+    run_p.add_argument("--max-calls", type=int, default=etch_code.DEFAULT_MAX_CALLS,
+                       help=f"etch calls allowed (default {etch_code.DEFAULT_MAX_CALLS}, max {etch_code.MAX_CALLS_LIMIT}, MCP max_calls)")
     run_p.add_argument("--json", action="store_true", help="print the full reply envelope")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")
     call_p.add_argument("action")
@@ -1984,6 +2001,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             subparser.add_argument("--json", dest="json_errors", action="store_true", default=argparse.SUPPRESS,
                                    help=argparse.SUPPRESS)
     ux.polish(parser, sub)
+    return parser, sub
+
+
+def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
+    parser, sub = _parser_parts()
     if parser_only:
         return parser
 
@@ -1991,9 +2013,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     help_all = "--help-all" in effective_argv
     if help_all:
         effective_argv = ["--help" if value == "--help-all" else value for value in effective_argv]
-    # Daily help lists the grouped core verbs; every other command still runs, it is only not listed.
+    # Daily help lists the grouped core verbs; every other command still runs, it is only not listed. The parser is
+    # shared (built once per process), so the block is set for this parse only and the previous value comes back.
+    previous_block = parser.command_block
     parser.command_block = ux.command_block(sub, include_hidden=help_all)
-    args = parser.parse_args(effective_argv)
+    try:
+        args = parser.parse_args(effective_argv)
+    finally:
+        parser.command_block = previous_block
     ux.Colour.configure(getattr(args, "color", None))
     ux.ErrorFormat.configure(args)
     args.url_explicit = url_given(effective_argv) or env_has("ETCH_URL")

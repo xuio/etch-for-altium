@@ -601,10 +601,10 @@ CODE_TOOLS = [
                                          "full (never a result_file); etch_api.gather(f.defer(**p), ...) runs "
                                          "independent reads concurrently; set `result` to answer. Writes are refused "
                                          "(CODE_WRITE_REFUSED). "
-                                         "Caps: max_calls (default 32), 120 s, 64 KB output; reply: ok, result, stdout, "
+                                         "Caps: max_calls (default 64, max 200), 120 s, 64 KB output; reply: ok, result, stdout, "
                                          "error, calls, trace.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
-                                                           "description": "etch calls allowed (default 32)"}},
+                                                           "description": "etch calls allowed (default 64)"}},
                             ["script"])},
 ]
 

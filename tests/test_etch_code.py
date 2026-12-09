@@ -134,3 +134,13 @@ def test_etch_api_is_pre_bound_without_an_import():
     out, host = run("result = etch_api.board.read_thing(x=1)['echo']")
     assert out["ok"], out.get("error")
     assert out["result"] == {"x": 1} and host.calls == [("board.read_thing", {"x": 1})]
+
+
+def test_default_call_cap_is_64_of_at_most_200():
+    """a script gets 64 etch calls unless max_calls says otherwise; max_calls stays 1..200."""
+    assert (etch_code.DEFAULT_MAX_CALLS, etch_code.MAX_CALLS_LIMIT) == (64, 200)
+    script = "import etch_api\nfor i in range(64):\n    etch_api.board.read_thing(i=i)\nresult = 1"
+    out, host = run(script)
+    assert out["ok"] and out["caps"]["max_calls"] == 64 and len(host.calls) == 64
+    over, _ = run(script.replace("range(64)", "range(65)"))
+    assert over["error"]["code"] == "CODE_CALL_CAP"

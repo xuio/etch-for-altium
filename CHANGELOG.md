@@ -3,6 +3,17 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Changed
+
+- Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
+  still accepts 1..200. The tool description and `etch run --help` give both numbers.
+- The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process
+  callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
+  option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
+  `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
