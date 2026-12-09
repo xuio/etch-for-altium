@@ -1,0 +1,8 @@
+{
+  "schema": "org.etch.pcb-mirror-codec-fingerprints",
+  "note": "PcbDoc provider fingerprints a pull cache-hit compares (native sha256 + provider fingerprint + policy hash). current = the shipped codec; retired = every earlier codec a host may have cached bundles for. A projection change bumps the codec version in both twins, moves current into retired and records the new current here.",
+  "current": {"version": "2.7.1", "provider_fingerprint": "sha256:f027c5541a2a3a50ebbc9dc3170a7e5d897ee7be68fe904f4a5a56935e51b935"},
+  "retired": [
+    {"version": "2.7.0", "release": "1.8.10", "provider_fingerprint": "sha256:0a15facfe2983541d52deaaaab949808400f8f0402697153a27fdf23d8093541"}
+  ]
+}

@@ -208,3 +208,20 @@ def test_adopt_writes_only_the_union_index_not_the_geometry():
     body = source[source.index("internal static void Apply("):source.index("private static JsonObject Properties(")]
     assert "adoptAddresses" in body and "adoptAddresses.Contains(address)" in body, \
         "an adopt op must set the UnionIndex without calling ConfigureGeometry"
+
+
+def test_a_primitive_in_a_foreign_union_is_refused_before_any_write():
+    # A non-zero UnionIndex outside the family's provider namespace (a user union or another etch feature) must refuse
+    # the whole apply with FREE_PRIMITIVE_UNION_FOREIGN before BeginModify, geometry or UnionIndex setters run.
+    from etch_for_altium.etch_errors import CODES as ERRORS
+    source = (Path(__file__).resolve().parents[1]
+              / "native/managed-plugin/src/Etch.Plugin/PcbFreePrimitiveState.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static void Apply("):source.index("private static JsonObject Properties(")]
+    update = body[body.index("if (byAddress.TryGetValue(address, out var existing))"):]
+    check = "if (current != 0 && !PcbMirrorCodec.IsFreePrimitiveOwnershipIndex(family, current))"
+    assert check in update, "the update path must classify the current UnionIndex"
+    refuse = update.index('throw new ApiException(409, "FREE_PRIMITIVE_UNION_FOREIGN"')
+    assert update.index(check) < refuse < update.index("existing.BeginModify();")
+    assert refuse < update.index("existing.SetState_UnionIndex(") and refuse < update.index("RoomActions.ConfigureGeometry(")
+    assert "FREE_PRIMITIVE_UNION_FOREIGN" in ERRORS
+    assert "`FREE_PRIMITIVE_UNION_FOREIGN`" in (Path(__file__).resolve().parents[1] / "docs/ERROR-CODES.md").read_text()
