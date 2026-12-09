@@ -234,4 +234,29 @@ internal static class SchematicDirectivePlan
         static string Norm(string? path) => (path ?? "").Trim().Replace('/', '\\');
         return string.Equals(Norm(actualFileName), Norm(requested), StringComparison.OrdinalIgnoreCase) ? "noop" : requested.Length == 0 ? "remove" : "update";
     }
+
+    // Template modes of schematic.sheets.*: reference = TemplateFileName field only (drawn template untouched);
+    // redraw = Altium's own Sch:ChangeCurrentTemplate / Sch:RemoveTemplate so the drawn template follows the file.
+    internal static readonly string[] TemplateModes = ["reference", "redraw"];
+
+    internal static string RequireTemplateMode(string? mode) =>
+        mode is null ? "reference" : TemplateModes.Contains(mode, StringComparer.Ordinal) ? mode
+            : throw new ApiException(400, "INVALID_TEMPLATE_MODE", "template_mode must be reference or redraw.", new { template_mode = mode, allowed = TemplateModes });
+
+    // Redraw state: converged only when the field AND the drawn template object (ISch_Template, eTemplate) agree with the
+    // request: one template object with the requested file for a set/replace, none and an empty field for a remove.
+    internal static string TemplateRedrawState(string? actualFileName, IReadOnlyList<string> templateObjectFiles, string? requested)
+    {
+        if (requested is null)
+            return "noop";
+        static string Norm(string? path) => (path ?? "").Trim().Replace('/', '\\');
+        static bool Same(string? a, string? b) => string.Equals(Norm(a), Norm(b), StringComparison.OrdinalIgnoreCase);
+        if (requested.Length == 0)
+            return Norm(actualFileName).Length == 0 && templateObjectFiles.Count == 0 ? "noop" : "remove";
+        // The drawn template object stores the file name Altium resolved; compare the file name part only when it is relative.
+        static bool Rooted(string path) => path.StartsWith('\\') || (path.Length > 1 && path[1] == ':');
+        static string Leaf(string path) => path[(path.LastIndexOf('\\') + 1)..];
+        bool ObjectMatches(string file) => Same(file, requested) || (!Rooted(Norm(file)) && Same(Leaf(Norm(file)), Leaf(Norm(requested))));
+        return Same(actualFileName, requested) && templateObjectFiles.Count == 1 && ObjectMatches(templateObjectFiles[0]) ? "noop" : "update";
+    }
 }

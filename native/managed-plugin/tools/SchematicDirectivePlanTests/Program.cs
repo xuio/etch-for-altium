@@ -126,6 +126,18 @@ Case("sheet_parameter_state_table", () =>
 Case("template_state_table", () =>
     TemplateState(@"C:\w\ISO A3.SchDot", "c:/w/iso a3.schdot") == "noop" && TemplateState("", @"C:\w\A.SchDot") == "update"
     && TemplateState(@"C:\w\A.SchDot", "") == "remove" && TemplateState("", "") == "noop" && TemplateState(@"C:\w\A.SchDot", null) == "noop");
+Case("sheet_template_redraw_needs_field_and_drawn_object", () =>
+    TemplateRedrawState(@"C:\w\A.SchDot", [@"C:\w\A.SchDot"], "c:/w/a.schdot") == "noop"
+    && TemplateRedrawState(@"C:\w\A.SchDot", [], @"C:\w\A.SchDot") == "update"
+    && TemplateRedrawState(@"C:\w\A.SchDot", [@"C:\w\B.SchDot"], @"C:\w\A.SchDot") == "update"
+    && TemplateRedrawState(@"C:\w\A.SchDot", [@"C:\w\A.SchDot", @"C:\w\A.SchDot"], @"C:\w\A.SchDot") == "update"
+    && TemplateRedrawState(@"C:\w\A.SchDot", ["A.SchDot"], @"C:\w\A.SchDot") == "noop"
+    && TemplateRedrawState("", [], @"C:\w\A.SchDot") == "update"
+    && TemplateRedrawState("", [], "") == "noop" && TemplateRedrawState("", [@"C:\w\A.SchDot"], "") == "remove"
+    && TemplateRedrawState(@"C:\w\A.SchDot", [], "") == "remove" && TemplateRedrawState(@"C:\w\A.SchDot", [], null) == "noop");
+Case("sheet_template_mode_default_reference_and_refusal", () =>
+    RequireTemplateMode(null) == "reference" && RequireTemplateMode("redraw") == "redraw"
+    && ((Func<bool>)(() => { try { RequireTemplateMode("Redraw"); return false; } catch (ApiException e) { return e.Code == "INVALID_TEMPLATE_MODE"; } }))());
 // Hierarchy blocks (SheetHierarchyPlan): plan states, symbol from ports, ports from entries.
 const long M = SheetHierarchyPlan.Mil;
 Case("block_instance_states", () => SheetHierarchyPlan.InstanceState(false, false, 0, false) == "create" && SheetHierarchyPlan.InstanceState(true, true, 0, false) == "unchanged"
