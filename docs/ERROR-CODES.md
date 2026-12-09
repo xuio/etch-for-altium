@@ -26,6 +26,14 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 |---|---|---|
 | `CODE_CALL_CAP` | no | none: the script made more etch calls than max_calls allows; batch the reads (fewer, larger calls) or raise max_calls |
 | `CODE_SANDBOX_PROTOCOL` | no | none: an internal or integrity fault; report it with the job id |
+| `CODE_SKILLS_UNAVAILABLE` | no | none: this host keeps no saved skills; run through etch_code or etch run |
+| `CODE_SKILL_BAD` | no | none: send non-empty code and a one-line doc of at most 200 characters |
+| `CODE_SKILL_IO` | yes | none: the skill store could not be read or written; check the etch cache directory |
+| `CODE_SKILL_LIMIT` | no | none: the skill store is full: etch_api.skills.delete(name) one first |
+| `CODE_SKILL_NAME` | no | none: a skill name is a Python identifier of at most 64 characters |
+| `CODE_SKILL_SYNTAX` | no | none: the skill code does not compile: fix the syntax error and save again |
+| `CODE_SKILL_TOO_LARGE` | no | none: a skill holds at most 16 KB of code: split it or save a shorter one |
+| `CODE_SKILL_UNKNOWN` | no | none: no skill of that name: etch_api.skills.list() lists the saved ones |
 | `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |

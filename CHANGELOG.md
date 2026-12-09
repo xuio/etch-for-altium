@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `etch_code` saved skills: `etch_api.skills.save(name, code, doc)` / `run` / `load` / `list` / `delete`, a host
+  store under the etch cache (`code-skills/`, one file per skill with a doc line; 16 KB, 200 skills). Saving never
+  runs the code; `run` executes it inside the current script under its caps and read-only rule. `etch_api.search()`
+  and `help()` list saved skills under the family `skills`.
+- `etch_code` `fingerprint` argument / `etch run --fingerprint {workspace,off}`: `off` keeps a session without
+  reading `workspace.inspect` (instances with a project the caller did not open); default unchanged.
 - `etch_code` REPL sessions: optional `session` argument (default `"default"`); variables, defs, imports and read
   data are kept between runs of one MCP server and cleared on every non-read etch job, on a workspace fingerprint
   change, after 30 min idle, LRU above 8 sessions, or above 8 MB; the reply's `session` block says why.

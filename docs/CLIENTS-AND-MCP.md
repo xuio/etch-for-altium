@@ -449,7 +449,7 @@ through `etch_exec` / `etch call`. Load the stub of the names you need, not the 
 
 ### Code mode
 
-The default profile `hybrid+code` lists one tool in addition to every hybrid tool: `etch_code {script, max_calls?, session?}` (CLI twin:
+The default profile `hybrid+code` lists one tool in addition to every hybrid tool: `etch_code {script, max_calls?, session?, fingerprint?}` (CLI twin:
 `etch run <script|-> [--max-calls N] [--json]`). The script is Python run in Pyodide on Deno with no network, file,
 process or environment access; `etch_api` is pre-bound (no import needed) and
 `etch_api.<family>.<function>(**params)` (the names of the typed stubs, canonical param names accepted) runs one
@@ -498,6 +498,21 @@ the workspace counts unchanged is not seen. The CLI twin is `etch run SCRIPT --s
 that separate `etch` processes share them; every `etch` client on the machine (CLI and MCP host) clears them on a
 non-read job. `etch run --session NAME --info` prints the block's counters and limits, `--reset` forgets the
 session (alone, or before a run).
+
+Fingerprint mode: `fingerprint` (MCP) / `--fingerprint` (CLI) is `"workspace"` by default (read `workspace.inspect`
+before each session run, as above). `"off"` never reads it, for an instance with a project the caller did not open:
+the state is then not cleared on a change of the open documents, but still on every etch write, idle and eviction.
+
+Saved skills: `etch_api.skills.save(name, code, doc)` stores a snippet on the host (`code-skills/<name>.py` under the
+etch cache, first line `# skill: <doc>`; one store per machine user, shared by MCP and `etch run`). Name: a Python
+identifier of at most 64 characters; code at most 16 KB, syntax-checked with `compile()` and never run on save; doc
+one line of at most 200 characters; at most 200 skills. `etch_api.skills.run(name, **values)` runs it inside the
+current script (same call cap, read-only rule and timeout; a fresh namespace with `etch_api` and `values`) and
+returns its `result`; `load(name)` -> {name, doc, code}, `list()` -> [{name, doc, bytes}], `delete(name)`.
+`etch_api.search()` and `help()` list saved skills under the family `skills` (kind `skill`, summary = the doc line).
+Skill operations are answered by the host store, never sent to Altium, and do not count against `max_calls`.
+Errors: `CODE_SKILL_NAME`, `CODE_SKILL_BAD`, `CODE_SKILL_TOO_LARGE`, `CODE_SKILL_SYNTAX`, `CODE_SKILL_LIMIT`,
+`CODE_SKILL_UNKNOWN`, `CODE_SKILL_IO`.
 
 ## Agent skills
 

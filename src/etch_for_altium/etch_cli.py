@@ -938,7 +938,8 @@ def _run_script(bridge: Any, args: argparse.Namespace) -> int:
 
     envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls, sessions=sessions,
                                     session=name, fingerprint=lambda: etch_code.workspace_fingerprint(
-                                        bridge.call("workspace.inspect", {})))
+                                        bridge.call("workspace.inspect", {})), fingerprint_mode=args.fingerprint,
+                                    skills=etch_code.CodeSkills(etch_code.skills_dir()))
     if args.json or not sys.stdout.isatty():
         _print(envelope)
     else:
@@ -1105,6 +1106,9 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                             f"{etch_code.SESSION_MAX} sessions (least recently used goes); name: letters, digits, . _ -")
     run_p.add_argument("--reset", action="store_true", help="forget the session's state first (alone: just forget it)")
     run_p.add_argument("--info", action="store_true", help="print the session's runs, size and limits; runs nothing")
+    run_p.add_argument("--fingerprint", choices=etch_code.FINGERPRINT_MODES, default="workspace",
+                       help="session reset on a change of the open documents: workspace (default) reads "
+                            "workspace.inspect before the run; off never reads it (writes and idle still clear)")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")
     call_p.add_argument("action")
     call_p.add_argument("--params", help="JSON object")

@@ -5,7 +5,7 @@
 // No --allow-net / --allow-run / --allow-write / --allow-env: Deno refuses those effects even if a script reaches the JS side.
 // Protocol: one JSON object per line. host -> runner: {"op":"setup","prelude","surface","reference","discovery"} once,
 // written when the runner starts (before it is handed out; the large reference ships once per runner), then
-// {"op":"run","script","state"?} | {"op":"exit"} (state: JSON text of a REPL session, absent = stateless run). Setup answers nothing (a failed setup fails the run).
+// {"op":"run","script","state"?,"skills"?} | {"op":"exit"} (state: JSON text of a REPL session, absent = stateless run; skills: JSON text name -> doc of the saved skills). Setup answers nothing (a failed setup fails the run).
 // runner -> host: {"op":"ready","ms"} once, {"op":"call","name","params"} per proxied call (host answers one line),
 // {"op":"done","ms","result","stdout","error"} per run.
 const D = Deno;
@@ -98,7 +98,8 @@ for (;;) {
   try {
     g.set("__etch_script", msg.script);
     g.set("__etch_state", msg.state === undefined || msg.state === null ? null : msg.state);
-    const out = py.runPython("_run(__etch_script, __etch_state)", { globals: g });
+    g.set("__etch_skills", typeof msg.skills === "string" ? msg.skills : null);
+    const out = py.runPython("_run(__etch_script, __etch_state, __etch_skills)", { globals: g });
     send({ op: "done", ms: Math.round(performance.now() - t), ...JSON.parse(out) });
   } catch (e) {
     send({ op: "done", ms: Math.round(performance.now() - t), error: { type: "SandboxError", message: String(e).slice(0, 2000) } });

@@ -71,6 +71,14 @@ CODES: dict[str, Entry] = {
     "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
                       "(fewer, larger calls) or raise max_calls"),
     "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
+    "CODE_SKILL_NAME": (False, None, "a skill name is a Python identifier of at most 64 characters"),
+    "CODE_SKILL_BAD": (False, None, "send non-empty code and a one-line doc of at most 200 characters"),
+    "CODE_SKILL_TOO_LARGE": (False, None, "a skill holds at most 16 KB of code: split it or save a shorter one"),
+    "CODE_SKILL_SYNTAX": (False, None, "the skill code does not compile: fix the syntax error and save again"),
+    "CODE_SKILL_LIMIT": (False, None, "the skill store is full: etch_api.skills.delete(name) one first"),
+    "CODE_SKILL_UNKNOWN": (False, None, "no skill of that name: etch_api.skills.list() lists the saved ones"),
+    "CODE_SKILL_IO": (True, None, "the skill store could not be read or written; check the etch cache directory"),
+    "CODE_SKILLS_UNAVAILABLE": (False, None, "this host keeps no saved skills; run through etch_code or etch run"),
     "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
                                "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
                                "offset_x_internal/offset_y_internal"),

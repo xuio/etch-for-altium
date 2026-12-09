@@ -1898,7 +1898,7 @@ TOOLS: dict[str, dict] = {
         "journal": "output-path", "manifest": "input-path",
     }, restricted='release apply'),
     'etch_search': _d('read', {"include_hidden": "value", "include_legacy": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
-    'etch_code': _d('read', {"max_calls": "value", "script": "value", "session": "value"}),
+    'etch_code': _d('read', {"fingerprint": "value", "max_calls": "value", "script": "value", "session": "value"}),
     'etch_exec_read': _d('read', {"fields": "value", "name": "value", "params": "value", "verbose": "value",
                                  "wait_seconds": "value"}),
     'etch_exec': _d('write-design', {"fields": "value", "idempotency_key": "handle", "name": "value", "params": "value",
