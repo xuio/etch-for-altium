@@ -624,7 +624,7 @@ internal static class DraftsmanDrawingActions
                 dimension.DimensionLineStyle ??= DefaultLine(document);
                 dimension.ExtensionLineStyle ??= DefaultLine(document);
                 // Altium's renderer dereferences the arrow style: an item without one throws on page add.
-                dimension.ArrowStyle ??= Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle.Clone();
+                dimension.ArrowStyle ??= DefaultArrow();
                 dimension.FontStyle ??= document.DocumentOptions.FontStyle;
                 dimension.UseDocumentFont = true;
                 if (dimension.TextColor == default)
@@ -636,7 +636,7 @@ internal static class DraftsmanDrawingActions
             case DatumFeatureDocumentItem datum:
                 datum.SymbolLineStyle ??= DefaultLine(document);
                 datum.ExtensionLineStyle ??= DefaultLine(document);
-                datum.ArrowStyle ??= Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle.Clone();
+                datum.ArrowStyle ??= DefaultArrow();
                 datum.Font ??= document.DocumentOptions.FontStyle;
                 datum.UseDocumentFontForText = true;
                 if (datum.TextColor == default)
@@ -645,7 +645,7 @@ internal static class DraftsmanDrawingActions
             case SurfaceFinishDocumentItem finish:
                 finish.SymbolLineStyle ??= DefaultLine(document);
                 finish.ExtensionLineStyle ??= DefaultLine(document);
-                finish.ArrowStyle ??= Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle.Clone();
+                finish.ArrowStyle ??= DefaultArrow();
                 finish.Font ??= document.DocumentOptions.FontStyle;
                 finish.UseDocumentFontForText = true;
                 if (finish.TextColor == default)
@@ -685,6 +685,13 @@ internal static class DraftsmanDrawingActions
             return size.Width >= mm && size.Height >= mm && size.Width <= 2000 * mm && size.Height <= 2000 * mm ? size : null;
         }
         catch (Exception) { return null; }
+    }
+
+    /// <summary>A new arrow style with the values of Altium's own rendering default.</summary>
+    private static Altium.Designer.PcbDrawing.Contracts.ArrowStyle DefaultArrow()
+    {
+        var value = Altium.Designer.PcbDrawing.RenderingDefaults.DefaultArrowStyle;
+        return new Altium.Designer.PcbDrawing.Contracts.ArrowStyle { HeadStyle = value.HeadStyle, FullLength = value.FullLength, Length = value.Length, Width = value.Width };
     }
 
     /// <summary>A solid line of the document's thinnest thickness preset, black (Altium's drawing default colour).</summary>
