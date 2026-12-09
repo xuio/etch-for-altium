@@ -87,6 +87,13 @@ which always share one version number.
 
 ### Changed
 
+- `etch upgrade qualify --manual --revoke` names its scope: `--family F`
+  (repeatable; removes only your records whose families are all named, never a
+  wildcard record) or `--all`. Without `--yes` it is a dry run that lists exactly
+  the records it would remove and keep; the interactive prompt is gone. A scoped
+  revoke reaches the plugin as op `revoke-manual-families` (older plugins refuse
+  it instead of removing every family).
+
 - `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
   is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
 - `design.annotation_swap.inspect` (and plan/apply, which read the same state) reads board-wide pad ownership in one
