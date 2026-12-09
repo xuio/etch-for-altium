@@ -80,6 +80,11 @@ def resolver_cases():
     "stack_renamed_top_by_v6_id", "stack_renamed_bottom_by_v6_id", "stack_renamed_own_name_exact", "stack_renamed_own_name_spelling",
     "stack_v6_generic_names", "stack_unknown_is_null", "stack_no_position_rule", "stack_board_name_beats_v6_name",
     "stack_default_names_unchanged", "stack_not_found_lists_copper_names",
+    # route write guard (RouteApplyGuard): DRC delta + touched-pour repour
+    "guard_drc_unchanged_5_to_5", "guard_drc_unrouted_renamed_same_net_not_new", "guard_drc_new_rows_refuse",
+    "guard_drc_declared_rows_allowed", "guard_drc_removed_only_passes", "guard_drc_swap_counts_as_new",
+    "guard_drc_key_drops_unrouted_endpoints", "guard_repour_touched_layer_only", "guard_repour_margin_included",
+    "guard_repour_via_all_layers", "guard_repour_nothing_touched_empty",
 ])
 def test_resolver_table_case_passed(resolver_cases, case):
     assert case in resolver_cases

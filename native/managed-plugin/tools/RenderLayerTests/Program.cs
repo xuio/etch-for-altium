@@ -392,4 +392,36 @@ Check("stack_no_position_rule", Stack("L3", [new(0, Top, "L1", "signal", null), 
 Check("stack_board_name_beats_v6_name", Stack("Top Layer", [new(0, Bottom, "Top Layer", "signal", null), new(1, Top, "X", "signal", null)])?.LayerId == Bottom);
 Check("stack_default_names_unchanged", Stack("Top Layer", [new(0, Top, "Top Layer", "signal", null), new(1, Bottom, "Bottom Layer", "signal", null)])?.Name == "Top Layer");
 Check("stack_not_found_lists_copper_names", RenderLayerResolver.StackLayerNotFound("Top Layer", renamed) == "Top Layer (board copper layers: L1 - Signal Top, L2 - GND, L3 - PWR, L4 Inner, L5 - Signal Bottom)");
+// RouteApplyGuard: DRC delta of a route write and the pours it repours.
+{
+    RouteApplyGuard.DrcRow R(string rule, string text) => new(rule, text);
+    var b5 = new[] { R("Clearance", "A"), R("Clearance", "A"), R("Width", "W"), R("UnRouted", "Un-Routed Net Constraint: Net GND Between Pad U1-1 And Pad U2-3"), R("Hole", "H") };
+    var same = RouteApplyGuard.Compare(b5, b5.Reverse().ToArray());
+    Check("guard_drc_unchanged_5_to_5", same.Before == 5 && same.After == 5 && same.Added.Count == 0 && same.RemovedCount == 0 && !RouteApplyGuard.Refuses(same, 0));
+    var unroutedMoved = RouteApplyGuard.Compare(b5, [R("Clearance", "A"), R("Clearance", "A"), R("Width", "W"), R("UnRouted", "Un-Routed Net Constraint: Net GND Between Track (1,2) And Pad U2-3"), R("Hole", "H")]);
+    Check("guard_drc_unrouted_renamed_same_net_not_new", unroutedMoved.Added.Count == 0 && unroutedMoved.UnroutedBefore == 1 && unroutedMoved.UnroutedAfter == 1);
+    var grew = RouteApplyGuard.Compare(b5, [.. b5, R("Clearance_Via_Inner", "V1"), R("Clearance_Via_Inner", "V2"), R("Clearance", "A")]);
+    Check("guard_drc_new_rows_refuse", grew.Added.Count == 3 && grew.AddedByRule["Clearance_Via_Inner"] == 2 && grew.AddedByRule["Clearance"] == 1 && RouteApplyGuard.Refuses(grew, 0));
+    Check("guard_drc_declared_rows_allowed", !RouteApplyGuard.Refuses(grew, 3) && RouteApplyGuard.Refuses(grew, 2));
+    var fixedOne = RouteApplyGuard.Compare(b5, b5.Skip(1).ToArray());
+    Check("guard_drc_removed_only_passes", fixedOne.Added.Count == 0 && fixedOne.RemovedCount == 1 && !RouteApplyGuard.Refuses(fixedOne, 0));
+    var swapped = RouteApplyGuard.Compare(b5, [.. b5.Skip(1), R("Clearance", "B")]);
+    Check("guard_drc_swap_counts_as_new", swapped.Added.Count == 1 && swapped.RemovedCount == 1 && RouteApplyGuard.Refuses(swapped, 0));
+    Check("guard_drc_key_drops_unrouted_endpoints", RouteApplyGuard.Key(R("U", "Un-Routed Net Constraint: Net N$1 Between Pad A And Pad B")) == "U|unrouted|N$1");
+
+    var pours = new RouteApplyGuard.Pour[]
+    {
+        new(0, "GND", "L1", [0, 0, 1000, 1000]),        // same net, same layer, overlapping
+        new(1, "VCC", "L1", [5000, 5000, 6000, 6000]),  // other net, same layer, far away
+        new(2, "VCC", "L2", [0, 0, 1000, 1000]),        // other net, inner layer under the track
+        new(3, "VCC", "L1", [1050, 0, 2000, 1000]),     // within the clearance margin
+    };
+    bool Same(string? a, string? b) => RenderLayerResolver.SameLayerName(a, b);
+    var track = new RouteApplyGuard.Copper[] { new("GND", "L1", [100, 100, 1000, 200]) };
+    Check("guard_repour_touched_layer_only", RouteApplyGuard.PoursToRepour(pours, track, 0, Same).SequenceEqual(new[] { 0 }));
+    Check("guard_repour_margin_included", RouteApplyGuard.PoursToRepour(pours, track, 100, Same).SequenceEqual(new[] { 0, 3 }));
+    var via = new RouteApplyGuard.Copper[] { new("GND", "Multi-Layer", [400, 400, 600, 600]) };
+    Check("guard_repour_via_all_layers", RouteApplyGuard.PoursToRepour(pours, via, 0, Same).SequenceEqual(new[] { 0, 2 }));
+    Check("guard_repour_nothing_touched_empty", RouteApplyGuard.PoursToRepour(pours, [new("GND", "L4", [0, 0, 1000, 1000])], 0, Same).Length == 0);
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed }));

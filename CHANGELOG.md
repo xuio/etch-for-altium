@@ -6,6 +6,13 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- `etch pcb route apply` saved a write whose DRC got worse (5 -> 182 rows on a 4-layer board) and only reported the delta;
+  it also repoured every polygon on the board, so stale inner-plane pours the plan never touched were refreshed and saved.
+  The repour and a DRC gate now run inside the one `pcb.routing.topology.apply` write (new optional params `repour`
+  none/touched/all, `drc`, `drc_allowed_new`; direct callers keep the old behaviour by default): only the pours the
+  written copper overlaps are repoured (receipt `repour` lists repoured/skipped pours, or says nothing was touched),
+  `--repour-all` keeps the whole-board repour as an opt-in, and new DRC rows the plan did not declare restore the
+  original file byte-exactly and fail with `ROUTING_DRC_REGRESSION` (inside `PCB_ROUTING_TOPOLOGY_ROLLED_BACK`).
 - `pcb.routing.context` (and so `etch pcb route plan`) failed with `PCB_LAYER_NOT_FOUND "Top Layer"` on boards whose copper
   layers are renamed: the routing-via rule probe used the default "Top Layer"/"Bottom Layer" span and the stack lookup matched
   names only. One shared stack-layer lookup now serves via and test-point spans, via-span matching, drill pairs, plane-layer
