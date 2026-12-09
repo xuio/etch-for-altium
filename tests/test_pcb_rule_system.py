@@ -200,6 +200,26 @@ def test_inspect_can_open_the_schematic_constraint_manager_opt_in():
         assert forbidden not in opener, forbidden
 
 
+def test_schematic_manager_probe_reports_poll_views_and_interfaces():
+    # CSTRSCH2: with the CstrSCH view open the manager stayed null (CSTRSCH1); the opt-in path now reports (a) a 10 s
+    # poll of DM_GetSchConstraintsManager, (b) the opened view's own objects and (c) their interop interfaces.
+    opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "private static string ViewKey(")
+    assert "probe = SchematicManagerProbe(project, views, policy);" in opener
+    assert opener.index("SchematicManagerProbe(project, views, policy)") < opener.index("readback = ProjectReadback(project);")
+    assert "manager_probe = probe," in opener
+    probe = _between(SOURCE, "internal static object SchematicManagerProbe(", "internal static string[] InterfaceNames(")
+    assert "internal const int SchematicManagerPollMilliseconds = 10000;" in SOURCE
+    assert "DM_GetSchConstraintsManager()" in probe
+    assert "first_non_null_ms" in probe and "polled_ms" in probe
+    assert "IServerDocumentHelper.GetView(view, index)" in probe
+    assert "DM_GetDocumentFromPath(fileName)" in probe
+    assert "server_document_interfaces = InterfaceNames(view)" in probe
+    assert '"RT_SchConstraintsManager"' in probe
+    # Diagnostic only: nothing is written, saved or marked.
+    for forbidden in ("DoSafeFileSave", "SetModified", "AddOrUpdate", "Remove", "SaveConstraintsXml", "StartTransaction", "Dispatch("):
+        assert forbidden not in probe, forbidden
+
+
 def test_open_schematic_manager_param_in_mcp():
     assert ACTIONS["pcb.constraints.inspect"]["params"]["open_schematic_manager"] == "value"
     assert ACTIONS["pcb.constraints.inspect"]["effect"] == "read"
