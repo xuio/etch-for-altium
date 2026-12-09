@@ -187,9 +187,11 @@ def test_inspect_can_open_the_schematic_constraint_manager_opt_in():
     opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "private static int? SafeCount(")
     assert 'internal const string SchematicManagerOpenProcess = "ConstraintsManager2:OpenSchConstraintsManager";' in SOURCE
     assert "NativeProcessPolicy.Dispatch(client, SchematicManagerOpenProcess" in opener
-    # No dialog is admitted: any dialog (Altium's 'Advanced' key error included) fails the action, nothing is pressed.
-    assert "ActionDialogPolicy.Start(InspectAction, []," in opener
-    assert "AdvancedKeyError" not in opener
+    # No dialog is admitted: a session needs one exact declaration, so the 'Advanced' key error's is passed DISARMED
+    # (out of scope -> closed unpressed, action failed); inspect never arms it (no H88 grant for inspect).
+    start = opener.index("ActionDialogPolicy.Start(InspectAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly,")
+    assert opener.index("PcbBoardConstraintMigration.DisarmAdvancedKeyError();") < start
+    assert "ArmAdvancedKeyError(" not in opener.replace("DisarmAdvancedKeyError(", "")
     assert '"PROJECT_NOT_CONSTRAINT_MANAGER"' in opener
     assert "ProjectReadback(project)" in opener
     assert "PcbBoardConstraintMigration.Files(folder)" in opener

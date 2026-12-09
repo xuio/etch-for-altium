@@ -194,7 +194,10 @@ internal static class PcbRuleSystem
         var left = new List<string>();
         try
         {
-            using var policy = ActionDialogPolicy.Start(InspectAction, [], TimeSpan.FromSeconds(120));
+            // A dialog session needs one exact declaration: the board Constraint Manager's 'Advanced' key error is passed
+            // disarmed, so it (like any other dialog) fails the action as out of scope and is closed unpressed.
+            PcbBoardConstraintMigration.DisarmAdvancedKeyError();
+            using var policy = ActionDialogPolicy.Start(InspectAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly, TimeSpan.FromSeconds(120));
             ForegroundLease.ShowDocument(client, sheetDocument);
             var openParameters = "";
             NativeProcessPolicy.Dispatch(client, SchematicManagerOpenProcess, ref openParameters, IClientHelper.GetCurrentView(client));
