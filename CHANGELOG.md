@@ -49,6 +49,9 @@ which always share one version number.
 
 ### Fixed
 
+- Python content store (`design_merkle`) refuses text containing U+FFFE with `INVALID_UNICODE_CODE_POINTS`,
+  like the C# store (whose NFC step throws "invalid Unicode code points"; both accept U+FFFF), instead of
+  writing objects C# cannot write.
 - `multiboard.system.plan`: a failing module-outline read now leaves the
   overlap check with unlisted modules "not checked" (warning with the reason)
   instead of failing the plan.

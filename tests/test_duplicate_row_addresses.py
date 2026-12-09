@@ -110,3 +110,29 @@ def _reviewed(bundle_input: dict) -> list[dict]:
                 walk(value)
     walk(bundle_input)
     return found
+
+
+# MACFIX item 3: the C# store's NFC step (Normalize(FormC)) throws "invalid Unicode code points" on U+FFFE but
+# accepts U+FFFF (measured, .NET 10 ICU). The Python store refuses exactly U+FFFE with a coded error and accepts U+FFFF.
+@pytest.mark.parametrize("char,refused", [("\ufffe", True), ("\uffff", False)])
+def test_twins_agree_on_noncharacters_fffe_ffff(tmp_path: Path, char: str, refused: bool) -> None:
+    from etch_for_altium import design_merkle
+    rows: dict = {family: [] for family in FAMILIES}
+    rows["guides"] = [{**_guide(1_000_000), "layer_name": "G " + char + " x"}]
+    if refused:
+        with pytest.raises(ValueError, match="INVALID_UNICODE_CODE_POINTS"):
+            _pull("python", tmp_path, "py", rows)
+        with pytest.raises(ValueError, match="INVALID_UNICODE_CODE_POINTS"):
+            design_merkle.canonical_bytes({"k" + char: 1})  # keys too
+    else:
+        _pull("python", tmp_path, "py", rows)
+        design_merkle.canonical_bytes({"k" + char: 1})
+    snapshot = tmp_path / "cs-snapshot.json"
+    rows["guides"] = [{**_guide(1_000_000), "layer_name": "G @BAD@ x"}]  # spliced: the Python snapshot hash refuses U+FFFE
+    snapshot.write_text(json.dumps(_snapshot(rows)).replace("@BAD@", json.dumps(char)[1:-1]))
+    result = subprocess.run(["dotnet", str(LAZY_CLI), "project-pcb-snapshot", "--snapshot", str(snapshot),
+                             "--output", str(tmp_path / "cs")], capture_output=True, text=True)
+    if refused:
+        assert result.returncode != 0 and "invalid Unicode code points" in result.stdout + result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
