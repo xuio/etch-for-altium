@@ -698,6 +698,7 @@
         "output_directory": "output-path",
         "path": "design-doc",
         "policy_hash": "handle",
+        "select": "value",
         "snapshot_path": "output-path"
       }
     },

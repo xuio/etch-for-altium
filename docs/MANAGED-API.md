@@ -895,6 +895,10 @@ widen what a request may do.
   byte-verifies that the PcbDoc did not change. Route geometry and component
   XY remain observe-only; incomplete endpoints and identity ambiguity block
   management. The operator form is `etch pull Board.PcbDoc --bundle DIR`.
+  Optional `select` (`["pcb.copper"]` or `pcb.copper.net["<net>"]` addresses)
+  adds `copper_routes` (the selected nets' observed route rows, read back from
+  the verified bundle, also on a cache hit) and `copper_missing`; see "Copper
+  desired state (preview)".
 - `pcb.components.inspect`: read-only exact component-placement inspection.
 - `pcb.groups.derive`: read-only component pre-grouping. Params: `path`, optional `connectors` (designator
   prefixes; default J, P, CN, USB, CON; `X` counts as a connector unless its comment names a frequency),
@@ -4120,6 +4124,48 @@ A `{component, pad}` target walks only the components and the pad group, not eve
 object. The result is compact by default (`method`, `distance_nm`/`_mm`,
 `touching_or_overlapping`, brief `first`/`second`, `rule` when asked, `elapsed_ms`);
 `full: true` adds the object records and the authority labels.
+
+### Copper desired state (preview)
+
+Copper is being moved from observe-only to editable desired state. This preview
+adds the resource model, the normalizer, a scoped pull and the three-way plan.
+Nothing here writes Altium yet; apply comes later.
+
+- Resource: one per net at `pcb.copper.net["<net>"]` (net name as a JSON
+  string), schema `org.etch.pcb-copper-net` 1. `members` are the net's
+  tracks (`layer`, `width_nm`, `start_nm`, `end_nm`), arcs (`layer`,
+  `width_nm`, `center_nm`, `radius_nm`, `start_angle_udeg`, `end_angle_udeg`)
+  and vias (`at_nm`, `diameter_nm`, `hole_diameter_nm`, `start_layer`,
+  `stop_layer`). `summary` gives `length_nm` per layer, `track_count`,
+  `arc_count`, `via_count` and `hash` (of the members). Footprint-owned
+  primitives are left out and counted in `footprint_owned_excluded`.
+- Normalization: coordinates round to `grid_nm` (default 10), arc angles to
+  0.001 degree; track endpoints are ordered; touching collinear tracks (and
+  contiguous arcs on one circle) of the same layer and width merge when
+  nothing else (another member or a via) meets the joint. Splitting a track or
+  arc in the editor, reordering, reversing endpoints and new object ids give
+  the same hash; a width, layer or end-point change does not.
+- Scoped pull: `etch pull Board.PcbDoc --bundle DIR --scope pcb.copper
+  [--select 'pcb.copper.net["GND"]' ...] [--members] [--grid-nm N]`, MCP
+  `etch_pull` with `scope`, `select`, `members`, `grid_nm`. The reply carries
+  `copper.resources` (summary only unless `members`) and `copper.missing`
+  (selected nets without copper). Bad addresses fail with
+  `SELECT_ADDRESS_INVALID`; an older host plugin fails with
+  `SCOPED_PULL_UNSUPPORTED`.
+- Plan: `altium-ir plan-copper --desired D.json --actual A.json
+  [--prior-state L.json] [--resolve 'ADDRESS=adopt|revert' ...] [--full]
+  [--output P.json]` (Python: `etch_for_altium.copper_ir.plan`). Inputs are
+  lists of copper resources (or `{"resources": [...]}`). Per address:
+  equal desired and actual is a no-op (or `state_refresh` when last applied
+  differs); actual equal to last applied gives `add`, `update` or `remove`
+  with `add_members` / `remove_members`; anything else is `drift` with
+  `reason` (`out-of-band`, `conflict`, `unmanaged-actual`), `choices`
+  `adopt` (desired takes the actual copper) or `revert` (Altium returns to
+  desired), the out-of-band delta and the revert delta. Drift is never
+  silent: the plan has `applicable: false` until every drift op has a
+  resolution (exit code 1). Nets absent from desired and last applied are
+  unmanaged and only counted. Output is compact by default (member counts);
+  `--full` prints the member lists. `writes` is always `none` in this preview.
 
 ### Routing helpers: un-route, via fence/shield, unused pad shapes
 

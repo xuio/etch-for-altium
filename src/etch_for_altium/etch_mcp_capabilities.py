@@ -1290,6 +1290,7 @@ VERBS: dict[str, dict] = {
     'pull': _d('write-design', {
         "background": "value", "bundle": "output-path", "no_recycle": "value", "options": "options",
         "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+        "scope": "value", "select": "value", "members": "value", "grid_nm": "value",
     }),
     'fetch': _d('write-design', {"overwrite_local": "value", "path": "input-path"}),
     'new': _d('write-design', {"overwrite": "replace-flag", "path": "output-path", "template": "design-doc"},
@@ -1604,6 +1605,7 @@ TOOLS: dict[str, dict] = {
     'etch_pull': _d('write-design', {
         "background": "value", "bundle": "output-path", "bundle_path": "output-path", "library": "input-path",
         "no_recycle": "value", "options": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
+        "scope": "value", "select": "value", "members": "value", "grid_nm": "value",
     }),
     'etch_fetch': _d('write-design', {"library": "input-path", "overwrite_local": "value"}),
     'etch_sheets': _d('write-design', {

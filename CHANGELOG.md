@@ -7,6 +7,16 @@ which always share one version number.
 
 ### Added
 
+- Copper desired state (preview): per-net copper resources at
+  `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
+  (length per layer, counts, hash). Editor-only changes (a split track or arc,
+  reordering, reversed endpoints, new object ids) keep the hash. Scoped pull:
+  `design.pcb.pull` `select`, `etch pull --scope pcb.copper --select ...` and
+  `etch_pull` `scope`/`select` return only the chosen nets (summary by
+  default, `members` for the full list). `altium-ir plan-copper` builds a
+  three-way plan (last applied / desired / actual); out-of-band edits show as
+  drift with adopt or revert and block the plan until resolved. Plan output
+  only; no copper is written yet.
 - `project.documents.compare`: read-only comparison of two documents of one
   kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document
   comparator (`IWSM_ProjectHelper.DoCompare` in compare-only mode, the engine
