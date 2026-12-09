@@ -4146,10 +4146,12 @@ Nothing here writes Altium yet; apply comes later.
   arc in the editor, reordering, reversing endpoints and new object ids give
   the same hash; a width, layer or end-point change does not.
 - Scoped pull: `etch pull Board.PcbDoc --bundle DIR --scope pcb.copper
-  [--select 'pcb.copper.net["GND"]' ...] [--members] [--grid-nm N]`, MCP
-  `etch_pull` with `scope`, `select`, `members`, `grid_nm`. The reply carries
-  `copper.resources` (summary only unless `members`) and `copper.missing`
-  (selected nets without copper). Bad addresses fail with
+  [--select 'pcb.copper.net["GND"]' ...] [--members] [--grid-nm N] [--full]`,
+  MCP `etch_pull` with `scope`, `select`, `members`, `grid_nm`, `full`. The
+  reply carries `copper.resources` (summary only unless `members`) and
+  `copper.missing` (selected nets without copper). The board-wide
+  `dirty_addresses` list is replaced by `dirty_address_count` unless `full`
+  (which also adds members). Bad addresses fail with
   `SELECT_ADDRESS_INVALID`; an older host plugin fails with
   `SCOPED_PULL_UNSUPPORTED`. Net names match case-insensitively, as in
   Altium (`pcb.copper.net["gnd"]` selects `GND`); replies carry the board's
@@ -4163,7 +4165,11 @@ Nothing here writes Altium yet; apply comes later.
   (Python: `etch_for_altium.copper_ir.plan_files` / `plan`). The CLI exits 1
   while the plan is not applicable; a bad `resolve` item fails with
   `RESOLUTION_INVALID`, a missing file on MCP with `PATH_NOT_FOUND`. Inputs are
-  lists of copper resources (or `{"resources": [...]}`). Per address:
+  lists of copper resources (or `{"resources": [...]}`) with `members`; every
+  input is normalized again on load (same rules as the pull), so a
+  hand-written desired with split pieces equals the pulled copper. Unknown
+  member kinds or a summary-only resource fail with `COPPER_RESOURCE_INVALID`.
+  Per address:
   equal desired and actual is a no-op (or `state_refresh` when last applied
   differs); actual equal to last applied gives `add`, `update` or `remove`
   with `add_members` / `remove_members`; anything else is `drift` with

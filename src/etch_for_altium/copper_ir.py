@@ -270,8 +270,30 @@ def _index(resources: Any) -> dict[str, dict[str, Any]]:
     for resource in resources:
         if resource.get("schema") != SCHEMA:
             raise CopperInputError("COPPER_RESOURCE_INVALID", f"not an {SCHEMA} resource: {resource.get('address')}")
-        out[resource["address"]] = resource
+        out[resource["address"]] = _renormalize(resource)
     return out
+
+
+def _renormalize(resource: dict[str, Any]) -> dict[str, Any]:
+    """The resource with its members run through the pull normalizer again, so a hand-written or LLM-edited
+    desired state (split pieces, reversed endpoints, any order) plans like the pulled one. Pulled members are
+    already canonical, so this is a no-op for them. Unknown member kinds fail instead of being dropped."""
+    grid = resource.get("grid_nm", DEFAULT_GRID_NM)
+    members = resource.get("members")
+    if not isinstance(members, list):
+        raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: members must be a list (a summary-only pull? pull with members)")
+    for member in members:
+        if not isinstance(member, dict) or member.get("kind") not in ("track", "arc", "via"):
+            raise CopperInputError("COPPER_RESOURCE_INVALID",
+                                   f"{resource.get('address')}: member kind must be track, arc or via")
+    try:
+        normalized, owned = normalize(members, grid)
+    except (KeyError, TypeError, ValueError) as error:
+        raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: bad member field {error}") from error
+    if owned:
+        raise CopperInputError("COPPER_RESOURCE_INVALID",
+                               f"{resource.get('address')}: footprint-owned primitives are not copper members")
+    return {**resource, "members": normalized}
 
 
 def _hash(resource: dict[str, Any] | None) -> str | None:
@@ -382,13 +404,18 @@ def pull_select(scope: str | None, select: Iterable[str] | None) -> list[str] | 
 
 
 def pull_reply(value: dict[str, Any], select: list[str], members: bool = False,
-               grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
-    """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members)."""
+               grid_nm: int = DEFAULT_GRID_NM, full: bool = False) -> dict[str, Any]:
+    """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members).
+
+    Compact by default: the board-wide ``dirty_addresses`` list becomes ``dirty_address_count`` (a scoped pull
+    asks about a few nets, the list covers the whole board). ``full`` keeps the list and adds members."""
     if "copper_routes" not in value:
         raise CopperInputError("SCOPED_PULL_UNSUPPORTED", "the host plugin returned no copper rows; update the host plugin")
     value = dict(value)
     rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
     copper = from_route_rows(rows, select, grid_nm)
     copper["missing"] = [address(name) for name in missing]
-    value["copper"] = copper if members else compact_pull(copper)
+    value["copper"] = copper if members or full else compact_pull(copper)
+    if not full and isinstance(value.get("dirty_addresses"), list):
+        value["dirty_address_count"] = len(value.pop("dirty_addresses"))
     return value

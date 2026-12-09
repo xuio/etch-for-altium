@@ -19,6 +19,13 @@ which always share one version number.
   build the same three-way plan (last applied / desired / actual); out-of-band edits show as
   drift with adopt or revert and block the plan until resolved. Plan output
   only; no copper is written yet.
+- Copper plan normalizes every input on load with the pull normalizer, so a
+  hand-written or LLM-edited desired state (split pieces, reversed ends, any
+  order) plans as noop against the pulled copper; unknown member kinds and
+  summary-only resources fail with `COPPER_RESOURCE_INVALID`.
+- Scoped copper pull reply is compact by default: the board-wide
+  `dirty_addresses` list becomes `dirty_address_count`; `etch pull --full` /
+  `etch_pull` `full=true` returns the list (and members).
 - `project.documents.compare`: read-only comparison of two documents of one
   kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document
   comparator (`IWSM_ProjectHelper.DoCompare` in compare-only mode, the engine

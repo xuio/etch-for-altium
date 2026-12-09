@@ -70,14 +70,15 @@ DAILY_TOOLS = [
         "edit and pass to etch_apply as desired. HOST PATH (path + bundle_path): export exact whole-library or design "
         "native state with a fail-closed loss report; background submits and returns the job id, recycle is scheduled "
         "after idle unless no_recycle. PcbDoc scope=pcb.copper + select=['pcb.copper.net[\"GND\"]']: only those "
-        "nets' normalized copper resources (summary; members=true adds members; preview)." + _LOCAL_PATHS),
+        "nets' normalized copper resources (summary; members=true adds members; board-wide dirty_addresses as a "
+        "count unless full=true; preview)." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"description": "Daily: local .PcbLib/.SchLib working copy"},
          "bundle": {"description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
          "overwrite_host": {},
          "path": {}, "bundle_path": {}, "options": {"type": "object"},
          "background": {}, "no_recycle": {},
-         "scope": {}, "select": {}, "members": {}, "grid_nm": {}})},
+         "scope": {}, "select": {}, "members": {}, "grid_nm": {}, "full": {}})},
     {"name": "etch_fetch", "description": (
         "Like `etch fetch`: download the host slot's working copy of a local library over the local file (after an "
         "interrupted apply). Refuses a local file changed since the last sync unless overwrite_local." + _LOCAL_PATHS),
@@ -752,7 +753,8 @@ def _etch_pull(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, An
             **({"select": select} if select else {}),
         })
         return copper_ir.pull_reply(value, select, members=bool(arguments.get("members")),
-                                    grid_nm=arguments.get("grid_nm") or copper_ir.DEFAULT_GRID_NM) if select else value
+                                    grid_nm=arguments.get("grid_nm") or copper_ir.DEFAULT_GRID_NM,
+                                    full=bool(arguments.get("full"))) if select else value
     if arguments.get("background"):
         if not arguments.get("no_recycle"):
             options["recycle_after"] = True

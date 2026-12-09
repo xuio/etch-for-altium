@@ -315,3 +315,44 @@ def test_plan_copper_mcp_twin_is_the_cli_reply_on_all_three_surfaces(tmp_path, c
         assert refused.get("isError") and refused["value"]["error"]["code"] == code_, bad
     assert etch_cli.main(["plan-copper", *base, "--resolve", "no-equals-sign"]) == 2
     assert "RESOLUTION_INVALID" in capsys.readouterr().err + capsys.readouterr().out
+
+
+def test_plan_normalizes_a_hand_written_desired_on_load():
+    """A desired state written by hand or an LLM (split pieces, reversed ends, extra fields, any order) plans like
+    the pulled resource: noop, not drift. Unknown kinds and summary-only resources fail instead of dropping."""
+    w = 10 * NM
+    pieces = [{"kind": "track", "layer": "Top Layer", "width_nm": w, "start_nm": [100 * NM, 0], "end_nm": [50 * NM, 0]},
+              {"kind": "track", "layer": "Top Layer", "width_nm": w, "start_nm": [0, 0], "end_nm": [50 * NM, 0], "id": "x"}]
+    hand = {**A, "members": pieces}
+    result = plan([hand], [A], [A])
+    assert result["ops"] == [] and result["counts"] == {"noop": 1}
+    assert plan([hand], [A], [A])["inputs"] == plan([A], [A], [A])["inputs"]
+    assert plan([A_SPLIT], [A], [A])["counts"] == {"noop": 1}
+    moved = plan([hand], [A_MOVED], [A])
+    assert moved["ops"][0]["op"] == "drift" and moved["ops"][0]["reason"] == "out-of-band"
+    for bad in ({**A, "members": [{"kind": "pad", "at_nm": [0, 0]}]}, {k: v for k, v in A.items() if k != "members"},
+                {**A, "members": [{"kind": "track", "layer": "Top Layer"}]}):
+        with pytest.raises(CopperInputError) as error:
+            plan([bad], [A], [A])
+        assert error.value.code == "COPPER_RESOURCE_INVALID"
+
+
+def test_scoped_pull_compact_reply_counts_board_wide_dirty_addresses(capsys):
+    import json as _json
+    from etch_for_altium import mcp_server, etch_cli
+    from unittest.mock import patch
+    raw = {**_RAW, "dirty_addresses": [f"pcb/route/n-{i}" for i in range(854)]}
+    base = {"path": "C:/w/B.PcbDoc", "bundle_path": "C:/w/b", "scope": "pcb.copper", "select": ['pcb.copper.net["GND"]']}
+    compact = mcp_server._etch_pull(_Bridge(raw), base)
+    assert "dirty_addresses" not in compact and compact["dirty_address_count"] == 854
+    assert "members" not in compact["copper"]["resources"][0]
+    full = mcp_server._etch_pull(_Bridge(raw), {**base, "full": True})
+    assert len(full["dirty_addresses"]) == 854 and "dirty_address_count" not in full
+    assert len(full["copper"]["resources"][0]["members"]) == 1
+    assert "dirty_address_count" not in mcp_server._etch_pull(_Bridge(_RAW), base)
+    for extra, listed in (([], False), (["--full"], True)):
+        with patch.object(etch_cli, "_bridge", return_value=_Bridge(raw)):
+            code = etch_cli.main(["pull", "C:/w/B.PcbDoc", "--bundle", "C:/w/b", "--scope", "pcb.copper",
+                                  "--select", 'pcb.copper.net["GND"]', *extra])
+        out = capsys.readouterr().out
+        assert code == 0 and ("pcb/route/n-853" in out) is listed and ("dirty_address_count" in out) is not listed
