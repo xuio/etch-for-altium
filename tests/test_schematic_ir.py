@@ -152,3 +152,61 @@ def test_flag_is_off_by_default(monkeypatch):
     assert ir.enabled() is False
     monkeypatch.setenv(ir.FLAG, "1")
     assert ir.enabled() is True
+
+
+def test_cli_release_plan_scope_schematic_is_offline(tmp_path, capsys, monkeypatch):
+    import json
+    from etch_for_altium import etch_cli
+    monkeypatch.setenv("ETCH_PROFILE_DIR", str(tmp_path / "profile"))
+    desired = tmp_path / "ops.json"
+    desired.write_text(json.dumps({"path": SHEET, "operations": [LABEL]}), encoding="utf-8")
+    bundle = tmp_path / "observed.json"
+    bundle.write_text(json.dumps(observed()), encoding="utf-8")
+    out = tmp_path / "plan.json"
+    rc = etch_cli.main(["release", "plan", SHEET, str(desired), "--scope", "schematic", "--observed", str(bundle),
+                        "--out", str(out)])
+    reply = json.loads(capsys.readouterr().out)
+    assert rc == 0 and reply["summary"]["change_count"] == 1 and reply["plan_path"] == str(out)
+    assert reply["change_set"]["operations"][0]["params"]["operations"] == [LABEL]
+    assert json.loads(out.read_text())["content_hash"] == reply["plan_hash"]
+
+
+def test_cli_pull_scope_schematic_refuses_other_documents():
+    import argparse
+    from etch_for_altium import etch_cli, etch_daily
+    with pytest.raises(etch_daily.InputError):
+        etch_cli._schematic_scope(argparse.Namespace(scope="schematic"), "pcb")
+    etch_cli._schematic_scope(argparse.Namespace(scope="schematic"), "sheet")
+    etch_cli._schematic_scope(argparse.Namespace(scope="pcb.copper"), "pcb")
+
+
+def test_etch_call_routes_schematic_apply_only_with_the_flag(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from etch_for_altium import etch_ops, schematic_ir
+    seen = []
+    monkeypatch.setattr(schematic_ir, "routed_apply", lambda bridge, params, state_dir: seen.append(params) or {"ok": 1})
+    monkeypatch.setattr(etch_ops, "_call_job_file_result", lambda *a, **k: {"state": "succeeded", "result": "old"})
+    settings = SimpleNamespace(state_dir=tmp_path)
+    params = {"path": SHEET, "operations": [LABEL]}
+    monkeypatch.delenv(schematic_ir.FLAG, raising=False)
+    assert etch_ops.call_job_file_result(None, settings, "schematic.apply", params)["result"] == "old"
+    monkeypatch.setenv(schematic_ir.FLAG, "1")
+    assert etch_ops.call_job_file_result(None, settings, "schematic.apply", params)["route"] == "ir"
+    assert etch_ops.call_job_file_result(None, settings, "schematic.apply", {**params, "compare": True})["result"] == "old"
+    assert seen == [params]
+
+
+def test_routed_apply_keeps_the_last_applied_record(tmp_path, monkeypatch):
+    sheets = [observed(), observed(("net-label", "LBL1", {"text": "VBUS"}), sha="bb" * 32)]
+    monkeypatch.setattr(ir, "bridge_observer", lambda bridge, workdir: lambda path: sheets.pop(0))
+
+    class Bridge:
+        def call_job(self, action, params):
+            return {"result": {"plan_hash": "sha256:" + "e" * 64}} if action == "change_set.plan" else {"result": {}}
+
+    reply = ir.routed_apply(Bridge(), {"path": SHEET, "operations": [LABEL]}, tmp_path)
+    record = ir.record_path(tmp_path, SHEET)
+    assert reply["last_applied_path"] == str(record) and record.is_file()
+    sheets.append(observed(("net-label", "LBL1", {"text": "VBUS"}), sha="bb" * 32))
+    again = ir.routed_apply(Bridge(), {"path": SHEET, "operations": [{**LABEL, "action": "update"}]}, tmp_path)
+    assert again["status"] == "no-op"

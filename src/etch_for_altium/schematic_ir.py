@@ -282,3 +282,87 @@ def compact(ir_plan: dict, limit: int = 20) -> dict:
     return {"schema": PLAN_SCHEMA, "plan_hash": ir_plan["content_hash"], "summary": ir_plan["summary"],
             "blockers": ir_plan["blockers"][:limit], "changes": changed[:limit], "truncated": len(changed) > limit}
 
+
+
+def record_path(state_dir: Path, path: str) -> Path:
+    """Local last-applied record of one host SchDoc: ``<state_dir>/schematic-ir/<sheet>-<hash12>.applied.json``."""
+    import hashlib
+    digest = hashlib.sha256(path.lower().encode("utf-8")).hexdigest()[:12]
+    return Path(state_dir) / "schematic-ir" / f"{sheet_slug(path)}-{digest}.applied.json"
+
+
+def bridge_observer(bridge: Any, workdir: Path) -> Callable[[str], dict]:
+    """``observe(path)`` through the bridge: schematic.refresh to a bundle beside the sheet, then download it."""
+    import json
+    import ntpath
+
+    from .etch_daily import _PROBE_SHA
+    from .managed_bridge import ManagedBridgeError
+    from urllib.parse import urlencode
+
+    def observe(path: str) -> dict:
+        bundle = ntpath.splitext(path)[0] + ".ir-observed.json"
+        bridge.call("schematic.refresh", {"path": path, "bundle_path": bundle})
+        try:
+            bridge._request_bytes("/v1/artifacts/content?" + urlencode({"path": bundle, "sha256": _PROBE_SHA}))
+            raise ValueError(f"the host did not hash {bundle}")
+        except ManagedBridgeError as exc:
+            error = (exc.payload or {}).get("error") or {}
+            sha = ((error.get("details") or {}) if isinstance(error, dict) else {}).get("actual")
+            if not sha:
+                raise
+        local = Path(workdir) / (sheet_slug(path) + ".observed.json")
+        local.parent.mkdir(parents=True, exist_ok=True)
+        bridge.download_artifact(bundle, str(sha).lower(), local)
+        return json.loads(local.read_text(encoding="utf-8-sig"))
+
+    return observe
+
+
+def routed_apply(bridge: Any, params: dict, state_dir: Path | None = None) -> dict:
+    """``schematic.apply`` with ``ETCH_SCHEMATIC_IR=1``: the IR route with the local last-applied record."""
+    import json
+    if state_dir is None:
+        from .etch_daily import load_settings
+        state_dir = load_settings().state_dir
+    path = params["path"]
+    record = record_path(Path(state_dir), path)
+    last = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else None
+    reply = apply_via_plan(lambda action, values: bridge.call_job(action, values),
+                           {k: v for k, v in params.items() if k != "on_drift"},
+                           observe=bridge_observer(bridge, record.parent / "observed"), last_applied=last,
+                           on_drift=params.get("on_drift", "block"))
+    if reply.get("applied"):
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps(reply.pop("applied"), indent=2, sort_keys=True), encoding="utf-8")
+        reply["last_applied_path"] = str(record)
+    return reply
+
+
+def desired_from_any(document: dict, path: str, last_applied: dict | None = None) -> dict:
+    """``etch release plan --scope schematic`` input: a desired document, old schematic.apply params
+    (``{path, operations}``) or a sheet_plan/sheet_book native plan (``source_plan_hash`` + addressed operations)."""
+    if document.get("schema") == DESIRED_SCHEMA:
+        return document
+    if "source_plan_hash" in document:
+        return desired_from_sheet_plan({"target_path": path, **document})
+    if isinstance(document.get("operations"), list):
+        return desired_from_operations(document.get("path") or path, document["operations"], last_applied)
+    raise ValueError("desired must be an org.etch.schematic-desired document, schematic.apply params or a sheet plan")
+
+
+def plan_files(path: str, desired_path: Path, observed_path: Path | None, last_path: Path | None,
+               on_drift: str = "block", out: Path | None = None) -> dict:
+    """Offline three-way plan from local files (no Altium); the full plan goes to ``out`` when given."""
+    import json
+    read = lambda p: json.loads(Path(p).read_text(encoding="utf-8-sig"))     # noqa: E731
+    last = read(last_path) if last_path else None
+    observed = read(observed_path) if observed_path else None
+    ir_plan = plan(desired_from_any(read(desired_path), path, last), observed, last, on_drift=on_drift)
+    reply = compact(ir_plan)
+    if out:
+        Path(out).write_text(json.dumps(ir_plan, indent=2, sort_keys=True), encoding="utf-8")
+        reply["plan_path"] = str(out)
+    if not ir_plan["blockers"] and apply_operations(ir_plan):
+        reply["change_set"] = change_set(ir_plan, path, ir_plan.get("observed_native_sha256"))
+    return reply

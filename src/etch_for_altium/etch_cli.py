@@ -124,6 +124,12 @@ def _add_staging_flags(parser: argparse.ArgumentParser, *, restamp: bool = True,
         parser.add_argument("--assets", type=Path, help="Local directory holding the desired bundle's model assets")
 
 
+def _schematic_scope(args: argparse.Namespace, kind: str) -> None:
+    """``etch pull --scope schematic``: only a SchDoc (bundle) or a PrjPcb (index + one bundle per sheet)."""
+    if getattr(args, "scope", None) == "schematic" and kind not in {"sheet", "project"}:
+        raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --scope schematic takes a .SchDoc or .PrjPcb")
+
+
 def _state_dir() -> Path | None:
     try:
         return etch_daily.load_settings().state_dir
@@ -1724,7 +1730,8 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
-    pull.add_argument("--scope", choices=("pcb.copper",), help="PcbDoc: scoped copper pull (preview); returns copper resources")
+    pull.add_argument("--scope", choices=("pcb.copper", "schematic"),
+                      help="pcb.copper: PcbDoc scoped copper pull (preview); returns copper resources; schematic: SchDoc/PrjPcb observe bundle only")
     pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "
                       "Local library, or host PcbDoc dimensions/keepouts/text/fill/region/board-setup layers/rules/classes/xsignals: "
                       "a resource address, name or glob (repeatable); the reply lists just those resources")
@@ -1767,6 +1774,14 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     plan.add_argument("--options-file", type=Path)
     plan.add_argument("--strict", action="store_true",
                       help="Bind the plan to the whole-document hash (any later edit refuses apply) instead of its scope")
+    plan.add_argument("--scope", choices=("schematic",),
+                      help="schematic: three-way SchDoc plan (last applied / desired / observed); desired = schematic.apply "
+                           "params, a sheet plan or a schematic-desired document")
+    plan.add_argument("--observed", type=Path, help="--scope schematic: local observe bundle (etch pull --scope schematic)")
+    plan.add_argument("--last-applied", type=Path, help="--scope schematic: last-applied record (default: none)")
+    plan.add_argument("--on-drift", choices=("block", "overwrite", "adopt"), default="block",
+                      help="--scope schematic: a managed object changed natively since the last apply")
+    plan.add_argument("--out", type=Path, help="--scope schematic: write the full plan here")
     _add_staging_flags(plan)
 
     verify = release_sub.add_parser("verify", help="Verify a saved etch bundle hash without Altium")
@@ -2059,6 +2074,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         args.desired = args.desired or args.desired_positional
         if not args.desired and not getattr(args, "plan_id", None):
             parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
+        if getattr(args, "scope", None) == "schematic":
+            if not args.observed:
+                parser.error("etch release plan --scope schematic needs --observed <bundle> (etch pull --scope schematic)")
+            from . import schematic_ir
+            try:
+                _print(schematic_ir.plan_files(args.path, Path(args.desired), args.observed, args.last_applied,
+                                               args.on_drift, args.out))
+            except (OSError, ValueError) as exc:
+                _print({"error": {"code": "SCHEMATIC_PLAN_INVALID", "message": str(exc)}})
+                return 2
+            return 0
 
     if etch_lab is not None and args.command in etch_lab.OFFLINE_COMMANDS:
         return etch_lab.run_offline(args, _print, _error_code)
@@ -2813,6 +2839,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.select and local_kind != "library":
                 raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select is not supported for a local {local.suffix} pull; "
                                             "sparse pulls cover .PcbLib/.SchLib and host .PcbDoc")
+            _schematic_scope(args, local_kind)
             if local_kind == "sheet":
                 value = etch_daily.pull_sheet(stager, local, bundle_local)
             elif local_kind != "library":
@@ -2830,6 +2857,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if (args.select or args.only) and kind != "pcb":
                 raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select/--only are not supported for a host {kind} pull; "
                                             "sparse pulls cover a local .PcbLib/.SchLib and a host .PcbDoc")
+            _schematic_scope(args, kind)
             if args.background and kind != "library":
                 raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --background is the library session-end path only")
             if args.background:

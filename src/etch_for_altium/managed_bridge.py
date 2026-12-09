@@ -1126,6 +1126,10 @@ class ManagedBridge:
 
     def call(self, action: str, params: dict | None = None,
              *, idempotency_key: str | None = None) -> dict:
+        if action == "schematic.apply" and not (params or {}).get("compare"):
+            from . import schematic_ir
+            if schematic_ir.enabled():              # SCHIR: IR plan route, opt-in until live-proven
+                return schematic_ir.routed_apply(self, params or {})
         return self.call_job(action, params, idempotency_key=idempotency_key).get("result", {})
 
     def inspect_library_model_transforms(self, path: str, output_directory: str,

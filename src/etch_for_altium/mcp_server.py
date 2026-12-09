@@ -490,7 +490,7 @@ TOOLS = [
     {"name": "etch_cross_probe", "description": "Resolve one hash-bound native sync difference to exact live schematic and PCB objects; optional captures use the resolved UniqueIDs.", "inputSchema": _schema({"project_path": {"type": "string"}, "pcb_path": {"type": "string"}, "sync_artifact_path": {"type": "string"}, "difference_id": {"type": "string"}, "artifact_path": {"type": "string"}, "capture_directory": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}}, ["project_path", "pcb_path", "sync_artifact_path", "difference_id", "artifact_path"])},
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
-    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}, "strict": {"type": "boolean"}}, ["path", "desired_bundle_path"])},
+    {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}, "strict": {"type": "boolean"}, "scope": {"type": "string", "enum": ["schematic"]}, "observed": {"type": "string"}, "last_applied": {"type": "string"}, "on_drift": {"type": "string", "enum": ["block", "overwrite", "adopt"]}, "out": {"type": "string"}}, ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "plan_path", "review_path", "output_directory"])},
     {"name": "etch_review_plan", "description": "Hash-check and summarize any managed plan without Altium UI (plan_path + review_path, or plan_id).", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "plan_id": {"type": "string"}})},
     {"name": "etch_approve", "description": "Issue an exact plan/policy/provider-bound approval from a plugin-pinned channel principal assertion.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "approval_path": {"type": "string"}, "tier": {"enum": ["low", "elevated", "top"]}, "assertion_path": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "approval_path", "tier", "assertion_path"])},
@@ -547,7 +547,12 @@ HYBRID_TOOLS = [
                              "uid": {}, "record": {"type": "object"}, "keep_open": {}}, ["document"])},
     {"name": "etch_plan", "description": "Hash-bound plan of a library or PcbDoc against a desired bundle; no change (`etch release plan`).",
      "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "options": {"type": "object"},
-                             "strict": {"description": "bind to the whole-document hash, not the plan scope"}},
+                             "strict": {"description": "bind to the whole-document hash, not the plan scope"},
+                             "scope": {"description": "schematic: offline three-way SchDoc plan"},
+                             "observed": {"description": "scope schematic: local observe bundle"},
+                             "last_applied": {"description": "scope schematic: last-applied record"},
+                             "on_drift": {"description": "scope schematic: block, overwrite or adopt native drift"},
+                             "out": {"description": "scope schematic: write the full plan here"}},
                             ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and render only affected resources (`etch release review`).",
      "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "plan_path": {}, "review_path": {},
@@ -855,6 +860,15 @@ def _required(arguments: dict[str, Any], *names: str) -> None:
 
 
 def _etch_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
+    if arguments.get("scope") == "schematic":       # same as `etch release plan --scope schematic` (offline)
+        from . import schematic_ir
+        if not arguments.get("observed"):
+            raise ValueError("etch_plan scope=schematic needs observed (the bundle of etch pull --scope schematic)")
+        return schematic_ir.plan_files(arguments["path"], Path(arguments["desired_bundle_path"]),
+                                       Path(arguments["observed"]),
+                                       Path(arguments["last_applied"]) if arguments.get("last_applied") else None,
+                                       arguments.get("on_drift") or "block",
+                                       Path(arguments["out"]) if arguments.get("out") else None)
     options = dict(arguments.get("options") or {})
     if arguments.get("strict"):
         options["strict"] = True

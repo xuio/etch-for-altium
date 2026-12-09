@@ -7,6 +7,7 @@ which always share one version number.
 
 ### Added
 
+- Schematic IR plan path (SCHIR, D3 step 2, preview): `etch release plan <SchDoc> <desired> --scope schematic --observed <bundle>` (MCP `etch_plan` `scope=schematic`) builds an offline three-way plan (last applied / desired / observed) with addresses `schematic/<sheet>/<kind>/<id>` and `<parent>/entry/<id>` for sheet and harness entries, `--on-drift block|overwrite|adopt`, and the change set it applies. `etch pull --scope schematic` pulls a SchDoc or PrjPcb observe bundle. `ETCH_SCHEMATIC_IR=1` routes `schematic.apply` (etch call, MCP etch_call) through plan -> change set -> last-applied record; off by default until live-proven. Old `schematic.apply` params map to the same write.
 - Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
   detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
   signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count

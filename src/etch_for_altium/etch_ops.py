@@ -2530,6 +2530,11 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
     names (callers map canonical names first with etch_naming.resolve and pass its ``warnings``, which come next)."""
     from . import etch_mcp_catalog, etch_paging
     params, paging = etch_paging.to_native(action, params)
+    if action == "schematic.apply" and not (params or {}).get("compare"):
+        from . import schematic_ir
+        if schematic_ir.enabled():          # SCHIR: IR plan route (ETCH_SCHEMATIC_IR=1), opt-in until live-proven
+            return {"action": action, "state": "succeeded", "route": "ir",
+                    "result": schematic_ir.routed_apply(bridge, params or {}, settings.state_dir)}
     job = etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
                                                      inline=inline), paging)
     first = [item for item in [etch_mcp_catalog.deprecation_warning(action), *(warnings or [])] if item]
