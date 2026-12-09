@@ -88,6 +88,12 @@ which always share one version number.
 
 ### Fixed
 
+- Generated action schemas now express either-of params: when a handler refuses a call that gives none of two or
+  more params (`if (a.Length == 0 && b is null) throw ...`), each of them is required unless another is given
+  (`pcb.diff_pairs.plan/apply` patterns/pairs, `pcb.rules.apply` and `pcb.routing.constraints.apply`
+  rules/remove/batch_check, `pcb.routing.corridors` net/width_mm, `schematic.block.plan` instances/delete_stable_ids).
+  Old param names that still work with a PARAM_DEPRECATED warning (the param rename table) are marked
+  `"deprecated": true` with the new name in the description (for example `project.snapshot` project_path).
 - Generated action schemas (`etch describe`, action-schemas.json) now mark fields required that the handler always
   requires through a helper two or more unconditional calls deep (`design.snippet.create.plan/apply` snippet_dir), in an
   initializer argument of a base-level statement (`project.compile.explain` project_path, previous_snapshot_path), or
