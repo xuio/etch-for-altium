@@ -592,7 +592,11 @@ META_TOOLS = [
 def _watch_writes(bridge: Any, hook: Callable[[str, dict[str, Any]], Any]) -> None:
     """Set ManagedBridge.before_submit (test doubles without the field are left alone). ManagedBridge is a frozen
     dataclass and the hook field is compare=False (not in eq/hash), so it is set like a frozen __post_init__ would."""
-    if hasattr(bridge, "before_submit"):
+    try:
+        watched = hasattr(bridge, "before_submit")
+    except Exception:  # a double that refuses every attribute (no host client at all) gets no hook either
+        return
+    if watched:
         object.__setattr__(bridge._bridge if isinstance(bridge, _LiveGuard) else bridge, "before_submit", hook)
 
 
