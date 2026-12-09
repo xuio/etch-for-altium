@@ -208,3 +208,15 @@ def test_drc_regression_reports_row_identities():
     gate = _body(SWAP, "private static JsonObject VerifyDrcNonRegression(", "private static bool IsUnroutedRow(")
     assert gate.index('result["after_rows"]') < gate.index('"NATIVE_DRC_REGRESSION"')
     assert 'result["exempt_pad_ids"]' in gate
+
+
+def test_sheet_readback_pairs_only_reidentified_templates():
+    # live AD26 (PINSWAP8): the sheet template comes back under a new unique id with the same path after save/reopen
+    sheet = (PLUGIN / "AnnotationSwapSheetState.cs").read_text()
+    assert 'ReidentifiableSheetKinds = ["template"]' in sheet
+    diff = _body(sheet, "private static JsonArray SheetDiff(", "/// <summary>Compile effect")
+    # paired only on equal kind, fingerprint and text, each object at most once
+    assert "pair.Value.Fingerprint == old.Fingerprint && pair.Value.Text == old.Text" in diff
+    assert "!paired.Contains(pair.Key)" in diff and '"reidentified"' in diff
+    readback = _body(sheet, "private static JsonObject SheetReadback(", "ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE")
+    assert '!= "reidentified" && !allowed.Contains(' in readback

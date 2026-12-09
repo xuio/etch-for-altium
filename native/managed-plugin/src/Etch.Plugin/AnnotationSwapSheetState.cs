@@ -26,6 +26,7 @@ internal static partial class AnnotationSwapActions
     /// <summary>Schematic object kinds a pin swap may change on the sheets (net-label update method); annotation also
     /// changes designators and component/parameter text.</summary>
     private static readonly string[] SwapSheetKinds = ["net-label", "wire", "junction"];
+    private static readonly string[] ReidentifiableSheetKinds = ["template"];
     private static readonly string[] AnnotationSheetKinds = ["net-label", "wire", "junction", "designator", "parameter", "component"];
 
     private static HashSet<string> OpenModifiedPaths(IClient client)
@@ -98,8 +99,23 @@ internal static partial class AnnotationSwapActions
     private static JsonArray SheetDiff(SheetState before, SheetState after)
     {
         var changes = new JsonArray();
+        // A sheet template Altium re-instantiates on save/reopen comes back under a new unique id with the same
+        // fingerprint (kind, text = template path, location, bounds, owner): one "reidentified" row, not a loss.
+        // Only the template kind (no cross-document link); every other kind keeps its unique-id identity.
+        var paired = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (key, old) in before.Objects.Where(pair => ReidentifiableSheetKinds.Contains(pair.Value.Kind) && !after.Objects.ContainsKey(pair.Key)).OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            var match = after.Objects.Where(pair => !before.Objects.ContainsKey(pair.Key) && !paired.Contains(pair.Key) && pair.Value.Kind == old.Kind && pair.Value.Fingerprint == old.Fingerprint && pair.Value.Text == old.Text).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key).FirstOrDefault();
+            if (match is null)
+                continue;
+            paired.Add(key);
+            paired.Add(match);
+            changes.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", "reidentified" }, { "kind", old.Kind }, { "unique_id", after.Objects[match].UniqueId }, { "unique_id_before", old.UniqueId }, { "text_before", old.Text }, { "text_after", after.Objects[match].Text } });
+        }
         foreach (var key in before.Objects.Keys.Union(after.Objects.Keys).Order(StringComparer.Ordinal))
         {
+            if (paired.Contains(key))
+                continue;
             var had = before.Objects.TryGetValue(key, out var old);
             var has = after.Objects.TryGetValue(key, out var now);
             if (had && has && old!.Fingerprint == now!.Fingerprint)
@@ -196,7 +212,7 @@ internal static partial class AnnotationSwapActions
             foreach (var change in SheetDiff(old, now))
                 changes.Add(change!.DeepClone());
         }
-        var unintended = new JsonArray(changes.OfType<JsonObject>().Where(change => !allowed.Contains(change["kind"]?.GetValue<string>() ?? "")).Select(change => (JsonNode?)change.DeepClone()).ToArray());
+        var unintended = new JsonArray(changes.OfType<JsonObject>().Where(change => change["change"]?.GetValue<string>() != "reidentified" && !allowed.Contains(change["kind"]?.GetValue<string>() ?? "")).Select(change => (JsonNode?)change.DeepClone()).ToArray());
         var result = new JsonObject { { "comparison", "reopened sheets vs pre-apply pre-compile readback (ObjectRecords fingerprints)" }, { "allowed_kinds", new JsonArray(allowed.Select(kind => (JsonNode?)kind).ToArray()) }, { "compared_object_count", before.Values.Sum(sheet => sheet.Objects.Count) }, { "changes", changes }, { "unintended", unintended } };
         if (unintended.Count > 0)
             throw new ApiException(422, "ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE", "Reopened schematic differs from the pre-apply readback beyond the declared transaction.", result);
