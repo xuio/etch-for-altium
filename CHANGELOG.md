@@ -7,6 +7,7 @@ which always share one version number.
 
 ### Added
 
+- Code mode (preview, read-only): MCP `etch_code {script, max_calls?}` behind `ETCH_MCP_PROFILE=hybrid+code` and its CLI twin `etch run <script> [--max-calls N] [--json]`. The script runs in Pyodide on Deno (no network, files, processes or host environment) and calls `etch_api.<family>.<function>(**params)` with the typed-stub names; every call passes the read-only guard and the `etch_exec_read` route, write effects are refused (`CODE_WRITE_REFUSED`); canonical names and params resolve to the wire call before the guard, `etch_api` is pre-bound, and each call's reply reaches the script in full (no `result_file` spill inside the sandbox; the script's own reply keeps the normal cap). Caps: 32 calls (up to 200), 120 s, 64 KB script and output; the reply carries a compact call trace and lifted safety fields. The runtime is optional and not shipped: `deno` on PATH (or `ETCH_DENO`) plus `ETCH_PYODIDE_DIR` = a Pyodide 0.28 dist folder (about 12 MB); without it the call answers `CODE_RUNTIME_MISSING`.
 - Maintainer list: the `system` family has a hand-proof entry (`etch_upgrade_families.MAINTAINER_PROVEN`) for
   `system.script.plan` / `system.script.apply`. The self test never runs scripts (script apply always needs a sealed
   approval), so the proof is a live sealed-approval run on the release build. `make_altium_compat_list.py --proven

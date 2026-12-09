@@ -580,6 +580,21 @@ META_TOOLS = [
                              "verbose": _BOOL, "wait_seconds": _WAIT}, ["name"])},
 ]
 
+#: Code mode preview (ETCH_MCP_PROFILE=hybrid+code, H116 D5): one read-only sandboxed script per call.
+CODE_TOOLS = [
+    {"name": "etch_code", "description": "Preview: run a short Python script in a sandbox (Pyodide on Deno; no network, "
+                                         "files or processes). etch_api is pre-bound (no import needed): "
+                                         "etch_api.<family>.<function>(**params) runs one read-only catalogue action "
+                                         "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
+                                         "full (never a result_file); set `result` to answer. Writes are refused "
+                                         "(CODE_WRITE_REFUSED). "
+                                         "Caps: max_calls (default 32), 120 s, 64 KB output; reply: ok, result, stdout, "
+                                         "error, calls, trace.",
+     "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
+                                                           "description": "etch calls allowed (default 32)"}},
+                            ["script"])},
+]
+
 #: Legacy tools that only add to files (no overwrite of design content); every other non-read-only tool
 #: is annotated destructive.
 _ADDITIVE = {"etch_pull", "etch_render", "etch_show", "etch_open", "etch_ipc", "etch_selftest", "etch_capture_ui",
@@ -605,6 +620,7 @@ def _all_tools() -> list[dict[str, Any]]:
 
 #: Every profile's hints come from the declarations (_annotated), never from hand-written literals (quality 5).
 PROFILES = {"hybrid": [_annotated(tool) for tool in HYBRID_TOOLS + META_TOOLS], "all": _all_tools()}
+PROFILES["hybrid+code"] = PROFILES["hybrid"] + [_annotated(tool) for tool in CODE_TOOLS]
 INSTRUCTIONS = (
     "etch drives Altium on a host. The direct tools cover daily work (etch_status first; etch_summary first for a project's "
     "design questions, then etch_exec_read name=ask; pull/apply libraries, check, render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
@@ -1590,12 +1606,19 @@ def _file_reference(text: str) -> dict[str, Any] | None:
     return {"local_path": str(local), "bytes": len(data), "sha256": digest, "media_type": "application/json"}
 
 
+#: Set while etch_code proxies one host call: that reply goes to the script in full (the sandbox cannot read a spill
+#: file); only the script's own envelope then passes the normal cap.
+_CODE_HOST_CALL = contextvars.ContextVar("etch_code_host_call", default=False)
+
+
 def capped_value(value: Any) -> tuple[Any, bool, bool]:
     """(reply, failed, spilled) of one reply under the inline cap: a reply over etch_ops.reply_inline_max_bytes()
     becomes the spill shape (small outcome fields, result_file naming the full reply on disk, result_inline false,
     summary with counts and the first rows of each list, paging hint). Every reply route shares it: MCP replies,
     `etch call` / `etch host` output and every CLI verb's JSON output, so all of them behave the same."""
     value = etch_errors.annotate(value)          # retryable + next from the error registry (no-op on success)
+    if _CODE_HOST_CALL.get():
+        return value, False, False
     text = json.dumps(value, separators=(",", ":"), default=str, ensure_ascii=False)
     try:
         reference = _file_reference(text)
@@ -2098,7 +2121,7 @@ class McpServer:
         if not internal and name not in {tool["name"] for tool in PROFILES[self.profile]}:
             # Unlisted names are reached through etch_exec (same policy checks), never by a direct call.
             raise KeyError(f"unknown tool {name}" + (" (hybrid profile: find it with etch_search and run it with "
-                                                     "etch_exec)" if self.profile == "hybrid" else ""))
+                                                     "etch_exec)" if self.profile.startswith("hybrid") else ""))
         if name in ("etch_exec_read", "etch_exec", "etch_search", "etch_describe"):
             try:
                 if name in ("etch_exec_read", "etch_exec"):
@@ -2126,6 +2149,8 @@ class McpServer:
         if isinstance(decision, etch_mcp_catalog.Refusal):
             return _refused(decision)
         arguments = decision.params      # risk-row rule (restricted) or read-only artifact folder applied
+        if name == "etch_code":
+            return self._code(arguments)
         route=DAILY_ROUTES.get(name)
         if route is not None and route[0](arguments):
             return self._call_daily(route[1], arguments)
@@ -2293,6 +2318,30 @@ class McpServer:
         etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(job.get("action")), job.get("params") or {}))
         return self.bridge.replay_job(arguments["job_id"], idempotency_key=arguments["idempotency_key"])
 
+    def _code(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """etch_code: run the script read-only; every proxied call passes the guard in read-only mode (wall 1, whatever
+        the user's access setting), the sandbox host's own effect check (wall 2) and then etch_exec_read's route."""
+        from . import etch_code
+
+        def call_host(action: str, params: dict[str, Any]) -> Any:
+            # canonical names/params map to the wire call first (as etch_exec_read does); the guard sees wire names
+            wire, params, _notices = etch_naming.resolve(action, params)
+            decision = etch_mcp_catalog.authorize(etch_mcp_catalog.Call(etch_mcp_catalog.kind_of(wire) or "action",
+                                                                        wire, params), "read-only",
+                                                  read_only_route=True)
+            if isinstance(decision, etch_mcp_catalog.Refusal):
+                raise etch_code.CodeCallRefused(decision.code, decision.message)
+            token = _CODE_HOST_CALL.set(True)
+            try:
+                return _code_reply(self._exec({"name": wire, "params": decision.params}, read_only=True))
+            finally:
+                _CODE_HOST_CALL.reset(token)
+
+        envelope = etch_code.run_script(arguments.get("script"), call_host=call_host,
+                                        max_calls=etch_code.DEFAULT_MAX_CALLS if arguments.get("max_calls") is None
+                                        else arguments["max_calls"])
+        return _text_result(envelope, failed=not envelope.get("ok"))
+
     def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:
         """etch_exec_read / etch_exec: authorize the name first (test.host -> TEST_ONLY, unknown -> UNDECLARED,
         non-object params -> INVALID, all with the guard's own codes), then look it up and run it on its own path."""
@@ -2428,8 +2477,24 @@ def raw_bridge(url: str, *, url_explicit: bool, token_file: str | None) -> Manag
                              ca_file=env_get("ETCH_CA_FILE") or None)
 
 
+def _code_reply(reply: dict[str, Any]) -> Any:
+    """One proxied etch_code call's tool reply as the script's value; a refusal or error reply raises its code."""
+    from .etch_code import CodeCallRefused
+    try:
+        value = json.loads(reply["content"][0]["text"])
+    except (KeyError, IndexError, TypeError, ValueError):
+        raise CodeCallRefused("CODE_HOST_ERROR", "the call returned no JSON reply") from None
+    error = value.get("error") if isinstance(value, dict) else None
+    if reply.get("isError") and isinstance(error, dict) and error.get("code"):
+        raise CodeCallRefused(str(error["code"]), str(error.get("message") or ""))
+    return value
+
+
 def profile_from(argv_flag: bool) -> str:
-    return "all" if argv_flag or (env_get("ETCH_MCP_PROFILE", "") or "").strip().lower() == "all" else "hybrid"
+    if argv_flag:
+        return "all"
+    wanted = (env_get("ETCH_MCP_PROFILE", "") or "").strip().lower()
+    return wanted if wanted in ("all", "hybrid+code") else "hybrid"
 
 
 def main(argv: list[str] | None = None) -> int:

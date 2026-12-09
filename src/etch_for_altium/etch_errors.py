@@ -68,6 +68,9 @@ CODES: dict[str, Entry] = {
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
+                      "(fewer, larger calls) or raise max_calls"),
+    "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
     "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
                                "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
                                "offset_x_internal/offset_y_internal"),
