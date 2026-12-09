@@ -11,7 +11,8 @@ which always share one version number.
   `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
   point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the
   zero line from the origin towards `at_mm` (0, 45 or 90 degree directions). The plan
-  matches origin, points and `at_mm` within the same 0.5 mm.
+  matches origin, points and `at_mm` within the same 0.5 mm. New dimensions also get
+  the document font and black text for tolerances (the ordinate renderer needs both).
 
 ### Changed
 

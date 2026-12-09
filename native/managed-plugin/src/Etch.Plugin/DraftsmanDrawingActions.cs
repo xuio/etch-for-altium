@@ -844,6 +844,11 @@ internal static class DraftsmanDrawingActions
                 dimension.UseDocumentFont = true;
                 if (dimension.TextColor == default)
                     dimension.TextColor = System.Windows.Media.Colors.Black;
+                // The ordinate renderer measures every value's tolerance text with the tolerance font: none throws on apply.
+                dimension.ToleranceFontStyle ??= document.DocumentOptions.FontStyle;
+                dimension.ToleranceUseDocumentFont = true;
+                if (dimension.ToleranceTextColor == default)
+                    dimension.ToleranceTextColor = System.Windows.Media.Colors.Black;
                 break;
             case CenterMarkDocumentItem mark:
                 mark.LineStyle ??= DefaultLine(document);
