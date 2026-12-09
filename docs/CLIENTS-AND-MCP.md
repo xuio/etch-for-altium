@@ -105,19 +105,24 @@ Without these variables the server uses the same etch configuration as the CLI
 (local mode: the plugin's own `server.json`), for the direct tools and the raw
 host tools alike.
 
-The default **hybrid** surface lists 13 tools (about 1.5k tokens of tool
-definitions instead of about 13k):
+The default **hybrid** surface lists 14 tools (about 1.9k tokens of tool
+definitions instead of about 14.7k for the full set; `test_mcp_hybrid_surface.py`
+keeps these figures within 10 % of the measured size):
 
 - Direct daily tools, each the twin of a CLI verb with a compact JSON result and
   `exit_code`: `etch_status`, `etch_pull`, `etch_apply`, `etch_check`,
   `etch_render` (libraries, and SchDoc/PcbDoc/PrjPcb documents), `etch_find`,
   `etch_show`, `etch_plan`, `etch_review`.
-- Compiled-design questions, all read-only (allowed in read-only mode): `etch_summary`
-  (call it first: sheets, counts, part kinds, rails, classes, pairs, variants,
-  parameter names, compile state, ERC counts), `etch_ask {source, where, select,
-  group_by, variant, limit}` (declarative filters over nets, pins, parts, classes,
-  diff pairs, sheets and variants; results are truncated with a refine hint) and
-  `etch_erc_config` (ERC levels and the connection matrix, no compile).
+- `etch_summary` (read-only, allowed in read-only mode; call it first for any
+  question about a project's design): sheets, counts, part kinds, rails, classes,
+  pairs, variants, parameter names, compile state, ERC counts.
+- The other compiled-design questions are catalog verbs, not direct tools, to keep
+  the default surface small: `etch_exec_read {name: "ask", params: {source, where,
+  select, group_by, variant, limit}}` (declarative filters over nets, pins, parts,
+  classes, diff pairs, sheets and variants; results are truncated with a refine
+  hint) and `etch_exec_read {name: "erc-config", params: {project}}` (ERC levels and
+  the connection matrix, no compile). With `--all-tools` they are the direct tools
+  `etch_ask` and `etch_erc_config`.
 - `etch_search {query, read_only?, kind?}`: one catalog over the client verbs
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,
@@ -156,7 +161,7 @@ definitions instead of about 13k):
   output, stderr lines in `log`); native actions run on the daily client and
   keep the idempotency key; `model preview` returns its contact sheet as image
   content. A verb run is capped at `ETCH_MCP_EXEC_TIMEOUT` seconds (default 3600).
-- Large replies: no tool reply is sent inline above 16 MiB (a large board's
+- Large replies: no tool reply is sent inline above 32 KiB (`ETCH_REPLY_INLINE_MAX_BYTES`; a large board's
   `etch_export`, `etch_exec_read` of a big inspection, a job result the host
   wrote to a file). Such a reply is written once to
   `<state dir>/results/mcp/<sha256 prefix>.json` and the tool returns
@@ -166,7 +171,12 @@ definitions instead of about 13k):
   the file for the full reply. If the file cannot be written, the tool fails
   with `RESULT_TOO_LARGE` instead of sending the reply inline. `etch_call`
   results of very large inspections come back the same way
-  (`result_file.local_path`).
+  (`result_file.local_path`). Page through such a file with
+  `etch_exec_read name=result` (`path` = `result_file.local_path`, optional
+  `key`, `cursor`, `limit`): each page carries `total`, `offset` and
+  `next_cursor` (null on the last page; `CURSOR_STALE` once the file changed).
+  `path` may only point into the etch results folder (`PATH_NOT_ALLOWED`
+  otherwise); that folder is not an MCP root for any other tool.
 - Agent access has three modes. **Full (the default):** an agent may run every
   catalogued action, including `approve`/`reject`, electrical-risk rows,
   `convergence apply`, `release apply`, `model apply`, the raw library converge

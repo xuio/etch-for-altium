@@ -160,7 +160,7 @@ def test_board_migration_reads_back_from_a_fresh_open_and_restores_on_mismatch()
                   "after.RulesSha256 != before.RulesSha256", "advanced.Except(after.RuleNames"):
         assert reopen < body.index(check), check
     assert '"CONSTRAINT_BOARD_MIGRATION_ROLLED_BACK"' in body and "Restore(client, folder, backup, filesBefore, path, project);" in body
-    restore = _between(BOARD, "private static void Restore(", "private static object Describe(")
+    restore = _between(BOARD, "internal static void Restore(", "internal static object Describe(")
     assert "File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);" in restore
 
 

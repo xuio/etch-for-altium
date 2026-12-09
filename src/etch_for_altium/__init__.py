@@ -1,4 +1,4 @@
 """Offline-first Altium Designer automation."""
 
-__version__ = "1.8.5"
+__version__ = "1.8.6"
 PROTOCOL_VERSION = 1

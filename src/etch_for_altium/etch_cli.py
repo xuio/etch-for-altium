@@ -32,6 +32,17 @@ def _error_code(exc: BaseException) -> str:
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and code else type(exc).__name__.upper()
 
+def _print_capped(value: object, inline: bool) -> int:
+    """`etch call` / `etch host` output under the same inline cap as the MCP reply; --inline prints it all."""
+    if inline:
+        _print(value)
+        return 0
+    from .mcp_server import capped_reply
+    text, failed = capped_reply(value)
+    _print(json.loads(text))
+    return 1 if failed else 0
+
+
 def _options(raw: str | None, path: Path | None) -> dict:
     text = path.read_text(encoding="utf-8-sig") if path else (raw or "{}")
     value = json.loads(text)
@@ -139,6 +150,18 @@ def _load_export(args: argparse.Namespace, project: str | None) -> dict:
     return document
 
 
+def _json_object(text: str, flag: str) -> dict:
+    """A JSON object given inline or as a path to a JSON file."""
+    path = Path(text).expanduser()
+    inline = text.lstrip().startswith(("{", "["))
+    if not inline and not path.is_file() and (path.suffix.lower() == ".json" or "/" in text or "\\" in text):
+        raise ValueError(f"{flag}: file not found: {text}")
+    value = json.loads(path.read_text(encoding="utf-8-sig") if not inline and path.is_file() else text)
+    if not isinstance(value, dict):
+        raise ValueError(f"{flag} needs a JSON object")
+    return value
+
+
 def _islands(args: argparse.Namespace) -> int:
     """``etch islands``: DC-separated net groups and what bridges them (over the design export)."""
     try:
@@ -152,7 +175,8 @@ def _islands(args: argparse.Namespace) -> int:
         ux.emit_error({"error": {"code": "ISLANDS_" + type(exc).__name__.upper(), "message": str(exc)}}, indent=None)
         return 2
     if args.json:
-        _print(report)
+        from .mcp_server import island_sections
+        _print(island_sections(report, args.sections))
     else:
         print("\n".join(etch_islands.format_text(report)))
     return getattr(args, "_snapshot_exit", 0)
@@ -904,7 +928,24 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     call_p.add_argument("--params", help="JSON object")
     call_p.add_argument("--params-file", type=Path)
     call_p.add_argument("--inline", action="store_true",
-                        help="print a file result in full even when it is over 16 MiB (default: print its reference)")
+                        help="print the reply in full even over 32 KiB, and a file result even over 16 MiB (default: "
+                             "a summary and the path of the full reply, as MCP)")
+    call_p.add_argument("--read-only", action="store_true",
+                        help="refuse unless the action is read-only and writes no file (MCP etch_exec_read)")
+    call_p.add_argument("--idempotency-key", help="makes a retry of the same call safe (MCP idempotency_key)")
+    call_p.add_argument("--fields", nargs="+", metavar="KEY",
+                        help="keep only these result keys (implies --compact; MCP fields)")
+    call_p.add_argument("--compact", action="store_true",
+                        help="the MCP reply shape: no envelope bookkeeping or empty keys (default: the full job, "
+                             "MCP verbose)")
+    from .etch_mcp_catalog import RAW_TOOLS
+    host_p = sub.add_parser("host", help="Run one raw host tool (health, activity, artifacts, ...) with the MCP tool's "
+                                         "parameters; prints its JSON result")
+    host_p.add_argument("tool", choices=sorted(name.removeprefix("etch_").replace("_", "-") for name in RAW_TOOLS))
+    host_p.add_argument("--args", help="JSON object of the tool's parameters (as etch_describe etch_<tool> lists)")
+    host_p.add_argument("--args-file", type=Path)
+    host_p.add_argument("--inline", action="store_true",
+                        help="print the reply in full even over 32 KiB (default: a summary and the path of the full reply)")
     find_p = sub.add_parser("find", help="Find objects in a host PcbDoc/SchDoc with Altium's own query language (pcb.query/sch.query)")
     find_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
     find_p.add_argument("expression", help="e.g. \"InNet('GND') and IsPad\" or IsSchComponent")
@@ -936,6 +977,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     show_target.add_argument("--uid", help="unique id (with --kind for a PCB component/pad/net)")
     show_target.add_argument("--drc-result", type=Path, help="saved DRC result (JSON); with --index")
     show_target.add_argument("--record", type=Path, help="saved object record or locator (from find/selection)")
+    show_target.add_argument("--violation", help="one DRC violation row as inline JSON or a JSON file")
     show_p.add_argument("--pad")
     show_p.add_argument("--kind", choices=("net", "pad", "component", "primitive", "schematic-pin", "schematic-component"))
     show_p.add_argument("--index", type=int, default=0, help="violations[] row of --drc-result (default 0)")
@@ -1042,6 +1084,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="read from this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
     export_p.add_argument("--out", help="Write here instead of stdout")
     export_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    export_p.add_argument("--sections", type=lambda text: [part.strip() for part in text.split(",") if part.strip()], action="extend", metavar="KEY[,KEY]",
+                          help="Only these top-level keys (e.g. components,nets); --out still gets the whole document")
     view_p = sub.add_parser("view", help="Compact design views from the export: netlist, parts, placement, stackup, "
                                          "part DES, net NAME, near DES --within MM")
     view_p.add_argument("kind", choices=etch_views.KINDS)
@@ -1200,6 +1244,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     islands_p.add_argument("--main", help="Net whose island is the reference (default: the island holding GND)")
     islands_p.add_argument("--json", action="store_true", help="Full report: islands, barriers, bridges, every part's kind/role/reason")
     islands_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    islands_p.add_argument("--sections", type=lambda text: [part.strip() for part in text.split(",") if part.strip()], action="extend", metavar="KEY[,KEY]",
+                           help="--json: only these report keys (warnings and ground-merge review rows always stay)")
     ask_p = sub.add_parser("ask", help="Declarative questions over the compiled nets: unconnected pins, drivers, rails, "
                                        "pins of a net, parts by parameter, classes, pairs, sheets, variants")
     ask_p.add_argument("source", help=f"{', '.join(etch_netquery.SOURCES)} or a preset: "
@@ -1227,6 +1273,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     summary_p.add_argument("--no-erc", action="store_true", help="Skip the ERC configuration read")
     summary_p.add_argument("--json", action="store_true", help="JSON result")
     summary_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    result_p = sub.add_parser("result", help="Page through a result that was too large to print (its result_file path)")
+    result_p.add_argument("path", help="result_file.local_path of the reply (under the etch state folder)")
+    result_p.add_argument("--key", help="dotted path of the list to page (default: the longest list), e.g. result.violations")
+    result_p.add_argument("--cursor", help="next_cursor of the previous page")
+    result_p.add_argument("--limit", type=int, help="rows per page (1-1000, default 50; a page also stops at half the reply cap)")
     erc_p = sub.add_parser("erc-config", help="ERC configuration: each violation type's level and the connection matrix "
                                               "(native read, no compile)")
     erc_p.add_argument("project", help="Local .PrjPcb, host project path, or a saved project-options .json (no host)")
@@ -1695,7 +1746,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                          "(the hash-bound checks are `etch evidence check`)")
     check.add_argument("path")
     check.add_argument("--pcb", action="append", help="Host project: PcbDoc(s) for --drc")
-    check.add_argument("--limit", type=int, default=40, help="Rows per section in the table")
+    check.add_argument("--limit", type=int, help="Rows per section (default 40 messages, 20 DRC rows per board)")
+    check.add_argument("--full", action="store_true", help="Every message and DRC row (the JSON is compact otherwise)")
     check.add_argument("--json", action="store_true", help="Print the JSON summary")
     check.add_argument("--drc", action="store_true")
 
@@ -1704,9 +1756,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     digest_p.add_argument("--report", required=True)
     digest_p.add_argument("--contract")
     digest_p.add_argument("--output")
-    digest_p.add_argument("--budget", type=int)
-    digest_p.add_argument("--policy-file", type=Path)
-    digest_p.add_argument("--capture-dir", type=Path, help="Optional override; default is the index capture_directory")
+    digest_p.add_argument("--budget", "--budget-bytes", type=int)
+    digest_p.add_argument("--policy-file", "--policy-path", type=Path)
+    digest_p.add_argument("--capture-dir", "--capture-directory", type=Path,
+                          help="Optional override; default is the index capture_directory")
     digest_p.add_argument("--design", action="store_true", help="Digest an org.etch.design-check-report")
 
     query_p = sub.add_parser("query", help="Host connectivity query over the mirror + compiled contract")
@@ -1715,7 +1768,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     query_p.add_argument("--contract")
     query_p.add_argument("--kind", required=True, choices=("net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"))
     query_p.add_argument("--name")
-    query_p.add_argument("--previous")
+    query_p.add_argument("--previous", "--previous-report", help="earlier report for kind new-since")
     query_p.add_argument("--mirror-join", choices=("auto", "owner", "unique-name"))
     query_p.add_argument("--design", action="store_true", help="Query an org.etch.design-check-report")
 
@@ -1811,8 +1864,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         except _HANDLED as exc:
             return _report_error(exc, args)
         if args.json or not sys.stdout.isatty():
-            _print(summary)
-        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(summary, limit=args.limit)))
+            from .mcp_server import shape_check
+            _print(shape_check(summary, limit=args.limit, full=args.full))
+        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(
+            summary, limit=max(len(summary["messages"]), 1) if args.full else args.limit or 40)))
         return 0 if summary["passed"] else 3
     if args.command == "evidence check":
         if args.drc and not args.design:
@@ -1978,6 +2033,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return _ask_design(args)
         if args.command == "summary":
             return _summary(args)
+        if args.command == "result":
+            from .etch_result_pages import page
+            try:
+                _print(page(args.path, key=args.key, cursor=args.cursor, limit=args.limit))
+            except etch_daily.InputError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
+                return 2
+            return 0
         if args.command == "erc-config":
             return _erc_config(args)
         if args.command == "snapshot" and (args.list or args.prune or args.show_handle is not None or args.scope
@@ -1989,7 +2052,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.out:
                 Path(args.out).write_text(json.dumps(read.document, indent=2) + "\n", encoding="utf-8")
             else:
-                _print(read.document)
+                from .mcp_server import export_sections
+                _print(export_sections(read.document, args.sections))
             return read.exit_code
         if args.command == "trace":
             return _trace(args)
@@ -2062,7 +2126,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.command == "show":
                 record = json.loads(args.record.read_text(encoding="utf-8-sig")) if args.record else None
-                violation = etch_live.drc_violation(args.drc_result, args.index) if args.drc_result else None
+                violation = (etch_live.drc_violation(args.drc_result, args.index) if args.drc_result
+                             else _json_object(args.violation, "--violation") if args.violation else None)
                 target = etch_live.show_target(args.document, net=args.net, designator=args.designator, pad=args.pad, pin=args.pin,
                                                uid=args.uid, kind=args.kind, violation=violation, record=record)
                 _print(etch_live.show(bridge, args.document, target, keep_open=args.keep_open))
@@ -2083,7 +2148,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+        if args.command in {"dialog", "call", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
                             "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
@@ -2156,7 +2221,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     Path(args.out).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
                     print(f"{len(document['components'])} components, {len(document['nets'])} nets -> {args.out}", file=sys.stderr)
                 else:
-                    _print(document)
+                    from .mcp_server import export_sections
+                    _print(export_sections(document, args.sections))
                 return _empty_export_exit(document)
             if args.command == "diff":
                 if args.review and etch_daily.is_host_path(args.review):
@@ -2307,13 +2373,30 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 else:
                     print(etch_upgrade.format_summary(result))
                 return 0 if result["status"] == "passed" else 1
+            if args.command == "host":
+                from .mcp_server import McpServer
+                value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
+                return _print_capped(value, args.inline)
             if args.command == "call":
-                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
-                                                    _options(args.params, args.params_file), inline=args.inline)
+                params = _options(args.params, args.params_file)
+                if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
+                    from . import etch_mcp_catalog
+                    try:
+                        params = etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", args.action, params), "full",
+                                                          read_only_route=True)
+                    except etch_mcp_catalog.PolicyRefusal as exc:
+                        _print({"error": {"code": exc.code, "message": exc.text.replace("call etch_exec instead",
+                                                                                       "run it without --read-only")},
+                                "exit_code": 2})
+                        return 2
+                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action, params,
+                                                    inline=args.inline, idempotency_key=args.idempotency_key)
+                if args.compact or args.fields:
+                    from .mcp_server import _shape_job
+                    job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
-                _print(job)
-                return 0
+                return _print_capped(job, args.inline)
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
             if args.json or not sys.stdout.isatty():
                 _print(result)

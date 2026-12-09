@@ -340,3 +340,15 @@ def test_a_blocked_print_counts_whatever_its_global_enable_flag_says():
     text = _outjob([("Plane", "Power-Plane Prints", 0, (0, 7, 0))])
     assert _check(blocked=[{"text": text, "medium": "PDF"}])["blocked"] == [
         [{"index": 1, "name": "Power-Plane Prints", "native_type": "Plane", "type": "power-plane-set"}]]
+
+
+def test_a_refused_run_creates_no_output_folder():
+    # outjob.run creates output_directory only after every refusal (kind, medium, not-runnable output).
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/OutJobActions.cs").read_text()
+    body = source[source.index("internal static object Run(IClient client"):]
+    body = body[:body.index("\n    internal static ", 10)] if "\n    internal static " in body[10:] else body
+    create = body.index("Directory.CreateDirectory(outputDirectory)")
+    for guard in ('"OUTPUT_KIND_INVALID"', '"OUTPUT_MEDIUM_NOT_DECLARED"', '"OUTJOB_OUTPUT_NOT_RUNNABLE"', '"OUTPUT_KIND_MISMATCH"'):
+        assert body.index(guard) < create, guard
+    assert create < body.index("Directory.EnumerateFiles(outputDirectory")

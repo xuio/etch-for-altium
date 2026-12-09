@@ -1,0 +1,131 @@
+"""Free PCB primitives (pcb.primitives.inspect / pcb.primitives.apply) and assembly designators
+(pcb.assembly_designators.apply). The pure parts (AssemblyDesignatorFit, PrimitiveKeyLedger) are checked through
+ProviderDataCli `pcb-primitives`; the Altium-bound wiring gets static checks here and a live check on a demo copy."""
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+from providerdata_cli import ensure_cli
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / "native/managed-plugin/src/Etch.Plugin"
+ACTIONS = ("pcb.primitives.inspect", "pcb.primitives.apply", "pcb.assembly_designators.apply")
+
+
+def run(tmp_path: Path, *extra: str, **document) -> dict:
+    cli = ensure_cli()
+    path = tmp_path / "pcb-primitives-input.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+    result = subprocess.run(["dotnet", str(cli), "pcb-primitives", "--input", str(path), *extra], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def fit(tmp_path: Path, long_nm: int, short_nm: int, chars: int, **extra) -> dict:
+    return run(tmp_path, op="fit", long_nm=long_nm, short_nm=short_nm, chars=chars, **extra)
+
+
+def test_height_follows_the_short_side_on_long_bodies(tmp_path: Path) -> None:
+    # SOIC-8 body 4.9 x 3.9 mm, "U12": half the short side would be 1.95 mm -> clamped to 1.0 mm.
+    assert fit(tmp_path, 4_900_000, 3_900_000, 3) == {"height_nm": 1_000_000, "stroke_nm": 100_000}
+    # 0805 body 2.0 x 1.25 mm, "C7": min(0.625 mm, 0.9*2.0/(0.8*2)=1.125 mm) = 0.625 mm.
+    assert fit(tmp_path, 2_000_000, 1_250_000, 2)["height_nm"] == 625_000
+
+
+def test_height_follows_the_long_side_for_long_designators(tmp_path: Path) -> None:
+    # 1206 body 3.2 x 1.6 mm, "R1234": min(0.8 mm, 0.9*3.2/(0.8*5)=0.72 mm) = 0.72 mm.
+    out = fit(tmp_path, 3_200_000, 1_600_000, 5)
+    assert out == {"height_nm": 720_000, "stroke_nm": 72_000}
+
+
+def test_height_and_stroke_are_clamped_on_tiny_bodies(tmp_path: Path) -> None:
+    # 0201 body 0.6 x 0.3 mm: below the 0.2 mm floor -> 0.2 mm text, 0.05 mm stroke floor.
+    assert fit(tmp_path, 600_000, 300_000, 4) == {"height_nm": 200_000, "stroke_nm": 50_000}
+    # Empty designator counts as one character, zero-size body still yields the floor.
+    assert fit(tmp_path, 0, 0, 0)["height_nm"] == 200_000
+
+
+def test_match_tolerates_small_centre_offsets_and_equivalent_rotations(tmp_path: Path) -> None:
+    base = [1_000_000, 2_000_000, 625_000, 90.0]
+    assert fit(tmp_path, 1, 1, 1, expected=base, actual=[1_050_000, 1_950_000, 625_005, 450.0])["matches"] is True
+    assert fit(tmp_path, 1, 1, 1, expected=[0, 0, 625_000, 0.0], actual=[0, 0, 625_000, 359.995])["matches"] is True
+    assert fit(tmp_path, 1, 1, 1, expected=base, actual=[1_050_001, 2_000_000, 625_000, 90.0])["matches"] is False
+    assert fit(tmp_path, 1, 1, 1, expected=base, actual=[1_000_000, 2_000_000, 625_011, 90.0])["matches"] is False
+    assert fit(tmp_path, 1, 1, 1, expected=base, actual=[1_000_000, 2_000_000, 625_000, 270.0])["matches"] is False
+
+
+def ledger(tmp_path: Path, *runs: dict) -> dict:
+    board = tmp_path / "board" / "Demo.PcbDoc"
+    board.parent.mkdir(exist_ok=True)
+    return run(tmp_path, "--board", str(board), op="ledger", runs=list(runs))
+
+
+def test_ledger_proves_the_same_key_across_runs(tmp_path: Path) -> None:
+    out = ledger(
+        tmp_path,
+        {"place": [{"index": 7, "key": "logo", "kind": "text"}]},
+        {"place": [{"index": 7, "key": "logo", "kind": "fill"}], "existing": {"7": 1}},
+    )
+    assert [r["decisions"] for r in out["runs"]] == [["free"], ["proven"]]
+    assert all(r["written"] for r in out["runs"])
+    path = Path(out["ledger_path"])
+    assert path.parent.name == ".etch-primitive-keys" and path.name == "Demo.PcbDoc.json"
+    assert out["sidecar"] is True
+    assert json.loads(path.read_text())["entries"] == {"7": {"key": "logo", "kind": "fill"}}
+
+
+def test_cross_run_collision_is_refused_never_replaced(tmp_path: Path) -> None:
+    # Two different keys whose 16-bit ownership index collides: the second run must not replace the first object.
+    out = ledger(
+        tmp_path,
+        {"place": [{"index": 4242, "key": "fid-a", "kind": "text"}]},
+        {"place": [{"index": 4242, "key": "fid-b", "kind": "text"}], "existing": {"4242": 1}},
+    )
+    assert out["runs"][1] == {"decisions": ["collision"], "written": False}
+    assert json.loads(Path(out["ledger_path"]).read_text())["entries"]["4242"]["key"] == "fid-a"
+
+
+def test_owned_object_without_ledger_entry_is_unproven(tmp_path: Path) -> None:
+    out = ledger(tmp_path, {"place": [{"index": 9, "key": "x", "kind": "region"}], "existing": {"9": 1}})
+    assert out["runs"][0] == {"decisions": ["unproven"], "written": False}
+    assert not Path(out["ledger_path"]).exists()
+
+
+def test_removed_index_frees_the_key(tmp_path: Path) -> None:
+    out = ledger(
+        tmp_path,
+        {"place": [{"index": 3, "key": "a", "kind": "text"}]},
+        {"remove": [3]},
+        {"place": [{"index": 3, "key": "b", "kind": "text"}]},
+    )
+    assert [r["decisions"] for r in out["runs"]] == [["free"], [], ["free"]]
+    assert json.loads(Path(out["ledger_path"]).read_text())["entries"] == {"3": {"key": "b", "kind": "text"}}
+
+
+def test_apply_refuses_unproven_keys_and_writes_the_ledger_after_readback() -> None:
+    source = (PLUGIN / "PcbPrimitiveActions.cs").read_text(encoding="utf-8")
+    assert '"PRIMITIVE_KEY_COLLISION"' in source and '"PRIMITIVE_KEY_UNPROVEN"' in source
+    apply = source[source.index("internal static object Apply("):source.index("static void RequireProven(")]
+    # Every placed key passes the ledger proof before any removal is planned.
+    assert apply.index("RequireProven(ledger, spec.Index") < apply.index("toRemove.AddRange(existing)")
+    # The ledger is written only after the reopen readback passed (inside the rollback scope).
+    assert apply.index('"PRIMITIVES_READBACK_MISMATCH"') < apply.index("WriteLedger(") < apply.index("PcbTopologyActions.Rollback(")
+    assert "ReadOnlyDocumentGuard.Begin" in source[source.index("internal static object Inspect("):source.index("internal static object Apply(")]
+
+
+def test_actions_are_registered_everywhere() -> None:
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text(encoding="utf-8")
+    dispatch = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
+    worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    from etch_for_altium.etch_mcp_capabilities import ACTIONS as caps  # noqa: PLC0415
+
+    for action in ACTIONS:
+        assert f'new("{action}", "pcb"' in catalog
+        assert action in caps
+    assert caps["pcb.primitives.inspect"]["effect"] == "read"
+    assert caps["pcb.primitives.apply"]["effect"] == caps["pcb.assembly_designators.apply"]["effect"] == "write-design"
+    for action, method in zip(ACTIONS, ("Inspect", "Apply", "AssemblyApply")):
+        assert f'"{action}" => PcbPrimitiveActions.{method}(client, parameters)' in dispatch
+    assert "PcbPrimitiveActions.cs" in worker

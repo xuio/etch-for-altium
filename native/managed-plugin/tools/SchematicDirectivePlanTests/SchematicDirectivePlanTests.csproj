@@ -11,5 +11,6 @@
   <ItemGroup>
     <!-- The exact Altium-free directive rules the Worker compiles (same pattern as ActiveBomPlanTests). -->
     <Compile Include="..\..\src\Etch.Plugin\SchematicDirectivePlan.cs" Link="SchematicDirectivePlan.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SheetHierarchyPlan.cs" Link="SheetHierarchyPlan.cs" />
   </ItemGroup>
 </Project>

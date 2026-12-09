@@ -26,7 +26,7 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.5.5",
+        ["version"] = "2.6.0",
         ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
@@ -40,6 +40,7 @@ public static class PcbMirrorCodec
         ["polygons"] = "native-outline-net-layer-settings-intent; poured-copper-derived",
         ["document_resources"] = "typed-document-options-visible-layer-set-standard-and-user-grids-guides-and-layer-sets",
         ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
+        ["dimensions"] = "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
         ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived"
     });
 
@@ -59,6 +60,7 @@ public static class PcbMirrorCodec
         var priorClass = IndexPrior(prior.Values, "class", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
         var priorRoom = IndexPrior(prior.Values, "room", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>());
         var keepoutPrior = KeepoutPrior(prior.Values);
+        var dimensionPrior = DimensionPrior(prior.Values);
         var ambiguousPriorNetKeys = prior.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "net")
             .Select(resource => EndpointKey(resource["spec"]?["endpoint_addresses"]?.AsArray().Select(item => item!.GetValue<string>()) ?? []))
             .Where(key => key.Length > 0).GroupBy(key => key, StringComparer.Ordinal).Where(group => group.Count() > 1)
@@ -542,6 +544,27 @@ public static class PcbMirrorCodec
                 keepoutResource["altium"]!["component_key"] = componentKey;
             resources.Add(keepoutResource);
         }
+        foreach (var dimension in Items(snapshot, "dimensions").OrderBy(item => item.ToJsonString(), StringComparer.Ordinal))
+        {
+            var (address, providerOwned) = DimensionAddress(dimension, dimensionPrior);
+            var componentKey = dimension["component_key"]?.GetValue<string>();
+            // A dimension written by the provider (durable UnionIndex) is managed: removing it from the desired state deletes it.
+            var dimensionResource = Resource(address, "dimension", providerOwned && componentKey is not { Length: > 0 } ? "managed" : "observe", new JsonObject
+            {
+                ["kind"] = dimension["kind"]?.DeepClone(),
+                ["layer_name"] = dimension["layer_name"]?.DeepClone(),
+                ["locked"] = dimension["locked"]?.DeepClone(),
+                ["geometry"] = dimension["geometry"]?.DeepClone()
+            }, "IPCB_Dimension", new JsonObject
+            {
+                ["identity"] = providerOwned ? "provider-owned durable UnionIndex correlated from prior state" : "native UniqueID correlated from prior observation; semantic mint fallback",
+                ["ownership_index"] = dimension["ownership_index"]?.GetValue<int>() ?? 0,
+                ["native_unique_id"] = providerOwned ? null : dimension["unique_id"]?.GetValue<string>() ?? ""
+            });
+            if (componentKey is { Length: > 0 })
+                dimensionResource["altium"]!["component_key"] = componentKey;
+            resources.Add(dimensionResource);
+        }
         foreach (var route in Items(snapshot, "routes").OrderBy(item => item["net_name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
             var netName = route["net_name"]?.GetValue<string>() ?? "";
@@ -701,6 +724,37 @@ public static class PcbMirrorCodec
             return (managed, true);
         return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString()), false);
     }
+    public static int DimensionOwnershipIndex(string address)
+    {
+        const string derived = "pcb/dimension/u-";
+        if (address.StartsWith(derived, StringComparison.Ordinal) && int.TryParse(address[derived.Length..], System.Globalization.NumberStyles.HexNumber, null, out var encoded)
+            && IsDimensionOwnershipIndex(encoded))
+            return encoded;
+        var item = BitConverter.ToUInt16(SHA256.HashData(Encoding.UTF8.GetBytes("pcb-dimension-item:" + address)));
+        if (item == 0)
+            item = 1;
+        return unchecked((int)0x644D0000) | item;
+    }
+    /// <summary>Prior dimension identities: the provider UnionIndex each prior address owns (unambiguous ones only) and native UniqueIDs.</summary>
+    public static (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) DimensionPrior(IEnumerable<JsonObject> prior)
+    {
+        var dimensions = prior.Where(resource => resource["resource_type"]?.GetValue<string>() == "dimension" && resource["address"] is JsonValue).ToArray();
+        var ownership = dimensions.GroupBy(resource => DimensionOwnershipIndex(resource["address"]!.GetValue<string>()))
+            .Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single()["address"]!.GetValue<string>());
+        return (ownership, IndexPrior(dimensions, "dimension", resource => resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>()));
+    }
+    /// <summary>The mirror address of a native dimension snapshot row (same identity rules as <see cref="KeepoutAddress"/>).</summary>
+    public static (string Address, bool ProviderOwned) DimensionAddress(JsonObject dimension, (Dictionary<int, string> Ownership, Dictionary<string, string> UniqueId) prior)
+    {
+        var uniqueId = dimension["unique_id"]?.GetValue<string>() ?? "";
+        var ownershipIndex = dimension["ownership_index"]?.GetValue<int>() ?? 0;
+        var managed = prior.Ownership.GetValueOrDefault(ownershipIndex)
+            ?? (IsDimensionOwnershipIndex(ownershipIndex) ? "pcb/dimension/u-" + ownershipIndex.ToString("x8") : null);
+        if (managed is not null)
+            return (managed, true);
+        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/dimension/d-", dimension.ToJsonString()), false);
+    }
+    private static bool IsDimensionOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x644D0000);
     private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);
     private static string Escape(string value) => Uri.EscapeDataString(value.Normalize(NormalizationForm.FormC)).Replace("%", "~", StringComparison.Ordinal).ToLowerInvariant();
     private static string EndpointKey(IEnumerable<string> values) => string.Join("\n", values.Order(StringComparer.Ordinal));

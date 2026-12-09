@@ -184,6 +184,8 @@ internal static class SchematicComponentLinkActions
         {
             try
             {
+                // Clear the flag first: closing a modified document raises Altium's save prompt.
+                IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
                 Close(client, path);
                 File.Copy(backup, path, true);
                 if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))

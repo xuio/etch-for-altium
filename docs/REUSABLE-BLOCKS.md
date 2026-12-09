@@ -37,7 +37,11 @@ the deployed Altium validation fixture completes in well under one second.
 
 Native Altium actions are:
 
-- `schematic.block.inspect` and `schematic.block.apply`;
+- `schematic.block.inspect`, `schematic.block.plan` (read-only diff: create/update/unchanged/conflict) and
+  `schematic.block.apply` (an all-equal apply returns `unchanged` and saves nothing);
+- `schematic.block.from_sheet` (sheet symbol from a child sheet's ports) and
+  `schematic.block.sheet_from_symbol.plan/apply` (child sheet with one port per entry, added to the project;
+  an existing child with the same ports is `unchanged`, different ports are a `conflict`, never overwritten);
 - `pcb.room.inspect`, `pcb.room.apply` and `pcb.room.verify`.
 
 All native actions also work inside `bulk.execute`. Large inspection results in

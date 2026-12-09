@@ -21,7 +21,7 @@ internal static class PcbBoardConstraintMigration
     internal const string OpenProcess = "ConstraintsManager:OpenPcbConstraintsManager";
     internal const string SaveProcess = "ConstraintsManager:Save";
     internal const string CloseProcess = "WorkspaceManager:CloseObject";
-    private const string ViewKind = "CmPcbDoc";
+    internal const string ViewKind = "CmPcbDoc";
 
     /// <summary>Operator-approved registry policy (2026-12-07 [H67]) for Altium's own error after the board's
     /// Constraint Manager document closes ("The given key 'Advanced' was not present in the dictionary.").</summary>
@@ -40,7 +40,7 @@ internal static class PcbBoardConstraintMigration
     // The one declared dialog: exact class, title and structure, then the exact registry content fingerprint
     // (class, title, full message text, every control) before etch presses Close. Any other dialog is unknown:
     // closed unpressed, action failed and the folder restored.
-    private static readonly ActionDialogPolicy.Allow[] AdvancedKeyErrorOnly =
+    internal static readonly ActionDialogPolicy.Allow[] AdvancedKeyErrorOnly =
         [new(AdvancedKeyErrorAlias, "TShowException", "Error", "TXPSplitButton", "Close", Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyError)),
          new(AdvancedKeyErrorSendVariantAlias, "TShowException", "Error", "TXPSplitButton", "Send and Close",
              Activation: ActionDialogPolicy.ControlActivation.WindowClose, Prepare: new("exact-registry-fingerprint", VerifyAdvancedKeyErrorSendVariant))];
@@ -54,6 +54,12 @@ internal static class PcbBoardConstraintMigration
     /// never through its "Send and Close" button.</summary>
     internal static string VerifyAdvancedKeyErrorSendVariant(nint window) =>
         VerifyAdmitted(window, AdvancedKeyErrorSendVariantPolicyId, AdvancedKeyErrorSendVariantAlias, "WM_CLOSE");
+
+    /// <summary>Shared with pcb.constraints.clearance.apply (approved 2026-12-09): the same box is admitted only
+    /// after the Constraint Manager document closes, with the same exact fingerprint check.</summary>
+    internal static void ArmAdvancedKeyError(string phase) { _phase = phase; _admitAdvancedKeyError = true; }
+    internal static void DisarmAdvancedKeyError() => _admitAdvancedKeyError = false;
+    internal static object[] DrainAbsorbed() { var list = new List<object>(); while (Absorbed.TryDequeue(out var item)) list.Add(item); return list.ToArray(); }
 
     private static string VerifyAdmitted(nint window, string policyId, string alias, string control)
     {
@@ -295,7 +301,7 @@ internal static class PcbBoardConstraintMigration
         };
     }
 
-    private static PCB.IPCB_Board OpenBoard(IClient client, string path)
+    internal static PCB.IPCB_Board OpenBoard(IClient client, string path)
     {
         WorkspaceActions.OpenShownDocument(client, "PCB", path);
         WorkspaceActions.RequireCurrentView(client, path);
@@ -349,7 +355,7 @@ internal static class PcbBoardConstraintMigration
     }
 
     /// <summary>Saves a changed project file through its file-backed server document.</summary>
-    private static void SaveProject(IProject project, string projectPath, ActionDialogPolicy.Driver policy)
+    internal static void SaveProject(IProject project, string projectPath, ActionDialogPolicy.Driver policy)
     {
         if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
             return;
@@ -359,9 +365,9 @@ internal static class PcbBoardConstraintMigration
             throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
     }
 
-    private static bool ProjectModified(IProject project) => IProjectHelper.DM_ServerDocument(project)?.GetModified() == true;
+    internal static bool ProjectModified(IProject project) => IProjectHelper.DM_ServerDocument(project)?.GetModified() == true;
 
-    private static string? CurrentKind(IClient client)
+    internal static string? CurrentKind(IClient client)
     {
         var view = IClientHelper.GetCurrentView(client);
         var owner = view is null ? null : IServerDocumentViewHelper.GetOwnerDocument(view);
@@ -369,7 +375,7 @@ internal static class PcbBoardConstraintMigration
     }
 
     /// <summary>The board's Constraint Manager documents (Altium names them "&lt;board file&gt;.CmPcbDoc").</summary>
-    private static List<IServerDocument> ConstraintViews(IClient client, string path)
+    internal static List<IServerDocument> ConstraintViews(IClient client, string path)
     {
         var name = Path.GetFileName(path) + "." + ViewKind;
         var views = new List<IServerDocument>();
@@ -389,7 +395,7 @@ internal static class PcbBoardConstraintMigration
     /// document on its own (IClient.CloseDocument) made Altium 26.12 raise "The given key 'Advanced' was not present
     /// in the dictionary" in its own error dialog; closing the board closes it without that. Any edit left in the
     /// Constraint Manager document is discarded first so no save prompt appears.</summary>
-    private static void CloseBoardWithConstraintViews(IClient client, string path)
+    internal static void CloseBoardWithConstraintViews(IClient client, string path)
     {
         foreach (var view in ConstraintViews(client, path))
             if (view.GetModified()) view.SetModified(false);
@@ -398,18 +404,18 @@ internal static class PcbBoardConstraintMigration
             throw new ApiException(422, "CONSTRAINT_MANAGER_VIEW_REMAINED_OPEN", path);
     }
 
-    private static string[] PcbPaths(IProject project) =>
+    internal static string[] PcbPaths(IProject project) =>
         Enumerable.Range(0, project.DM_LogicalDocumentCount())
             .Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
             .Where(document => document is not null && string.Equals(document.DM_DocumentKind(), "PCB", StringComparison.OrdinalIgnoreCase))
             .Select(document => Path.GetFullPath(document!.DM_FullPath())).ToArray();
 
-    private static Dictionary<string, string> Files(string folder) =>
+    internal static Dictionary<string, string> Files(string folder) =>
         Directory.GetFiles(folder).ToDictionary(file => Path.GetFileName(file), PcbRuleSystem.Sha256, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Discards Altium's in-memory state of the board and its Constraint Manager view and restores every
     /// file of the project folder byte-exact.</summary>
-    private static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project)
+    internal static void Restore(IClient client, string folder, string backup, Dictionary<string, string> before, string path, IProject project)
     {
         if (IClientHelper.GetDocumentByPath(client, path) is { } open) open.SetModified(false);
         try { CloseBoardWithConstraintViews(client, path); }
@@ -423,7 +429,7 @@ internal static class PcbBoardConstraintMigration
             File.Copy(Path.Combine(backup, file), Path.Combine(folder, file), true);
     }
 
-    private static object Describe(ActionDialogPolicy.Event value) => new
+    internal static object Describe(ActionDialogPolicy.Event value) => new
     {
         status = value.Status,
         dialog_class = value.DialogClass,
