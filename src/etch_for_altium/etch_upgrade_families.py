@@ -47,11 +47,9 @@ MAINTAINER_PROVEN = {
     },
     "draftsman": {
         "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export"],
-        "limits": ["generated tables (BOM, drill table, layer-stack legend) only on the first sheet "
-                   "(DRAFTSMAN_TABLE_FIRST_SHEET_ONLY): assembly and fabrication drawings are separate single-sheet documents",
-                   "a new fabrication view draws only the board outline",
+        "limits": ["a new fabrication view draws only the board outline",
                    "Altium prints the drill table's Plated column with fixed Russian yes/no words",
-                   "no title block or sheet template"],
+                   "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"],
     },
 }
 

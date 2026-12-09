@@ -124,7 +124,7 @@ def test_hand_proven_families_join_the_entry_with_their_limits(inputs):
                                                                "design.draftsman.drawing.apply",
                                                                "design.draftsman.drawing.export"]
         limits = " ".join(entry["hand_proven"]["draftsman"]["limits"])
-        assert "first sheet" in limits and "outline" in limits and "Plated" in limits
+        assert "first sheet" not in limits and "outline" in limits and "Plated" in limits
 
 
 def test_proven_refuses_a_family_without_a_documented_hand_proof(inputs, capsys):

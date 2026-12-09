@@ -8,6 +8,18 @@ which always share one version number.
 ### Added
 
 - Library pull and converge round-trip custom pad shapes: pull writes a `custom_shapes` list (layer, shape kind, main contour and holes in the pad's own frame) on pads that have one, and converge writes free-polygon custom shapes and checks every point after save. Parametric custom kinds are read but refused on write (`PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED`). Ordinary pads have no `custom_shapes` key, so their hashes are unchanged.
+- `design.draftsman.drawing.plan/apply`: a page may name `sheet_template` (a
+  Draftsman `*.DwsDot` sheet template on the Altium host); apply sets the
+  sheet's properties and title block from it through Altium's Draftsman
+  template and sheet services (op `set_sheet_template`), and the readback
+  reports `sheet_template`, `sheet_size_mm` and `template_items` per page.
+  Added sheets now come from Altium's own Add Sheet, which sizes them (A4
+  landscape on 26.12). Proven on Altium 26.12: an ISO A3 template reads back
+  420 x 297 mm with its title block.
+- `design.draftsman.drawing.plan`: generated tables (`bom`, `drill-table`,
+  `layer-stack-legend`) may go on any sheet; the planner no longer refuses them
+  after the first sheet (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY` is gone). Proven on
+  Altium 26.12 with all three on sheet 2, exported to PDF.
 
 ### Fixed
 
