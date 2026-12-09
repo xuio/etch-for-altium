@@ -65,6 +65,29 @@ which always share one version number.
   stub, `etch api stubs --out <dir>` writes the package.
   `scripts/generate_api_surface.py --check` and a test fail when the committed
   stubs drift from the catalogue.
+- `multiboard.erc`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
+  parameters, no dialog) and returns the Messages rows it added (severity, text, document, source) plus the project's
+  compile violations, with a `clean` / `warnings` / `errors` status. Read-only: the system document and project bytes
+  are checked before and after; the child projects Run ERC opens are declared up front and closed again.
+- OutJob outputs: new validation member `bom-checks` (Altium's BOM Checks, `BOM_Violations`), which writes
+  `BOM Checks-<project>.html`. A run of it returns the BOM violations as `validation_findings`. BOM Checks logs each
+  violation with the severity set in the project's BOM check options, so its `[Fatal Error]` rows count as findings
+  when they are BOM violation rows (source `BOM`, callback `ActiveBOM:CrossProbeWithDesignators`, document = the
+  run project's own `.BomDoc`); every other `[Fatal Error]` row still fails the run.
+- New diagnostic action `pcb.movie3d.probe`: runs `PCB:AddNewKeyFrame` on a PcbDoc by process call (no input
+  events), reports the modified flags and file hashes and saves only on request.
+- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
+  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
+  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
+  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
+  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
+  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
+  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
+  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
+  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
+  (split first, assign in a second apply). Region sub-stack assignment is live-proven since
+  `layer_stacks` (see above). A readback mismatch now reports the in-memory and reopened state. Bending
+  lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ### Fixed
 
@@ -93,19 +116,8 @@ which always share one version number.
   `error_kinds`) suppresses selectively in ERC, also after close and reload from disk, and `etch check` counts it under
   `suppressed`. The 1.8.5/1.8.6 note that subsets do not suppress selectively is withdrawn: a No ERC on a net label's
   hotspot attaches the label, so the floating net label warning is not raised at all (see docs/MANAGED-API.md).
-- `multiboard.erc`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
-  parameters, no dialog) and returns the Messages rows it added (severity, text, document, source) plus the project's
-  compile violations, with a `clean` / `warnings` / `errors` status. Read-only: the system document and project bytes
-  are checked before and after; the child projects Run ERC opens are declared up front and closed again.
 - `multiboard.system.plan` warns when a planned connection uses an entry that another connection already uses
   (Altium accepts it; the plan stays valid).
-- OutJob outputs: new validation member `bom-checks` (Altium's BOM Checks, `BOM_Violations`), which writes
-  `BOM Checks-<project>.html`. A run of it returns the BOM violations as `validation_findings`. BOM Checks logs each
-  violation with the severity set in the project's BOM check options, so its `[Fatal Error]` rows count as findings
-  when they are BOM violation rows (source `BOM`, callback `ActiveBOM:CrossProbeWithDesignators`, document = the
-  run project's own `.BomDoc`); every other `[Fatal Error]` row still fails the run.
-- New diagnostic action `pcb.movie3d.probe`: runs `PCB:AddNewKeyFrame` on a PcbDoc by process call (no input
-  events), reports the modified flags and file hashes and saves only on request.
 - Counterhole apply compares DRC against a repoured baseline: it repours the open board before the edit
   (in memory; the file stays the backup), runs DRC on that, and refuses with `COUNTERHOLE_DRC_REGRESSION`
   only on violations above it. So boards whose pours do not clear pads (a repour alone adds shorts) can
@@ -119,18 +131,6 @@ which always share one version number.
   and `compared_against`.
   Checked live on the NodeMCU fixture: teardrops and length tuning keep the DRC count, a repeat
   teardrop apply is a no-op that keeps the file, the tuning re-plan has no changes.
-- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
-  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
-  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
-  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
-  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
-  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
-  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
-  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
-  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
-  (split first, assign in a second apply). Region sub-stack assignment is not live-proven (no canary
-  with two sub-stacks). A readback mismatch now reports the in-memory and reopened state. Bending
-  lines and rigid-flex mode stay in `pcb.construction.apply`.
 - The dialog policy registry admits Altium's "given key 'Advanced'" error box (exact fingerprint, close only, checked
   afterwards) during `pcb.constraints.rule.apply` too.
 - `merge-nets` plans list the moved members (unique id, otherwise a geometry key), and the apply receipt returns them as
@@ -152,18 +152,6 @@ which always share one version number.
   The old names are hidden legacy aliases until the next minor release (`ACTION_DEPRECATED`, `PARAM_DEPRECATED`);
   a param given under both names is refused. `scripts/generate_api_surface.py` writes the table
   (`generated/action-aliases.json`), and `--check` also fails on a new off-canon name.
-- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
-  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
-  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
-  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
-  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
-  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
-  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
-  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
-  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
-  (split first, assign in a second apply). Region sub-stack assignment is live-proven since
-  `layer_stacks` (see above). A readback mismatch now reports the in-memory and reopened state. Bending
-  lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ## 1.8.7 - 2026-12-09
 
