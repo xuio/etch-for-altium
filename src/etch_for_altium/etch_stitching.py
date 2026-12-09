@@ -18,7 +18,8 @@ change only adds or removes the difference, and a plan of the applied board is e
 
 The apply goes through ``pcb.routing.topology.apply`` (hash-bound, backup, rollback, save/reopen readback): the routes
 are the whole desired set under the plan's managed prefix, so vias the plan no longer wants are deleted, kept vias are
-noops, and an empty desired set removes the group. Pours are repoured afterwards (``pcb.maintenance.run``).
+noops, and an empty desired set removes the group. Each write repours only the pours its vias touch and is DRC-gated
+(repour/drc guard of the native write; refused writes are restored byte-exactly).
 """
 from __future__ import annotations
 
@@ -41,6 +42,8 @@ RELIEF_REACH_MM = 1.0
 COPPER_MARGIN_MM = 0.3
 #: Two vias of one plan whose centres are closer than this are the same via (native coordinates are 2.54 nm).
 SAME_POSITION_NM = 1000
+#: Pour tile seams are matched on this grid (nm); both tiles of a seam carry the same native coordinates.
+SEAM_SNAP_NM = 10
 SPEC_FIELDS = {"net", "prefix", "via", "clearance_mm", "edge_clearance_mm", "courtyard_clearance_mm", "min_spacing_mm",
                "stitch", "shield", "present"}
 STITCH_FIELDS = {"region", "pitch_mm", "pattern", "origin_mm", "layers"}
@@ -194,6 +197,93 @@ def _inside_ring(x: float, y: float, ring: list[tuple[float, float]]) -> bool:
     return inside
 
 
+def _area2(ring: list[tuple[Any, Any]]) -> float:
+    return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))
+
+
+def _box(ring: list[tuple[float, float]]) -> tuple[tuple[float, float, float, float], list[tuple[float, float]]]:
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    return (min(xs), min(ys), max(xs), max(ys)), ring
+
+
+def _in_boxed(x: float, y: float, boxed: tuple[tuple[float, float, float, float], list[tuple[float, float]]]) -> bool:
+    (x1, y1, x2, y2), ring = boxed
+    return x1 <= x <= x2 and y1 <= y <= y2 and _inside_ring(x, y, ring)
+
+
+def _on_line(axis: int, c: int, fixed: int) -> tuple[int, int]:
+    return (c, fixed) if axis == 0 else (fixed, c)
+
+
+def _merge_tiles(pieces: list[dict[str, Any]]) -> list[tuple[list, list]] | None:
+    """One pour's pieces with Altium's tile seams dissolved: [(outer rings, hole rings)] per copper area, each hole under
+    the smallest outer around it. Altium returns a poured polygon as a mosaic of tiles cut along straight horizontal
+    and vertical seams; a void a seam runs through is then a notch in two tiles, not a hole, so the relief test cannot
+    see it (MixSig4L re-plan: 69 of 311 own vias next to a seam planned for deletion). Edges on a shared seam are split
+    at each other's vertices and cancel out; the rest re-links into rings (outers counter-clockwise, holes clockwise).
+    None when the edges do not close into rings: the caller then keeps the pieces as they are."""
+    step = SEAM_SNAP_NM / NM
+    edges: dict[tuple, int] = {}
+    for piece in pieces:
+        for contour in piece.get("contours") or []:
+            pts = [(round(x / step), round(y / step)) for x, y in _ring(contour)]
+            pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]
+            area = _area2(pts) if len(pts) >= 3 else 0
+            if area == 0:
+                continue
+            if (area > 0) == bool(contour.get("hole")):
+                pts.reverse()
+            for edge in zip(pts, pts[1:] + pts[:1]):
+                edges[edge] = edges.get(edge, 0) + 1
+    cuts: dict[tuple[int, int], set[int]] = {}
+    for u, v in edges:
+        for axis in (0, 1):
+            if u[1 - axis] == v[1 - axis]:
+                cuts.setdefault((axis, u[1 - axis]), set()).update((u[axis], v[axis]))
+    split: dict[tuple, int] = {}
+    for (u, v), n in edges.items():
+        parts = [(u, v)]
+        for axis in (0, 1):
+            if u[1 - axis] == v[1 - axis]:
+                fixed, (lo, hi) = u[1 - axis], sorted((u[axis], v[axis]))
+                inner = sorted(c for c in cuts[(axis, fixed)] if lo < c < hi)
+                if inner:
+                    seq = [u[axis]] + (inner if u[axis] < v[axis] else inner[::-1]) + [v[axis]]
+                    parts = [(_on_line(axis, a, fixed), _on_line(axis, b, fixed)) for a, b in zip(seq, seq[1:])]
+                break
+        for part in parts:
+            split[part] = split.get(part, 0) + n
+    for u, v in list(split):
+        both = min(split[(u, v)], split.get((v, u), 0))
+        if both:
+            split[(u, v)] -= both
+            split[(v, u)] -= both
+    out: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for (u, v), n in split.items():
+        out.setdefault(u, []).extend([v] * n)
+    total = sum(split.values())
+    rings: list[list[tuple[float, float]]] = []
+    while (start := next((p for p, targets in out.items() if targets), None)) is not None:
+        ring, here = [], start
+        while True:
+            targets = out.get(here)
+            if not targets or len(ring) > total:
+                return None
+            ring.append(here)
+            here = targets.pop()
+            if here == start:
+                break
+        rings.append([(x * step, y * step) for x, y in ring])
+    outers = sorted((r for r in rings if _area2(r) > 0), key=lambda r: abs(_area2(r)))
+    if not outers:
+        return None
+    areas: list[tuple[list, list]] = [([outer], []) for outer in outers]
+    for hole in (r for r in rings if _area2(r) < 0):
+        home = next((i for i, outer in enumerate(outers) if _inside_ring(hole[0][0], hole[0][1], outer)), len(outers) - 1)
+        areas[home][1].append(hole)
+    return areas
+
+
 def _circle_box_gap(x: float, y: float, r: float, box: list[float]) -> float:
     dx = max(box[0] - x, 0.0, x - box[2])
     dy = max(box[1] - y, 0.0, y - box[3])
@@ -230,14 +320,21 @@ class _Site:
         trimmed = dict(geometry)
         trimmed["vias"] = [via for via in geometry.get("vias") or [] if not self._is_own(via.get("x_mm"), via.get("y_mm"))]
         self.board = Board(trimmed)
-        # per layer: (outer rings, hole rings) of each poured piece of the net; own-via relief holes left out
+        # per layer: (outer rings, hole rings) of each poured area of the net (tile seams dissolved), each ring with its
+        # bounding box; own-via relief holes left out
         self.pours: dict[str, list[tuple[list, list]]] = {layer: [] for layer in self.layers}
         for polygon in geometry.get("polygons") or []:
             if polygon.get("net") == self.net and polygon.get("layer") in self.pours:
-                for piece in polygon.get("pieces") or []:
-                    rings = [(bool(c.get("hole")), _ring(c)) for c in piece.get("contours") or [] if len(_ring(c)) >= 3]
-                    self.pours[polygon["layer"]].append(([ring for hole, ring in rings if not hole],
-                                                         [ring for hole, ring in rings if hole and not self._relief_hole(ring)]))
+                pieces = polygon.get("pieces") or []
+                areas = _merge_tiles(pieces) if len(pieces) > 1 else None
+                if areas is None:
+                    areas = []
+                    for piece in pieces:
+                        rings = [(bool(c.get("hole")), _ring(c)) for c in piece.get("contours") or [] if len(_ring(c)) >= 3]
+                        areas.append(([ring for hole, ring in rings if not hole], [ring for hole, ring in rings if hole]))
+                for outers, holes in areas:
+                    self.pours[polygon["layer"]].append(([_box(ring) for ring in outers],
+                                                         [_box(ring) for ring in holes if not self._relief_hole(ring)]))
         outline = geometry.get("outline") or {}
         self.outline = [(bool(c.get("hole")), _ring(c)) for c in outline.get("contours") or [] if len(_ring(c)) >= 3]
         for cutout in outline.get("cutouts") or []:
@@ -293,7 +390,7 @@ class _Site:
         """Is (x, y) in poured own-net copper on `layer`? Altium returns a pour as a mosaic of pieces that share
         straight seams, so the test runs over the union of the pieces; relief holes of own vias count as copper."""
         for outers, holes in self.pours.get(layer) or []:
-            if any(_inside_ring(x, y, ring) for ring in outers) and not any(_inside_ring(x, y, ring) for ring in holes):
+            if any(_in_boxed(x, y, ring) for ring in outers) and not any(_in_boxed(x, y, ring) for ring in holes):
                 return True
         return False
 
@@ -389,8 +486,8 @@ def _grid_candidates(geometry: dict[str, Any], stitch: dict[str, Any], site: _Si
     pitch = stitch["pitch_mm"]
     ox, oy = stitch["origin_mm"]
     if stitch["region"] == "pour" or (isinstance(stitch["region"], dict) and "polygon" in stitch["region"]):
-        xs = [p[0] for layer in site.pours.values() for outers, _ in layer for ring in outers for p in ring]
-        ys = [p[1] for layer in site.pours.values() for outers, _ in layer for ring in outers for p in ring]
+        xs = [p[0] for layer in site.pours.values() for outers, _ in layer for _bounds, ring in outers for p in ring]
+        ys = [p[1] for layer in site.pours.values() for outers, _ in layer for _bounds, ring in outers for p in ring]
     else:
         xs = [p[0] for hole, ring in site.outline if not hole for p in ring]
         ys = [p[1] for hole, ring in site.outline if not hole for p in ring]
@@ -576,7 +673,50 @@ def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
     return plan(geometry, spec, owned=owned.get("routes") or [], board_setup=setup, mcad=mcad, source={"path": path, "sha256": sha}, fence=fence)
 
 
-def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) -> dict[str, Any]:
+REPOUR_MODES = ("none", "touched", "all")
+
+
+def _repour_mode(repour: str | bool) -> str:
+    mode = ("touched" if repour else "none") if isinstance(repour, bool) else repour
+    if mode not in REPOUR_MODES:
+        raise StitchError(f"repour must be one of {', '.join(REPOUR_MODES)} (got {repour!r})")
+    return mode
+
+
+def _guard_receipt(step: dict[str, Any]) -> dict[str, Any]:
+    """Compact repour + DRC receipt of one guarded native write (pcb.routing.topology.apply / pcb.via_fence.apply)."""
+    out: dict[str, Any] = {}
+    r = step.get("repour")
+    if r is not None:
+        out["repour"] = {k: r.get(k) for k in ("mode", "repoured_count", "untouched_count") if r.get(k) is not None}
+        if r.get("repoured"):
+            out["repour"]["repoured"] = [row.get("name") for row in r["repoured"]]
+        if r.get("skipped"):
+            out["repour"]["skipped"] = r["skipped"]
+        if isinstance(r.get("baseline"), dict):   # repoured DRC baseline: stale_pour_rows > 0 only with the opt-in
+            out["repour"]["baseline"] = {k: r["baseline"].get(k) for k in ("violations_before", "violations_repoured", "stale_pour_rows",
+                                                                          "repoured_count") if k in r["baseline"]}
+    d = step.get("drc")
+    if d is not None:
+        out["drc"] = {k: d.get(k) for k in ("before", "after", "added_count", "removed_count", "allowed_new") if k in d}
+    return out
+
+
+def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = "touched", drc: bool = True,
+               allow_stale_pour_rows: bool = False) -> dict[str, Any]:
+    """Apply a stitch plan through the guarded native writes. repour: touched (default; only the pours the added or
+    removed vias overlap, on every layer for a through via), none, or all (whole board, the old behaviour). drc: the
+    native DRC runs before and after each write; a write that adds DRC rows is rolled back byte-exactly and refused
+    (ROUTING_DRC_REGRESSION / VIA_FENCE_DRC_REGRESSION). The grid and the fence are two writes: if the fence is
+    refused after the grid went in, the grid write is compensated (its created vias re-read and removed by ownership
+    index, the same pours repoured) and checked against the pre-apply board (DRC count + touched-scope IR hash); the apply fails
+    either way, as "undone" or, when the check fails, as PARTIAL_APPLY with the remove hint (_compensate).
+    allow_stale_pour_rows: with drc and a repour the grid write first repours the pours it will touch as its DRC
+    baseline; rows that baseline adds (stale pours, poured under older rules) refuse the write natively
+    (STALE_POUR_DRC_ROWS, rolled back) unless this is set. The receipt shows the baseline (repour.baseline)."""
+    mode = _repour_mode(repour)
+    guard = {"repour": mode, "drc": bool(drc)}
+    stale = {"allow_stale_pour_rows": True} if allow_stale_pour_rows else {}   # routing writes only; sent only when set
     if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
         raise StitchError("not an unmodified stitch plan (plan_sha256 does not match its content)")
     path, sha = plan_value["source"]["path"], plan_value["source"]["sha256"]
@@ -585,25 +725,174 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) 
         raise StitchError(f"the PcbDoc changed since the plan (plan {sha[:12]}, now {current[:12]}): plan again")
     if plan_value["empty"]:
         return {"status": "noop", "path": path, "plan_sha256": plan_value["plan_sha256"], "output_sha256": current}
-    out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"]}
-    if plan_value["changes"]["create"] or plan_value["changes"]["delete"]:
-        applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
-                                                                     "routes": plan_value["routes"], "reconnect": []}))
-        out.update({"backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
-                    "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}})
-        sha = applied.get("output_sha256") or _hash_of(bridge, path)
+    out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"],
+                           "guard": {**guard, **stale}}
+    routed = False
     fence = plan_value.get("fence") or {}
-    if any(row.get("op") != "noop" for row in fence.get("changes") or []):
-        fenced = _result(bridge.call("pcb.via_fence.apply", {"path": path, "expected_sha256": sha, "managed_prefix": fence["managed_prefix"],
-                                                             "generators": fence["generators"]}))
+    fence_pending = any(row.get("op") != "noop" for row in fence.get("changes") or [])
+    grid_pending = bool(plan_value["changes"]["create"] or plan_value["changes"]["delete"])
+    pre_geometry = _copper(bridge, path) if grid_pending and fence_pending else None   # compensation baseline
+    if grid_pending:
+        applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
+                                                                     "routes": plan_value["routes"], "reconnect": [], **guard, **stale}))
+        out.update({"backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
+                    "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
+                    **_guard_receipt(applied)})
+        sha = applied.get("output_sha256") or _hash_of(bridge, path)
+        routed = True
+    if fence_pending:
+        try:
+            fenced = _result(bridge.call("pcb.via_fence.apply", {"path": path, "expected_sha256": sha, "managed_prefix": fence["managed_prefix"],
+                                                                 "generators": fence["generators"], **guard}))
+        except Exception as exc:
+            if not routed:
+                raise
+            raise _compensate(bridge, plan_value, applied, sha, pre_geometry, {**guard, **stale}, exc) from exc
         out["fence"] = {"status": fenced.get("status"), "backup": fenced.get("backup"),
-                        "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}}
-        sha = fenced.get("output_sha256") or _hash_of(bridge, path)
-    if repour:
-        poured = _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": sha, "operation": "repour-all"}))
-        out["repour_sha256"] = poured.get("after_sha256")
+                        "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
+                        **_guard_receipt(fenced)}
     out["output_sha256"] = _hash_of(bridge, path)
     return out
+
+
+def _copper(bridge: Any, path: str) -> dict[str, Any]:
+    from .etch_spatial import GEOMETRY_INCLUDE
+    return _result(bridge.call("pcb.copper.inspect", {"path": path, "include": GEOMETRY_INCLUDE, "limit": 200000}))
+
+
+SCOPE_KINDS = ("vias", "pads", "tracks", "arcs", "fills", "regions", "polygons")
+
+
+def scope_layers(geometry: dict[str, Any], repour: dict[str, Any] | None) -> set[str]:
+    """Copper layers of the pours a guarded write repoured (receipt names looked up in the geometry; all: every pour)."""
+    repour = repour or {}
+    names = {row.get("name") if isinstance(row, dict) else row for row in repour.get("repoured") or []}
+    return {p.get("layer") for p in geometry.get("polygons") or [] if repour.get("mode") == "all" or p.get("name") in names} - {None}
+
+
+# A pour row keeps only what the user defines (outline, net, layer, pour settings); its copper (pieces, areas, pour state
+# flags, child counts) is generated by the repour and is not compared (fill = generated, H118).
+POUR_KEYS = ("kind", "name", "layer", "net", "pour_index", "polygon_type", "hatch_style", "shelved", "outline")
+
+
+def _pour_owned(row: dict[str, Any]) -> bool:
+    """A track/arc/fill/region row that is copper of a pour (hatch strokes, poured regions): generated, not compared."""
+    return row.get("skipped") == "polygon_owned" or row.get("owner") == "polygon" or row.get("in_polygon") is True
+
+
+def scope_hash(geometry: dict[str, Any], layers: set[str]) -> str:
+    """IR hash of the touched scope: every via plus the copper rows on `layers`, without native unique ids (a repour
+    regenerates pour pieces under new ids). Pours are keyed by outline/net/layer/settings only; their fill is left out."""
+    rows = []
+    for kind in SCOPE_KINDS:
+        for row in geometry.get(kind) or []:
+            on = {row.get("layer")} | set(row.get("layers") or [])
+            if kind != "vias" and not on & layers or kind != "polygons" and _pour_owned(row):
+                continue
+            kept = {k: v for k, v in row.items() if k in POUR_KEYS} if kind == "polygons" else \
+                {k: v for k, v in row.items() if k not in ("unique_id", "native_id")}
+            rows.append(json.dumps([kind, kept], sort_keys=True, separators=(",", ":")))
+    return hashlib.sha256("\n".join(sorted(rows)).encode()).hexdigest()
+
+
+def _native_error(error: Exception) -> dict[str, Any]:
+    """Code, native code and message of a failed host job (ManagedBridgeError payload), not just str(error): the
+    topology write wraps native refusals as PCB_ROUTING_TOPOLOGY_ROLLED_BACK and puts the real code in native_code."""
+    payload = getattr(error, "payload", None)
+    body = payload.get("error", payload) if isinstance(payload, dict) else None
+    if not isinstance(body, dict):
+        return {"code": None, "native_code": None, "message": str(error)}
+    details = body.get("details") if isinstance(body.get("details"), dict) else {}
+    out = {"code": body.get("code"), "native_code": details.get("native_code"), "message": body.get("message") or str(error)}
+    native = details.get("native_details") if isinstance(details.get("native_details"), dict) else {}
+    ids = native.get("unique_ids")
+    if isinstance(ids, list):
+        out["unique_id_count"] = len(ids)   # a count, not the list (a large grid names hundreds)
+    return out
+
+
+def _error_text(error: Exception) -> str:
+    info = _native_error(error)
+    codes = " / ".join(c for c in (info.get("native_code"), info.get("code")) if c)
+    return f"{codes}: {info['message']}" if codes else info["message"]
+
+
+def _compensate(bridge: Any, plan_value: dict[str, Any], applied: dict[str, Any], sha: str, pre: dict[str, Any] | None,
+                guard: dict[str, Any], refusal: Exception) -> StitchError:
+    """The fence write was refused after the grid write went in (the fence rollback left the grid state, `sha`). Undo
+    the grid: re-read the vias the prefix owns now (pcb.routing.topology.inspect), check that every via the grid write
+    created is there exactly once under its ownership index and nothing else is owned, then remove exactly those through
+    the same guarded desired-state write (routes = the plan's kept routes, so the native write deletes the created
+    ownership indexes; repour of the touched pours, DRC gate), then compare DRC count and touched-scope IR hash with the
+    pre-apply board. Native unique ids are not used: AD26 does not persist the unique ids of vias/tracks/arcs, so the ids
+    the create rows recorded are gone after the grid write's save/reopen (D3; STITCH5 proof c, 311 ids not owned).
+    Returns the error to raise: undone, or PARTIAL_APPLY with the remove hint and the native error codes."""
+    path, prefix = plan_value["source"]["path"], plan_value["managed_prefix"]
+    rows = applied.get("changes") or []
+    created = {row.get("id"): row.get("ownership_index") for row in rows if row.get("op") == "create"}
+    kept = {row.get("ownership_index") for row in rows if row.get("op") == "noop"}
+    refused = _native_error(refusal)
+    detail: dict[str, Any] = {"fence_refusal": refused, "grid_backup": applied.get("backup"),
+                              "removed_ownership_indexes": sorted(i for i in created.values() if isinstance(i, int))}
+
+    def partial(reason: str) -> StitchError:
+        error = StitchError(f"PARTIAL_APPLY: the fence write was refused ({_error_text(refusal)}) after the grid ({prefix}) went in, and the "
+                            f"grid could not be undone: {reason}. The board has the grid without the fence (grid backup "
+                            f"{applied.get('backup')}); remove it with: etch pcb stitch remove {path} --net {plan_value['spec']['net']} --prefix {prefix}")
+        error.detail = {"status": "partial_apply", "reason": reason, **detail}  # type: ignore[attr-defined]
+        return error
+
+    if pre is None:
+        return partial("no pre-apply geometry was read")
+    if any(row.get("op") in ("replace", "delete", "migrate") for row in rows):
+        return partial("the grid write also replaced or deleted existing vias, which a removal cannot restore")
+    if not created or not all(created) or not all(isinstance(i, int) for i in created.values()) or None in kept:
+        return partial("the grid write did not report the route id and ownership index of every row")
+    try:
+        owned = _result(bridge.call("pcb.routing.topology.inspect", {"path": path, "managed_prefix": prefix}))
+    except Exception as error:
+        detail["reread_error"] = _native_error(error)
+        return partial(f"the owned vias could not be re-read before the removal ({_error_text(error)})")
+    counts: dict[Any, int] = {}
+    for route in owned.get("routes") or []:
+        counts[route.get("ownership_index")] = counts.get(route.get("ownership_index"), 0) + 1
+    want = set(created.values())
+    missing = sorted(i for i in want if counts.get(i, 0) == 0)
+    ambiguous = sorted(i for i in want | kept if counts.get(i, 0) > 1)
+    foreign = sorted((i for i in counts if i not in want and i not in kept), key=str)
+    detail["reread"] = {"owned": sum(counts.values()), "created": len(want), "missing": len(missing), "ambiguous": len(ambiguous), "unexpected": len(foreign)}
+    if missing or ambiguous or foreign:
+        return partial(f"the re-read before the removal does not match the grid write ({len(missing)} of {len(want)} created vias "
+                       f"missing, {len(ambiguous)} ownership indexes ambiguous, {len(foreign)} unexpected owned under {prefix})")
+    routes = [route for route in plan_value["routes"] if route.get("id") not in created]
+    try:
+        undone = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": prefix, "routes": routes,
+                                                                    "reconnect": [], **guard}))
+    except Exception as error:   # the native write rolled itself back: the board is still at the grid state
+        detail["removal_error"] = _native_error(error)
+        return partial(f"the removal write was refused ({_error_text(error)})")
+    deleted = {row.get("ownership_index") for row in undone.get("changes") or [] if row.get("op") == "delete"}
+    other = sorted({str(row.get("op")) for row in undone.get("changes") or []} - {"delete", "noop"})
+    post = _copper(bridge, path)
+    layers = scope_layers(pre, applied.get("repour")) | scope_layers(post, undone.get("repour"))
+    before, after = scope_hash(pre, layers), scope_hash(post, layers)
+    drc_before, drc_after = (applied.get("drc") or {}).get("before"), (undone.get("drc") or {}).get("after")
+    detail.update({"scope_layers": sorted(layers), "scope_sha256": {"pre_apply": before, "after_undo": after},
+                   "drc": {"pre_apply": drc_before, "after_undo": drc_after} if guard.get("drc") else "off", **{"undo_" + k: v for k, v in _guard_receipt(undone).items()}})
+    mismatch = []
+    if deleted != want or other:
+        mismatch.append(f"the removal deleted {len(deleted)} vias for {len(want)} created" + (f" and also wrote {', '.join(other)} rows" if other else ""))
+    if before != after:
+        mismatch.append("the touched-scope IR hash differs from the pre-apply board")
+    if guard.get("drc") and (not isinstance(drc_before, int) or not isinstance(drc_after, int) or drc_after > drc_before):
+        mismatch.append(f"the DRC count is higher than (or not comparable with) the pre-apply board ({drc_before} -> {drc_after})")
+    if mismatch:
+        return partial(f"after removing the {len(want)} grid vias {' and '.join(mismatch)}")
+    error = StitchError(f"the fence write was refused ({_error_text(refusal)}); the grid write was undone ({len(want)} vias re-read and removed by "
+                        f"ownership index, touched pours repoured): touched-scope IR hash equals the pre-apply board{' and DRC count ' + str(drc_after) + ' is not higher' if guard.get('drc') else ''}. "
+                        f"Nothing is applied; fix the fence spec and plan again")
+    error.detail = {"status": "undone", **detail}  # type: ignore[attr-defined]
+    return error
 
 
 def removal_spec(net: str, prefix: str, via: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -635,6 +924,14 @@ def summary_lines(value: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _cli_allow_stale(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "allow_stale_pour_rows", False))
+
+
+def _cli_repour(args: argparse.Namespace) -> str:
+    return "none" if getattr(args, "no_repour", False) else "all" if getattr(args, "repour_all", False) else "touched"
+
+
 def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
     """etch pcb stitch plan|apply|remove."""
     if args.stitch_mode == "plan":
@@ -645,11 +942,13 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         if not args.pcb or not args.net:
             raise StitchError("etch pcb stitch remove needs the PcbDoc host path and --net (and --prefix unless it is stitch-<net>)")
         value = host_plan(bridge_factory(), args.pcb, removal_spec(args.net, args.prefix or f"stitch-{args.net.lower()}"))
-        value = host_apply(bridge_factory(), value, repour=not args.no_repour) if not args.dry_run else value
+        value = host_apply(bridge_factory(), value, repour=_cli_repour(args), drc=not getattr(args, "no_drc", False),
+                           allow_stale_pour_rows=_cli_allow_stale(args)) if not args.dry_run else value
     else:
         if not args.plan:
             raise StitchError("etch pcb stitch apply needs --plan (the file etch pcb stitch plan wrote)")
-        value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")), repour=not args.no_repour)
+        value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")), repour=_cli_repour(args),
+                           drc=not getattr(args, "no_drc", False), allow_stale_pour_rows=_cli_allow_stale(args))
     if getattr(args, "out", None):
         Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")
     if args.json or value.get("schema") != PLAN_SCHEMA:

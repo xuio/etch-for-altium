@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 
 import pytest
 
 from etch_for_altium import etch_stitching as st
+from etch_for_altium.managed_bridge import ManagedBridgeError
 
 STACK = [{"name": "Top Layer", "kind": "signal"}, {"name": "Bottom Layer", "kind": "signal"}]
 ORIGIN = [10_000_000, 5_000_000]
@@ -228,24 +230,360 @@ def test_relief_connected_vias_are_flagged():
     assert st.plan(geometry(), spec(), board_setup=relief)["warnings"] and not st.plan(geometry(), spec(), board_setup=direct)["warnings"]
 
 
-def test_host_apply_runs_the_grid_then_the_fence_then_one_repour(monkeypatch):
+def _job_error(code, native_code=None, native_details=None, message="Native PCB topology mutation failed; original restored."):
+    """A failed host job as ManagedBridgeError carries it (shape recorded from STITCH5 proof c, job 55452041...)."""
+    details = {"error": f"Etch.Plugin.ApiException: {native_code}", "native_code": native_code, "native_details": native_details or {}, "backup": None}
+    return ManagedBridgeError(409, {"status": "failed", "action": "pcb.routing.topology.apply",
+                                    "error": {"code": code, "message": message, "details": details, "retryable": False}})
+
+
+def _guarded_bridge(calls, *, fence_error=None, undo_error=None, post=None, undo_drc_after=5, reread=None):
+    """Fake host that behaves like AD26: the grid write reports the unique ids it set, but its save/reopen gives the
+    vias fresh ids (vias have no persisted UniqueId, D3); ownership (UnionIndex) persists. remove_unique_ids answers
+    the recorded ROUTE_REMOVE_ID_NOT_OWNED refusal for ids the board does not have; a desired-state write deletes the
+    owned indexes not desired. copper/topology inspect reads are not logged in `calls`; `reread` edits the re-read."""
+    state = {"undone": False, "owned": {}}
+
+    class Bridge:
+        removed = None
+
+        def call(self, action, params):
+            if action == "pcb.copper.inspect":
+                return post if state["undone"] and post is not None else geometry()
+            if action == "pcb.routing.topology.inspect":
+                routes = [{"family": "via", "ownership_index": i, "unique_id": u} for i, u in sorted(state["owned"].items())]
+                return {"routes": reread(routes) if reread else routes}
+            calls.append((action, params.get("expected_sha256"), params.get("repour"), params.get("drc")))
+            if action == "pcb.via_fence.apply" and fence_error:
+                raise fence_error if isinstance(fence_error, Exception) else RuntimeError(fence_error)
+            touched = {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": [{"name": "GND_Top", "net": "GND"}], "skipped": []}
+            drc = {"before": 5, "after": 5, "added_count": 0, "removed_count": 0, "allowed_new": 0, "added": []}
+            prefix = params.get("managed_prefix")
+            if action == "pcb.routing.topology.apply" and state["owned"]:   # the second routing write: the compensation
+                if undo_error:
+                    raise undo_error if isinstance(undo_error, Exception) else RuntimeError(undo_error)
+                if params.get("remove_unique_ids") is not None:
+                    foreign = sorted(set(params["remove_unique_ids"]) - set(state["owned"].values()))
+                    if foreign:
+                        raise _job_error("PCB_ROUTING_TOPOLOGY_ROLLED_BACK", "ROUTE_REMOVE_ID_NOT_OWNED", {"unique_ids": foreign})
+                desired = {st.ownership_index(prefix, r["id"]) for r in params["routes"]}
+                gone = sorted(i for i in state["owned"] if i not in desired)
+                Bridge.removed = gone
+                state["undone"] = True
+                return {"output_sha256": "dd", "changes": [{"op": "delete", "native_id": None, "ownership_index": i} for i in gone] +
+                        [{"op": "noop", "id": r["id"], "ownership_index": st.ownership_index(prefix, r["id"])} for r in params["routes"]],
+                        "repour": touched, "drc": {**drc, "before": 7, "after": undo_drc_after}}
+            routes = params.get("routes") or []
+            creates = [{"op": "create", "id": r["id"], "unique_id": f"U{n:07d}", "ownership_index": st.ownership_index(prefix, r["id"])} for n, r in enumerate(routes)]
+            if action == "pcb.routing.topology.apply":
+                state["owned"] = {row["ownership_index"]: f"R{n:07d}" for n, row in enumerate(creates)}   # fresh ids after save/reopen
+            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "backup": "b1", "changes": creates, "repour": touched, "drc": drc},
+                    "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}], "repour": touched, "drc": drc}}[action]
+    return Bridge()
+
+
+def test_host_apply_guards_the_grid_and_the_fence_without_a_board_repour(monkeypatch):
     shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
     fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
     value = st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
     calls = []
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa" if not calls else "cc")
+    out = st.host_apply(_guarded_bridge(calls), value)
+    # default: each native write repours only the touched pours and is DRC-gated; no pcb.maintenance.run repour-all
+    assert calls == [("pcb.routing.topology.apply", "aa", "touched", True), ("pcb.via_fence.apply", "bb", "touched", True)]
+    assert out["repour"] == {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": ["GND_Top"]}
+    assert out["drc"]["added_count"] == 0 and out["fence"]["repour"]["repoured_count"] == 1 and out["output_sha256"] == "cc"
+    calls.clear()
+    fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    st.host_apply(_guarded_bridge(calls), fence_only, repour=False, drc=False)
+    assert calls == [("pcb.via_fence.apply", "aa", "none", False)]
+    calls.clear()
+    st.host_apply(_guarded_bridge(calls), fence_only, repour="all")
+    assert calls == [("pcb.via_fence.apply", "aa", "all", True)]
+    with pytest.raises(st.StitchError, match="repour must be one of"):
+        st.host_apply(_guarded_bridge(calls), fence_only, repour="board")
+
+
+def _shield_plan(pitch_mm=2.0):
+    shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}], stitch={"region": "pour", "pitch_mm": pitch_mm})
+    fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
+    return shield, fence, st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+
+
+def _created(value):
+    return sorted(st.ownership_index(value["managed_prefix"], r["id"]) for r in value["routes"])
+
+
+def test_a_fence_refused_after_the_grid_undoes_the_grid_by_ownership_index(monkeypatch):
+    shield, fence, value = _shield_plan()
+    calls = []
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    bridge = _guarded_bridge(calls, fence_error="VIA_FENCE_DRC_REGRESSION")
+    with pytest.raises(st.StitchError, match="refused .*VIA_FENCE_DRC_REGRESSION.*grid write was undone.*DRC count 5 is not higher") as caught:
+        st.host_apply(bridge, value)
+    # the removal is bound to the grid state the fence rollback left (bb), carries the same guard, and deletes exactly the created indexes
+    assert calls[-1] == ("pcb.routing.topology.apply", "bb", "touched", True)
+    assert bridge.removed == _created(value)
+    detail = caught.value.detail
+    assert detail["status"] == "undone" and detail["scope_layers"] == ["Top Layer"] and detail["drc"] == {"pre_apply": 5, "after_undo": 5}
+    assert detail["scope_sha256"]["pre_apply"] == detail["scope_sha256"]["after_undo"] and detail["removed_ownership_indexes"] == _created(value)
+    assert detail["reread"] == {"owned": len(value["routes"]), "created": len(value["routes"]), "missing": 0, "ambiguous": 0, "unexpected": 0}
+    fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    with pytest.raises(RuntimeError, match="VIA_FENCE_DRC_REGRESSION"):  # nothing applied before: the native refusal as is
+        st.host_apply(_guarded_bridge([], fence_error="VIA_FENCE_DRC_REGRESSION"), fence_only)
+
+
+def test_a_large_grid_is_undone_although_its_unique_ids_did_not_survive_the_save(monkeypatch):
+    """STITCH5 proof c: 311 grid vias, the create rows' unique ids were not on the reopened board, removal by id was
+    refused ROUTE_REMOVE_ID_NOT_OWNED -> PARTIAL_APPLY. The re-read by ownership index undoes the grid at any size."""
+    _, _, value = _shield_plan(pitch_mm=0.5)
+    assert len(value["routes"]) > 100
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    refusal = _job_error("VIA_FENCE_ROLLED_BACK", "VIA_FENCE_DRC_REGRESSION", message="Via fence write failed; original restored.")
+    bridge = _guarded_bridge([], fence_error=refusal)
+    with pytest.raises(st.StitchError, match=f"VIA_FENCE_DRC_REGRESSION / VIA_FENCE_ROLLED_BACK.*grid write was undone \\({len(value['routes'])} vias") as caught:
+        st.host_apply(bridge, value)
+    assert bridge.removed == _created(value) and caught.value.detail["status"] == "undone"
+    assert caught.value.detail["fence_refusal"]["native_code"] == "VIA_FENCE_DRC_REGRESSION"
+
+
+def test_a_failed_undo_reports_partial_apply_with_the_remove_hint(monkeypatch):
+    _, _, value = _shield_plan()
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    hint = "etch pcb stitch remove C:/w/b.PcbDoc --net GND --prefix stitch-gnd"
+    left = geometry()
+    left["vias"] = [{"unique_id": "X", "net": "GND", "x_mm": 1.0, "y_mm": 1.0, "layers": ["Top Layer", "Bottom Layer"]}]
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*touched-scope IR hash differs") as caught:
+        st.host_apply(_guarded_bridge([], fence_error="refused", post=left), value)
+    assert hint in str(caught.value) and caught.value.detail["status"] == "partial_apply"
+    with pytest.raises(st.StitchError, match=r"PARTIAL_APPLY.*DRC count is higher .*\(5 -> 6\)"):
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=6), value)
+    with pytest.raises(st.StitchError, match="grid write was undone.*DRC count 4 is not higher"):  # fewer violations: still undone
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=4), value)
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*removal write was refused \\(ROUTING_DRC_REGRESSION\\)"):
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_error="ROUTING_DRC_REGRESSION"), value)
+
+
+def test_partial_apply_names_the_native_code_not_the_wrapper_message(monkeypatch):
+    _, _, value = _shield_plan()
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    undo = _job_error("PCB_ROUTING_TOPOLOGY_ROLLED_BACK", "ROUTING_DRC_REGRESSION", {"added": [1, 2]})
+    with pytest.raises(st.StitchError, match="removal write was refused \\(ROUTING_DRC_REGRESSION / PCB_ROUTING_TOPOLOGY_ROLLED_BACK: Native") as caught:
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_error=undo), value)
+    assert caught.value.detail["removal_error"]["native_code"] == "ROUTING_DRC_REGRESSION"
+
+
+@pytest.mark.parametrize("edit, reason", [
+    (lambda routes: routes[1:], "1 of .* created vias missing"),
+    (lambda routes: routes + [dict(routes[0])], "1 ownership indexes ambiguous"),
+    (lambda routes: routes + [{"family": "via", "ownership_index": 12345, "unique_id": None}], "1 unexpected owned under stitch-gnd"),
+])
+def test_a_reread_that_does_not_match_the_grid_write_removes_nothing(monkeypatch, edit, reason):
+    _, _, value = _shield_plan()
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    calls = []
+    bridge = _guarded_bridge(calls, fence_error="refused", reread=edit)
+    with pytest.raises(st.StitchError, match=f"PARTIAL_APPLY.*re-read before the removal does not match.*{reason}"):
+        st.host_apply(bridge, value)
+    assert bridge.removed is None and [c[0] for c in calls] == ["pcb.routing.topology.apply", "pcb.via_fence.apply"]
+
+
+def test_scope_hash_ignores_unique_ids_and_rows_off_the_touched_layers():
+    a, b = geometry(), geometry()
+    b["tracks"][0]["unique_id"] = "T9"
+    assert st.scope_hash(a, {"Top Layer"}) == st.scope_hash(b, {"Top Layer"})
+    b["polygons"][1]["pieces"] = []                     # Bottom Layer pour changed: outside a Top Layer scope
+    assert st.scope_hash(a, {"Top Layer"}) == st.scope_hash(b, {"Top Layer"}) != st.scope_hash(b, {"Bottom Layer"})
+    assert st.scope_layers(a, {"mode": "all"}) == {"Top Layer", "Bottom Layer"}
+
+
+def test_cli_repour_flags_map_to_modes():
+    import argparse
+    assert st._cli_repour(argparse.Namespace()) == "touched"
+    assert st._cli_repour(argparse.Namespace(no_repour=True, repour_all=False)) == "none"
+    assert st._cli_repour(argparse.Namespace(no_repour=False, repour_all=True)) == "all"
+
+
+def test_scope_hash_keys_pours_by_outline_net_layer_and_settings_not_by_their_fill():
+    a, b = geometry(), geometry()
+    poly = b["polygons"][0]                             # a repour regenerates the fill: other pieces, areas, state, ids
+    poly["pieces"] = [{"unique_id": "P9", "area_mm2": 1.0, "contours": [ring(0.3, 0.3, 9.0, 9.0)]}]
+    poly.update(piece_count=1, poured_area_mm2=1.0, bbox_mm=[0.3, 0.3, 9.0, 9.0], pour_state="needs_repour", poured=False,
+                child_counts={"regions": 1, "tracks": 0, "arcs": 0, "other": 0}, unique_id="Q9")
+    b["tracks"].append({"kind": "track", "skipped": "polygon_owned", "net": "GND", "layer": "Top Layer", "start_mm": [1, 1], "end_mm": [2, 1]})
+    b["fills"].append({"kind": "fill", "owner": "polygon", "net": "GND", "layer": "Top Layer", "corners_mm": [[1, 1], [2, 2]]})
+    assert st.scope_hash(a, {"Top Layer"}) == st.scope_hash(b, {"Top Layer"})
+    for key, value in (("net", "VCC"), ("hatch_style", "hatched"), ("outline", {"segments": []}), ("shelved", True)):
+        c = geometry()
+        c["polygons"][0][key] = value                   # what the user defines still counts
+        assert st.scope_hash(c, {"Top Layer"}) != st.scope_hash(a, {"Top Layer"}), key
+    d = geometry()
+    d["fills"].append({"kind": "fill", "owner": "free", "net": "GND", "layer": "Top Layer", "corners_mm": [[1, 1], [2, 2]]})
+    assert st.scope_hash(d, {"Top Layer"}) != st.scope_hash(a, {"Top Layer"})   # free copper is not fill
+
+
+def test_stale_pour_opt_in_reaches_only_the_routing_writes_and_the_receipt_shows_the_baseline(monkeypatch):
+    # STITCH4 ruling: a repour that refreshes stale pours (DRC rows the write did not cause) is refused natively
+    # (STALE_POUR_DRC_ROWS, rolled back) unless the caller opts in; the opt-in goes to the grid write and its undo only
+    # (pcb.via_fence.apply has no repoured baseline), and the compact receipt shows repour.baseline.
+    _, _, value = _shield_plan()
+    seen = []
 
     class Bridge:
         def call(self, action, params):
-            calls.append((action, params.get("expected_sha256")))
-            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "changes": [{"op": "create"}]},
-                    "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}]},
-                    "pcb.maintenance.run": {"after_sha256": "dd"}}[action]
+            if action == "pcb.copper.inspect":          # compensation baseline read (grid + fence pending)
+                return geometry()
+            seen.append((action, params.get("allow_stale_pour_rows")))
+            base = {"violations_before": 5, "violations_repoured": 182, "stale_pour_rows": 177, "stale_by_rule": {"Clearance": 177},
+                    "repoured_count": 2}
+            repour = {"mode": "touched", "repoured_count": 2, "repoured": [{"name": "GND_L2"}], "baseline": base}
+            out = {"output_sha256": "bb", "changes": [{"op": "create"}], "repour": repour, "drc": {"before": 182, "after": 182}}
+            return out if action == "pcb.routing.topology.apply" else {**out, "repour": {"mode": "touched", "repoured_count": 1}}
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    out = st.host_apply(Bridge(), value, allow_stale_pour_rows=True)
+    assert seen == [("pcb.routing.topology.apply", True), ("pcb.via_fence.apply", None)]
+    assert out["guard"]["allow_stale_pour_rows"] is True
+    assert out["repour"]["baseline"] == {"violations_before": 5, "violations_repoured": 182, "stale_pour_rows": 177, "repoured_count": 2}
+    seen.clear()
+    st.host_apply(Bridge(), value)
+    assert seen == [("pcb.routing.topology.apply", None), ("pcb.via_fence.apply", None)]   # default: no opt-in sent
 
-    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa" if not calls else "dd")
-    out = st.host_apply(Bridge(), value)
-    assert calls == [("pcb.routing.topology.apply", "aa"), ("pcb.via_fence.apply", "bb"), ("pcb.maintenance.run", "cc")]
-    assert out["fence"]["changes"]["create"] == 1 and out["output_sha256"] == "dd"
-    calls.clear()
-    fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
-    st.host_apply(Bridge(), fence_only, repour=False)
-    assert calls == [("pcb.via_fence.apply", "aa")]
+
+def test_cli_stale_pour_flag_maps_to_the_opt_in():
+    import argparse
+    from etch_for_altium import etch_cli
+    parser = etch_cli.build_parser()
+    args = parser.parse_args(["pcb", "stitch", "apply", "--plan", "p.json", "--allow-stale-pour-rows"])
+    assert st._cli_allow_stale(args) is True and st._cli_allow_stale(argparse.Namespace()) is False
+
+
+def split_at(contours, s):
+    """A rectangular pour (outer + rectangular holes) cut by Altium's tiling along the vertical seam x = s: holes on one
+    side stay holes of that tile, a hole the seam runs through becomes a notch in both tiles' outer contours."""
+    (x1, y1), _, (x2, y2), _ = next(c for c in contours if not c["hole"])["points_mm"]
+    holes = [c["points_mm"] for c in contours if c["hole"]]
+    cut = sorted((h for h in holes if h[0][0] < s < h[2][0]), key=lambda h: h[0][1])
+    left = [[x1, y1], [s, y1]]
+    for h in cut:
+        left += [[s, h[0][1]], [h[0][0], h[0][1]], [h[0][0], h[2][1]], [s, h[2][1]]]
+    left += [[s, y2], [x1, y2]]
+    right = [[s, y1], [x2, y1], [x2, y2], [s, y2]]
+    for h in reversed(cut):
+        right += [[s, h[2][1]], [h[2][0], h[2][1]], [h[2][0], h[0][1]], [s, h[0][1]]]
+    return [{"contours": [{"hole": False, "points_mm": left}] + [{"hole": True, "points_mm": h} for h in holes if h[2][0] <= s]},
+            {"contours": [{"hole": False, "points_mm": right}] + [{"hole": True, "points_mm": h} for h in holes if h[0][0] >= s]}]
+
+
+def tiled_after_apply(seam=10.2):
+    first = st.plan(geometry(), spec())
+    after = applied(geometry(), first)
+    for poly in after["polygons"]:
+        poly["pieces"] = split_at(poly["pieces"][0]["contours"], seam)
+    return first, after
+
+
+def test_a_tile_seam_through_the_relief_voids_of_own_vias_still_replans_empty():
+    # MixSig4L proof c: the repoured pour came back as 10.16 mm tiles; every own via whose relief void a seam crossed
+    # (74 of 311) was planned for deletion because the cut void is a notch in two tiles, not a hole.
+    first, after = tiled_after_apply()
+    assert any(v["x_mm"] == pytest.approx(10.0) for v in first["vias"])
+    second = st.plan(after, spec(), owned=owned_from(first))
+    assert second["empty"] and second["counts"]["keep"] == first["counts"]["desired"]
+    assert [r["id"] for r in second["routes"]] == [r["id"] for r in first["routes"]]
+
+
+def test_a_real_void_cut_by_a_seam_stays_a_void():
+    geo = geometry()
+    for poly in geo["polygons"]:          # the SIG track void (y 9.5..10.5) runs through the seam: notch in both tiles
+        poly["pieces"] = split_at(poly["pieces"][0]["contours"], 10.2)
+    tiled, whole = st.plan(geo, spec()), st.plan(geometry(), spec())
+    assert [v["id"] for v in tiled["vias"]] == [v["id"] for v in whole["vias"]]
+    assert not any(v["y_mm"] == pytest.approx(10.0) for v in tiled["vias"])
+
+
+def test_own_vias_whose_tile_is_gone_are_still_deleted():
+    first, after = tiled_after_apply()
+    after["polygons"][1]["pieces"] = after["polygons"][1]["pieces"][:1]      # Bottom Layer: only the left tile poured
+    second = st.plan(after, spec(), owned=owned_from(first))
+    gone = {(v["x_mm"], v["y_mm"]) for v in first["vias"]} - {(v["x_mm"], v["y_mm"]) for v in second["vias"]}
+    assert gone and all(x >= 10.0 for x, _ in gone) and second["counts"]["create"] == 0
+
+
+def test_cli_and_mcp_stitch_error_carry_the_detail(monkeypatch, capsys):
+    """STITCH-ERR-DETAIL: the undone/PARTIAL_APPLY detail (status, fence_refusal, grid_backup, DRC) reaches the CLI
+    envelope and the MCP reply, not only code + message."""
+    from etch_for_altium import etch_cli, mcp_server
+    error = st.StitchError("the fence write was refused (VIA_FENCE_DRC_REGRESSION); the grid write was undone")
+    error.detail = {"status": "undone", "fence_refusal": {"code": "PCB_VIA_FENCE_ROLLED_BACK", "native_code": "VIA_FENCE_DRC_REGRESSION",
+                                                          "message": "m"}, "grid_backup": "b1", "drc": {"pre_apply": 224, "after_undo": 224}}
+
+    def boom(args, bridge):
+        raise error
+    monkeypatch.setattr(st, "run", boom)
+    monkeypatch.setenv("ETCH_ERRORS", "json")
+    assert etch_cli.main(["pcb", "stitch", "apply", "--plan", "p.json"]) == 2
+    err = capsys.readouterr().err
+    envelope = json.loads(err[err.index("{"):])["error"]
+    assert envelope["code"] == "STITCH_STITCHERROR" and envelope["details"] == error.detail
+    reply = mcp_server._cli_result(2, "", err)
+    assert reply["error"]["details"]["status"] == "undone" and reply["error"]["details"]["grid_backup"] == "b1"
+    assert reply["error"]["details"]["fence_refusal"]["native_code"] == "VIA_FENCE_DRC_REGRESSION"
+
+
+def test_fence_site_check_counts_mask_sliver_against_board_vias_by_geometry():
+    """STITCH-SLIVER-SITECHECK: the per-site mask-sliver check of pcb.via_fence also measures the round mask openings of a
+    board via (the grid vias written earlier in the same stitch apply), since Altium's pair ActualCheck missed them live."""
+    import re
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    plan = source[source.index("static FencePlan[] PlanFences("):]
+    mask = plan[plan.index("var mask = drilled."):plan.index('Skip("mask_sliver "')]
+    assert "SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)" in mask
+    conflict = source[source.index("static string? SiteConflict("):source.index("static string[] PlaneNets(")]
+    assert "SliverGapViolates(d, " in conflict
+    body = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S)
+    assert body and "gap > 0 && gap < minSliver" in body.group(2) and "centreDistance - openingA - openingB" in body.group(2)
+
+
+def test_fence_sliver_mask_opening_honours_disabled_rule_and_via_override():
+    """STITCH-D3: the fence sliver check reads the SolderMaskExpansion rule whether or not its DRC is enabled (mask rules
+    usually are not), and a board via's own mask (manual expansion, no mask, from hole edge) overrides the rule."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    helper = (native / "PcbRoutingHelperActions.cs").read_text(encoding="utf-8")
+    rule = helper[helper.index("static double MaskExpansion("):helper.index("static double Sliver(")]
+    assert "eRule_SolderMaskExpansion" in rule and "DRCEnabled" not in rule
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    core = re.search(r"internal static double MaskOpeningRadius\(([^)]*)\)\s*(?:=>|\{)(.*?);\n", source, re.S)
+    assert core, "pure MaskOpeningRadius core missing"
+    body = core.group(2)
+    assert '"none"' in body and "-1" in body and "fromHoleEdge ? holeNm : diameterNm" in body and '"manual" ? manualNm : ruleNm' in body
+    reader = source[source.index("static double ViaMaskOpening("):]
+    reader = reader[:reader.index("\n    }\n")]
+    for token in ("GetState_SolderMaskExpansionMode(", "eMaskExpansionMode_Manual", "eMaskExpansionMode_NoMask",
+                  "GetState_SolderMaskExpansion()", "GetState_SolderMaskExpansionFromHoleEdge()", "MaskExpansion(board, via)"):
+        assert token in reader, token
+    sliver = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S).group(2)
+    assert "openingA < 0 || openingB < 0" in sliver
+    geometry = source[source.index("static bool SliverByGeometry("):source.index("static string[] PlaneNets(")]
+    conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
+    assert "ViaMaskOpening(board, other, " in geometry and "+ MaskExpansion(" not in geometry
+    assert "ViaMaskOpening(board, probe, " in conflict and "+ MaskExpansion(" not in conflict
+
+
+def test_fence_sliver_checks_sites_of_the_same_generator():
+    """STITCH-D4: the 3 live MinimumSolderMaskSliver rows (6.554 / 6.89 / 8.918 mil, fence f4/f5) were pairs of sites of the
+    SAME fence generator at segment joints (0.75-0.85 mm apart, gap below the 10 mil rule). SiteConflict skipped every
+    same-generator pair, so it must check hole-to-hole and the mask sliver for them too (only the merge test is cross-generator)."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
+    assert not re.search(r"if \(ReferenceEquals\(other\.Spec, spec\)\)\s*continue;", conflict), "same-generator pairs skipped"
+    same = conflict.index("ReferenceEquals(other.Spec, spec)")
+    assert same < conflict.index('"merged "') < conflict.index('"hole_to_hole site "') < conflict.index('"mask_sliver site "')
+    assert "SliverGapViolates(d, " in conflict
+    plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
+    assert plan.index("SiteConflict(board, probe, spec, at, accepted") < plan.index("accepted.Add((at.X, at.Y, spec, probe))")

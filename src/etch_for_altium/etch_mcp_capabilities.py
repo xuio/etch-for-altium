@@ -838,8 +838,8 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.fanout.plan': _d('read', {"components": "value", "nets": "value", "path": "design-doc", "style": "value", "direction": "value", "bga_direction": "value", "via_placement": "value", "pads_without_nets": "value", "outer_two_rows": "value", "escape_routes": "value", "diff_pairs_first": "value", "no_blind_vias": "value"}),
     'pcb.routing.fanout.apply': _d('write-design', {"allow_drc_delta": "value", "allow_other_copper_changes": "value", "components": "value", "expected_sha256": "handle", "id": "value", "managed_prefix": "value", "nets": "value", "path": "design-doc", "style": "value", "direction": "value", "bga_direction": "value", "via_placement": "value", "pads_without_nets": "value", "outer_two_rows": "value", "escape_routes": "value", "diff_pairs_first": "value", "no_blind_vias": "value"}),
     'pcb.routing.topology.apply': _d('write-design', {
-        "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc",
-        "reconnect": "value", "repour": "value", "routes": "value",
+        "allow_stale_pour_rows": "value", "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "managed_prefix": "value",
+        "path": "design-doc", "reconnect": "value", "remove_unique_ids": "value", "repour": "value", "routes": "value",
     }),
     'pcb.routing.context': _d('read', {"area_mm": "value", "component": "value", "components": "value", "include": "value", "include_pours": "value", "max_rows": "value", "net_class": "value", "nets": "value", "path": "design-doc"}),
     'pcb.routing.paths.check': _d('read', {"ignore_prefix": "value", "include_pours": "value", "max_violations": "value", "path": "design-doc", "primitives": "value"}),
@@ -917,7 +917,8 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.via_fence.plan': _d('read', {"full": "value", "generators": "value", "managed_prefix": "value", "path": "design-doc"}),
     'pcb.via_fence.apply': _d('write-design', {
-        "drc": "value", "expected_sha256": "handle", "generators": "value", "managed_prefix": "value", "path": "design-doc", "strict": "value",
+        "drc": "value", "drc_allowed_new": "value", "expected_sha256": "handle", "generators": "value", "managed_prefix": "value",
+        "path": "design-doc", "repour": "value", "strict": "value",
     }),
     'pcb.pads.unused.plan': _d('read', {
         "full": "value", "include_outer": "value", "mode": "value", "nets": "value", "objects": "value", "path": "design-doc",
@@ -927,7 +928,7 @@ ACTIONS: dict[str, dict] = {
         "mode": "value", "nets": "value", "objects": "value", "path": "design-doc",
     }),
     'pcb.teardrops.apply': _d('write-design', {
-        "drc": "value", "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc",
+        "allow_stale_pour_rows": "value", "drc": "value", "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc",
         "repour": "value", "teardrops": "value",
     }),
     'pcb.teardrops.inspect': _d('read', {
@@ -1545,7 +1546,7 @@ VERBS: dict[str, dict] = {
     }),
     # plan only reads, but apply/remove write the board: the verb is declared by its strongest mode.
     'pcb route': _d('write-design', {
-        "allow_violations": "value", "area": "value", "component": "value", "include": "value",
+        "allow_stale_pour_rows": "value", "allow_violations": "value", "area": "value", "component": "value", "include": "value",
         "max_rows": "value", "net_class": "value", "nets": "value", "out": "output-path", "paths": "input-path",
         "no_drc": "value", "no_quality": "value", "pairs": "value", "pcb": "design-doc", "plan": "input-path",
         "no_repour": "value", "repour_all": "value", "replace": "value", "route_mode": "value",
@@ -1554,8 +1555,8 @@ VERBS: dict[str, dict] = {
         "step": "value", "tented": "value", "via": "value", "width": "value",
     }),
     'pcb stitch': _d('write-design', {
-        "dry_run": "value", "net": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",
-        "plan": "input-path", "prefix": "value", "spec": "input-path", "stitch_mode": "value",
+        "allow_stale_pour_rows": "value", "dry_run": "value", "net": "value", "no_drc": "value", "no_repour": "value", "out": "output-path", "pcb": "design-doc",
+        "plan": "input-path", "prefix": "value", "repour_all": "value", "spec": "input-path", "stitch_mode": "value",
     }),
     'digest': _d('read', {
         "budget": "value", "capture_dir": "input-path", "contract": "input-path", "design": "value",

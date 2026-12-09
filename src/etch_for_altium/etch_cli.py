@@ -1313,6 +1313,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
                          "overlaps, before the DRC gate; refused together with --no-drc for a plan checked without poured copper)")
     route_p.add_argument("--repour-all", action="store_true", help="apply: repour every polygon on the board instead of only the touched ones")
     route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC gate (default: new DRC rows the plan did not declare roll the write back)")
+    route_p.add_argument("--allow-stale-pour-rows", action="store_true", help="apply: accept DRC rows that repouring stale pours adds (default: such a write is refused, STALE_POUR_DRC_ROWS, and rolled back)")
     route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
     route_p.add_argument("--out", help="Write the context/plan/result JSON here")
     route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
@@ -1332,7 +1333,11 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     stitch_p.add_argument("--net", help="remove: the stitched net")
     stitch_p.add_argument("--prefix", help="remove: the group's managed prefix (default stitch-<net>)")
     stitch_p.add_argument("--dry-run", action="store_true", help="remove: print the removal plan only")
-    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour the polygons afterwards")
+    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour (default: repour only the pours the added or "
+                          "removed vias overlap, before the DRC gate)")
+    stitch_p.add_argument("--repour-all", action="store_true", help="apply/remove: repour every polygon on the board instead of only the touched ones")
+    stitch_p.add_argument("--no-drc", action="store_true", help="apply/remove: skip the DRC gate (default: a write that adds DRC rows is rolled back and refused)")
+    stitch_p.add_argument("--allow-stale-pour-rows", action="store_true", help="apply/remove: accept DRC rows that repouring stale pours adds (default: such a write is refused, STALE_POUR_DRC_ROWS, and rolled back)")
     stitch_p.add_argument("--json", action="store_true", help="Full JSON (with the route list)")
     spatial_help = "pcb.copper.inspect result .json (no host) or a .PcbDoc (host path or local; fetched once read-only, cached by file SHA-256)"
     spatial_exit = "exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry truncated/unverified, 2 = usage/input error"
@@ -2314,7 +2319,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 return etch_stitching.run(args, lambda: _bridge(args))
             except (etch_stitching.StitchError, ValueError, OSError, json.JSONDecodeError) as exc:
-                ux.emit_error({"error": {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}})
+                error = {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}
+                if isinstance(getattr(exc, "detail", None), dict):   # undone / PARTIAL_APPLY: status, fence_refusal, grid_backup, drc
+                    error["details"] = exc.detail
+                ux.emit_error({"error": error})
                 return 2
         if args.command.startswith("cam "):
             from . import etch_cam_compare, etch_spatial

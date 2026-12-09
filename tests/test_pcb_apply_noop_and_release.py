@@ -110,3 +110,10 @@ def test_testpoints_release_is_catalogued_with_its_limit():
 def test_testpoints_release_family_ignores_the_flag_state():
     helper = between(TOPOLOGY, "private static string FlagFreeFamily(string family)", "\n")
     assert '"testpoint"' in helper and '? "via" : family' in helper
+
+
+def test_teardrop_stale_pour_rows_refuse_unless_opted_in():
+    assert '"allow_stale_pour_rows"' in TEARDROPS and 'JsonFields.Bool(parameters, "allow_stale_pour_rows", false)' in TEARDROPS
+    refuse = TEARDROPS.index("RefuseStalePourRows(StaleRows(before, baseline), allowStale,")
+    assert TEARDROPS.index('"repoured-baseline"') < refuse < TEARDROPS.index("var initial = Objects(context.Board);")
+

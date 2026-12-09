@@ -3843,12 +3843,14 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_stale_pour_rows": "value",
         "drc": "value",
         "drc_allowed_new": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
         "path": "design-doc",
         "reconnect": "value",
+        "remove_unique_ids": "value",
         "repour": "value",
         "routes": "value"
       }
@@ -4060,6 +4062,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_stale_pour_rows": "value",
         "drc": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
@@ -4205,10 +4208,12 @@
       "mutating": true,
       "params": {
         "drc": "value",
+        "drc_allowed_new": "value",
         "expected_sha256": "handle",
         "generators": "value",
         "managed_prefix": "value",
         "path": "design-doc",
+        "repour": "value",
         "strict": "value"
       }
     },

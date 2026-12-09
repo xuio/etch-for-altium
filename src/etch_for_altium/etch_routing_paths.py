@@ -637,11 +637,13 @@ def plan_nets(plan_value: dict[str, Any]) -> list[str]:
 
 
 def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: bool = False, replace: bool = False,
-               drc: bool = True, repour: bool | str = True, quality: bool = True) -> dict[str, Any]:
+               drc: bool = True, repour: bool | str = True, quality: bool = True, allow_stale_pour_rows: bool = False) -> dict[str, Any]:
     """Write a plan through pcb.routing.topology.apply. The repour and the DRC gate run inside that one native write:
     repour True/"touched" (default) repours only the pours the written copper overlaps, "all" the whole board, False
     none; with drc the write is rolled back and refused (ROUTING_DRC_REGRESSION) when the DRC after it has more new
-    rows than the plan declared (its violation_count, only with allow_violations)."""
+    rows than the plan declared (its violation_count, only with allow_violations). With drc and a repour the pours the
+    write will touch are repoured first as the DRC baseline; rows that adds (stale pours) refuse the write
+    (STALE_POUR_DRC_ROWS, rolled back) unless allow_stale_pour_rows."""
     mode = {True: "touched", False: "none"}.get(repour, repour) if isinstance(repour, bool) else str(repour)
     if mode not in ("touched", "all", "none"):
         raise RouteError(f"repour must be touched, all or none, not {repour!r}")
@@ -664,7 +666,8 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, allow_violations: boo
     allowed = int(plan_value.get("violation_count") or 0) if allow_violations else 0
     applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": current, "managed_prefix": plan_value["managed_prefix"],
                                                                  "routes": plan_value["routes"], "reconnect": [], "repour": mode,
-                                                                 "drc": bool(drc), "drc_allowed_new": allowed}))
+                                                                 "drc": bool(drc), "drc_allowed_new": allowed,
+                                                                 **({"allow_stale_pour_rows": True} if allow_stale_pour_rows else {})}))
     out = {"status": "applied", "path": path, "batch": plan_value["batch"], "plan_sha256": plan_value["plan_sha256"],
            "counts": plan_value["counts"], "backup": applied.get("backup"), "output_sha256": applied.get("output_sha256"),
            "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop", "migrate")}}
@@ -888,7 +891,7 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")),
                            allow_violations=args.allow_violations, replace=args.replace, drc=not getattr(args, "no_drc", False),
                            repour="none" if getattr(args, "no_repour", False) else "all" if getattr(args, "repour_all", False) else "touched",
-                           quality=not getattr(args, "no_quality", False))
+                           quality=not getattr(args, "no_quality", False), allow_stale_pour_rows=getattr(args, "allow_stale_pour_rows", False))
         lines = apply_lines(value)
     if getattr(args, "out", None):
         Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")

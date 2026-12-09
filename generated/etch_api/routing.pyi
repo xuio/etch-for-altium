@@ -235,9 +235,11 @@ def pcb_routing_topology_apply(
     expected_sha256: str,
     managed_prefix: str,
     path: str,
+    allow_stale_pour_rows: bool = False,
     drc: bool = False,
     drc_allowed_new: int = 0,
     reconnect: list[Any] = ...,
+    remove_unique_ids: list[Any] = ...,
     repour: str = "none",
     routes: list[Any] = ...,
 ) -> dict[str, Any]:
@@ -349,6 +351,7 @@ def pcb_teardrops_apply(
     expected_sha256: str,
     managed_prefix: str,
     path: str,
+    allow_stale_pour_rows: bool = False,
     drc: bool = True,
     repour: Literal["auto", "never"] = "auto",
     teardrops: list[Any] = ...,
@@ -402,7 +405,9 @@ def pcb_via_fence_apply(
     managed_prefix: str,
     path: str,
     drc: bool = False,
+    drc_allowed_new: int = 0,
     generators: list[Any] = ...,
+    repour: str = "none",
     strict: bool = False,
 ) -> dict[str, Any]:
     """Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per..."""

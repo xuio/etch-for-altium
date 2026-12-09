@@ -121,6 +121,53 @@ which always share one version number.
   schema validation. The required approval tier is unchanged (both values rank lowest). Plans with these operations
   get a new content hash: re-plan before apply. A test validates a full layer-set + text plan from both planners
   against the schema.
+### Fixed
+- `etch pcb stitch apply`: a refused fence write after the grid now returns its detail in the error envelope (`error.details`: `status` undone/partial_apply, `fence_refusal`, `grid_backup`, DRC before/after) on the CLI and through MCP; before, only the code and message came through.
+- `pcb.via_fence` site check: a fence site whose solder mask opening would leave a sliver below the minimum against a board via (for example a grid via written by the same `etch pcb stitch apply`) is now skipped as `mask_sliver` by geometry; Altium's pair check missed it and the fence write was refused with 3 new MinimumSolderMaskSliver rows.
+- `etch pcb stitch plan` after an apply no longer plans to delete the stitching vias that sit next to a pour tile seam. Altium returns a pour as tiles with straight seams, and a seam through a via's relief void made that void a notch in two tiles, so the planner saw no copper under the via (a 4-layer test board: 74 of 311 vias planned for deletion, a few new ones planned). The planner now joins the tiles back into one copper area before it checks the copper under a via. Plans for boards without stitching vias are unchanged.
+- `pcb.routing.topology.apply` (also used by via stitching) with `drc` and a repour now compares the DRC after the write against a repoured baseline: the pours the write will touch are repoured first, so rows from stale pours are no longer blamed on the new copper; the receipt's `repour.baseline` reports them (`stale_pour_rows`).
+- A route, stitch or teardrop apply whose repoured DRC baseline shows rows the board did not have before (stale pours, poured under older rules) is now refused with `STALE_POUR_DRC_ROWS` and the original restored, instead of leaving those rows on the board silently. Pass `allow_stale_pour_rows=true` (CLI `--allow-stale-pour-rows` on `etch pcb route apply` and `etch pcb stitch apply|remove`) to accept them. The compact stitch output now shows `repour.baseline`.
+- `etch pcb stitch apply|remove` repoured every polygon on the board after the stitching write (`pcb.maintenance.run
+  repour-all`, the same whole-board refresh that let a route apply go from 5 to 182 DRC rows) and never checked the DRC.
+  The grid write (`pcb.routing.topology.apply`) and the fence write (`pcb.via_fence.apply`) now each carry the route-apply
+  guard: only the pours the added or removed vias overlap are repoured (`--repour-all` keeps the old whole-board repour,
+  `--no-repour` none) and a write that adds DRC rows is restored byte-exactly and refused (`ROUTING_DRC_REGRESSION`,
+  `VIA_FENCE_DRC_REGRESSION`; `--no-drc` skips the gate). The result reports repoured/untouched pour counts and the DRC
+  before/after per write. A fence refused after an applied grid undoes the grid: the vias the prefix owns are re-read, every
+  via the grid write created must be there exactly once under its ownership index (and nothing else owned), then exactly
+  those are removed by ownership index through the same guarded write (removal by the unique ids the create rows report
+  failed live on a 311-via grid with `ROUTE_REMOVE_ID_NOT_OWNED`: vias get no persisted unique id, so the ids are gone
+  after the grid write's save/reopen), the same pours are repoured, and the board is checked against the pre-apply state
+  (DRC count not higher, and an IR hash of the touched scope that keys pours by outline/net/layer/settings and leaves
+  their regenerated fill out); the apply fails as "undone", or as `PARTIAL_APPLY` with the remove command when the
+  check fails.
+- `pcb.routing.topology.apply`: create/replace rows report the new primitive's `unique_id`; new optional param
+  `remove_unique_ids` removes exactly those primitives of the managed group (no routes, same repour/DRC guard and
+  readback; ids not owned under the prefix are refused with `ROUTE_REMOVE_ID_NOT_OWNED` before any change; only ids read in the same session work: tracks/arcs/vias get fresh ids on every reopen, so `etch pcb stitch` no
+  longer uses it). `PARTIAL_APPLY` messages and details name the native error code (`native_code`), not only the
+  wrapper message.
+- `pcb.via_fence.apply`: new optional params `repour` (none/touched/all, default none) and `drc_allowed_new`; `drc: true`
+  is now a gate (rollback + `VIA_FENCE_DRC_REGRESSION`) instead of a report, and the result field `drc_delta` is
+  replaced by the `drc` receipt (same fields as `pcb.routing.topology.apply`).
+- `etch pcb route apply` saved a write whose DRC got worse (5 -> 182 rows on a 4-layer board) and only reported the delta;
+  it also repoured every polygon on the board, so stale inner-plane pours the plan never touched were refreshed and saved.
+  The repour and a DRC gate now run inside the one `pcb.routing.topology.apply` write (new optional params `repour`
+  none/touched/all, `drc`, `drc_allowed_new`; direct callers keep the old behaviour by default): only the pours the
+  written copper overlaps are repoured (receipt `repour` lists repoured/skipped pours, or says nothing was touched),
+  `--repour-all` keeps the whole-board repour as an opt-in, and new DRC rows the plan did not declare restore the
+  original file byte-exactly and fail with `ROUTING_DRC_REGRESSION` (inside `PCB_ROUTING_TOPOLOGY_ROLLED_BACK`).
+- `pcb.routing.context` (and so `etch pcb route plan`) failed with `PCB_LAYER_NOT_FOUND "Top Layer"` on boards whose copper
+  layers are renamed: the routing-via rule probe used the default "Top Layer"/"Bottom Layer" span and the stack lookup matched
+  names only. One shared stack-layer lookup now serves via and test-point spans, via-span matching, drill pairs, plane-layer
+  edits, the routing-context probes and the via-fence through-via test: the board's own layer name first, then the V6 names
+  (Top Layer, Bottom Layer, Mid-Layer n, Internal Plane n) by layer id. `PCB_LAYER_NOT_FOUND` now lists the board's copper layer names.
+- `pcb.drill_pairs.apply` on boards with renamed outer layers: the kept top-to-bottom platform pair is found by layer id,
+  and a pair spec naming "Top Layer"/"Bottom Layer" matches the board's own layer names on readback. Stack layer kinds
+  (signal/plane/other) now come from the layer id instead of an interface type test that always answers yes.
+
+### Changed
+- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
+  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ## 1.8.10 - 2026-12-09
 
