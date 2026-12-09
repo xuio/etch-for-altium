@@ -2897,9 +2897,12 @@ The result carries `guard`, `repour` (`mode`, `repoured_count`, `untouched_count
 `repoured` pour names, `skipped`) and `drc` (`before`, `after`, `added_count`,
 `removed_count`, `allowed_new`), and the same under `fence` for the fence write.
 `--repour-all` repours the whole board (the old behaviour), `--no-repour` none,
-`--no-drc` skips the gate. The grid and the fence are two writes: a refused fence after
-an applied grid fails as `partial apply` (the grid passed its own gate and stays;
-re-plan or `remove`). An empty plan is a
+`--no-drc` skips the gate. The grid and the fence are two writes: when the fence is refused
+after the grid went in, the grid write is undone (its created vias re-read and removed by
+ownership index, the same pours repoured, then DRC count and touched-scope IR hash checked
+against the pre-apply board), so the apply fails as undone with the board as before; only
+when that check fails does it fail as `PARTIAL_APPLY` (grid without fence; the error
+carries the `remove` command). An empty plan is a
 `noop` without a host write. `remove --net GND [--prefix P]` plans and applies the
 empty set: every via of the group goes, nothing else.
 

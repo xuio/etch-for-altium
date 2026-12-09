@@ -650,15 +650,13 @@ internal static partial class PcbRoutingPathActions
         // DRC "before" runs before planning: planning binds detached probe vias to the board (rule queries), which must not
         // reach the baseline DRC (ROUTEAUX4: 21 baseline violations on a board whose plain pcb.drc reads 0).
         var drc = JsonFields.Bool(parameters, "drc", false);
-        var drcBefore = drc ? PcbInteractiveRouteActions.Drc(client, context.Path) : null;
+        var drcBefore = drc ? PcbTopologyActions.DrcRows(client, context.Path, "before") : null;
         var plans = PlanFences(context.Server, context.Board, specs, prefix, nets, stale);
         var rows = plans.Select(FenceRow).Concat(stale.Select(StaleRow)).ToArray();
         if (JsonFields.Bool(parameters, "strict", false) && plans.Any(plan => plan.Skipped.Count > 0))
             throw new ApiException(422, "FENCE_SITES_SKIPPED", "strict: some generator sites fail the clearance/outline check.", new { changes = rows });
         if (plans.All(plan => plan.Op == "noop") && stale.Count == 0)
             return new { status = "noop", path = context.Path, output_sha256 = PcbTopologyActions.Hash(context.Path), changes = rows };
-        var drc = JsonFields.Bool(parameters, "drc", false);
-        var drcBefore = drc ? PcbTopologyActions.DrcRows(client, context.Path, "before") : null;
         var backup = PcbTopologyActions.Backup(context.Path);
         var written = new List<RouteApplyGuard.Copper>();
         void Touch(PCB.IPCB_Primitive value) => written.Add(new(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), Box(value)));
@@ -695,14 +693,13 @@ internal static partial class PcbRoutingPathActions
             }
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
-            var drcAfter = drc ? PcbInteractiveRouteActions.Drc(client, context.Path) : null;   // before the readback re-plan binds probes
+            if (drcBefore is not null)   // DRC after runs before the readback re-plan binds probes
+                drcReceipt = PcbTopologyActions.DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "VIA_FENCE_DRC_REGRESSION", "fenced board");
             var reopened = Reopened(context);
             var afterStale = new List<StaleGroup>();
             var after = PlanFences(context.Server, reopened, specs, prefix, PcbTopologyActions.Nets(reopened), afterStale);
             if (after.Any(plan => plan.Op != "noop") || afterStale.Count > 0)
                 throw new ApiException(422, "FENCE_READBACK_MISMATCH", "Re-plan after save/reopen is not a no-op.", new { residual = after.Select(FenceRow).Concat(afterStale.Select(StaleRow)).ToArray() });
-            if (drcBefore is not null)
-                drcReceipt = PcbTopologyActions.DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "VIA_FENCE_DRC_REGRESSION", "fenced board");
             return new
             {
                 status = "applied",
