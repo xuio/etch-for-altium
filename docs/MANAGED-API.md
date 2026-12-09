@@ -559,8 +559,8 @@ widen what a request may do.
   or sheet (glob patterns, `|` for alternatives) and sets, removes or renames
   one parameter on every match across all project sheets, in one plan with one
   hash. Rows list the changed parameters only (`full` lists every row); a
-  parameter present with empty text reads `""`, an absent one `null`. CLI:
-  `etch parameter-bulk`.
+  parameter present with empty text reads `""`, an absent one `null`. CLI twin:
+  `etch call bom.plan` / `etch call bom.apply`.
   `bom.apply` is `available` for source parameter updates. Its
   `variant_updates` route is the legacy seed-only variant writer: outside a
   `canaries` folder it is refused before any sheet is written

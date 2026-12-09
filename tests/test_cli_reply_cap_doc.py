@@ -13,7 +13,11 @@ def _unreleased() -> str:
     # Newest section: "## Unreleased" during development, "## <version>" once the release bump renames it.
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     start = text.index("\n## ") + 1
-    return text[start:text.index("\n## ", start + 3)]
+    end = text.index("\n## ", start + 3)
+    if text[start:].startswith("## Unreleased"):
+        # The release that introduced these notes stays checked while newer work collects under Unreleased.
+        end = text.index("\n## ", end + 4)
+    return text[start:end]
 
 
 def test_changelog_names_the_cap_migration_and_exit_codes() -> None:

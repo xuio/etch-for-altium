@@ -7,7 +7,7 @@ which always share one version number.
 
 - `bom.plan` / `bom.apply` take `bulk` rules: match components by library reference, designator or sheet
   (glob, `|` alternatives) and set, remove or rename parameters across all project sheets in one plan.
-  Rows list changed parameters only (`full` for all). CLI: `parameter-bulk`.
+  Rows list changed parameters only (`full` for all). CLI: `etch call bom.plan`.
 - A parameter that is present with empty text now reads as `""` in plan rows; `old: null` means absent.
 
 ### Fixed
