@@ -210,6 +210,7 @@
     <Compile Include="..\Etch.Plugin\PcbBoardFinishActions.cs" Link="PcbBoardFinishActions.cs" />
     <Compile Include="..\Etch.Plugin\PanelActions.cs" Link="PanelActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDiffPairActions.cs" Link="PcbDiffPairActions.cs" />
+    <Compile Include="..\Etch.Plugin\PcbXSignalActions.cs" Link="PcbXSignalActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbInteractiveRouteActions.cs" Link="PcbInteractiveRouteActions.cs" />
     <Compile Include="..\Etch.Plugin\RenderActions.cs" Link="RenderActions.cs" />
     <Compile Include="..\Etch.Plugin\Movie3dProbeActions.cs" Link="Movie3dProbeActions.cs" />

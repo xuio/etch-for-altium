@@ -1,4 +1,4 @@
-"""etch API stubs, family routing (32 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family routing (34 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -371,3 +371,30 @@ def pcb_via_fence_plan(
     generators: list[Any] = ...,
 ) -> dict[str, Any]:
     """Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one..."""
+
+
+# pcb.xsignals.apply  effect=write-design
+def pcb_xsignals_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    between_components: list[Any] = ...,
+    classes: list[Any] = ...,
+    limit: int = 200,
+    xsignals: list[Any] = ...,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Hash-bound xSignals: create from pins or between components, rename, replace or delete native xSignals (board pin..."""
+
+
+# pcb.xsignals.plan  effect=read
+def pcb_xsignals_plan(
+    *,
+    path: str,
+    between_components: list[Any] = ...,
+    classes: list[Any] = ...,
+    limit: int = 200,
+    xsignals: list[Any] = ...,
+    **extra: Any,
+) -> dict[str, Any]:
+    """Read-only xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and..."""

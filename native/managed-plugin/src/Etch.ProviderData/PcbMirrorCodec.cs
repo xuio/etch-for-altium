@@ -257,7 +257,7 @@ public static class PcbMirrorCodec
                     "Native From-To requires a unique name, stable net address and two stable component-pad endpoints.", "xsignal-intent", fromTo);
                 continue;
             }
-            resources.Add(Resource(address, "xsignal", "observe", new JsonObject
+            resources.Add(Resource(address, "from-to", "observe", new JsonObject
             {
                 ["name"] = name,
                 ["net_address"] = netAddress,
@@ -358,10 +358,10 @@ public static class PcbMirrorCodec
                 var resolved = kind == "net" ? netAddresses.GetValueOrDefault(member)
                     : kind == "component" ? componentByDesignator.GetValueOrDefault(member)
                     : kind == "differential-pair" ? differentialPairByName.GetValueOrDefault(member)
-                    : kind == "xsignal" ? xsignalByName.GetValueOrDefault(member) : null;
+                    : kind is "from-to" or "xsignal" ? xsignalByName.GetValueOrDefault(member) : null;
                 if (resolved is null)
                 {
-                    if (kind is "net" or "component" or "differential-pair" or "xsignal")
+                    if (kind is "net" or "component" or "differential-pair" or "from-to" or "xsignal")
                         AddBlocker(blockers, "CLASS_MEMBER_UNRESOLVED", Mint("pcb/class/", kind + ":" + name), $"Class member '{member}' cannot be mapped to a stable {kind} resource address.", "class-membership", cls);
                     else
                         AddReviewed(reviewed, Mint("pcb/class/", kind + ":" + name), "NATIVE_CLASS_MEMBERSHIP_OBSERVED",
@@ -384,7 +384,7 @@ public static class PcbMirrorCodec
             }, "IPCB_ObjectClass", new JsonObject
             {
                 ["native_member_kind"] = cls["native_member_kind"]?.DeepClone(),
-                ["native_member_names"] = kind is "net" or "component" or "differential-pair" or "xsignal" ? null : cls["members"]?.DeepClone(),
+                ["native_member_names"] = kind is "net" or "component" or "differential-pair" or "from-to" or "xsignal" ? null : cls["members"]?.DeepClone(),
                 ["native_unique_id"] = classUniqueId
             });
             classResource["ignore_changes"] = new JsonArray("/altium/properties/native_unique_id");

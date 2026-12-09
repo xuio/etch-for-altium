@@ -628,7 +628,7 @@ internal static class PcbMirrorActions
         {
             ["name"] = name,
             ["native_unique_id"] = value.GetState_UniqueId() ?? "",
-            ["class_kind"] = kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "net" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component") ? "component" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair") ? "differential-pair" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo") ? "xsignal" : "native-" + kind,
+            ["class_kind"] = kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "net" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component") ? "component" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair") ? "differential-pair" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo") ? "from-to" : "native-" + kind,
             ["native_member_kind"] = kind,
             ["members"] = new JsonArray(Enumerable.Range(0, count).Select(index => (JsonNode?)value.GetState_MemberName(index)).ToArray()),
             ["generated"] = count == 0 && name.StartsWith("All ", StringComparison.OrdinalIgnoreCase)

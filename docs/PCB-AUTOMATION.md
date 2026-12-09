@@ -26,6 +26,9 @@ read back, compile/DRC and publish only after every gate passes.
 - `pcb.plan_construction` covers classes, rooms, rules, rule regions, polygons,
   planes, differential pairs, xSignals, via structures, fanout and routing
   policy as reviewable operations.
+- `pcb.xsignals.plan/apply` list, create (from pins or between two components),
+  rename and delete native xSignals and set xSignal class members, on classic and
+  Constraint Manager boards alike.
 - `pcb.validate_document`, `pcb.plan_drc_renders`,
   `pcb.validate_mechanical` and `pcb.validate_fabrication` provide deterministic
   prechecks. Native DRC, PcbDoc editor pixels, Altium 3D collision results and

@@ -19,7 +19,7 @@
             "board", "board-outline", "board-cutout", "route-slot", "layer-stack", "stack-layer",
             "impedance-profile", "drill-pair", "via-structure", "rigid-flex-region", "material",
             "component", "component-pad", "room", "component-class", "net", "net-class",
-            "differential-pair", "xsignal", "rule", "rule-region", "keepout", "hole", "fiducial",
+            "differential-pair", "from-to", "xsignal", "rule", "rule-region", "keepout", "hole", "fiducial",
             "track", "arc", "via", "fill", "region", "polygon", "plane", "text", "dimension",
             "mechanical-graphic", "component-body", "step-model", "height-region", "variant",
             "panel", "embedded-board", "testpoint", "annotation", "fanout", "routing-policy"

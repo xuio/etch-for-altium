@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **405**.
+Total actions: **407**.
 
 ## connectivity
 
@@ -365,6 +365,8 @@ Total actions: **405**.
 | `pcb.unroute.plan` | `available` | no | yes | Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via copper with counts per kind and net and a selection hash; polygon, component and native smart-union copper is never selected unless asked. |
 | `pcb.via_fence.apply` | `available` | yes | yes | Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise. |
 | `pcb.via_fence.plan` | `available` | no | yes | Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator. |
+| `pcb.xsignals.apply` | `available` | yes | yes | Hash-bound xSignals: create from pins or between components, rename, replace or delete native xSignals (board pin pairs) and set xSignal class members, then save, reopen and re-plan to empty; restores the file otherwise. Works on classic and Constraint Manager boards without converting them. |
+| `pcb.xsignals.plan` | `available` | no | yes | Read-only xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and xSignal class. Desired xSignals come from explicit pins (U1-5 = designator-pad) and/or between components (every net joining exactly one source pad to exactly one destination pad); xSignal classes get exact member sets. Reports create/rename/replace/delete/noop, blockers, skipped multi-pin nets and the board rule system. |
 
 ## schematic
 

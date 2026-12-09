@@ -373,6 +373,8 @@
               "pcb.via_types.apply",
               "pcb.via_types.inspect",
               "pcb.via_types.plan",
+              "pcb.xsignals.apply",
+              "pcb.xsignals.plan",
               "plan.approve",
               "plan.attribution.query",
               "plan.reject",

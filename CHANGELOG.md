@@ -137,6 +137,9 @@ which always share one version number.
   the object API). Inspect reports `template_objects`; default `reference` keeps the old file-reference-only behaviour.
 - Process policy: `Sch:RemoveTemplate` and `Sch:UpdateCurrentTemplate` (modal even when Silent) are refused before
   invocation (`DIALOG_BOUND_PROCESS_EXCLUDED`). `schematic.sheets.apply` takes a test-only `fault_after` (`template`|`save`).
+- `pcb.xsignals.plan` / `pcb.xsignals.apply`: list native xSignals and xSignal classes; create xSignals from
+  explicit pins or between two components, rename, replace or delete them and set xSignal class members, hash-bound
+  with save, reopen and re-plan. Classic and Constraint Manager boards, never converted.
 
 ### Fixed
 
@@ -214,6 +217,8 @@ which always share one version number.
   The old names are hidden legacy aliases until the next minor release (`ACTION_DEPRECATED`, `PARAM_DEPRECATED`);
   a param given under both names is refused. `scripts/generate_api_surface.py` writes the table
   (`generated/action-aliases.json`), and `--check` also fails on a new off-canon name.
+- `design.pcb`: the resource and class kind for native From-Tos is now called `from-to`. The old name `xsignal`
+  is still accepted in desired IR for one release and will then be removed. Resource addresses do not change.
 
 ## 1.8.7 - 2026-12-09
 

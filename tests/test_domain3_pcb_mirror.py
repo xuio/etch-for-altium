@@ -146,7 +146,7 @@ def test_differential_pair_and_explicit_class_use_stable_addresses():
     }
 
 
-def test_xsignal_from_to_and_class_use_stable_endpoints_without_route_geometry():
+def test_from_to_and_legacy_xsignal_class_kind_use_stable_endpoints_without_route_geometry():
     snapshot = json.loads(require(SNAPSHOT).read_text())
     net = next(row for row in snapshot["nets"] if len(row["endpoints"]) >= 2)
     first, second = net["endpoints"][:2]
@@ -160,7 +160,7 @@ def test_xsignal_from_to_and_class_use_stable_endpoints_without_route_geometry()
         "members": ["USB_TX_PATH"], "generated": False,
     })
     projection = project(snapshot); resources = _resources(projection)
-    xsignal = next(row for row in resources.values() if row.get("resource_type") == "xsignal")
+    xsignal = next(row for row in resources.values() if row.get("resource_type") == "from-to")
     cls = next(row for row in resources.values() if row.get("resource_type") == "class" and row["spec"]["name"] == "USB_TX_XSIGNALS")
     assert xsignal["address"].startswith("pcb/xsignal/x-")
     assert xsignal["spec"]["from_endpoint_address"].startswith("pcb/component/")
@@ -414,3 +414,16 @@ def test_m13_document_resources_are_canonical_and_cross_language_matched():
     assert resources["pcb/grid/fine~20parts"]["spec"]["kind"] == "cartesian"
     assert len([r for r in resources.values() if r.get("resource_type") == "guide"]) == 2
     assert resources["pcb/layer-set/signal"]["spec"]["active"] is True
+
+
+def test_from_to_resource_keeps_the_xsignal_alias_for_one_release():
+    # The design.pcb resource for native From-Tos is "from-to"; "xsignal" stays accepted on input for one release.
+    from etch_for_altium import design_plan
+    assert {"from-to", "xsignal"} <= design_plan.PROMOTED
+    for name in ("pcb-ir.schema.json", "pcb-resource-2.0.0.schema.json"):
+        text = (ROOT / "schemas" / name).read_text()
+        assert '"from-to"' in text and '"xsignal"' in text
+    codec = (ROOT / "native/managed-plugin/src/Etch.ProviderData/PcbMirrorCodec.cs").read_text()
+    assert 'Resource(address, "from-to", "observe"' in codec
+    apply = (ROOT / "native/managed-plugin/src/Etch.Plugin/DesignPcbStateActions.cs").read_text()
+    assert 'CanonicalKind(string? kind) => kind == "xsignal" ? "from-to"' in apply
