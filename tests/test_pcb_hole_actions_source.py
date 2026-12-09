@@ -32,10 +32,44 @@ def test_counterhole_detail_is_snake_case():
 
 
 def test_counterhole_list_falls_back_to_the_factory_and_compares_within_storage_loss():
-    assert "?? NewCounterholeList(context, pad, change.Target)" in HOLES
+    assert "?? NewCounterholeList(context, pad, change.Target, sources)" in HOLES
     factory = HOLES[HOLES.index("static RT_PCB.IPCB_CounterHoleParamsList NewCounterholeList("):]
-    assert "is not RT_PCB.IPCB_CounterHoleFactory factory" in factory[:900]
+    assert "((RT_PCB.IPCB_CounterHoleFactory)host).CreateCounterHoleParamsList()" in factory[:1200]
     assert '"COUNTERHOLE_FACTORY_UNAVAILABLE"' in factory[:2000]
     assert "if (!SameHoles(current, desired))" in HOLES
     same = HOLES[HOLES.index("static bool SameHoles("):][:500]
     assert "<= 1000" in same and "<= 0.01" in same
+
+
+COPPER = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbCopperActions.cs").read_text()
+
+
+def test_hidden_counterhole_drills_follow_one_rule_everywhere():
+    rule = HOLES[HOLES.index("internal sealed class CounterholeDrills"):]
+    rule = rule[:rule.index("\n    }\n") + 6]
+    # no net, back-drill flag, at the centre of a pad that has counterholes
+    assert "NetName(via).Length == 0" in rule and "GetState_IsBackdrill()" in rule and "HasCounterholes(pad)" in rule
+    vias = HOLES[HOLES.index("static PCB.IPCB_Via[] Vias(PCB.IPCB_Board board)"):][:300]
+    assert "!drills.Is(via)" in vias  # via lists, via_types counts and from_used all go through Vias()
+    report = HOLES[HOLES.index("static object HoleReport("):HOLES.index("static object BackdrillRow(")]
+    assert "if (drills.Is(via))\n                    continue;\n                viaCount++;" in report
+    assert "counterhole_drill = drills.At(pad)" in report
+    assert "AllVias(board)" not in HOLES.replace("static IEnumerable<PCB.IPCB_Via> AllVias(", "").replace(
+        "return AllVias(board).Where(via => !drills.Is(via))", "").replace("var candidates = AllVias(board)", "")
+    assert "new PcbHoleActions.CounterholeDrills(board)" in COPPER and "counterholeDrills?.Is((PCB.IPCB_Via)value) != true" in COPPER
+
+
+def test_counterhole_apply_guards_drc_repours_and_records_the_list_source():
+    apply = HOLES[HOLES.index("internal static object CounterholesApply("):][:1200]
+    assert "drcGuard: true, repourPours: true" in apply and "counterhole_list_from" in apply
+    core = HOLES[HOLES.index("static object ApplyCore("):HOLES.index("static object Json(Change change)")]
+    assert core.index("DrcCounts(client, context.Path, \"before\"") < core.index("PcbTopologyActions.Backup(context.Path)")
+    assert core.index("RepourAllPolygons()") < core.index("SaveReopen(client, context)")
+    assert '"_DRC_REGRESSION"' in core and "Rollback(client, context.Path, backup" in core
+    write = HOLES[HOLES.index("static void WriteCounterholes("):HOLES.index("static object TargetReport(")]
+    assert 'sources.Add("pad-list-replicate")' in write and 'sources.Add("factory:" + name)' in write
+
+
+def test_hole_actions_use_casts_not_type_tests_on_altium_objects():
+    body = re.sub(r"//[^\n]*", "", HOLES)
+    assert not re.search(r"\b(is|as)\s+(not\s+)?RT_PCB\.I\w+", body)

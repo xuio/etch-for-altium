@@ -206,16 +206,19 @@ internal static class PcbHoleActions
         var counterholes = new List<object>();
         int viaCount = 0, padHoleCount = 0, backdrillCount = 0, counterholeCount = 0;
         var probeErrors = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var drills = new CounterholeDrills(board);
         foreach (var primitive in PcbTopologyActions.Objects(board))
         {
             var kind = AltiumEnum.NameOf((PCB.TObjectId)primitive.Internal_GetState_ObjectID());
             if (kind == "eViaObject")
             {
-                viaCount++;
                 var via = (PCB.IPCB_Via)primitive;
+                if (drills.Is(via))
+                    continue;
+                viaCount++;
                 var raw = Probe(probeErrors, "via.IPCB_Via", () => (RT_PCB.IPCB_Via)(object)via, null);
                 if (Probe(probeErrors, "via.GetState_IsBackdrill", () => raw?.GetState_IsBackdrill() == true, false)
-                    || Probe(probeErrors, "via.IPCB_BackDrilling", () => (object)via is RT_PCB.IPCB_BackDrilling { } probe && probe.GetState_IsBackdrill(), false))
+                    || Probe(probeErrors, "via.IPCB_BackDrilling", () => ((RT_PCB.IPCB_BackDrilling)(object)via).GetState_IsBackdrill(), false))
                 {
                     backdrillCount++;
                     if (backdrills.Count < ListLimit)
@@ -234,7 +237,7 @@ internal static class PcbHoleActions
                 if (pad.GetState_HoleSize() <= 0)
                     continue;
                 padHoleCount++;
-                if (Probe(probeErrors, "pad.IPCB_BackDrilling", () => (object)pad is RT_PCB.IPCB_BackDrilling { } bd && bd.GetState_IsBackdrill(), false))
+                if (Probe(probeErrors, "pad.IPCB_BackDrilling", () => ((RT_PCB.IPCB_BackDrilling)(object)pad).GetState_IsBackdrill(), false))
                 {
                     backdrillCount++;
                     if (backdrills.Count < ListLimit)
@@ -245,7 +248,7 @@ internal static class PcbHoleActions
                 {
                     counterholeCount++;
                     if (counterholes.Count < ListLimit)
-                        counterholes.Add(new { kind = "pad", target = PadAddress(board, pad), counterholes = rows, writable = true });
+                        counterholes.Add(new { kind = "pad", target = PadAddress(board, pad), counterholes = rows, counterhole_drill = drills.At(pad), writable = true });
                 }
             }
         }
@@ -281,8 +284,8 @@ internal static class PcbHoleActions
 
     static object BackdrillRow(string kind, string target, string net, object primitive, IReadOnlyDictionary<uint, string> names)
     {
-        if (primitive is not RT_PCB.IPCB_BackDrilling bd)
-            return new { kind, target, net, is_backdrill = true, detail = "IPCB_BackDrilling unavailable on this object" };
+        // primitive is a via or pad picked by object id, so IPCB_BackDrilling is the same object (a type test would always say yes).
+        var bd = (RT_PCB.IPCB_BackDrilling)primitive;
         return new
         {
             kind,
@@ -310,8 +313,10 @@ internal static class PcbHoleActions
     internal static object CounterholesApply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.counterholes.apply params", "path", "targets", "expected_sha256");
-        return ApplyCore(client, parameters, "COUNTERHOLES", ComputeCounterholes, WriteCounterholes, board => TargetReport(board, parameters),
-            "AD26 IPCB_Pad3.GetProperty_CounterHoles().Replicate/Clear/AddNew + IPCB_CounterHoleParams setters + SetProperty_CounterHoles/UpdateCounterHoles; safe-save/close/reopen, re-plan to empty");
+        var sources = new List<string>();
+        return ApplyCore(client, parameters, "COUNTERHOLES", ComputeCounterholes, (context, plan) => WriteCounterholes(context, plan, sources), board => TargetReport(board, parameters),
+            "AD26 IPCB_Pad3.GetProperty_CounterHoles().Replicate (or IPCB_CounterHoleFactory.CreateCounterHoleParamsList)/Clear/AddNew + IPCB_CounterHoleParams setters + SetProperty_CounterHoles/UpdateCounterHoles; repour, safe-save/close/reopen, re-plan to empty, DRC delta",
+            drcGuard: true, repourPours: true, extras: () => new { counterhole_list_from = sources.Distinct(StringComparer.Ordinal).ToArray() });
     }
 
     /// <summary>AD26 stores counterhole sizes with a small unit-conversion loss (live 2026-12-09: 4.5 mm reads back as
@@ -346,11 +351,6 @@ internal static class PcbHoleActions
                 blockers.Add("COUNTERHOLE_PAD_HAS_NO_HOLE " + PadAddress(board, pad));
                 continue;
             }
-            if ((object)pad is not RT_PCB.IPCB_Pad3)
-            {
-                blockers.Add("COUNTERHOLE_PAD_API_UNAVAILABLE " + PadAddress(board, pad));
-                continue;
-            }
             var current = PadCounterholeSpecs(pad);
             if (!SameHoles(current, desired))
                 changes.Add(new("set_counterholes", PadAddress(board, pad), new { from = current, to = desired }));
@@ -358,7 +358,7 @@ internal static class PcbHoleActions
         return new([.. changes], [.. blockers]);
     }
 
-    static void WriteCounterholes(PcbTopologyActions.Context context, Plan plan)
+    static void WriteCounterholes(PcbTopologyActions.Context context, Plan plan, List<string> sources)
     {
         var pads = Pads(context.Board).ToDictionary(pad => PadAddress(context.Board, pad));
         foreach (var change in plan.Changes)
@@ -367,7 +367,10 @@ internal static class PcbHoleActions
             var pad3 = (RT_PCB.IPCB_Pad3)(object)pad;
             var desired = JsonSerializer.SerializeToElement(change.Detail, JsonOptions.Default).GetProperty("to").EnumerateArray()
                 .Select(value => JsonSerializer.Deserialize<HoleSpec>(value.GetRawText(), JsonOptions.Default)!).ToArray();
-            var list = pad3.GetProperty_CounterHoles()?.Replicate() ?? NewCounterholeList(context, pad, change.Target);
+            var existing = pad3.GetProperty_CounterHoles();
+            if (existing is not null)
+                sources.Add("pad-list-replicate");
+            var list = existing?.Replicate() ?? NewCounterholeList(context, pad, change.Target, sources);
             list.Clear();
             foreach (var spec in desired)
             {
@@ -391,20 +394,24 @@ internal static class PcbHoleActions
 
     /// <summary>A pad without counterholes returns no list to replicate; AD26 creates one through IPCB_CounterHoleFactory
     /// (no typed accessor in the SDK, so each likely host is asked by QueryInterface). Fails with every attempt listed.</summary>
-    static RT_PCB.IPCB_CounterHoleParamsList NewCounterholeList(PcbTopologyActions.Context context, PCB.IPCB_Pad pad, string target)
+    static RT_PCB.IPCB_CounterHoleParamsList NewCounterholeList(PcbTopologyActions.Context context, PCB.IPCB_Pad pad, string target, List<string> sources)
     {
         var tried = new List<string>();
         foreach (var (name, host) in new (string, object?)[] { ("pcb-server", context.Server), ("document", context.Document), ("board", context.Board), ("pad", pad) })
         {
-            if (host is not RT_PCB.IPCB_CounterHoleFactory factory)
+            if (host is null)
             {
-                tried.Add(name + ":no-interface");
+                tried.Add(name + ":none");
                 continue;
             }
             try
             {
-                if (factory.CreateCounterHoleParamsList() is { } list)
+                // Altium answers yes to every type test, so the cast is tried and a failing call moves on to the next host.
+                if (((RT_PCB.IPCB_CounterHoleFactory)host).CreateCounterHoleParamsList() is { } list)
+                {
+                    sources.Add("factory:" + name);
                     return list;
+                }
                 tried.Add(name + ":null");
             }
             catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException)
@@ -439,7 +446,7 @@ internal static class PcbHoleActions
 
     static HoleSpec[] PadCounterholeSpecs(PCB.IPCB_Pad pad)
     {
-        if ((object)pad is not RT_PCB.IPCB_Pad3 pad3 || pad3.GetProperty_CounterHoles() is not { } list)
+        if (((RT_PCB.IPCB_Pad3)(object)pad).GetProperty_CounterHoles() is not { } list)
             return [];
         return Enumerable.Range(0, list.GetCount()).Select(list.GetParams).Where(value => value is not null).Select(value =>
         {
@@ -486,7 +493,8 @@ internal static class PcbHoleActions
     };
 
     static object ApplyCore(IClient client, JsonElement parameters, string code, Func<PCB.IPCB_Board, JsonElement, Plan> compute,
-        Action<PcbTopologyActions.Context, Plan> write, Func<PCB.IPCB_Board, object> report, string authority)
+        Action<PcbTopologyActions.Context, Plan> write, Func<PCB.IPCB_Board, object> report, string authority,
+        bool drcGuard = false, bool repourPours = false, Func<object>? extras = null)
     {
         var context = PcbTopologyActions.Open(client, parameters, true);
         var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
@@ -496,17 +504,33 @@ internal static class PcbHoleActions
             throw new ApiException(409, code + "_PLAN_BLOCKED", "The plan has blockers; nothing was changed.", new { blockers = plan.Blockers });
         if (plan.Changes.Length == 0)
             return new { status = "noop", path = context.Path, output_sha256 = PcbTopologyActions.Hash(context.Path), change_count = 0 };
+        // A write must not add DRC errors (as pcb.routing.tuning): DRC before, DRC after save/reopen, any new violation rolls back.
+        var drcBefore = drcGuard ? PcbTuningActions.DrcCounts(client, context.Path, "before", code.ToLowerInvariant()) : null;
         var backup = PcbTopologyActions.Backup(context.Path);
         try
         {
             context.Server.PreProcess();
             try { write(context, plan); }
             finally { context.Server.PostProcess(); }
+            // A through-hole pad touches every copper layer, so every pour may need to clear the new geometry.
+            var repoured = repourPours && PcbTopologyActions.Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject"));
+            if (repoured)
+                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var after = compute(reopened, parameters);
             if (after.Changes.Length != 0 || after.Blockers.Length != 0)
                 throw new ApiException(422, code + "_READBACK_MISMATCH", "The board did not match the desired state after save/reopen.", new { residual = after.Changes.Select(Json).ToArray(), after.Blockers });
+            object? drc = null;
+            if (drcBefore is not null)
+            {
+                var drcAfter = PcbTuningActions.DrcCounts(client, context.Path, "after", code.ToLowerInvariant());
+                var added = drcAfter.Rules.Where(pair => pair.Value > drcBefore.Rules.GetValueOrDefault(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value - drcBefore.Rules.GetValueOrDefault(pair.Key));
+                drc = new { violations_before = drcBefore.Total, violations_after = drcAfter.Total, new_by_violation = added };
+                if (added.Count > 0 || drcAfter.Total > drcBefore.Total)
+                    throw new ApiException(422, code.TrimEnd('S') + "_DRC_REGRESSION", "The changed board has DRC violations the original did not have; the board was rolled back.", new { drc, repoured });
+            }
             return new
             {
                 status = "applied",
@@ -518,6 +542,9 @@ internal static class PcbHoleActions
                 changes = plan.Changes.Select(Json).ToArray(),
                 replan_change_count = after.Changes.Length,
                 readback = report(reopened),
+                repoured = repourPours ? repoured : (bool?)null,
+                drc,
+                native = extras?.Invoke(),
                 authority
             };
         }
@@ -528,8 +555,54 @@ internal static class PcbHoleActions
 
     // ---------------------------------------------------------------- selection + naming
 
-    static PCB.IPCB_Via[] Vias(PCB.IPCB_Board board) => PcbTopologyActions.Objects(board)
-        .Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "eViaObject").Cast<PCB.IPCB_Via>().ToArray();
+    /// <summary>Real vias only: the hidden counterhole drill objects (see CounterholeDrills) are left out.</summary>
+    static PCB.IPCB_Via[] Vias(PCB.IPCB_Board board)
+    {
+        var drills = new CounterholeDrills(board);
+        return AllVias(board).Where(via => !drills.Is(via)).ToArray();
+    }
+
+    static IEnumerable<PCB.IPCB_Via> AllVias(PCB.IPCB_Board board) => PcbTopologyActions.Objects(board)
+        .Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "eViaObject").Cast<PCB.IPCB_Via>();
+
+    /// <summary>One rule for the hidden drill objects AD26 adds for pad counterholes (live 2026-12-09: one eViaObject per pad
+    /// counterhole, no net, back-drill flag set, at the centre of a pad that has counterholes). They are reported under the pad
+    /// (counterhole_drill) and left out of via lists, via counts and via_types from_used.</summary>
+    internal sealed class CounterholeDrills
+    {
+        readonly Dictionary<(int X, int Y), int> atPad = [];
+
+        internal CounterholeDrills(PCB.IPCB_Board board)
+        {
+            var candidates = AllVias(board).Where(via => NetName(via).Length == 0 && IsBackdrill(via))
+                .Select(via => (via.GetState_XLocation(), via.GetState_YLocation())).ToList();
+            if (candidates.Count == 0)
+                return;
+            var centres = PcbTopologyActions.Objects(board)
+                .Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "ePadObject").Cast<PCB.IPCB_Pad>()
+                .Where(pad => pad.GetState_HoleSize() > 0 && HasCounterholes(pad))
+                .Select(pad => (pad.GetState_XLocation(), pad.GetState_YLocation())).ToHashSet();
+            foreach (var point in candidates.Where(centres.Contains))
+                atPad[point] = atPad.GetValueOrDefault(point) + 1;
+        }
+
+        internal bool Is(PCB.IPCB_Via via) => atPad.Count > 0 && atPad.ContainsKey((via.GetState_XLocation(), via.GetState_YLocation()))
+            && NetName(via).Length == 0 && IsBackdrill(via);
+
+        internal int At(PCB.IPCB_Pad pad) => atPad.GetValueOrDefault((pad.GetState_XLocation(), pad.GetState_YLocation()));
+
+        static bool IsBackdrill(PCB.IPCB_Via via)
+        {
+            try { return ((RT_PCB.IPCB_Via)(object)via).GetState_IsBackdrill(); }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException) { return false; }
+        }
+
+        static bool HasCounterholes(PCB.IPCB_Pad pad)
+        {
+            try { return PadCounterholeSpecs(pad).Length > 0; }
+            catch (Exception error) when (error is System.Runtime.InteropServices.COMException or InvalidCastException) { return false; }
+        }
+    }
 
     static PCB.IPCB_Pad[] Pads(PCB.IPCB_Board board) => PcbTopologyActions.Objects(board)
         .Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) == "ePadObject").Cast<PCB.IPCB_Pad>().ToArray();

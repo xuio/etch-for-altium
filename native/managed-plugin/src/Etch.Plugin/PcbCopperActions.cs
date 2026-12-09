@@ -55,12 +55,14 @@ internal static class PcbCopperActions
             var copperLayers = stack.Select(layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var boardRegions = filter.Include.Contains("outline") ? BoardRegionIdentities(board, outlineNotes) : [];
             var profObjects = Prof.Span("copper.objects");
+            // Hidden pad-counterhole drill objects are not vias (one rule, PcbHoleActions.CounterholeDrills).
+            var counterholeDrills = filter.Include.Contains("vias") ? new PcbHoleActions.CounterholeDrills(board) : null;
             foreach (var value in PcbRuleActions.Objects(board))
             {
                 var id = value.Internal_GetState_ObjectID();
                 if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && filter.Include.Contains("pads"))
                     pads.Add(Pad(board, (PCB.IPCB_Pad)value, stack));
-                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && filter.Include.Contains("vias"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && filter.Include.Contains("vias") && counterholeDrills?.Is((PCB.IPCB_Via)value) != true)
                     vias.Add(Via(board, (PCB.IPCB_Via)value, stack));
                 else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"))
                 {
