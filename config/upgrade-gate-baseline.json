@@ -1999,7 +1999,7 @@
       },
       {
         "action": "project.compile.explain",
-        "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state.",
+        "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2013,7 +2013,7 @@
       },
       {
         "action": "project.compile_incremental",
-        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile.",
+        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2929,7 +2929,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:001bd8139407e574828ee59c871e09f1a655abf2e0710756cfb959d78fbf35b7",
+    "content_hash": "sha256:2b467f0db9a6d4208a94ef350ef7e733c7615b14ff5f46c05a9aaca2334516c4",
     "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
     "native_modules": [
       {
@@ -2988,12 +2988,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:efc5752b231143c12604bc9bd3831c96fff998bb11020f0c1e70fa0e9a9aa190",
+    "provider_data_sha256": "sha256:66b272079984bd4b5e7aa523e9f0b43e033b01b9c8ec5883fec800ad2a7f0a4a",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:46711534fa3c1fc9abba7d049617127ac234fcefdd70da096e55cf4e2cbf5a01"
+    "worker_sha256": "sha256:5badb218f2c96a772b741440002f5f54793e483e21bbb83fbc3f5affe5968dd1"
   },
-  "provider_fingerprint": "sha256:001bd8139407e574828ee59c871e09f1a655abf2e0710756cfb959d78fbf35b7",
+  "provider_fingerprint": "sha256:2b467f0db9a6d4208a94ef350ef7e733c7615b14ff5f46c05a9aaca2334516c4",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

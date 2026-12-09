@@ -2,7 +2,9 @@
 # is handed to a run). Expects two globals from the runner: __etch_msg (the JSON setup message: surface, reference,
 # discovery) and __etch_host_call (str -> str, one synchronous round trip to the host). Builds the `etch_api` import
 # surface from the host's surface map (family -> {function: canonical action}) and defines _run(script), which the
-# runner calls for the run: the script runs in a fresh namespace; returns one JSON string: {result, stdout, error}.
+# runner calls for the run: the script runs in a fresh namespace, or in the session's restored one (REPL: kept
+# top-level def/class/import statements replayed, kept variables unpickled); returns one JSON string:
+# {result, stdout, error, state?}.
 # This file is not a security boundary: the runtime is (WASM + Deno permissions), and the host authorizes every call.
 import io as _io
 import json as _json
@@ -244,6 +246,100 @@ def summarize(obj, depth=3, items=1, chars=1000):
     return text if len(text) <= chars else text[:max(int(chars), 4) - 3] + "..."
 
 
+# --- REPL session state (the host keeps it between runs; this runner is still used once) -------------------------
+_SKIP_TYPES = (_types.ModuleType, _types.FunctionType, type)
+_session = {"info": {}, "reset": False, "ns": None}
+
+
+def _def_sources(script):
+    """[(names, source)] of the top-level def/class/import statements of ``script`` (with decorators)."""
+    import ast as _ast
+    try:
+        tree = _ast.parse(script)
+    except SyntaxError:
+        return []
+    lines = script.splitlines()
+    out = []
+    for node in tree.body:
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+            names = [node.name]
+        elif isinstance(node, (_ast.Import, _ast.ImportFrom)):
+            names = [(a.asname or a.name).split(".")[0] for a in node.names]
+        else:
+            continue
+        start = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
+        out.append((names, "\n".join(lines[start - 1:node.end_lineno])))
+    return out
+
+
+def _restore(ns, state):
+    """Replay the kept statements, then unpickle the kept variables into ``ns``; [names not restored]."""
+    import base64 as _b64
+    import pickle as _pickle
+    lost = []
+    for names, source in state.get("defs") or []:
+        try:
+            exec(compile(source, "<session>", "exec"), ns)
+        except BaseException:  # noqa: BLE001 (a statement that no longer runs is dropped, not fatal)
+            lost.extend(names)
+    if state.get("vars"):
+        try:
+            ns.update(_pickle.loads(_b64.b64decode(state["vars"])))
+        except BaseException:  # noqa: BLE001
+            lost.append("<variables>")
+    return lost
+
+
+def _capture(ns, defs, script):
+    """The session state after a run: {defs, vars (base64 pickle), kept, skipped}."""
+    import base64 as _b64
+    import pickle as _pickle
+    merged = {}
+    for names, source in list(defs) + _def_sources(script):
+        if all(n in ns for n in names):
+            merged[tuple(names)] = source
+    for key in [k for k in merged if any(not isinstance(ns.get(n), _SKIP_TYPES) for n in k)]:
+        del merged[key]          # a name re-bound to a value: the value is kept, not the old statement
+    def_names = {n for k in merged for n in k}
+    kept, skipped, values = [], [], {}
+    for name, value in ns.items():
+        if name.startswith("__") or name in ("etch_api", "result") or name in def_names:
+            continue
+        if isinstance(value, _SKIP_TYPES):
+            skipped.append({"name": name, "why": "defined outside a top-level def/class/import"})
+            continue
+        try:
+            _pickle.dumps(value)
+        except BaseException as e:  # noqa: BLE001
+            skipped.append({"name": name, "why": "not picklable: " + type(e).__name__})
+            continue
+        values[name] = value
+        kept.append(name)
+    data = _b64.b64encode(_pickle.dumps(values)).decode() if values else ""
+    return {"defs": [[list(k), v] for k, v in merged.items()], "vars": data,
+            "kept": sorted(kept + sorted(def_names)), "skipped": skipped[:20]}
+
+
+class _Session:
+    """etch_api.session: this REPL session (variables and read data kept between runs, cleared on every etch write,
+    on a document fingerprint change, after 30 min idle or on eviction)."""
+
+    def reset(self):
+        """Clear every kept variable and definition now; names defined later in this run are kept as usual."""
+        ns = _session["ns"]
+        if ns is not None:
+            for name in [n for n in ns if not n.startswith("__") and n != "etch_api"]:
+                del ns[name]
+        _session["reset"] = True
+        _session["defs"] = []
+        return {"cleared": "reset"}
+
+    def info(self):
+        """The session block (name, run, kept names, bytes, last clear and why) plus the limits."""
+        return dict(_session["info"])
+
+
+_root.session = _Session()
 _root.gather = gather
 _root.summarize = summarize
 _root.search = search
@@ -258,12 +354,19 @@ for _family, _fns in sorted(_msg.get("surface", {}).items()):
     setattr(_root, _family, _mod)
     _sys.modules["etch_api." + _family] = _mod
 
-def _run(script):
+def _run(script, state=None):
     _out = _io.StringIO()
     _saved = (_sys.stdout, _sys.stderr)
     _sys.stdout = _sys.stderr = _out
-    _ns = {"__name__": "__main__", "etch_api": _root}   # pre-bound; `import etch_api` still works
+    _main = _types.ModuleType("__main__")          # pickle finds the script's classes as __main__.<name>
+    _ns = _main.__dict__
+    _ns["etch_api"] = _root   # pre-bound; `import etch_api` still works
+    _sys.modules["__main__"] = _main
     _error = None
+    _keep = isinstance(state, str)                 # JS null arrives as pyodide jsnull, not None: stateless
+    _state = _json.loads(state) if _keep else {}
+    _session.update(info=_state.get("info") or {}, reset=False, ns=_ns, defs=_state.get("defs") or [])
+    _lost = _restore(_ns, _state) if _keep else []
     try:
         exec(compile(script, "<script>", "exec"), _ns)
     except BaseException as _e:  # noqa: BLE001 (SystemExit/KeyboardInterrupt from a script end the run, not the runner)
@@ -280,4 +383,11 @@ def _run(script):
     except (TypeError, ValueError):
         _encoded = _json.dumps(repr(_result))
         _error = _error or {"type": "ResultNotJson", "message": "`result` is not JSON-serializable; returned repr()"}
-    return _json.dumps({"result": _json.loads(_encoded), "stdout": _out.getvalue()[-65536:], "error": _error})
+    _reply = {"result": _json.loads(_encoded), "stdout": _out.getvalue()[-65536:], "error": _error}
+    if _keep:
+        try:
+            _reply["state"] = dict(_capture(_ns, _session["defs"], script), lost=_lost, reset=_session["reset"])
+        except BaseException as _e:  # noqa: BLE001
+            _reply["state"] = {"defs": [], "vars": "", "kept": [], "skipped": [], "lost": _lost,
+                               "reset": _session["reset"], "capture_error": type(_e).__name__}
+    return _json.dumps(_reply)

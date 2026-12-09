@@ -114,9 +114,26 @@ public static class EtchPinnedProbe
         request.ReadWriteTimeout = timeoutMs;
         request.Proxy = null;
         request.ServerCertificateValidationCallback = (sender, certificate, chain, errors) => Accept(certificate, errors, pinnedThumbprint);
-        using (var response = (HttpWebResponse)request.GetResponse())
-        using (var reader = new StreamReader(response.GetResponseStream()))
-            return reader.ReadToEnd();
+        try
+        {
+            using (var response = (HttpWebResponse)request.GetResponse())
+            using (var reader = new StreamReader(response.GetResponseStream()))
+                return reader.ReadToEnd();
+        }
+        catch (WebException e)
+        {
+            // C# 5 (Windows PowerShell's Add-Type): no exception filters or pattern matching here.
+            var refused = e.Response as HttpWebResponse;
+            if (refused == null) throw;
+            var status = (int)refused.StatusCode;   // read before the response is disposed
+            // The host answered with an error status: report it with its (bounded) error body, never as "no answer".
+            string body;
+            using (refused)
+            using (var reader = new StreamReader(refused.GetResponseStream()))
+                body = reader.ReadToEnd();
+            if (body.Length > 300) body = body.Substring(0, 300);
+            throw new WebException("HTTP " + status + " " + body.Trim(), null, e.Status, null);   // no inner: GetBaseException() must return this message
+        }
     }
 }
 '@
@@ -141,6 +158,13 @@ function Invoke-EtchProbe([string]$Uri){
     # Re-read the binding on every probe: Altium's start may come before or after a listener certificate change.
     [EtchPinnedProbe]::Get($Uri, (Get-EtchBoundListenerThumbprint $Uri), 2000) | ConvertFrom-Json
 }
+function Get-EtchProbeError($ErrorRecord){
+    # http (Invoke-RestMethod): the WebException carries the response; https (pinned probe): the base exception's
+    # message already reads "HTTP <status> <body>". Anything else (timeout, refused connection) keeps its message.
+    $response = $ErrorRecord.Exception.Response
+    if ($null -ne $response -and $null -ne $response.StatusCode) { return "HTTP $([int]$response.StatusCode) $($ErrorRecord.ErrorDetails.Message)".Trim() }
+    $ErrorRecord.Exception.GetBaseException().Message
+}
 
 # Per instance: which process to stop is read from the instance's own health BEFORE anything is unpacked, so a
 # wrong or unreachable URL stops nothing.
@@ -158,8 +182,8 @@ if ($InstanceId) {
     $keysTarget = @{ Path = @($instanceConfig) }
     if ($InstanceId -ne 'default') { $launchTask = "EtchInstance-$InstanceId" }
     $null = Get-ScheduledTask -TaskName $launchTask -ErrorAction Stop
-    $before = $null
-    try { $before = Invoke-EtchProbe "$BaseUri/v1/health" } catch {}
+    $before = $null; $probeError = $null
+    try { $before = Invoke-EtchProbe "$BaseUri/v1/health" } catch { $probeError = Get-EtchProbeError $_ }
     if ($before) {
         if ($before.instance_id -and $before.instance_id -ne $InstanceId) { throw "$BaseUri is instance '$($before.instance_id)', not '$InstanceId'; no process was stopped." }
         $instanceProcessId = [int]$before.process_id
@@ -167,7 +191,7 @@ if ($InstanceId) {
         # Only a pin-aware registered build reports host_build and honours a pin (install-plugin.ps1 checks it again).
         if (-not $Previous -and $null -eq $before.PSObject.Properties['host_build']) { throw "Instance '$InstanceId' runs a host build without per-instance pins (no host_build in $BaseUri/v1/health), so the registered shared build would ignore a pin; do one shared install of a pin-aware build first. No process was stopped." }
     } elseif ((Get-ScheduledTask -TaskName $launchTask).State -eq 'Running') {
-        throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health does not answer, so its X2 process is unknown; no process was stopped. Restart it with etch instance-ctl, then re-run."
+        throw "Instance '$InstanceId' runs (task $launchTask) but $BaseUri/v1/health failed ($probeError), so its X2 process is unknown; no process was stopped. Restart its scheduled task $launchTask (Stop-ScheduledTask, then Start-ScheduledTask), wait for $BaseUri/v1/health, then re-run."
     }
     if ($Previous) {
         $pinFolder = Join-Path $programDataEtch 'host-pins'
@@ -299,9 +323,9 @@ try {
 Start-ScheduledTask -TaskName $launchTask
 $deadline = (Get-Date).AddSeconds($WaitSeconds)
 do {
-    $health = $null; $ready = $null
-    try { $health = Invoke-EtchProbe "$BaseUri/v1/health" } catch {}
-    try { $ready = Invoke-EtchProbe "$BaseUri/v1/ready" } catch {}
+    $health = $null; $ready = $null; $probeError = $null
+    try { $health = Invoke-EtchProbe "$BaseUri/v1/health" } catch { $probeError = Get-EtchProbeError $_ }
+    try { $ready = Invoke-EtchProbe "$BaseUri/v1/ready" } catch { $probeError = Get-EtchProbeError $_ }
     # Per instance: ready only once this instance's health reports the pinned build as loaded (a pin load failure
     # falls back to the shared build and would otherwise look like success).
     $pinned = (-not $InstanceId) -or $(if ($releaseId) { $health.host_build.release_id -eq $releaseId -and $health.host_build.source -eq 'instance-pin' } else { $health.host_build.source -eq 'shared' -and -not $health.host_build.pin })
@@ -316,5 +340,5 @@ do {
     }
     Start-Sleep -Seconds 2
 } while ((Get-Date) -lt $deadline)
-if ($InstanceId) { throw "Instance '$InstanceId' did not become ready on host build $releaseId (host_build: $($health.host_build | ConvertTo-Json -Compress -Depth 4)); roll back with etch dev install --instance $InstanceId --previous." }
-throw "Altium did not become ready after installing $releaseId (roll back with windows\rollback-release.ps1)."
+if ($InstanceId) { throw "Instance '$InstanceId' did not become ready on host build $releaseId (host_build: $($health.host_build | ConvertTo-Json -Compress -Depth 4); last probe: $probeError); roll back with etch dev install --instance $InstanceId --previous." }
+throw "Altium did not become ready after installing $releaseId (last probe: $probeError; roll back with windows\rollback-release.ps1)."

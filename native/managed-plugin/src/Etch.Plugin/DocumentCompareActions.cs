@@ -154,7 +154,7 @@ internal static class DocumentCompareActions
     private static void Compile(IProject project, string field)
     {
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", $"The {field} project did not compile before the comparison.", new { field, project_path = project.DM_ProjectFullPath(), violation_count = project.DM_ViolationCount() });
     }
 

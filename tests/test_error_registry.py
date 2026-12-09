@@ -167,6 +167,8 @@ def test_every_next_cli_command_parses_with_the_cli():
         except SystemExit as exc:
             bad[kind] = (cli, exc.code)
     assert not bad, bad
+
+
 def test_every_cli_hint_parses_against_the_cli():
     """Each NEXT CLI hint (placeholders filled) is a command the CLI parser accepts."""
     from etch_for_altium import etch_cli
@@ -204,4 +206,4 @@ def test_download_all_stops_after_the_first_failure():
         pass
     else:
         raise AssertionError("download_all swallowed the failure")
-    assert len(calls) <= 2 * etch_daily.DOWNLOAD_WORKERS, len(calls)
+    assert len(calls) <= etch_daily.DOWNLOAD_WORKERS, len(calls)  # only requests already in flight

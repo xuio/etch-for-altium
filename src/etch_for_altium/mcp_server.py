@@ -594,6 +594,17 @@ META_TOOLS = [
                              "verbose": _BOOL, "wait_seconds": _WAIT}, ["name"])},
 ]
 
+def _watch_writes(bridge: Any, hook: Callable[[str, dict[str, Any]], Any]) -> None:
+    """Set ManagedBridge.before_submit (test doubles without the field are left alone). ManagedBridge is a frozen
+    dataclass and the hook field is compare=False (not in eq/hash), so it is set like a frozen __post_init__ would."""
+    try:
+        watched = hasattr(bridge, "before_submit")
+    except Exception:  # a double that refuses every attribute (no host client at all) gets no hook either
+        return
+    if watched:
+        object.__setattr__(bridge._bridge if isinstance(bridge, _LiveGuard) else bridge, "before_submit", hook)
+
+
 def _code_family_map() -> str:
     """The etch_api family list of the etch_code description, generated from the catalogue (names + action counts)."""
     from .etch_code import surface
@@ -618,10 +629,16 @@ CODE_TOOLS = [
                                          "function also has __signature__/__doc__. " + _code_family_map() + " "
                                          "For one lookup use etch_find, etch_show, etch_summary or etch_exec_read. "
                                          "Keep output small: filter in code, print etch_api.summarize(obj), fields=[...] on big reads. "
+                                         "REPL: variables, defs and imports are kept for the next run of the same `session` "
+                                         "(default \"default\"); cleared on any etch write, a workspace change, 30 min idle; "
+                                         "reply.session.cleared says why; etch_api.session.reset()/info(). "
                                          "Caps: max_calls (default 64, max 200), 120 s, 64 KB output; reply: ok, result, stdout, "
-                                         "error, calls, trace.",
+                                         "error, calls, trace, session.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
-                                                           "description": "etch calls allowed (default 64)"}},
+                                                           "description": "etch calls allowed (default 64)"},
+                             "session": {"type": "string", "maxLength": 64,
+                                         "description": "REPL session name (default \"default\"): variables, defs "
+                                                        "and imports are kept for the next run of the same session"}},
                             ["script"])},
 ]
 
@@ -2088,6 +2105,9 @@ class McpServer:
         self.cli_args = list(cli_args or [])
         #: Calls that answered with a running handle; etch_job/etch_cancel find them by id.
         self.pending = etch_async.PendingCalls()
+        #: etch_code REPL sessions (built on the first etch_code call); every non-read job clears them.
+        self._code_sessions: Any = None
+        _watch_writes(bridge, self._job_submitted)
 
     @property
     def daily_bridge(self) -> Any:
@@ -2096,6 +2116,8 @@ class McpServer:
             if self._daily_bridge is None:
                 etch_snapshot.refuse_live(None, "building the daily host client")
                 self._daily_bridge = self._daily_bridge_factory() if self._daily_bridge_factory else self.bridge
+                if self._daily_bridge is not self.bridge:
+                    _watch_writes(self._daily_bridge, self._job_submitted)
         return self._daily_bridge
 
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
@@ -2341,6 +2363,20 @@ class McpServer:
         etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", str(job.get("action")), job.get("params") or {}))
         return self.bridge.replay_job(arguments["job_id"], idempotency_key=arguments["idempotency_key"])
 
+    def _job_submitted(self, action: str, _params: dict[str, Any]) -> None:
+        """ManagedBridge.before_submit: a job whose declared effect is not "read" (or that has no declaration) may
+        change the design, so every etch_code session drops its kept state (the next run says cleared: write)."""
+        if self._code_sessions is None:
+            return
+        decl = etch_mcp_catalog.declaration("action", action)
+        if decl is None or decl.get("effect") != "read":
+            self._code_sessions.clear_all("write")
+
+    def _code_fingerprint(self) -> str | None:
+        """sha256 of the workspace.inspect reply (open projects/documents and their counts), volatile keys dropped."""
+        from . import etch_code
+        return etch_code.workspace_fingerprint(self.bridge.call("workspace.inspect", {}))
+
     def _code(self, arguments: dict[str, Any]) -> dict[str, Any]:
         """etch_code: run the script read-only; every proxied call passes the guard in read-only mode (wall 1, whatever
         the user's access setting), the sandbox host's own effect check (wall 2) and then etch_exec_read's route."""
@@ -2364,9 +2400,13 @@ class McpServer:
             # started on the first etch_code call (a server that never runs code keeps no runner); closed at exit
             self._code_pool = etch_code.RunnerPool()
             atexit.register(self._code_pool.close)
+        if self._code_sessions is None:
+            self._code_sessions = etch_code.CodeSessions()
         envelope = etch_code.run_script(arguments.get("script"), call_host=call_host,
                                         max_calls=etch_code.DEFAULT_MAX_CALLS if arguments.get("max_calls") is None
-                                        else arguments["max_calls"], pool=self._code_pool)
+                                        else arguments["max_calls"], pool=self._code_pool,
+                                        sessions=self._code_sessions, session=arguments.get("session"),
+                                        fingerprint=self._code_fingerprint)
         return _text_result(envelope, failed=not envelope.get("ok"))
 
     def _exec(self, arguments: dict[str, Any], *, read_only: bool) -> dict[str, Any]:

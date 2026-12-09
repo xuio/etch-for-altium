@@ -44,3 +44,25 @@ def test_install_probe_pins_the_bound_listener_certificate():
     loop = dev[dev.index("Start-ScheduledTask -TaskName $launchTask"):]
     assert 'Invoke-EtchProbe "$BaseUri/v1/health"' in loop and 'Invoke-EtchProbe "$BaseUri/v1/ready"' in loop
     assert "Invoke-RestMethod -Uri \"$BaseUri" not in loop
+
+
+def test_install_probe_reports_the_http_status_it_got():
+    # REPLAY4: a 403 (CLIENT_ADDRESS_NOT_ALLOWED) on the pinned probe was swallowed and reported as "does not answer".
+    dev = (WINDOWS / "etch-dev-install-host.ps1").read_text()
+    probe = dev[dev.index("public static class EtchPinnedProbe"):dev.index("function Get-EtchBoundListenerThumbprint")]
+    assert "catch (WebException e)" in probe and "var refused = e.Response as HttpWebResponse;" in probe
+    # Windows PowerShell 5.1 compiles Add-Type C# with C# 5: no exception filters, no `is` patterns (REPLAY5 live).
+    assert ") when (" not in probe and " is HttpWebResponse" not in probe
+    assert "null, e.Status, null);" in probe                    # no inner exception: GetBaseException() is this one
+    assert '"HTTP " + status + " "' in probe                     # status and the bounded body (it carries the error code)
+    assert probe.index("var status = (int)refused.StatusCode;") < probe.index("using (refused)")   # read before dispose
+    helper = dev[dev.index("function Get-EtchProbeError"):dev.index("# Per instance: which process to stop")]
+    assert "GetBaseException()" in helper and "[int]$response.StatusCode" in helper   # https (pinned) and http paths
+    assert "does not answer" not in dev
+    before = dev[dev.index("$before = $null"):dev.index("Start-ScheduledTask -TaskName $launchTask")]
+    assert 'catch { $probeError = Get-EtchProbeError $_ }' in before
+    running = before[before.index("(Get-ScheduledTask -TaskName $launchTask).State -eq 'Running'"):]
+    assert "$BaseUri/v1/health failed ($probeError)" in running.split("\n")[1]
+    loop = dev[dev.index("$deadline = (Get-Date).AddSeconds($WaitSeconds)"):]
+    assert loop.count("catch { $probeError = Get-EtchProbeError $_ }") == 2
+    assert all("last probe: $probeError" in line for line in loop.splitlines() if line.lstrip().startswith(("if ($InstanceId) { throw", "throw ")))

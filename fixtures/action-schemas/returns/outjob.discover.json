@@ -1,0 +1,147 @@
+{
+ "action": "outjob.discover",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "documents": {
+    "items": {
+     "properties": {
+      "kind": {
+       "type": "string"
+      },
+      "loaded": {
+       "type": "boolean"
+      },
+      "path": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "kind",
+      "loaded",
+      "path"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "generators": {
+    "items": {
+     "properties": {
+      "available": {
+       "type": "boolean"
+      },
+      "document_path": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "generator_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "requested_name": {
+       "type": "string"
+      },
+      "variant": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "view_name": {
+       "type": [
+        "null",
+        "string"
+       ]
+      }
+     },
+     "required": [
+      "available",
+      "document_path",
+      "generator_name",
+      "requested_name",
+      "variant",
+      "view_name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "output_folder_selectors": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "project": {
+    "type": "string"
+   },
+   "project_variants": {
+    "type": "array"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "authority",
+   "documents",
+   "generators",
+   "output_folder_selectors",
+   "project",
+   "project_variants",
+   "resource_actuals"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:outjob.discover/nodemcu-devkit-outjob.json",
+    "sha256": "564fcd7f7c34184d7898a8958a04f749a37d3f13911ea258a30093e1737b15c3"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c179333be09f0cb6fd044a1439824bc5eaf8fea8e1a5818db1e3262492fcb56d"
+ },
+ "version": "1.0.0"
+}

@@ -335,3 +335,41 @@ def test_radial_dimension_spec_errors(item):
     observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
     result = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
     assert (result.get("code") == "INVALID_DESIRED" or "error" in result) and "radial-dimension" in str(result), result
+
+
+def test_angular_dimension_plans_two_lines_and_text_point_and_snaps_to_lines():
+    item = {"kind": "angular-dimension", "line1_mm": [50, 80], "line2_mm": [70.68, 90], "at_mm": [64, 86]}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["line1_mm"], op["line2_mm"], op["at_mm"]) for op in plan["operations"]] == [
+        ("add_item", [50.0, 80.0], [70.68, 90.0], [64.0, 86.0])]
+    # The line points are kept as requested (within the snap distance): converged.
+    observed["pages"][0]["items"] = [{"id": 9, "kind": "angular-dimension", "at_mm": [64.0, 86.0], "size_mm": [0.0, 0.0],
+                                      "line1_mm": [50.0, 80.2], "line2_mm": [70.5, 90.0]}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    # Its text point is an offset from the lines' intersection: a moved line carries at_mm again.
+    item["line2_mm"] = [80, 90]
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [
+        {"at_mm": [64.0, 86.0], "line2_mm": [80.0, 90.0]}]
+    # Live wiring: Altium's angular creator snaps both anchors to DrawingSnapType.Line; the text point is an offset from
+    # the lines' intersection and the target sector is the one holding the text point.
+    assert 'Snapped(renderer, angular.Id, angular.LineAnchor1, "line1_mm", "Line")' in ACTIONS
+    assert 'Snapped(renderer, angular.Id, angular.LineAnchor2, "line2_mm", "Line")' in ACTIONS
+    assert "angular.TextLocation = " in ACTIONS and "angular.TargetSector = " in ACTIONS and "angular.SelectionSector = " in ACTIONS
+    assert "SnapAngular(model, page, angular, at)" in ACTIONS
+    assert '("angular-dimension", "AngularDimension")' in ACTIONS
+
+
+@pytest.mark.parametrize("item", [
+    {"kind": "angular-dimension", "line1_mm": [50, 80], "line2_mm": [70, 90]},
+    {"kind": "angular-dimension", "line1_mm": [50, 80], "at_mm": [64, 86]},
+    {"kind": "angular-dimension", "line1_mm": [50, 80], "line2_mm": [50, 80], "at_mm": [64, 86]},
+    {"kind": "center-mark", "at_mm": [60, 40], "line1_mm": [60, 40]},
+])
+def test_angular_dimension_spec_errors(item):
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    result = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert (result.get("code") == "INVALID_DESIRED" or "error" in result) and "angular-dimension" in str(result), result

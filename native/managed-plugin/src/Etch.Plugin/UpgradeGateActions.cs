@@ -280,7 +280,7 @@ internal static class UpgradeGateState
             project_path = projectPath
         }, JsonOptions.Default));
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "UPGRADE_GATE_PROJECT_COMPILE_FAILED", projectPath, new
             {
                 violation_count = project.DM_ViolationCount()
