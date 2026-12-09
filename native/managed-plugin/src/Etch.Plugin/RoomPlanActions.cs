@@ -102,6 +102,9 @@ internal static class RoomPlanActions
             }
             roomName = name;
         }
+        // Altium keeps stale names in a class (parts deleted or renamed since): like its own wrap, skip and report them.
+        var notOnBoard = newClass is null ? members.Where(designator => !components.ContainsKey(designator)).ToArray() : [];
+        members = OnBoard(members, notOnBoard, className!);
         var boxes = members.Select(designator => Box(components, designator)).ToArray();
         var piece = RoomPlanCore.Shape(Snap(RoomPlanCore.Wrap(boxes, shape, margin)));
         var layer = room is null ? Layer(JsonFields.String(parameters, "layer", "top")!) : PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room);
@@ -113,6 +116,7 @@ internal static class RoomPlanActions
             ["shape"] = shape,
             ["margin_nm"] = margin,
             ["members"] = Array(members),
+            ["members_not_on_board"] = Array(notOnBoard),
             ["rooms"] = noChange ? new JsonArray() : new JsonArray(edit),
             ["component_classes"] = newClass is null ? new JsonArray() : new JsonArray(newClass)
         };
@@ -138,7 +142,9 @@ internal static class RoomPlanActions
         }).ToArray();
         var (left, right) = RoomPlanCore.Slice(boundary, line);
         var className = RoomClass(room);
-        var members = Members(SingleClass(classes, className));
+        var classMembers = Members(SingleClass(classes, className));
+        var notOnBoard = classMembers.Where(designator => !components.ContainsKey(designator)).ToArray();
+        var members = OnBoard(classMembers, notOnBoard, className);
         var rightMembers = members.Where(designator =>
         {
             var box = Box(components, designator);
@@ -153,6 +159,7 @@ internal static class RoomPlanActions
             ["status"] = "planned",
             ["line_nm"] = new JsonArray(line.Select(p => (JsonNode?)new JsonArray(p.X, p.Y)).ToArray()),
             ["members_right_of_line"] = Array(rightMembers),
+            ["members_not_on_board"] = Array(notOnBoard),
             ["rooms"] = new JsonArray(
                 RoomEdit(room.GetState_Name() ?? "", "update", className, RoomPlanCore.Shape(Snap(left)), layer, room),
                 RoomEdit(newRoom, "create", newClassName, RoomPlanCore.Shape(Snap(right)), layer, room)),
@@ -196,6 +203,13 @@ internal static class RoomPlanActions
     static RoomPlanCore.Point[] Snap(RoomPlanCore.Point[] points) =>
         RoomPlanCore.Canonical(points.Select(p => new RoomPlanCore.Point(NativeUnits.CoordToNanometers(NativeUnits.NanometersToCoord(p.X)),
             NativeUnits.CoordToNanometers(NativeUnits.NanometersToCoord(p.Y)))).ToArray());
+
+    static string[] OnBoard(string[] members, string[] notOnBoard, string className)
+    {
+        var present = members.Except(notOnBoard, StringComparer.Ordinal).ToArray();
+        return present.Length > 0 ? present
+            : throw new ApiException(422, "ROOM_COMPONENT_CLASS_NO_BOARD_MEMBERS", className, new { members_not_on_board = notOnBoard });
+    }
 
     static long[] Box(Dictionary<string, PCB.IPCB_Component[]> components, string designator)
     {
