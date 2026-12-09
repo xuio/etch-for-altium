@@ -31,3 +31,14 @@ def test_sheet_from_symbol_refuses_unsaved_project_or_parent_before_backup() -> 
     assert refusal < core.index("Backup(projectPath)") < core.index("DoSafeFileSave")
     # Plans and unchanged applies still return before the refusal.
     assert core.index('if (!apply || state == "unchanged")') < refusal
+
+
+def test_sheet_from_symbol_rollback_deletes_partial_child_of_a_create() -> None:
+    core = body((PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8"), "private static object SheetFromSymbolCore(")
+    rollback = core[core.index("catch (Exception applyError)"):]
+    # The delete keys on the planned state, not on a flag set only after CreateNativeDocument returned.
+    assert 'if (state == "create" && File.Exists(childPath))' in rollback
+    assert "created = true" not in core and "var created" not in core
+    # state "create" is only planned when no child file existed.
+    assert 'var state = differences is null ? "create"' in core
+    assert "File.Exists(childPath) ? SheetHierarchyPlan.PortDifferences" in core

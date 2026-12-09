@@ -160,13 +160,11 @@ internal static partial class ReusableBlockActions
                 parent_modified = parentModified
             });
         var projectBackup = Backup(projectPath);
-        var created = false;
         try
         {
             if (state == "create")
             {
                 ProjectScaffoldActions.CreateNativeDocument(client, "SCH", "SCH", childPath);
-                created = true;
                 var child = IClientHelper.OpenDocument(client, "SCH", childPath) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", childPath);
                 var childSchematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, childPath) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", childPath);
                 foreach (var spec in ports)
@@ -211,7 +209,9 @@ internal static partial class ReusableBlockActions
                 ClosePath(client, childPath);
                 if (!inProject && project.DM_IndexOfSourceDocument(childPath) >= 0)
                     project.DM_RemoveSourceDocument(childPath);
-                if (created && File.Exists(childPath))
+                // state "create" means no child file existed when this call planned; a create that failed halfway
+                // (after the save-as wrote the file, before it returned) must not leave a partial SchDoc behind.
+                if (state == "create" && File.Exists(childPath))
                     File.Delete(childPath);
                 File.Copy(projectBackup, projectPath, true);
             }
