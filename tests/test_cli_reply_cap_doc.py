@@ -9,15 +9,17 @@ from etch_for_altium import etch_cli, etch_ops, mcp_server
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _unreleased() -> str:
-    # Newest section: "## Unreleased" during development, "## <version>" once the release bump renames it.
+def _newest_release() -> str:
+    # Newest released section ("## <version>"); "## Unreleased" collects newer work and is skipped.
     text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     start = text.index("\n## ") + 1
+    if text.startswith("## Unreleased", start):
+        start = text.index("\n## ", start + 3) + 1
     return text[start:text.index("\n## ", start + 3)]
 
 
 def test_changelog_names_the_cap_migration_and_exit_codes() -> None:
-    notes = " ".join(_unreleased().split())
+    notes = " ".join(_newest_release().split())
     assert "the default output is unchanged." not in notes          # contradicted the 32 KiB cap
     assert "the default output is unchanged up to the inline reply cap" in notes
     assert "`etch call X | jq .result`" in notes and "add `--inline` or read `result_file`" in notes
@@ -42,5 +44,5 @@ def test_over_cap_prints_a_summary_with_exit_0_and_a_failed_write_exits_1(monkey
 
 
 def test_changelog_states_the_model_transform_change_count() -> None:
-    notes = " ".join(_unreleased().split())
+    notes = " ".join(_newest_release().split())
     assert "`change_count` now counts only the bodies written (before, every requested body)" in notes
