@@ -2007,7 +2007,7 @@
       "params": {}
     },
     {
-      "action": "multiboard.erc",
+      "action": "multiboard.erc.check",
       "description": "Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the Messages rows it added plus the PrjMbd compile violations, with a clean/warnings/errors status; read-only (MbsDoc and PrjMbd bytes checked).",
       "effect": "read",
       "family": "harness-multiboard",

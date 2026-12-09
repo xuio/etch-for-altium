@@ -155,8 +155,8 @@ def multiboard_author(**extra: Any) -> dict[str, Any]:
     """Remove native MbsDoc connections and modules with close/reopen verification; a module with attached connections is..."""
 
 
-# multiboard.erc  effect=read
-def multiboard_erc(*, max_messages: int = ..., project_path: str = ...) -> dict[str, Any]:
+# multiboard.erc.check  effect=read
+def multiboard_erc_check(*, max_messages: int = ..., project_path: str = ...) -> dict[str, Any]:
     """Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the..."""
 
 

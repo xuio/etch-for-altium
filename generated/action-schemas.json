@@ -135,7 +135,7 @@
  "multiboard.assembly.validate":{"type":"object","properties":{"artifact_path":{"type":"string"},"clearance_mm":{"type":"number","default":0},"cross_board_check":{"type":"boolean","default":true},"expected_engine":{"type":"string"},"frame_tolerance_mm":{"type":"number"},"max_components":{"type":"integer","default":400},"native_cross_check":{"type":"boolean","default":false},"path":{"type":"string"},"scratch_directory":{"type":"string"},"waiver_path":{"type":"string"}},"additionalProperties":false},
  "multiboard.assembly.waivers.apply":{"type":"object","properties":{"expected_sha256":{"type":"string"},"path":{"type":"string"},"waiver_path":{"type":"string"},"waivers":{"type":"array"}},"required":["expected_sha256"],"additionalProperties":false},
  "multiboard.author":{"type":"object","properties":{}},
- "multiboard.erc":{"type":"object","properties":{"max_messages":{"type":"integer"},"project_path":{"type":"string"}},"additionalProperties":false},
+ "multiboard.erc.check":{"type":"object","properties":{"max_messages":{"type":"integer"},"project_path":{"type":"string"}},"additionalProperties":false},
  "multiboard.import_children":{"type":"object","properties":{"apply":{"type":"boolean","default":false},"expected_sha256":{"type":"string"},"only":{"type":"array","items":{"type":"string"}},"project_path":{"type":"string"}},"additionalProperties":false},
  "multiboard.inspect":{"type":"object","properties":{"artifact_path":{"type":"string"},"include_native_contract":{"type":"boolean","default":false},"path":{"type":"string"}},"additionalProperties":false},
  "multiboard.native_types":{"type":"object","properties":{}},

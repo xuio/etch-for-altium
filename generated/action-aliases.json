@@ -256,7 +256,7 @@
     "multiboard.assembly.validate": {
       "scratch_directory": "scratch_dir"
     },
-    "multiboard.erc": {
+    "multiboard.erc.check": {
       "project_path": "project"
     },
     "multiboard.import_children": {
@@ -642,7 +642,6 @@
     "multiboard.assembly.initialize": "no canonical synonym for the ending",
     "multiboard.assembly.mating_candidates": "no canonical synonym for the ending",
     "multiboard.author": "no canonical synonym for the ending",
-    "multiboard.erc": "no canonical synonym for the ending",
     "multiboard.import_children": "no canonical synonym for the ending",
     "multiboard.native_types": "no canonical synonym for the ending",
     "multiboard.project.create": "no canonical synonym for the ending",

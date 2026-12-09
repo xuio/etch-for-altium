@@ -2372,7 +2372,7 @@ STEP or Parasolid. `output_path` must carry the format's extension and may exist
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
 
-`multiboard.erc {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
+`multiboard.erc.check {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
 (`WorkspaceManager:RunERC` with `ObjectKind=Document`, no dialog) and returns `status`
 (`clean` / `warnings` / `errors`), the Messages rows it added (`messages`, `by_severity`,
 default at most 50, `max_messages` up to 500) and the PrjMbd compile violations (`violations`:

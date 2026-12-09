@@ -67,7 +67,7 @@ schematic.pin.terminal.svg.hunt schematic.project.refresh schematic.refresh sche
 settings.restore si_pi.carriers.capture state.moves.capabilities state.moves.commit sync.document.contract
 sync.mutation_guard.probe sync.self_write_guard.probe system.fault_canary system.messages_canary system.occ_probe
 system.ping system.server_commands system.servers system.upgrade_gate.accept_canary system.upgrade_gate.fingerprint
-multiboard.erc pcb.movie3d.probe project.documents.compare
+pcb.movie3d.probe project.documents.compare
 system.worker.reload vcs.commit vcs.initialize vcs.push vcs.revert vcs.stage vcs.update work.remove
 workspace.close_document workspace.close_documents workspace.close_project workspace.messages
 workspace.messages.clear workspace.open_project workspace.save_manually_edited_sheet workspace.show_document

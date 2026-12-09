@@ -121,7 +121,7 @@
     "multiboard.assembly.validate",
     "multiboard.assembly.waivers.apply",
     "multiboard.author",
-    "multiboard.erc",
+    "multiboard.erc.check",
     "multiboard.import_children",
     "multiboard.inspect",
     "multiboard.native_types",

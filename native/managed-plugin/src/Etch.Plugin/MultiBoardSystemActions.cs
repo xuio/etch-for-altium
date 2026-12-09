@@ -131,14 +131,14 @@ internal static partial class MultiBoardActions
     }
 
     /// <summary>
-    /// <c>multiboard.erc</c>: Altium's own Run ERC of the MbsDoc (Design menu; process WorkspaceManager:RunERC with
+    /// <c>multiboard.erc.check</c>: Altium's own Run ERC of the MbsDoc (Design menu; process WorkspaceManager:RunERC with
     /// ObjectKind=Document on the focused system document), plus the PrjMbd compile violations. Read-only: the MbsDoc and
     /// PrjMbd bytes and the document's modified flag are checked before and after. Any modal fails the job closed
     /// (no dialog policy is opened).
     /// </summary>
     internal static object Erc(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "multiboard.erc params", "project_path", "max_messages");
+        JsonFields.Only(parameters, "multiboard.erc.check params", "project_path", "max_messages");
         var max = parameters.TryGetProperty("max_messages", out var m) && m.ValueKind == JsonValueKind.Number ? Math.Clamp(m.GetInt32(), 0, 500) : 50;
         var project = WorkspaceActions.ResolveProject(parameters);
         var projectPath = project.DM_ProjectFullPath();
@@ -180,7 +180,7 @@ internal static partial class MultiBoardActions
         if (!wasOpen)
             Close(client, mbsPath);
         if (!Hash(mbsPath).Equals(sha, StringComparison.OrdinalIgnoreCase) || !Hash(projectPath).Equals(projectSha, StringComparison.OrdinalIgnoreCase))
-            throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", "multiboard.erc changed the MbsDoc or PrjMbd bytes.", new { mbsdoc = mbsPath, project_path = projectPath });
+            throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", "multiboard.erc.check changed the MbsDoc or PrjMbd bytes.", new { mbsdoc = mbsPath, project_path = projectPath });
         var messages = delta.Added.Select(x => new { severity = x.Severity, text = x.Text, document = x.Document, source = x.Source }).ToArray();
         var errors = messages.Count(x => x.severity is "error" or "fatal");
         var warnings = messages.Count(x => x.severity == "warning");

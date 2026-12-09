@@ -65,7 +65,7 @@ which always share one version number.
   stub, `etch api stubs --out <dir>` writes the package.
   `scripts/generate_api_surface.py --check` and a test fail when the committed
   stubs drift from the catalogue.
-- `multiboard.erc`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
+- `multiboard.erc.check`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
   parameters, no dialog) and returns the Messages rows it added (severity, text, document, source) plus the project's
   compile violations, with a `clean` / `warnings` / `errors` status. Read-only: the system document and project bytes
   are checked before and after; the child projects Run ERC opens are declared up front and closed again.
