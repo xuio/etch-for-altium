@@ -69,6 +69,30 @@ class StreamingCanonicalTests(unittest.TestCase):
             result = run_cli("hash-document", "--input", str(path), "--compare-legacy", "true")
         self.assertTrue(result["hashes_match"])
 
+    def test_non_text_value_name_kind_outside_primitives_hash(self):
+        # A drawing profile is plain JSON: {"value": 2600} is data, not a parameter primitive.
+        payload = {
+            "schema": "org.etch.profile",
+            "exceptions": [{"rule": "symbol.max_body_height", "value": 2600}],
+            "labels": {"name": {"en": "Board"}, "kind": 3},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "profile.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            result = run_cli("hash-document", "--input", str(path), "--compare-legacy", "true")
+        self.assertTrue(result["hashes_match"])
+        self.assertRegex(result["content_hash"], r"^(sha256:)?[0-9a-f]{64}$")
+
+    def test_parameter_primitive_still_requires_text_value(self):
+        payload = {"kind": "parameter", "name": "Value", "value": 2600}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "parameter.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            if not CLI.exists():
+                raise unittest.SkipTest("etch.dll is not built")
+            result = subprocess.run(["dotnet", str(CLI), "hash-document", "--input", str(path)], capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_small_operator_sidecars_match_legacy_hasher(self):
         plans = next(iter(sorted(require(PLANS).glob("*-15b64951"))), None)
         assert plans is not None
