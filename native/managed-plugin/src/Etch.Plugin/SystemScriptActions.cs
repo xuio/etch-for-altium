@@ -7,11 +7,12 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
 /// <summary>
-/// P13 system.script.run (architecture invariant 10 as amended): a DelphiScript/VBScript/JScript file runs only when
+/// P13 system.script.apply (architecture invariant 10 as amended): a DelphiScript/VBScript/JScript file runs only when
 /// its SHA-256 is on the host allowlist (instance root, script-allowlist.json; never the repo), under a sealed,
 /// single-use approval of the exact plan (effect destructive, user step in restricted mode). Receipt: script hash,
 /// entry, open-document pull before/after diff. Native route: process call ScriptingSystem:RunScript with parameters.
@@ -19,7 +20,7 @@ namespace Etch.Plugin;
 internal static class SystemScriptActions
 {
     internal const string AllowlistFile = "script-allowlist.json";
-    internal const string PlanKind = "etch.system.script.run.plan/v1";
+    internal const string PlanKind = "etch.system.script.plan/v1";
     private static readonly Dictionary<string, string> Languages = new(StringComparer.OrdinalIgnoreCase)
     {
         [".pas"] = "DelphiScript", [".vbs"] = "VBScript", [".js"] = "JScript"
@@ -27,7 +28,7 @@ internal static class SystemScriptActions
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "system.script.run_plan params", "script_path", "entry", "script_project_path", "plan_path");
+        JsonFields.Only(parameters, "system.script.plan params", "script_path", "entry", "script_project_path", "plan_path");
         var config = ServerConfig.Load();
         var script = config.RequireAllowedPath(Required(parameters, "script_path"));
         var entry = RequireEntry(Required(parameters, "entry"));
@@ -40,7 +41,7 @@ internal static class SystemScriptActions
         RequireAllowlisted(hash);
         var plan = new JsonObject
         {
-            ["kind"] = PlanKind, ["action"] = "system.script.run", ["script_path"] = script, ["script_sha256"] = hash,
+            ["kind"] = PlanKind, ["action"] = "system.script.apply", ["script_path"] = script, ["script_sha256"] = hash,
             ["entry"] = entry, ["language"] = language, ["script_project_path"] = project,
             ["script_project_sha256"] = project is null ? null : Sha256(project),
             ["documents_before"] = Pull(client)
@@ -50,9 +51,9 @@ internal static class SystemScriptActions
         return new { plan_path = planPath, plan_hash = plan["content_hash"]!.GetValue<string>(), script_sha256 = hash, entry, language, approval = "required (destructive)" };
     }
 
-    internal static object Run(IClient client, JsonElement parameters)
+    internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "system.script.run params", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path");
+        JsonFields.Only(parameters, "system.script.apply params", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path");
         var config = ServerConfig.Load();
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         var receiptPath = config.RequireAllowedPath(Required(parameters, "receipt_path"));
@@ -82,7 +83,7 @@ internal static class SystemScriptActions
         var after = Pull(client);
         var receipt = new JsonObject
         {
-            ["kind"] = "etch.system.script.run.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,
+            ["kind"] = "etch.system.script.apply.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,
             ["script_sha256"] = actual, ["entry"] = entry, ["language"] = plan["language"]?.DeepClone(),
             ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName); no UI input",
             ["process_error"] = error, ["documents"] = Diff(before, after)
@@ -90,7 +91,7 @@ internal static class SystemScriptActions
         ApprovalAttributionActions.Attach(receipt, attribution);
         receipt["content_hash"] = ProviderDocuments.QualifiedHash(receipt);
         File.WriteAllText(receiptPath, receipt.ToJsonString(JsonOptions.Indented));
-        ApprovalAttributionActions.Commit(attribution, "system.script.run:" + receiptPath, receipt["content_hash"]!.GetValue<string>());
+        ApprovalAttributionActions.Commit(attribution, "system.script.apply:" + receiptPath, receipt["content_hash"]!.GetValue<string>());
         if (error is not null) throw new ApiException(422, "SCRIPT_PROCESS_FAILED", error, new { receipt_path = receiptPath });
         return new { receipt_path = receiptPath, script_sha256 = actual, entry, documents = receipt["documents"] };
     }
@@ -99,7 +100,7 @@ internal static class SystemScriptActions
     {
         var path = Path.Combine(ServerConfig.Root, AllowlistFile);
         if (!File.Exists(path))
-            throw new ApiException(403, "SCRIPT_ALLOWLIST_ABSENT", "No host script allowlist; system.script.run refuses every script.", new { expected_file = AllowlistFile });
+            throw new ApiException(403, "SCRIPT_ALLOWLIST_ABSENT", "No host script allowlist; system.script.apply refuses every script.", new { expected_file = AllowlistFile });
         var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile);
         var hashes = (root["sha256"] as JsonArray ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile))
             .Select(n => n?.GetValue<string>()?.ToLowerInvariant() ?? "").ToArray();
@@ -115,7 +116,7 @@ internal static class SystemScriptActions
     }
 
     private static string RequireEntry(string entry) =>
-        entry.Length is > 0 and <= 128 && (char.IsLetter(entry[0]) || entry[0] == _) && entry.All(c => char.IsLetterOrDigit(c) || c == _)
+        entry.Length is > 0 and <= 128 && (char.IsLetter(entry[0]) || entry[0] == '_') && entry.All(c => char.IsLetterOrDigit(c) || c == '_')
             ? entry : throw new ApiException(400, "SCRIPT_ENTRY_INVALID", "entry must be a plain procedure identifier.");
 
     private static JsonArray Pull(IClient client)

@@ -281,11 +281,11 @@ ACTIONS: dict[str, dict] = {
         "journal_path": "output-path", "observed_bundle_path": "output-path", "plan_path": "output-path",
         "project_path": "design-doc", "receipt_path": "output-path",
     }),
-    'system.script.run': _d('destructive', {
+    'system.script.apply': _d('destructive', {
         "approval_path": "output-path", "attribution_ledger_path": "output-path", "expected_plan_hash": "handle",
         "plan_path": "output-path", "receipt_path": "output-path",
-    }, restricted='script run'),
-    'system.script.run_plan': _d('read', {
+    }, restricted='script apply'),
+    'system.script.plan': _d('read', {
         "entry": "value", "plan_path": "output-path", "script_path": "design-doc", "script_project_path": "design-doc",
     }),
     'design.variant.delete': _d('destructive', {

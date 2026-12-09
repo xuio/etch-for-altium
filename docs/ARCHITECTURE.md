@@ -33,7 +33,7 @@ serialized because the editor is one interactive state machine.
    signature and source SHA-256 match. Other interrupted work fails with
    `CONTROLLER_RESTARTED`.
 9. Unsupported primitives, layers, parameters and generic commands fail closed.
-10. The service never exposes shell/process/script execution to remote clients. The one exception is `system.script.run`: a script runs only when its SHA-256 is on the host script allowlist (instance root, not the repository), under a sealed single-use approval of the exact plan (effect destructive, a user step in restricted mode); the receipt keeps the script hash, entry procedure and the open-document before/after diff. Arbitrary scripts never run.
+10. The service never exposes shell/process/script execution to remote clients. The one exception is `system.script.apply`: a script runs only when its SHA-256 is on the host script allowlist (instance root, not the repository), under a sealed single-use approval of the exact plan (effect destructive, a user step in restricted mode); the receipt keeps the script hash, entry procedure and the open-document before/after diff. Arbitrary scripts never run.
 11. Desired-state apply is a three-way operation. Native objects not explicitly
     owned are preserved, simultaneous manual/desired edits conflict, deletion is
     protected by default, and the plan is bound to desired/native hashes.
