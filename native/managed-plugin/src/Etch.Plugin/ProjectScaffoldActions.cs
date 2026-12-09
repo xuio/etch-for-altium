@@ -30,10 +30,59 @@ internal static class ProjectScaffoldActions
             IClientHelper.CloseDocument(client, open);
     }
 
-    private static string? OptionalTemplate(JsonElement document)
+    /// <summary>etch's own template location (C:\Etch\templates): a relative <c>template</c> name resolves here, never
+    /// against the Altium process working folder (C:\WINDOWS\system32).</summary>
+    internal static string TemplateRoot => EtchPaths.Sub("templates");
+
+    /// <summary>Resolves a document's <c>template</c>: a full path stays as given, a relative name resolves under
+    /// <see cref="TemplateRoot"/> and may not leave it; the result must lie under an allowed root. Null without a template.</summary>
+    internal static string? ResolveTemplate(JsonElement document)
     {
         var value = JsonFields.String(document, "template");
-        return string.IsNullOrWhiteSpace(value) ? null : ServerConfig.Load().RequireAllowedPath(value);
+        if (string.IsNullOrWhiteSpace(value))
+            return null;
+        string candidate;
+        if (Path.IsPathFullyQualified(value))
+            candidate = value;
+        else if (Path.IsPathRooted(value))
+            throw TemplateOutside(value, null, "a drive- or root-relative path depends on the process working folder; give a full path or a name under the template root");
+        else
+        {
+            var root = Path.GetFullPath(TemplateRoot).TrimEnd(Path.DirectorySeparatorChar);
+            candidate = Path.GetFullPath(Path.Combine(root, value.Replace('/', Path.DirectorySeparatorChar)));
+            if (!candidate.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw TemplateOutside(value, candidate, "a relative template name may not leave the template root");
+        }
+        try
+        {
+            return ServerConfig.Load().RequireAllowedPath(candidate);
+        }
+        catch (ApiException error) when (error.Code == "PATH_NOT_ALLOWED")
+        {
+            throw TemplateOutside(value, Path.GetFullPath(candidate), "the template lies outside the configured allowed roots");
+        }
+    }
+
+    private static ApiException TemplateOutside(string value, string? resolved, string reason) =>
+        new ApiException(400, "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS", $"Template '{value}': {reason}.", new
+        {
+            template = value,
+            resolved,
+            template_root = TemplateRoot
+        });
+
+    /// <summary>Plan-time template check: resolved, inside the allowed roots and present, so apply never finds out.</summary>
+    private static string? PlannedTemplate(JsonElement document)
+    {
+        var template = ResolveTemplate(document);
+        if (template is not null && !File.Exists(template))
+            throw new ApiException(404, "SCAFFOLD_TEMPLATE_NOT_FOUND", $"Template not found: {template}", new
+            {
+                template = JsonFields.String(document, "template"),
+                resolved = template,
+                template_root = TemplateRoot
+            });
+        return template;
     }
 
     internal static void CreateBlankSchDoc(IClient client, string outputPath, string templatePath, JsonElement documentOptions)
@@ -69,6 +118,7 @@ internal static class ProjectScaffoldActions
                     id = Required(document, "id"),
                     file = Required(document, "file"),
                     template = JsonFields.String(document, "template"),
+                    template_path = PlannedTemplate(document),
                     sheet = SheetFromPolicy(options, policy)
                 });
             }
@@ -81,6 +131,7 @@ internal static class ProjectScaffoldActions
                     id = Required(document, "id"),
                     file = Required(document, "file"),
                     template = JsonFields.String(document, "template"),
+                    template_path = PlannedTemplate(document),
                     vertices_nm = vertices
                 });
             }
@@ -90,7 +141,8 @@ internal static class ProjectScaffoldActions
                     action = "create-outjob",
                     id = Required(document, "id"),
                     file = Required(document, "file"),
-                    template = JsonFields.String(document, "template")
+                    template = JsonFields.String(document, "template"),
+                    template_path = PlannedTemplate(document)
                 });
             else
                 throw new ApiException(400, "SCAFFOLD_DOCUMENT_KIND_UNSUPPORTED", kind);
@@ -128,6 +180,9 @@ internal static class ProjectScaffoldActions
                 actual = actualDesiredHash
             });
         var destination = ServerConfig.Load().RequireAllowedPath(Required(parameters, "destination"));
+        // Every template resolves before anything touches the disk: a bad template is a refusal, never a rollback.
+        foreach (var document in desired.GetProperty("documents").EnumerateArray())
+            _ = ResolveTemplate(document);
         if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
             throw new ApiException(409, "DESTINATION_NOT_EMPTY", destination);
         Directory.CreateDirectory(destination);
@@ -152,7 +207,7 @@ internal static class ProjectScaffoldActions
                     throw new ApiException(400, "DOCUMENT_PATH_ESCAPE", relative);
                 var path = Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar));
                 // No template: Altium creates the document (OpenNewDocument + save-as); the steps below are the same.
-                var template = OptionalTemplate(document);
+                var template = ResolveTemplate(document);
                 AutomationModule.LeaseDocumentPaths([path]);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 if (template is not null && !File.Exists(template))

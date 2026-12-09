@@ -66,6 +66,11 @@ CODES: dict[str, Entry] = {
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS": (False, None, "a scaffold template must be a full path under an allowed root "
+                                                "or a plain name under etch's template root (details.template_root); "
+                                                "correct the template and plan again"),
+    "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
+                                    "put the template there or name an existing one and plan again"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
