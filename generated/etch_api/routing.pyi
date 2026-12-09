@@ -189,10 +189,10 @@ def pcb_routing_interactive_inspect(*, all_keys: bool = False) -> dict[str, Any]
 def pcb_routing_paths_check(
     *,
     path: str,
+    primitives: list[Any],
     ignore_prefix: str = ...,
     include_pours: bool = False,
     max_violations: int = 200,
-    primitives: list[Any] = ...,
 ) -> dict[str, Any]:
     """Read-only check of planned tracks, arcs and vias (built in memory, never added) against the board's copper and each..."""
 

@@ -836,10 +836,13 @@ internal static class WorkspaceActions
     {
         using var profCompile = Prof.Span("project.compile");
         JsonFields.Only(parameters, includeDiagnostics ? "project.compile_diagnostics params" : "project.compile params",
-            includeDiagnostics ? ["project_path", "page_offset", "page_limit", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"] : ["project_path", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"]);
-        if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("max_diagnostics", out _))
-            throw new ApiException(400, "INSPECTION_PARAMETER_RENAMED", "Use page_offset and page_limit instead of max_diagnostics.");
+            includeDiagnostics ? ["project_path", "page_offset", "page_limit", "max_diagnostics", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"] : ["project_path", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"]);
         var page = InspectionArtifacts.Page(parameters, 500, 5000);
+        // max_diagnostics caps violations + messages together inside the page (violations first); 0 = no cap.
+        var maxDiagnostics = JsonFields.Int(parameters, "max_diagnostics", 0);
+        if (maxDiagnostics < 0 || maxDiagnostics > 5000)
+            throw new ApiException(400, "INVALID_MAX_DIAGNOSTICS", "max_diagnostics must be between 0 (no cap) and 5000.");
+        var diagnosticsCap = maxDiagnostics == 0 ? int.MaxValue : maxDiagnostics;
         var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;
         if (dxpWorkspace is null)
             throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
@@ -989,7 +992,7 @@ internal static class WorkspaceActions
         var messageTotal = messages?.MessagesCount() ?? 0;
         if (includeDiagnostics)
         {
-            for (var index = page.Offset; index < violationTotal && violations.Count < page.Limit; index++)
+            for (var index = page.Offset; index < violationTotal && violations.Count < Math.Min(page.Limit, diagnosticsCap); index++)
             {
                 var violation = IProjectHelper.DM_Violations(project, index);
                 if (violation is not null)
@@ -1007,7 +1010,7 @@ internal static class WorkspaceActions
                     });
             }
             if (messages is not null)
-                for (var index = page.Offset; index < messageTotal && compilerMessages.Count < page.Limit; index++)
+                for (var index = page.Offset; index < messageTotal && compilerMessages.Count < Math.Min(page.Limit, diagnosticsCap - violations.Count); index++)
                 {
                     var message = DXP.IDXPMessagesManagerHelper.Messages(messages, index);
                     if (message is null)
@@ -1045,7 +1048,10 @@ internal static class WorkspaceActions
                 violations_returned = violations.Count,
                 violations_next_offset = page.Offset + violations.Count < violationTotal ? page.Offset + violations.Count : (int?)null,
                 messages_returned = compilerMessages.Count,
-                messages_next_offset = page.Offset + compilerMessages.Count < messageTotal ? page.Offset + compilerMessages.Count : (int?)null
+                messages_next_offset = page.Offset + compilerMessages.Count < messageTotal ? page.Offset + compilerMessages.Count : (int?)null,
+                max_diagnostics = maxDiagnostics == 0 ? (int?)null : maxDiagnostics,
+                // Entries of this page left out by max_diagnostics (the *_next_offset fields resume after them).
+                diagnostics_cut = Math.Max(0, Math.Min(page.Limit, Math.Max(0, violationTotal - page.Offset)) + (messages is null ? 0 : Math.Min(page.Limit, Math.Max(0, messageTotal - page.Offset))) - violations.Count - compilerMessages.Count)
             } : null,
             violations = includeDiagnostics ? violations : null,
             messages = includeDiagnostics ? compilerMessages : null

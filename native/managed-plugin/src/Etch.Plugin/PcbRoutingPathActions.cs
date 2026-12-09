@@ -157,6 +157,7 @@ internal static partial class PcbRoutingPathActions
     internal static object Check(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.routing.paths.check params", "path", "primitives", "ignore_prefix", "max_violations", "include_pours");
+        JsonFields.Require(parameters, "primitives");                          // the planned route to check; fail before opening the board
         var (path, _, guard, server, board) = OpenReadOnly(client, parameters, "pcb.routing.paths.check");
         var maxViolations = JsonFields.Int(parameters, "max_violations", 200);
         var ignore = JsonFields.String(parameters, "ignore_prefix");
