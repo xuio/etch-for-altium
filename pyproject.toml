@@ -38,7 +38,7 @@ dependencies = [
 [project.optional-dependencies]
 fixtures = ["altium-monkey>=2026.8.1"]
 # What the test suite needs beyond the runtime dependencies: `pip install -e .[test]` (PyYAML: islands rules files).
-test = ["pytest>=8", "PyYAML>=6"]
+test = ["pytest>=8", "PyYAML>=6", "jsonschema>=4"]
 # Kept as empty extras so older install lines (`etch-for-altium[render]`, `[windows]`) still resolve.
 windows = []
 render = []
