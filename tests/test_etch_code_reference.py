@@ -197,3 +197,40 @@ def test_real_pyodide_full_catalogue_search_and_help():
     assert out["ok"], out.get("error")
     assert out["result"][0] == "workspace.altium_selection_get" and "page_size: 'int' = 200" in out["result"][1]
     assert out["calls"] == 0 and "kind=read" in out["result"][2]
+
+
+DISCOVER = (
+    "picked = []\n"
+    "for words in ('current selection', 'pcb query expression', 'outjob inspect'):\n"
+    "    hit = etch_api.search(words, detail='full', limit=1)[0]\n"
+    "    assert hit['kind'] in ('read', 'plan'), hit\n"
+    "    family, fn = hit['name'].split('.', 1)\n"
+    "    doc = etch_api.help(hit['name'])\n"
+    "    picked.append(getattr(getattr(etch_api, family), fn).__etch_action__)\n"
+    "replies = etch_api.gather(*[getattr(getattr(etch_api, h.split('.')[0]), h.split('.', 1)[1]).defer()\n"
+    "                            for h in [r['name'] for w in ('current selection', 'pcb query expression',\n"
+    "                                                          'outjob inspect') for r in etch_api.search(w, limit=1)]])\n"
+    "result = {'picked': picked, 'replies': len(replies)}\n")
+
+
+def test_offline_proof_a_script_finds_and_calls_three_unnamed_actions(monkeypatch):
+    """CODEREF1 item 4: ONE etch_code tool call discovers 3 actions by words only (search/help, no extra tool call
+    such as etch_search/etch_describe) and calls exactly those 3 on the host."""
+    import json
+    from unittest.mock import Mock
+    from etch_for_altium import mcp_server
+    monkeypatch.setattr(etch_code, "runtime_command", lambda env=None: FAKE)
+    server = mcp_server.McpServer(Mock(), profile="hybrid+code")
+    seen = []
+
+    def fake_exec(arguments, *, read_only):
+        seen.append((arguments["name"], read_only))
+        return mcp_server._text_result({"value": 1})
+    monkeypatch.setattr(server, "_exec", fake_exec)
+    assert not any(name in DISCOVER for name in ("altium.selection.get", "pcb.query", "outjob.inspect"))
+    reply = server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": "etch_code", "arguments": {"script": DISCOVER}}})
+    out = json.loads(reply["result"]["content"][0]["text"])
+    assert out["ok"], out.get("error")
+    assert out["result"]["picked"] == ["altium.selection.get", "pcb.query", "outjob.inspect"]
+    assert sorted(seen) == sorted((a, True) for a in out["result"]["picked"]) and out["calls"] == 3
