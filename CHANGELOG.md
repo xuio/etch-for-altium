@@ -37,8 +37,18 @@ which always share one version number.
 - A sparse PcbDoc patch can delete managed resources it lists under `delete: [address, ...]` (plan shows delete ops).
   An observed or unknown address is refused (PATCH_DELETE_NOT_MANAGED, PATCH_DELETE_UNKNOWN); leaving a resource
   out of a patch still never deletes it.
+- Code mode output budget: `etch_api.summarize(obj, depth=3, items=1, chars=1000)` returns a short shape summary
+  (keys, list lengths, first item, long strings cut). `fields=[...]` on `pcb.inspect`, `pcb.copper.inspect` and
+  `altium.selection.get` inside a script keeps only those reply keys (names from the recorded reply schemas, listed
+  by `etch_api.help`); an unknown name is `UNKNOWN_FIELD` naming the valid fields. Safety keys are still lifted from
+  the full reply.
 
 ### Changed
+
+- Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
+  to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
+  `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
+  at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
 
 - Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
   still accepts 1..200. The tool description and `etch run --help` give both numbers.

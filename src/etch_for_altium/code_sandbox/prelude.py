@@ -99,11 +99,15 @@ def _signature(entry):
 def _doc_of(action, fn, entry):
     if not entry:
         return f"etch action {action} (proxied; the host checks parameters and access)."
-    code_mode = ("callable here" if entry.get("kind") in ("read", "plan")
+    kind = entry.get("kind")
+    code_mode = ("callable here" if kind == "read"
+                 else "callable here one at a time, not in gather" if kind == "plan"
                  else "refused in code mode (read-only): use the etch tool/CLI")
+    fields = entry.get("fields")
+    fields_line = (f"fields=[...] (code mode): keep only these reply keys: {', '.join(fields)}\n" if fields else "")
     return (f"{entry.get('family')}.{fn}{_signature(entry)}\n"
-            f"action {action}  effect={entry.get('effect')}  kind={entry.get('kind')} ({code_mode})\n"
-            f"Returns: {entry.get('returns') or _DISC.get('no_returns', 'dict')}\n\n"
+            f"action {action}  effect={entry.get('effect')}  kind={kind} ({code_mode})\n"
+            f"Returns: {entry.get('returns') or _DISC.get('no_returns', 'dict')}\n{fields_line}\n"
             f"{entry.get('doc') or entry.get('summary') or ''}")
 
 
@@ -213,7 +217,35 @@ for _name in [n for n in _sys.modules if n == "etch_api" or n.startswith("etch_a
 _root = _types.ModuleType("etch_api")
 _root.__path__ = []
 _root.EtchCallError = EtchCallError
+def _shape_of(obj, depth, items):
+    if isinstance(obj, dict):
+        if depth <= 0:
+            return f"dict({len(obj)} keys)"
+        keys = list(obj)
+        parts = [f"{k!s:.40}: {_shape_of(obj[k], depth - 1, items)}" for k in keys[:12]]
+        more = f", ...+{len(keys) - 12} keys" if len(keys) > 12 else ""
+        return "{" + ", ".join(parts) + more + "}"
+    if isinstance(obj, (list, tuple)):
+        head = f"list[{len(obj)}]"
+        if not obj or depth <= 0:
+            return head
+        return head + " [" + ", ".join(_shape_of(x, depth - 1, items) for x in obj[:items]) + \
+            (", ..." if len(obj) > items else "") + "]"
+    if isinstance(obj, str):
+        return repr(obj) if len(obj) <= 40 else f"str[{len(obj)}] {obj[:30]!r}..."
+    return repr(obj)[:40]
+
+
+def summarize(obj, depth=3, items=1, chars=1000):
+    """A short shape summary of a (big) reply: dict keys, list lengths and the first item(s), long strings cut;
+    at most ``chars`` characters. Print this (or a filtered value) instead of a whole reply to stay under the
+    output cap, e.g. ``print(etch_api.summarize(etch_api.pcb.pcb_inspect()))``."""
+    text = _shape_of(obj, max(int(depth), 0), max(int(items), 1))
+    return text if len(text) <= chars else text[:max(int(chars), 4) - 3] + "..."
+
+
 _root.gather = gather
+_root.summarize = summarize
 _root.search = search
 _root.help = help
 _sys.modules["etch_api"] = _root

@@ -28,6 +28,11 @@ SCRIPT_CAP_BYTES = 64 * 1024
 OUTPUT_CAP_BYTES = 64 * 1024
 SAFETY_KEYS = ("partial", "warnings", "failed_scopes", "receipts", "hashes", "command")
 READ_EFFECTS = frozenset({"read"})
+#: Big reads that take fields=[...] in code mode: the host drops `fields` from the call and keeps only those top-level
+#: reply keys. The valid names come from the recorded reply schemas (etch_schemas.RESULTS), never from a hand list.
+FIELDS_ACTIONS = ("pcb.inspect", "pcb.copper.inspect", "altium.selection.get")
+#: What to do next when a run's output is cut or a run times out.
+CUT_HINT = "filter in code / print a summary (etch_api.summarize(obj), fields=[...] on big reads) instead of whole replies"
 SANDBOX_DIR = Path(__file__).with_name("code_sandbox")
 
 
@@ -340,7 +345,18 @@ def reference(rows: list[dict[str, Any]] | None = None, hints: dict[str, dict[st
         out[action] = {"family": module_name(str(row["family"])), "name": function_name(action), "effect": effect,
                        "kind": _kind(action, effect), "summary": _doc(text).replace("\\\\", "\\"), "doc": text,
                        "params": params, "open": is_open, "returns": _returns(action, RESULTS)}
+        fields = _reply_fields(action, RESULTS)
+        if fields:
+            out[action]["fields"] = fields
     return out
+
+
+def _reply_fields(action: str, results: dict[str, Any]) -> list[str]:
+    """The fields= names of a FIELDS_ACTIONS action: the top-level keys of its recorded reply schema."""
+    if action not in FIELDS_ACTIONS:
+        return []
+    props = (results.get(action) or {}).get("properties")
+    return sorted(props) if isinstance(props, dict) else []
 
 
 _ENCODED_REFERENCE: list[Any] = [None, ""]   # [reference object, its JSON]: encoded once per reference object
@@ -399,6 +415,8 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
         cmd = command or runtime_command()
     except CodeModeUnavailable as exc:
         return _finish(base, t0, error=_error(exc.code, str(exc)))
+    fields_map = {action: list(entry["fields"]) for action, entry in (reference or {}).items()
+                  if isinstance(entry, dict) and entry.get("fields")}
     setup = _setup_line(prelude=_prelude(), surface=surface_map, reference=reference or {})
     runner, warm = pool.take(cmd, setup) if pool is not None else (_Runner(cmd, setup), False)
     base["runner"] = "warm" if warm else "cold"
@@ -422,7 +440,10 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
             except queue.Empty:
                 pass
             if line is None and remaining <= 0 or line is None and time.monotonic() - t0 >= timeout_s:
-                error = _error("CODE_TIMEOUT", f"the script ran longer than {timeout_s:g} s; the sandbox was stopped")
+                n = len(trace)
+                error = _error("CODE_TIMEOUT", f"the script ran longer than {timeout_s:g} s; the sandbox was stopped "
+                                               f"after {n} etch call{'' if n == 1 else 's'}; make fewer or smaller "
+                                               f"calls per run: {CUT_HINT}", calls=n)
                 break
             if line is None:
                 error = _error("CODE_SANDBOX_CRASH", "the sandbox ended without a result (a refused runtime effect, "
@@ -442,7 +463,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                     break
                 send(_run_message(script=script))
             elif op == "call" and started:
-                send(_handle_call(msg, call_host, effects, max_calls, trace, safety))
+                send(_handle_call(msg, call_host, effects, max_calls, trace, safety, fields_map))
             elif op == "done" and started:
                 done = msg
                 break
@@ -463,24 +484,47 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
 
 
-def _refusal(name: Any, params: Any, effects: dict[str, str], max_calls: int, used: int) -> dict[str, Any] | None:
+def _refusal(name: Any, params: Any, effects: dict[str, str], max_calls: int, used: int,
+             fields_map: dict[str, list[str]] | None = None, gather: bool = False) -> dict[str, Any] | None:
     if used >= max_calls:
         return {"ok": False, "code": "CODE_CALL_CAP", "message": f"more than {max_calls} etch calls in one script"}
     if not isinstance(name, str) or name not in effects:
         return {"ok": False, "code": "CODE_UNKNOWN_ACTION", "message": f"{str(name)[:120]!r} is not in the catalogue"}
     if not isinstance(params, dict):
         return {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
-    if effects[name] not in READ_EFFECTS:
+    if effects[name] not in READ_EFFECTS:   # also inside gather (same code as a single call)
         return {"ok": False, "code": "CODE_WRITE_REFUSED",
                 "message": f"code mode is read-only: {name} has effect {effects[name] or 'unknown'}; "
                            "run it as a direct etch call (plan/apply)"}
+    kind = _kind(name, effects[name])
+    if gather and kind != "read":
+        return {"ok": False, "code": "CODE_GATHER_WRITE",
+                "message": f"{name} is a {kind} call: etch_api.gather runs calls in parallel and takes reads only; "
+                           "call plans one at a time outside gather (applies run as direct etch calls)"}
+    valid = (fields_map or {}).get(name)
+    if valid and "fields" in params:
+        wanted = params["fields"]
+        if not isinstance(wanted, list) or not wanted or not all(isinstance(f, str) for f in wanted):
+            return {"ok": False, "code": "CODE_BAD_PARAMS",
+                    "message": f"fields must be a non-empty list of reply key names; valid: {', '.join(valid)}"}
+        unknown = [f for f in wanted if f not in valid]
+        if unknown:
+            return {"ok": False, "code": "UNKNOWN_FIELD",
+                    "message": f"{name} has no reply field {', '.join(map(repr, unknown))[:300]}; "
+                               f"valid fields: {', '.join(valid)}"}
     return None
 
 
 def _invoke(name: str, params: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any],
-            entry: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """(reply, lifted safety keys or None) for one authorized read."""
+            entry: dict[str, Any], fields_map: dict[str, list[str]] | None = None
+            ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """(reply, lifted safety keys or None) for one authorized read. fields= (FIELDS_ACTIONS, checked by _refusal) is
+    taken off the call and applied to the reply after the safety keys were lifted from the full reply."""
     picked = None
+    wanted = params.get("fields") if (fields_map or {}).get(name) else None
+    if wanted is not None:
+        params = {key: value for key, value in params.items() if key != "fields"}
+        entry["fields"] = len(wanted)
     try:
         result = call_host(name, params)
         reply = {"ok": True, "result": result}
@@ -488,6 +532,8 @@ def _invoke(name: str, params: dict[str, Any], call_host: Callable[[str, dict[st
             if result.get("job_id"):
                 entry["job"] = result["job_id"]
             picked = {key: result[key] for key in SAFETY_KEYS if result.get(key) not in (None, False, [], {}, "")} or None
+            if wanted is not None:
+                reply["result"] = {key: result[key] for key in wanted if key in result}
     except CodeCallRefused as exc:
         reply = {"ok": False, "code": exc.code, "message": exc.message}
     except Exception as exc:  # noqa: BLE001 (one failed call is the script's to handle)
@@ -496,16 +542,17 @@ def _invoke(name: str, params: dict[str, Any], call_host: Callable[[str, dict[st
 
 
 def _handle_call(msg: dict[str, Any], call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
-                 max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
+                 max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]],
+                 fields_map: dict[str, list[str]] | None = None) -> dict[str, Any]:
     if "batch" in msg:
-        return _handle_batch(msg["batch"], call_host, effects, max_calls, trace, safety)
+        return _handle_batch(msg["batch"], call_host, effects, max_calls, trace, safety, fields_map)
     name, params = msg.get("name"), msg.get("params")
     entry: dict[str, Any] = {"i": len(trace) + 1, "name": str(name)[:120]}
     t = time.monotonic()
-    reply = _refusal(name, params, effects, max_calls, len(trace))
+    reply = _refusal(name, params, effects, max_calls, len(trace), fields_map)
     picked = None
     if reply is None:
-        reply, picked = _invoke(name, params, call_host, entry)
+        reply, picked = _invoke(name, params, call_host, entry, fields_map)
     if picked:
         safety.append({"call": entry["i"], "name": name, **picked})
     entry["code"] = "OK" if reply.get("ok") else reply["code"]
@@ -517,13 +564,15 @@ def _handle_call(msg: dict[str, Any], call_host: Callable[[str, dict[str, Any]],
 
 #: Concurrent host calls per etch_api.gather. Altium runs jobs one at a time on its main thread (the plugin
 #: serializes them); what overlaps is the rest of each call: HTTP, the plugin's completion lane (result
-#: serialization) and client-side shaping. Code mode is read-only, so no write or plan/apply ever runs here.
+#: serialization) and client-side shaping. Only reads run here: plan/apply items are refused (CODE_GATHER_WRITE).
 GATHER_PARALLEL = 4
 
 
 def _handle_batch(batch: Any, call_host: Callable[[str, dict[str, Any]], Any], effects: dict[str, str],
-                  max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]]) -> dict[str, Any]:
-    """etch_api.gather: check every item in order (cap, catalogue, read-only) like single calls, then run the allowed
+                  max_calls: int, trace: list[dict[str, Any]], safety: list[dict[str, Any]],
+                  fields_map: dict[str, list[str]] | None = None) -> dict[str, Any]:
+    """etch_api.gather: check every item in order (cap, catalogue, reads only: a plan/apply item is CODE_GATHER_WRITE)
+    like single calls, then run the allowed
     ones on up to GATHER_PARALLEL threads; trace and safety stay in item order."""
     from concurrent.futures import ThreadPoolExecutor
     if not isinstance(batch, list) or not batch:
@@ -534,14 +583,14 @@ def _handle_batch(batch: Any, call_host: Callable[[str, dict[str, Any]], Any], e
     for item in batch:
         name, params = (item.get("name"), item.get("params")) if isinstance(item, dict) else (None, None)
         entry = {"i": used + 1, "name": str(name)[:120], "gather": True}
-        refusal = _refusal(name, params, effects, max_calls, used)
+        refusal = _refusal(name, params, effects, max_calls, used, fields_map, gather=True)
         used += 1
         slots.append((entry, name, params, refusal))
     todo = [slot for slot in slots if slot[3] is None]
     replies: dict[int, tuple[dict[str, Any], dict[str, Any] | None]] = {}
     if todo:
         with ThreadPoolExecutor(max_workers=min(GATHER_PARALLEL, len(todo))) as pool:
-            futures = {slot[0]["i"]: pool.submit(_invoke, slot[1], slot[2], call_host, slot[0]) for slot in todo}
+            futures = {slot[0]["i"]: pool.submit(_invoke, slot[1], slot[2], call_host, slot[0], fields_map) for slot in todo}
             replies = {i: future.result() for i, future in futures.items()}
     results = []
     ms = round((time.monotonic() - t) * 1000, 1)
@@ -571,6 +620,12 @@ def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, re
         if len(json.dumps(result, default=str).encode()) > OUTPUT_CAP_BYTES - 8192:
             out["result"] = None
         out["partial"] = True
-        out["truncated"] = {"bytes": size, "cap": OUTPUT_CAP_BYTES}
+        kept = len(json.dumps({"result": out["result"], "stdout": out["stdout"]}, default=str).encode())
+        calls = out["calls"]
+        dropped = "result dropped, " if result is not None and out["result"] is None else ""
+        out["truncated"] = {"bytes": size, "cap": OUTPUT_CAP_BYTES, "cut_bytes": size - kept, "calls": calls,
+                            "message": f"output was {size} bytes, over the {OUTPUT_CAP_BYTES}-byte cap: {size - kept} "
+                                       f"bytes cut ({dropped}stdout kept its last 4096 chars) after {calls} etch "
+                                       f"call{'' if calls == 1 else 's'}; next run: {CUT_HINT}"}
     out["ms"] = round((time.monotonic() - t0) * 1000)
     return out

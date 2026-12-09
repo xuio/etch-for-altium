@@ -1,0 +1,71 @@
+{
+ "action": "pcb.enclosure.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "bodies": {
+    "type": "array"
+   },
+   "changed": {
+    "type": "boolean"
+   },
+   "frame": {
+    "type": "string"
+   },
+   "ops": {
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan_sha256": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "bodies",
+   "changed",
+   "frame",
+   "ops",
+   "path",
+   "plan_sha256",
+   "read_only_unchanged",
+   "schema",
+   "source_sha256",
+   "status",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.enclosure.plan/nodemcu-devkit.json",
+    "sha256": "f62f33c5e404ac66581f8d95a358d8803084555387ddb6589c153b0ff928b919"
+   }
+  ],
+  "replies": 1,
+  "sha256": "b68db0219734dd9d2d68b86a271ebdf2e8f88afe8f94e2293408f4b00630879d"
+ },
+ "version": "1.0.0"
+}

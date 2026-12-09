@@ -1,0 +1,189 @@
+{
+ "action": "pcb.groups.derive",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "group_count": {
+    "type": "integer"
+   },
+   "grouped_component_count": {
+    "type": "integer"
+   },
+   "groups": {
+    "items": {
+     "properties": {
+      "anchor": {
+       "type": "string"
+      },
+      "anchor_kind": {
+       "type": "string"
+      },
+      "block": {
+       "type": "string"
+      },
+      "members": {
+       "items": {
+        "properties": {
+         "designator": {
+          "type": "string"
+         },
+         "reason": {
+          "type": "string"
+         },
+         "role": {
+          "type": "string"
+         },
+         "serves": {
+          "properties": {
+           "designator": {
+            "type": "string"
+           },
+           "pin": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "designator",
+           "pin"
+          ],
+          "type": "object"
+         }
+        },
+        "required": [
+         "designator",
+         "reason",
+         "role",
+         "serves"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "anchor",
+      "anchor_kind",
+      "block",
+      "members",
+      "name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "nets": {
+    "properties": {
+     "ground": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "power": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "ground",
+     "power"
+    ],
+    "type": "object"
+   },
+   "next": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "rules": {
+    "type": "string"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "table": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "unassigned": {
+    "items": {
+     "properties": {
+      "block": {
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "reason": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "block",
+      "designator",
+      "kind",
+      "reason"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "component_count",
+   "group_count",
+   "grouped_component_count",
+   "groups",
+   "native_sha256",
+   "nets",
+   "next",
+   "path",
+   "read_only_unchanged",
+   "rules",
+   "schema",
+   "table",
+   "unassigned",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.groups.derive/nodemcu-devkit.json",
+    "sha256": "8ea23dfc2d5cbe76d94e212f48eb4e43e4537d1a4535f3c28ab883447d52c768"
+   }
+  ],
+  "replies": 1,
+  "sha256": "d4e87a93a95617c9ad8c7b59b49a80bede910f5a97fa651d95429c5b26f01c71"
+ },
+ "version": "1.0.0"
+}

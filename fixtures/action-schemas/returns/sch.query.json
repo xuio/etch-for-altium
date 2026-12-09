@@ -3,6 +3,9 @@
  "generator": "scripts/generate_reply_schemas.py",
  "result": {
   "properties": {
+   "authority": {
+    "type": "string"
+   },
    "columns_omitted": {
     "properties": {
      "locator": {
@@ -14,8 +17,28 @@
     ],
     "type": "object"
    },
+   "current_view_before": {
+    "type": "null"
+   },
+   "dialect": {
+    "properties": {
+     "source": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "source"
+    ],
+    "type": "object"
+   },
    "expression": {
     "type": "string"
+   },
+   "limit": {
+    "type": "integer"
+   },
+   "match_count": {
+    "type": "integer"
    },
    "matches": {
     "items": {
@@ -67,8 +90,34 @@
      "rows": {
       "items": {
        "items": {
+        "items": {
+         "type": "number"
+        },
+        "properties": {
+         "identifier": {
+          "type": "string"
+         },
+         "length_mm": {
+          "type": "null"
+         },
+         "line_width_enum": {
+          "type": "null"
+         },
+         "unavailable_fields": {
+          "type": "array"
+         }
+        },
+        "required": [
+         "identifier",
+         "length_mm",
+         "line_width_enum",
+         "unavailable_fields"
+        ],
         "type": [
+         "array",
+         "integer",
          "null",
+         "object",
          "string"
         ]
        },
@@ -88,6 +137,9 @@
    },
    "paging": {
     "properties": {
+     "hint": {
+      "type": "string"
+     },
      "limit": {
       "type": "integer"
      },
@@ -109,8 +161,89 @@
     ],
     "type": "object"
    },
+   "path": {
+    "type": "string"
+   },
+   "query_applied_to_document": {
+    "type": "boolean"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "record_schema": {
+    "properties": {
+     "schema": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "returned": {
+    "type": "integer"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
    "truncated": {
     "type": "boolean"
+   },
+   "units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "unresolved": {
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
    }
   },
   "required": [
@@ -122,15 +255,19 @@
   "type": "object"
  },
  "source": {
-  "files": 1,
+  "files": 2,
   "listed": [
+   {
+    "path": "fixtures:sch.query/nodemcu-devkit.json",
+    "sha256": "228e7baa0fdb29588d1f2e30f4b56d44c927251cec066c0770a89d19df5755db"
+   },
    {
     "path": "repo:sch.query.json",
     "sha256": "07815d5d6373b00d45ec8bbe62d04c393e66cc961adde7a9eb10cc4df5e6a1d7"
    }
   ],
-  "replies": 2,
-  "sha256": "930b818024c02698e9277c85c9af338eb6831d32a807429c45d11c98a776b05b"
+  "replies": 3,
+  "sha256": "43a60d65d94674f26144a27dc4892015306238c169d8750d2fcef0175cbe9ff9"
  },
  "version": "1.0.0"
 }
