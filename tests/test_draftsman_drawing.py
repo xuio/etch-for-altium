@@ -55,11 +55,12 @@ def test_changed_fields_become_updates_matched_by_kind_and_occurrence():
         {"op": "update_item", "page": 2, "kind": "fabrication-view", "occurrence": 1, "id": 7, "set": {"side": "bottom"}}]
 
 
-def test_generated_tables_stay_on_the_first_sheet_and_sheets_come_from_add_sheet():
+def test_generated_tables_go_on_any_sheet_and_sheets_come_from_add_sheet():
+    # Live 26.12 (DRAFT8): tables on a sheet made by Altium's Add Sheet place and export; the first-sheet refusal is gone.
     for kind in ("bom", "drill-table", "layer-stack-legend"):
         spec = {**SPEC, "pages": [{"items": []}, {"items": [{"kind": kind}]}]}
         result = _plan(desired=spec)
-        assert result.get("code") == "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY", result
+        assert result.get("code") != "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY", result
     ok = {**SPEC, "pages": [{"items": [{"kind": "bom"}]}, {"items": [{"kind": "fabrication-view"}, {"kind": "note", "lines": ["x"]}]}]}
     assert "error" not in _plan(desired=ok, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
     # Later sheets come from Altium's own Add Sheet (it sizes the sheet), never a bare page object.

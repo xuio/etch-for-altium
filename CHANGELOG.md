@@ -12,8 +12,13 @@ which always share one version number.
   sheet's properties and title block from it through Altium's Draftsman
   template and sheet services (op `set_sheet_template`), and the readback
   reports `sheet_template`, `sheet_size_mm` and `template_items` per page.
-  Added sheets now come from Altium's own Add Sheet, which sizes them. Not yet
-  proven on a live Altium.
+  Added sheets now come from Altium's own Add Sheet, which sizes them (A4
+  landscape on 26.12). Proven on Altium 26.12: an ISO A3 template reads back
+  420 x 297 mm with its title block.
+- `design.draftsman.drawing.plan`: generated tables (`bom`, `drill-table`,
+  `layer-stack-legend`) may go on any sheet; the planner no longer refuses them
+  after the first sheet (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY` is gone). Proven on
+  Altium 26.12 with all three on sheet 2, exported to PDF.
 
 - `project.documents.compare`: read-only comparison of two documents of one
   kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document

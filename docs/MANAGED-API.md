@@ -1803,13 +1803,13 @@ widen what a request may do.
   thinnest line preset (board shape, component and simplified-drawing lines),
   default component display settings from the document font, a note width, and,
   once UpdateBoard has measured the board, a view frame of the board side it
-  shows. Without them the board views raise Altium error dialogs. Generated
-  tables (bom, drill-table, layer-stack-legend) are accepted on the first sheet
-  only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`): on a later sheet Altium raises an
-  error dialog and the table loses its position; put them in their own drawing
-  document. Added sheets come from Altium's own Add Sheet
-  (`IDrawingDocumentActions.AddPage`, which sizes the sheet) rather than a bare
-  page object; the refusal stays until tables on such a sheet are proven live.
+  shows. Without them the board views raise Altium error dialogs. Added
+  sheets come from Altium's own Add Sheet (`IDrawingDocumentActions.AddPage`,
+  which sizes the sheet: A4 landscape, 297 x 210 mm, on 26.12) rather than a
+  bare page object, so generated tables (bom, drill-table, layer-stack-legend)
+  may go on any sheet (live 26.12: all three on sheet 2 keep their positions
+  and export without a dialog). On a bare page object Altium had raised an
+  error dialog and the table lost its position.
   A page may name `sheet_template`, the absolute path of a Draftsman sheet
   template (`*.DwsDot`) on the Altium host: apply runs the sheet Properties
   panel's sequence through Altium's Draftsman services (sheet properties from

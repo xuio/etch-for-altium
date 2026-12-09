@@ -39,11 +39,6 @@ public static class DraftsmanDrawingCore
     public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "center-mark", "datum-feature", "surface-finish"];
 
 
-    /// <summary>Generated tables Altium measures against a laid-out sheet. On a bare added sheet (no size) Altium raised an
-    /// error dialog ("Width and Height must be non-negative", live 26.12). Sheets now come from Altium's own Add Sheet,
-    /// which sizes them; the refusal stays until that is proven live on a 2-sheet drawing.</summary>
-    public static readonly IReadOnlyCollection<string> FirstSheetOnly = ["bom", "drill-table", "layer-stack-legend"];
-    public const string FirstSheetOnlyCode = "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY";
 
     /// <summary>Kinds the readback still reports but the planner does not place (Altium 26.12, live 2026-12-09): the
     /// placed item does not give a drawing that saves, renders and exports cleanly through the typed route.</summary>
@@ -90,8 +85,6 @@ public static class DraftsmanDrawingCore
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
                 if (NotOffered.TryGetValue(kind, out var notOffered))
                     throw new DraftsmanDrawingRefusal(notOffered.Code, $"{where}: {notOffered.Reason}");
-                if (p > 0 && FirstSheetOnly.Contains(kind))
-                    throw new DraftsmanDrawingRefusal(FirstSheetOnlyCode, $"{where}: a {kind} can be placed on the first sheet only (put it in its own drawing document).");
                 var row = new JsonObject { ["kind"] = kind };
                 if (item["side"] is not null)
                 {
