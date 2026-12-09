@@ -173,6 +173,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "search": ("etch search drc --kind action", "etch search --kind tool --json"),
     "describe": ("etch describe pcb.query", "etch describe check --verbose --json"),
     "api": ("etch api stubs --out ./typings",),
+    "run": ("etch run script.py --json", "etch run script.py --max-calls 8"),
     "call": ("etch call design.state.export --params-file params.json",),
     "dialog": ("etch dialog status",),
     "settings": ("etch settings get", "etch settings set PCB/SnapToCenter=true"),
