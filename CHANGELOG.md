@@ -8,6 +8,11 @@ which always share one version number.
 ### Added
 - `pcb.primitives.inspect` rows (compact, `full=true`, dimensions) carry `stable_id`, the id `pcb.unions.create`
   accepts in `stable_ids`, so free text, fills and regions can be put in a union without a topology read.
+- `pcb.primitives.inspect` lists keepouts on request (`kinds: ["keepout"]`: free keepout tracks, arcs, fills and
+  regions with `stable_id`), so keepout tracks and arcs can be named in `pcb.unions.create`.
+- design.pcb adopt (`ownership: managed` on an observed resource) now also covers keepouts and dimensions: apply sets
+  the etch UnionIndex in place (no remove/recreate). A keepout or dimension in a user union is refused with
+  `ADOPT_UNION_FOREIGN`; `ADOPT_NOT_STORABLE` names the family and the reason.
 
 ### Fixed
 - A PcbDoc pull no longer reuses a cached bundle written before layer-set rows dropped `active_layer_id`: the codec

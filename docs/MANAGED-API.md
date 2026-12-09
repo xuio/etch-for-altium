@@ -2676,6 +2676,10 @@ Every `pcb.primitives.inspect` row (compact, `full=true` and dimension rows) car
 `stable_id`, the same id `pcb.unions.create` accepts in `stable_ids` (compact rows keep
 the older `id` with the same value), so free text, fills and regions can be grouped
 without a topology read.
+`kinds: ["keepout"]` (opt-in, read-only) adds the board's free keepout tracks, arcs,
+fills and regions (compact: `id`, `stable_id`, `kind`, `family`, `layer`, `owned`;
+`full=true`: the keepout snapshot of design.pcb plus `stable_id`), so a keepout track or
+arc can be named in `pcb.unions.create` too.
 
 `pcb.stitching.inspect/plan/apply` manage Altium's own via-stitching groups (one
 per net): `stitching: [{net_name, step_nm, via_diameter_nm, via_hole_nm,
@@ -4522,11 +4526,15 @@ Nothing here writes Altium yet; apply comes later.
   `PATCH_DELETE_UNKNOWN` for an address the base lacks, `PATCH_RESOURCE_INVALID`
   when it is also under `resources`); the merge leaves it out and the plan
   shows a `delete` op, applied and read back as usual. Setting
-  `ownership: managed` on an observed text, fill or region without other
-  edits is an adopt: the plan shows one `adopt` op (change `/ownership`,
-  approval as usual) and apply stores ownership only (the etch UnionIndex, no
-  geometry write), so the re-pull reads `managed`. Other families cannot store
-  an adopt and plan a blocker `ADOPT_NOT_STORABLE`.
+  `ownership: managed` on an observed text, fill, region, keepout or
+  dimension without other edits is an adopt: the plan shows one `adopt` op
+  (change `/ownership`, approval as usual) and apply stores ownership only (the
+  etch UnionIndex, set in place on the existing primitive, no geometry write and
+  no remove/recreate), so the re-pull reads `managed` at the same address. A
+  keepout or dimension that already belongs to a union etch does not own (a
+  user union) is refused with `ADOPT_UNION_FOREIGN` (nothing is written). Other
+  families cannot store an adopt and plan a blocker `ADOPT_NOT_STORABLE`, whose
+  message names the family and the reason.
   A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
   then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
   when it changed) and upload the merged root (objects first, manifest last,

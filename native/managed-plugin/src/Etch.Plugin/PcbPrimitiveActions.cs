@@ -27,8 +27,8 @@ internal static class PcbPrimitiveActions
     const string AssemblyAuthority = "IPCB_MechanicalLayerHelper.GetState_Kind (Assembly Top/Bottom), PCBObjectFactory(eTextObject) + IPCB_GroupHelper.AddPCBObject on the component, IPCB_PrimitiveHelper.BoundingRectangle centring, safe-save and close/reopen readback";
     const string DesignatorString = ".Designator";
     static readonly string[] Kinds = ["text", "fill", "region", "coordinate"];
-    // Inspect also lists board dimensions on request (kinds=["dimension"]); the default list stays the four placeable kinds.
-    static readonly string[] InspectKinds = [.. Kinds, "dimension"];
+    // Inspect also lists board dimensions and keepouts on request (kinds=["dimension"], ["keepout"]); the default list stays the four placeable kinds.
+    static readonly string[] InspectKinds = [.. Kinds, "dimension", "keepout"];
 
     sealed record PlaceSpec(string Key, string Kind, string Family, int Index, string Layer, JsonElement Props, bool Keepout);
 
@@ -79,6 +79,19 @@ internal static class PcbPrimitiveActions
                 if (ownedOnly && !owned)
                     continue;
                 rows.Add(WithStableId(full ? PcbDimensionState.Snapshot(context.Board, value) : PcbDimensionState.Compact(value, name, owned), value));
+            }
+        // Board keepouts (opt-in kind "keepout": tracks, arcs, fills, regions; footprint-owned ones are skipped). Read only: keepouts are
+        // written through design.pcb (resource type "keepout"); the stable_id lets pcb.unions.create name a keepout track or arc.
+        if (kinds.Contains("keepout"))
+            foreach (var value in PcbTopologyActions.Objects(context.Board).Where(value => PcbKeepoutState.IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null))
+            {
+                var name = RoomActions.LayerName(context.Board, value);
+                if (layer is not null && !RenderLayerResolver.SameLayerName(layer, name) && !(layerTarget is { } target && RoomActions.OnLayer(value, target)))
+                    continue;
+                var owned = ProviderData.PcbMirrorCodec.IsKeepoutOwnershipIndex(value.GetState_UnionIndex());
+                if (ownedOnly && !owned)
+                    continue;
+                rows.Add(WithStableId(full ? PcbKeepoutState.Snapshot(context.Board, value) : new JsonObject { ["id"] = RoomActions.StableId(value), ["kind"] = "keepout", ["family"] = PcbKeepoutState.Snapshot(context.Board, value)["family"]?.DeepClone(), ["layer"] = name, ["owned"] = owned }, value));
             }
         return guard.Seal(new
         {

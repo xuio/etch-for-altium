@@ -135,7 +135,7 @@ def test_inspect_lists_dimensions_on_request_and_writes_stay_on_design_pcb() -> 
     source = (PLUGIN / "PcbPrimitiveActions.cs").read_text(encoding="utf-8")
     state = (PLUGIN / "PcbDimensionState.cs").read_text(encoding="utf-8")
     # Opt-in kind: the default list stays the four placeable kinds, so existing callers get the same rows.
-    assert 'static readonly string[] InspectKinds = [.. Kinds, "dimension"];' in source
+    assert 'static readonly string[] InspectKinds = [.. Kinds, "dimension", "keepout"];' in source
     assert 'var kinds = StringList(parameters, "kinds") ?? Kinds;' in source
     # apply validates against the placeable kinds only: dimensions are written through design.pcb (one way per result).
     apply = source[source.index("internal static object Apply("):]
@@ -151,6 +151,20 @@ def test_inspect_lists_dimensions_on_request_and_writes_stay_on_design_pcb() -> 
     assert '"eUnits"' not in compact and '"eNoUnits"' in compact
 
 
+def test_inspect_lists_keepouts_with_the_stable_id_unions_create_accepts() -> None:
+    """Keepout tracks/arcs are not text/fill/region/coordinate, so the default inspect walk never lists them.
+    Opt-in kind "keepout" lists free keepout primitives (PcbKeepoutState.IsKeepout, no component) with the same
+    stable_id, so a keepout can be named in pcb.unions.create like a dimension."""
+    source = (PLUGIN / "PcbPrimitiveActions.cs").read_text(encoding="utf-8")
+    assert 'static readonly string[] InspectKinds = [.. Kinds, "dimension", "keepout"];' in source
+    inspect = source[source.index("internal static object Inspect("):source.index("internal static JsonObject WithStableId(")]
+    assert 'if (kinds.Contains("keepout"))' in inspect
+    assert "PcbKeepoutState.IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null" in inspect
+    adds = [line.strip() for line in inspect.splitlines() if "rows.Add(" in line]
+    assert adds[2].startswith("rows.Add(WithStableId(full ? PcbKeepoutState.Snapshot(")
+    assert "ProviderData.PcbMirrorCodec.IsKeepoutOwnershipIndex(value.GetState_UnionIndex())" in inspect
+
+
 def test_inspect_row_stable_id_is_the_id_unions_create_accepts() -> None:
     """Round trip: every pcb.primitives.inspect row (compact, full, dimension) carries `stable_id`, computed by the
     same RoomActions.StableId over the same PcbTopologyActions.Objects walk that pcb.unions.create matches its
@@ -160,7 +174,7 @@ def test_inspect_row_stable_id_is_the_id_unions_create_accepts() -> None:
     room = (PLUGIN / "RoomActions.cs").read_text(encoding="utf-8")
     inspect = source[source.index("internal static object Inspect("):source.index("internal static JsonObject WithStableId(")]
     adds = [line.strip() for line in inspect.splitlines() if "rows.Add(" in line]
-    assert len(adds) == 2
+    assert len(adds) == 3
     assert "WithStableId(RoomActions.PrimitiveDetail(context.Board, value), value)" in adds[0]
     assert ": Compact(" in adds[0]
     assert adds[1].startswith("rows.Add(WithStableId(full ? PcbDimensionState.Snapshot(")
