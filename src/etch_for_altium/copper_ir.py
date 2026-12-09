@@ -347,6 +347,24 @@ def compact_plan(value: dict[str, Any]) -> dict[str, Any]:
     return {**{k: v for k, v in value.items() if k != "ops"}, "ops": ops}
 
 
+def plan_files(desired: str, actual: str, prior_state: str | None = None, resolve: Iterable[str] = (),
+               full: bool = False, output: str | None = None) -> dict[str, Any]:
+    """One route for `altium-ir plan-copper`, `etch plan-copper` and the etch_plan_copper MCP tool: read the bundles,
+    plan, optionally write the full plan to ``output``, return the compact plan (``full`` = member lists)."""
+    from pathlib import Path
+    resolutions: dict[str, str] = {}
+    for item in resolve:
+        key, sep, value = str(item).rpartition("=")
+        if not sep or not key:
+            raise CopperInputError("RESOLUTION_INVALID", f"{item!r}: expected ADDRESS=adopt|revert")
+        resolutions[key] = value
+    load = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+    result = plan(load(desired), load(actual), load(prior_state) if prior_state else None, resolutions)
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return result if full else compact_plan(result)
+
+
 def compact_pull(value: dict[str, Any]) -> dict[str, Any]:
     """Scoped pull with members dropped (summary only)."""
     return {**value, "resources": [{k: v for k, v in r.items() if k != "members"} for r in value.get("resources", [])]}

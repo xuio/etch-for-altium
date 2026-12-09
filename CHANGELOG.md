@@ -13,8 +13,10 @@ which always share one version number.
   reordering, reversed endpoints, new object ids) keep the hash. Scoped pull:
   `design.pcb.pull` `select`, `etch pull --scope pcb.copper --select ...` and
   `etch_pull` `scope`/`select` return only the chosen nets (summary by
-  default, `members` for the full list). `altium-ir plan-copper` builds a
-  three-way plan (last applied / desired / actual); out-of-band edits show as
+  default, `members` for the full list); net names match case-insensitively
+  as in Altium (`SELECT_AMBIGUOUS` when two nets differ only by case).
+  `etch plan-copper`, MCP `etch_plan_copper` and `altium-ir plan-copper`
+  build the same three-way plan (last applied / desired / actual); out-of-band edits show as
   drift with adopt or revert and block the plan until resolved. Plan output
   only; no copper is written yet.
 - `project.documents.compare`: read-only comparison of two documents of one

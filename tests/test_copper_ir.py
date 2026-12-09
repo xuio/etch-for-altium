@@ -275,3 +275,43 @@ def test_altium_ir_plan_copper_cli(tmp_path, capsys):
         ir_cli.main(base + ["--resolve", address("A") + "=revert", "--output", str(tmp_path / "p.json")])
     assert code.value.code == 0
     assert _json.loads((tmp_path / "p.json").read_text())["ops"][0]["resolution"] == "revert"
+
+
+def test_plan_copper_mcp_twin_is_the_cli_reply_on_all_three_surfaces(tmp_path, capsys):
+    """etch_plan_copper (MCP), `etch plan-copper` and `altium-ir plan-copper` share one route: same reply, same exit."""
+    import json as _json
+    from test_mcp_server import call, daily_server
+    from etch_for_altium import etch_cli, ir_cli
+    for name, rows in (("d", [A]), ("a", {"resources": [A_MOVED]}), ("l", [A])):
+        (tmp_path / f"{name}.json").write_text(_json.dumps(rows))
+    files = {"desired": str(tmp_path / "d.json"), "actual": str(tmp_path / "a.json"), "prior_state": str(tmp_path / "l.json")}
+    base = ["--desired", files["desired"], "--actual", files["actual"], "--prior-state", files["prior_state"]]
+    server = daily_server(object())[0]
+
+    def first_json(text):
+        return _json.JSONDecoder().raw_decode(text[text.index("{"):])[0]
+
+    for extra, args, applicable in (([], {}, False),
+                                    (["--full"], {"full": True}, False),
+                                    (["--resolve", address("A") + "=adopt"], {"resolve": [address("A") + "=adopt"]}, True)):
+        mcp = call(server, "etch_plan_copper", {**files, **args})
+        assert not mcp.get("isError") and mcp["value"]["applicable"] is applicable, extra
+        assert etch_cli.main(["plan-copper", *base, *extra]) == (0 if applicable else 1)
+        assert first_json(capsys.readouterr().out) == mcp["value"], extra
+        with pytest.raises(SystemExit) as code:
+            ir_cli.main(["plan-copper", *base, *extra])
+        assert code.value.code == (0 if applicable else 1)
+        assert _json.loads(capsys.readouterr().out) == mcp["value"], extra
+    compact = call(server, "etch_plan_copper", files)["value"]["ops"][0]
+    assert compact["revert"] == {"add": 1, "remove": 1} and "add_members" not in str(compact)
+    out = tmp_path / "p.json"
+    call(server, "etch_plan_copper", {**files, "resolve": [address("A") + "=revert"], "output": str(out)})
+    assert _json.loads(out.read_text())["ops"][0]["revert"]["add_members"]
+    # bad input = product refusal on MCP, the same code on the CLI
+    for bad, code_ in (({"resolve": ["no-equals-sign"]}, "RESOLUTION_INVALID"),
+                       ({"resolve": [address("A") + "=keep"]}, "RESOLUTION_INVALID"),
+                       ({"actual": str(tmp_path / "missing.json")}, "PATH_NOT_FOUND")):
+        refused = call(server, "etch_plan_copper", {**files, **bad})
+        assert refused.get("isError") and refused["value"]["error"]["code"] == code_, bad
+    assert etch_cli.main(["plan-copper", *base, "--resolve", "no-equals-sign"]) == 2
+    assert "RESOLUTION_INVALID" in capsys.readouterr().err + capsys.readouterr().out

@@ -4151,10 +4151,18 @@ Nothing here writes Altium yet; apply comes later.
   `copper.resources` (summary only unless `members`) and `copper.missing`
   (selected nets without copper). Bad addresses fail with
   `SELECT_ADDRESS_INVALID`; an older host plugin fails with
-  `SCOPED_PULL_UNSUPPORTED`.
-- Plan: `altium-ir plan-copper --desired D.json --actual A.json
+  `SCOPED_PULL_UNSUPPORTED`. Net names match case-insensitively, as in
+  Altium (`pcb.copper.net["gnd"]` selects `GND`); replies carry the board's
+  spelling. A name that matches two board nets differing only by case fails
+  with `SELECT_AMBIGUOUS` (`net`, `matches`).
+- Plan: `etch plan-copper --desired D.json --actual A.json
   [--prior-state L.json] [--resolve 'ADDRESS=adopt|revert' ...] [--full]
-  [--output P.json]` (Python: `etch_for_altium.copper_ir.plan`). Inputs are
+  [--output P.json]`, MCP `etch_plan_copper` (`desired`, `actual`,
+  `prior_state`, `resolve` list, `full`, `output`) and `altium-ir
+  plan-copper` (same flags) are one route with the same reply; no Altium
+  (Python: `etch_for_altium.copper_ir.plan_files` / `plan`). The CLI exits 1
+  while the plan is not applicable; a bad `resolve` item fails with
+  `RESOLUTION_INVALID`, a missing file on MCP with `PATH_NOT_FOUND`. Inputs are
   lists of copper resources (or `{"resources": [...]}`). Per address:
   equal desired and actual is a no-op (or `state_refresh` when last applied
   differs); actual equal to last applied gives `add`, `update` or `remove`

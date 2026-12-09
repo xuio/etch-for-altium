@@ -1845,6 +1845,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     query_p.add_argument("--mirror-join", choices=("auto", "owner", "unique-name"))
     query_p.add_argument("--design", action="store_true", help="Query an org.etch.design-check-report")
 
+    copper_p = sub.add_parser("plan-copper", help="Three-way copper plan (preview, output only): desired/actual/last applied")
+    copper_p.add_argument("--desired", required=True)
+    copper_p.add_argument("--actual", required=True)
+    copper_p.add_argument("--prior-state", help="Last applied copper resources")
+    copper_p.add_argument("--output", help="Write the full plan here")
+    copper_p.add_argument("--resolve", action="append", default=[], metavar="ADDRESS=adopt|revert",
+                          help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
+    copper_p.add_argument("--full", action="store_true", help="Print member lists, not only counts")
+
     review_q = sub.add_parser("review-queue", help="Build a hash-bound agent review queue from native design diagnostics and captures")
     review_q.add_argument("--report", required=True)
     review_q.add_argument("--render-result", action="append", default=[])
@@ -2038,6 +2047,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         except (ValueError, OSError, json.JSONDecodeError, KeyError) as exc:
             ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
             return 2
+
+    if args.command == "plan-copper":
+        try:
+            from .copper_ir import plan_files
+            value = plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output)
+        except (ValueError, OSError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+        _print(value)
+        return 0 if value["applicable"] else 1
 
     if args.command == "release verify":
         try:
