@@ -151,6 +151,14 @@ public static class EtchPaths
         return false;
     }
 
+    /// <summary>True when <paramref name="path"/> is plain absolute and lies below one of <paramref name="roots"/> (default:
+    /// the granted <see cref="WorkRoots"/>). Fails closed: a relative, dotted or empty path is outside.</summary>
+    public static bool IsInWorkRoot(string? path, IEnumerable<string>? roots = null)
+    {
+        var plain = PlainAbsolute(path);
+        return plain is not null && (roots ?? WorkRoots).Select(PlainAbsolute).Any(root => root is not null && Below(plain, root));
+    }
+
     private static bool Below(string full, string root) => full.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Default release roots: C:\Etch\release.</summary>

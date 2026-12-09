@@ -647,12 +647,21 @@ internal static class WorkspaceActions
         if (dxpWorkspace is null)
             throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
         var workspace = (IWorkspace)(object)dxpWorkspace;
+        // Only projects below a granted work root are listed: a project the operator opened elsewhere is private to them
+        // and only counted (outside_work_root_project_count). ServerConfig.Load refreshes the additional work roots.
+        ServerConfig.Load();
         var projects = new List<object>();
+        var outsideWorkRoot = 0;
         for (var index = 0; index < workspace.DM_ProjectCount(); index++)
         {
             var project = IWorkspaceHelper.DM_Projects(workspace, index);
             if (project is null)
                 continue;
+            if (!EtchPaths.IsInWorkRoot(project.DM_ProjectFullPath()))
+            {
+                outsideWorkRoot++;
+                continue;
+            }
             var documents = new List<object>();
             var variants = new List<object>();
             for (var variantIndex = 0; variantIndex < project.DM_ProjectVariantCount(); variantIndex++)
@@ -701,11 +710,14 @@ internal static class WorkspaceActions
         }
         var focusedProject = IWorkspaceHelper.DM_FocusedProject(workspace);
         var focusedDocument = IWorkspaceHelper.DM_FocusedDocument(workspace);
+        var focusedProjectPath = focusedProject?.DM_ProjectFullPath();
+        var focusedDocumentPath = focusedDocument?.DM_FullPath();
         return new
         {
-            project_count = workspace.DM_ProjectCount(),
-            focused_project = focusedProject?.DM_ProjectFullPath(),
-            focused_document = focusedDocument?.DM_FullPath(),
+            project_count = projects.Count,
+            outside_work_root_project_count = outsideWorkRoot,
+            focused_project = EtchPaths.IsInWorkRoot(focusedProjectPath) ? focusedProjectPath : null,
+            focused_document = EtchPaths.IsInWorkRoot(focusedDocumentPath) ? focusedDocumentPath : null,
             projects
         };
     }
