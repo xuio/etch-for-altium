@@ -810,7 +810,7 @@ internal static class SchematicStateActions
             }
             // Evaluated identifier/description text (=CurrentTime ...) is not state: text-bearing records store and
             // hash their raw text (SCHIR-LIVE2 flag 1: two refreshes of an unchanged sheet gave two addresses).
-            if (value is SCH.ISch_Label or SCH.ISch_TextFrame)
+            if (SchTextIdentity.IsTextKind(AltiumKinds.SchObject(objectId)))
                 SchTextIdentity.Stabilize(specific, graphical.GetState_Text());
         }
         return specific;

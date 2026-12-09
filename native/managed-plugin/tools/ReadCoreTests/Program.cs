@@ -109,6 +109,19 @@ Case("sch ir: evaluated CurrentTime identifier keeps the parameter address", add
 var specC = SchTextIdentity.Stabilize(ParamSpec("9:31:58 AM"), "=Date");
 Case("sch ir: raw text edit changes the parameter address", SchTextIdentity.ParameterUniqueId((JsonObject)specC.DeepClone()) != addressA);
 Case("sch ir: non-text record keeps its identifier", SchTextIdentity.Stabilize(Obj("""{"identifier":"Wire","description":"Wire"}"""), null)["identifier"]?.GetValue<string>() == "Wire");
+// SCHIR-FOLLOW3: Altium COM objects answer every type test with yes, so the text rule is chosen by object kind.
+foreach (var kind in new[] { "eWire", "eRectangle", "ePin", "eJunction" })
+{
+    var kept = SchTextIdentity.StabilizeKind(Obj("""{"identifier":"Wire 12","description":"Wire from 1 to 2"}"""), kind, "raw");
+    Case($"sch ir: non-text kind {kind} keeps identifier and description",
+        kept["identifier"]?.GetValue<string>() == "Wire 12" && kept["description"]?.GetValue<string>() == "Wire from 1 to 2", kept.ToJsonString());
+}
+foreach (var kind in SchTextIdentity.TextKinds)
+{
+    var text = SchTextIdentity.StabilizeKind(Obj("""{"identifier":"9:31:58 AM","description":"Label 9:31:58 AM"}"""), kind, "=CurrentTime");
+    Case($"sch ir: text kind {kind} carries raw text, no description",
+        text["identifier"]?.GetValue<string>() == "=CurrentTime" && !text.ContainsKey("description"), text.ToJsonString());
+}
 
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
