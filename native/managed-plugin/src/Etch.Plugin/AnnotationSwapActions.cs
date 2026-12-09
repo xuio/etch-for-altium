@@ -2037,8 +2037,8 @@ internal static partial class AnnotationSwapActions
         var owner = parts.FirstOrDefault(value => (value["source_unique_id"]?.GetValue<string>() ?? "").Equals(uid, StringComparison.OrdinalIgnoreCase));
         if (owner is null || (owner["max_part_count"]?.GetValue<int>() ?? 1) < 2)
             return uid;
-        var designator = owner["designator"]?.GetValue<string>() ?? "";
-        var linked = parts.Where(value => (value["designator"]?.GetValue<string>() ?? "").Equals(designator, StringComparison.OrdinalIgnoreCase) && (value["max_part_count"]?.GetValue<int>() ?? 1) > 1)
+        var designator = ComponentDesignator(owner);
+        var linked = parts.Where(value => (value["max_part_count"]?.GetValue<int>() ?? 1) > 1 && ComponentDesignator(value).Equals(designator, StringComparison.OrdinalIgnoreCase))
             .Select(value => value["source_unique_id"]?.GetValue<string>() ?? "").Where(pcbUids.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         return linked.Length == 1 ? linked[0] : uid;
     }
@@ -2577,20 +2577,39 @@ internal static partial class AnnotationSwapActions
     internal static JsonObject[] ComponentParts(JsonObject[] parts, string uid)
     {
         var own = parts.Where(p => (p["source_unique_id"]?.GetValue<string>() ?? "").Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var designator = own.FirstOrDefault()?["designator"]?.GetValue<string>() ?? "";
+        var designator = own.Length == 0 ? "" : ComponentDesignator(own[0]);
         if (own.Length == 0 || designator.Length == 0 || (own[0]["max_part_count"]?.GetValue<int>() ?? 1) < 2)
             return own;
-        return parts.Where(p => own.Contains(p) || ((p["max_part_count"]?.GetValue<int>() ?? 1) > 1 && (p["designator"]?.GetValue<string>() ?? "").Equals(designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+        return parts.Where(p => own.Contains(p) || ((p["max_part_count"]?.GetValue<int>() ?? 1) > 1 && ComponentDesignator(p).Equals(designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    private static string ComponentDesignator(JsonObject part) =>
+        ComponentDesignator(part["designator"]?.GetValue<string>() ?? "", part["part_id"]?.GetValue<int>() ?? 0, part["max_part_count"]?.GetValue<int>() ?? 1);
+
+    /// <summary>Component designator of one gate: the full physical designator carries the gate suffix on
+    /// multipart parts (U11A, U11B, U1AA = part 27), so the suffix that matches the part id is stripped;
+    /// a designator without that suffix (all gates named U2) is returned unchanged.</summary>
+    internal static string ComponentDesignator(string full, int partId, int maxPartCount)
+    {
+        if (maxPartCount < 2 || partId < 1 || full.Length == 0)
+            return full;
+        var suffix = "";
+        for (var n = partId; n > 0; n = (n - 1) / 26)
+            suffix = (char)('A' + (n - 1) % 26) + suffix;
+        return full.Length > suffix.Length && full.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? full[..^suffix.Length] : full;
     }
 
     private static IPart[] ComponentNativeParts(IPart[] parts, string uid)
     {
         var own = parts.Where(part => string.Equals(PartStableId(part), uid, StringComparison.OrdinalIgnoreCase)).ToArray();
-        var designator = own.Length == 0 ? "" : own[0].DM_FullPhysicalDesignator() ?? own[0].DM_PhysicalDesignator() ?? "";
+        var designator = own.Length == 0 ? "" : NativeComponentDesignator(own[0]);
         if (own.Length == 0 || designator.Length == 0 || own[0].DM_MaxPartCount() < 2)
             return own;
-        return parts.Where(part => own.Contains(part) || (part.DM_MaxPartCount() > 1 && string.Equals(part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator() ?? "", designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+        return parts.Where(part => own.Contains(part) || (part.DM_MaxPartCount() > 1 && string.Equals(NativeComponentDesignator(part), designator, StringComparison.OrdinalIgnoreCase))).ToArray();
     }
+
+    private static string NativeComponentDesignator(IPart part) =>
+        ComponentDesignator(part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator() ?? "", part.DM_PartID(), part.DM_MaxPartCount());
 
     private static string MemberKey(string uid, JsonObject pin) => uid + $"/part/{pin["part_id"]!.GetValue<int>()}/pin/" + pin["number"]!.GetValue<string>();
     private static string PartStableId(IPart part) => StableUid(!string.IsNullOrWhiteSpace(part.DM_UniqueIdName()) ? part.DM_UniqueIdName() : !string.IsNullOrWhiteSpace(part.DM_SourceUniqueId()) ? part.DM_SourceUniqueId() : part.DM_UniqueId());

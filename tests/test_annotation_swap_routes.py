@@ -56,3 +56,13 @@ def test_part_swap_pins_span_every_gate_of_one_component():
     helper = SOURCE[SOURCE.index("internal static JsonObject[] ComponentParts("):]
     helper = helper[:helper.index("private static string MemberKey(")]
     assert '"max_part_count"' in helper and '"designator"' in helper and "DM_MaxPartCount() > 1" in helper
+    # Gates are named U11A / U11B (U1AA = part 27): the join key strips the suffix of the part id,
+    # in the JSON mirror, the native writer and the PCB uid resolution alike.
+    assert "ComponentDesignator(p).Equals(designator" in helper
+    assert "NativeComponentDesignator(part), designator" in helper
+    resolve = SOURCE[SOURCE.index("private static string ResolvePcbUid("):]
+    resolve = resolve[:resolve.index("private static void RequireCompleteLinks(")]
+    assert "ComponentDesignator(value).Equals(designator" in resolve
+    key = SOURCE[SOURCE.index("internal static string ComponentDesignator(string full"):]
+    key = key[:key.index("private static IPart[] ComponentNativeParts(")]
+    assert "(n - 1) % 26" in key and "(n - 1) / 26" in key and 'full.EndsWith(suffix' in key

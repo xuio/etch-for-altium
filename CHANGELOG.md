@@ -12,6 +12,12 @@ which always share one version number.
 - `design.annotation_swap.apply`: the receipt and the reply carry a top-level `unroute` block (`nets`, `removed`
   per object kind, `removed_total`); before, the counts were only in the journal's execution evidence.
 
+### Fixed
+- `design.annotation_swap`: part swaps (`mode: "part"`) gather the pins of every gate of a multipart component.
+  Each gate has its own unique id, so the plan target, the PCB pad map and the native writer used to see only
+  one gate. Gates are joined by component designator (the gate suffix of the part id is stripped: U11A and U11B
+  are U11, U1AA is part 27 of U1); the same key maps a gate without a PCB link to its PCB component.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added
