@@ -69,7 +69,7 @@ internal static class JobErrorLog
 /// Per-job activity trails (job-&lt;id&gt;-activity.jsonl beside the error logs in logs\jobs): the steps a job went
 /// through, appended line by line as it runs, so a slow or hung job names its last step even after a restart.
 /// Bounded by <see cref="JobActivityTrail"/> (lines per job) and the <see cref="JobErrorLog"/> retention (files).
-/// Appending never throws and never follows a redirected folder or file.
+/// Appending swallows every error and never follows a redirected folder or file.
 /// </summary>
 internal static class JobActivityLog
 {
