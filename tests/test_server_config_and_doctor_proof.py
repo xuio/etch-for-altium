@@ -56,7 +56,7 @@ class _Squatter(BaseHTTPRequestHandler):
 def test_doctor_shows_a_red_row_when_another_program_holds_the_port(tmp_path, monkeypatch):
     squatter = HTTPServer(("127.0.0.1", 0), _Squatter)
     _Squatter.seen = []
-    threading.Thread(target=squatter.serve_forever, daemon=True).start()
+    threading.Thread(target=squatter.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{squatter.server_port}"
         token = tmp_path / "token"
