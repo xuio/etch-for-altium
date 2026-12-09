@@ -92,7 +92,7 @@ VISIBLE_COMMANDS: tuple[str, ...] = tuple(name for _title, rows in GROUPS for na
 SHORT_HELP: dict[str, str] = {name: text for _title, rows in GROUPS for name, text in rows}
 
 #: Hidden commands that `etch --help-all` lists under "Release and evidence"; every other hidden one is lab/internal.
-RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue", "plan-copper")
+RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue", "plan-copper", "apply-copper")
 #: Internal lab verbs (top-level package etch_lab of the private ops repository): never listed, not even by `--help-all`.
 PRIVATE_COMMANDS = ("ops", "occ-probe-verify", "model-transform-roundtrip-verify", "placement-group",
                     "swap-optimize-probe", "pin-swap-option-set", "upgrade-gate-fingerprint", "upgrade-gate-status",

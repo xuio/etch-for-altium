@@ -676,6 +676,25 @@
       }
     },
     {
+      "action": "design.pcb.copper.apply",
+      "description": "Write an applicable copper IR plan (the host checks plan_hash and a fresh scoped re-pull first): delete the board copper each net's remove members cover, create the added tracks/arcs/vias on the net through the typed object factory in one batch, safe-save, reopen, return the touched nets for the host's normalized-hash check, optional DRC delta; byte-exact rollback on any failure or on request (rollback_backup). Candidate (canary/daily work root) boards only.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "drc": "value",
+        "drc_allowed_new": "value",
+        "expected_sha256": "handle",
+        "grid_nm": "value",
+        "nets": "value",
+        "path": "design-doc",
+        "plan_hash": "handle",
+        "restore_sha256": "handle",
+        "rollback_backup": "handle"
+      }
+    },
+    {
       "action": "design.pcb.plan",
       "description": "Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles. Returns plan_id; files default server-side.",
       "effect": "read",

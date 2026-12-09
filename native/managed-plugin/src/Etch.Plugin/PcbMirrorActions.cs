@@ -583,7 +583,7 @@ internal static class PcbMirrorActions
         return source.Length > 0 ? "designator:" + source : "";
     }
 
-    private static JsonObject RouteSegment(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string netName)
+    internal static JsonObject RouteSegment(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string netName)
     {
         var layer = RoomActions.LayerName(board, primitive) ?? "Multi-Layer";
         var common = new JsonObject { ["kind"] = RoomActions.Family(primitive), ["layer"] = layer, ["net_name"] = netName, ["union_id"] = primitive.GetState_UnionIndex() == 0 ? null : primitive.GetState_UnionIndex().ToString() };

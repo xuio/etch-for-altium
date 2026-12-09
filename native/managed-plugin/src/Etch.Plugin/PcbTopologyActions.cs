@@ -1439,7 +1439,7 @@ internal static class PcbTopologyActions
     }
 
     /// <summary>Rule name + short descriptor of every violation of one native DRC run (report next to the PcbDoc).</summary>
-    static List<RouteApplyGuard.DrcRow> DrcRows(IClient client, string path, string tag)
+    internal static List<RouteApplyGuard.DrcRow> DrcRows(IClient client, string path, string tag)
     {
         var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-route-drc-" + tag + ".html");
         var result = JsonSerializer.SerializeToElement(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, report_path = report, collision_check = false }, JsonOptions.Default)), JsonOptions.Default);

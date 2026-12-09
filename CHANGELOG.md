@@ -7,6 +7,15 @@ which always share one version number.
 
 ### Added
 
+- Copper apply (H118, phase 2 of the copper desired state): `etch apply-copper` / MCP `etch_apply_copper`
+  write an applicable copper plan to a candidate (canary or daily work root) PcbDoc through the new native
+  action `design.pcb.copper.apply`. The plan hash must match the plan, the desired and last-applied bundles
+  must still hash to the plan inputs, and a fresh scoped re-pull must hash to `inputs.actual` (else
+  `PLAN_STALE`). Removed members delete every native piece they cover, added members are created as typed
+  tracks/arcs/vias on the net in one batch; save, reopen, the touched nets' normalized hash must equal
+  desired, else the file is restored byte-exactly (`COPPER_APPLY_VERIFY_FAILED`). Optional DRC delta
+  (default on). The last-applied state is written only after a verified apply; `adopt` is IR-only. Plans
+  now carry `actual_scope` (the compact plan shows `actual_scope_count`).
 - Copper desired state (preview): per-net copper resources at
   `pcb.copper.net["<net>"]` with normalized tracks, arcs and vias and a summary
   (length per layer, counts, hash). Editor-only changes (a split track or arc,
