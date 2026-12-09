@@ -92,7 +92,7 @@ public static class PcbMirrorCodec
         }
         var guideRows = Items(snapshot, "guides").ToArray();
         var guideAddresses = DistinctAddresses(guideRows, row => (Mint("pcb/guide/g-", DesignMerkle.QualifiedHash(row.DeepClone().AsObject())), false), "pcb/guide/g-");
-        foreach (var guideIndex in Enumerable.Range(0, guideRows.Length).OrderBy(index => guideRows[index].ToJsonString(), StringComparer.Ordinal))
+        foreach (var guideIndex in Enumerable.Range(0, guideRows.Length).OrderBy(index => CanonicalSeed(guideRows[index]), StringComparer.Ordinal))
         {
             var spec = guideRows[guideIndex].DeepClone().AsObject();
             var (address, _, occurrence) = guideAddresses[guideIndex];
@@ -484,7 +484,7 @@ public static class PcbMirrorCodec
             var rowUniqueId = row["unique_id"]?.GetValue<string>() ?? "";
             var rowManaged = rowUniqueId.StartsWith("etch:pcb/polygon/", StringComparison.Ordinal) ? rowUniqueId["etch:".Length..] : null;
             return (rowManaged ?? (polygonNameCounts.GetValueOrDefault(rowName) == 1 ? priorPolygon.GetValueOrDefault(rowName) : null)
-                ?? Mint("pcb/polygon/", row["semantic_key"]?.GetValue<string>() ?? row.ToJsonString()), false);
+                ?? Mint("pcb/polygon/", row["semantic_key"]?.GetValue<string>() ?? CanonicalSeed(row)), false);
         }, "pcb/polygon/");
         foreach (var polygonIndex in Enumerable.Range(0, polygonRows.Length).OrderBy(index => polygonRows[index]["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal))
         {
@@ -533,7 +533,7 @@ public static class PcbMirrorCodec
         }
         var keepoutRows = Items(snapshot, "keepouts").ToArray();
         var keepoutAddresses = KeepoutAddresses(keepoutRows, keepoutPrior);
-        foreach (var keepoutIndex in Enumerable.Range(0, keepoutRows.Length).OrderBy(index => keepoutRows[index].ToJsonString(), StringComparer.Ordinal))
+        foreach (var keepoutIndex in Enumerable.Range(0, keepoutRows.Length).OrderBy(index => CanonicalSeed(keepoutRows[index]), StringComparer.Ordinal))
         {
             var keepout = keepoutRows[keepoutIndex];
             var uniqueId = keepout["unique_id"]?.GetValue<string>() ?? "";
@@ -568,7 +568,7 @@ public static class PcbMirrorCodec
         }
         var dimensionRows = Items(snapshot, "dimensions").ToArray();
         var dimensionAddresses = DimensionAddresses(dimensionRows, dimensionPrior);
-        foreach (var dimensionIndex in Enumerable.Range(0, dimensionRows.Length).OrderBy(index => dimensionRows[index].ToJsonString(), StringComparer.Ordinal))
+        foreach (var dimensionIndex in Enumerable.Range(0, dimensionRows.Length).OrderBy(index => CanonicalSeed(dimensionRows[index]), StringComparer.Ordinal))
         {
             var dimension = dimensionRows[dimensionIndex];
             var (address, providerOwned, occurrence) = dimensionAddresses[dimensionIndex];
@@ -716,6 +716,15 @@ public static class PcbMirrorCodec
         var type = resource["resource_type"]?.GetValue<string>() ?? "native";
         return type == "class" ? "classes" : type == "polygon-manager" ? "polygons" : type + "s";
     }
+    /// <summary>
+    /// The one seed rule for every row-hash mint and canonical row order (keepout k-, dimension d-, polygon fallback,
+    /// DistinctAddresses occurrence mints): compact JSON in insertion key order (keys NOT sorted), strings escaped by the
+    /// System.Text.Json default encoder: printable ASCII kept except " & ' + < > \ and backtick; \n \r \t \b \f and \\ as short
+    /// escapes; everything else (quote, DEL, other controls, all non-ASCII, non-BMP as a surrogate pair) as an uppercase
+    /// \uXXXX escape. Pinned so a default change cannot move live addresses. Python twin: pcb_mirror._canonical_seed.
+    /// </summary>
+    public static string CanonicalSeed(JsonNode row) => row.ToJsonString(SeedOptions);
+    private static readonly System.Text.Json.JsonSerializerOptions SeedOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.Default };
     private static string Mint(string prefix, string seed) => prefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(seed))).ToLowerInvariant()[..20];
     public static int KeepoutOwnershipIndex(string address)
     {
@@ -750,7 +759,7 @@ public static class PcbMirrorCodec
             ?? (IsKeepoutOwnershipIndex(ownershipIndex) ? "pcb/keepout/u-" + ownershipIndex.ToString("x8") : null);
         if (managed is not null)
             return (managed, true);
-        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", keepout.ToJsonString()), false);
+        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", CanonicalSeed(keepout)), false);
     }
     /// <summary>
     /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Rows are visited in
@@ -778,13 +787,13 @@ public static class PcbMirrorCodec
     {
         var result = new (string Address, bool ProviderOwned, int Occurrence)[rows.Count];
         var used = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => rows[index].ToJsonString(), StringComparer.Ordinal))
+        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
         {
             var (rowAddress, providerOwned) = address(rows[index]);
             var occurrence = 1;
             if (!used.Add(rowAddress))
             {
-                var seed = rows[index].ToJsonString();
+                var seed = CanonicalSeed(rows[index]);
                 do
                     rowAddress = Mint(mintPrefix, seed + "\n#" + ++occurrence);
                 while (!used.Add(rowAddress));
@@ -822,7 +831,7 @@ public static class PcbMirrorCodec
             ?? (IsDimensionOwnershipIndex(ownershipIndex) ? "pcb/dimension/u-" + ownershipIndex.ToString("x8") : null);
         if (managed is not null)
             return (managed, true);
-        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/dimension/d-", dimension.ToJsonString()), false);
+        return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/dimension/d-", CanonicalSeed(dimension)), false);
     }
     private static bool IsDimensionOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x644D0000);
     private static bool IsKeepoutOwnershipIndex(int value) => (value & 0x7fff0000) == unchecked((int)0x6B4F0000);

@@ -16,6 +16,11 @@ which always share one version number.
   apart) get the same shared address rule as keepouts (one helper, C# `PcbMirrorCodec.DistinctAddresses` + Python twin,
   same canonical order in both): later occurrences are reported as `DIMENSION_`/`GUIDE_`/`POLYGON_DUPLICATE_DISAMBIGUATED`.
   The dimension writer uses the joint rule too.
+- `design.pcb.pull`: the Python twin now builds row-hash address seeds (keepout `k-`, dimension `d-`, polygon fallback,
+  duplicate occurrence mints, canonical row order) exactly like the plugin: compact JSON in source key order, strings
+  escaped as the System.Text.Json default encoder does (non-ASCII, `"&'+<>` and backtick as uppercase `\uXXXX`). Rows
+  with umlauts, CJK or HTML-sensitive text (e.g. net `+3V3`) now get the same address in both engines. Plugin
+  addresses are unchanged; plain printable-ASCII rows keep their address in both.
 
 ## 1.8.7 - 2026-12-09
 

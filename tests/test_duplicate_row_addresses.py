@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium.design_merkle import build_bundle, qualified_hash, read_collections
-from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, project
+from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, _canonical_seed, project
 from providerdata_cli import LAZY_CLI
 
 FAMILIES = ("guides", "polygons", "dimensions", "keepouts")
@@ -110,3 +110,47 @@ def _reviewed(bundle_input: dict) -> list[dict]:
                 walk(value)
     walk(bundle_input)
     return found
+
+
+# Seed escaping (SEEDESC): both twins must mint the same address for rows with non-ASCII or HTML-sensitive text.
+# Non-BMP text (emoji) is left out of the pull: the C# content store (UnsafeRelaxedJsonEscaping) escapes it as a surrogate
+# pair while design_merkle.canonical_bytes writes it raw, so Python rejects such a C#-written object (separate finding).
+# The seed escape for non-BMP is pinned by test_seed_escapes_like_system_text_json_default_encoder.
+TEXTS = ("Lötstopp Äußen", "禁止区域 铜", "<GND&\"+3V3'>`", "tab\there\\x", "plain ascii")
+_PLAIN = "".join(chr(code) for code in range(0x20, 0x7F) if chr(code) not in "\"&'+<>\\`")
+
+
+def _text_rows() -> dict[str, list[dict]]:
+    rows: dict[str, list[dict]] = {family: [] for family in FAMILIES}
+    for index, text in enumerate(TEXTS):
+        x_nm = (index + 1) * 10_000_000
+        polygon = {key: value for key, value in _polygon(x_nm).items() if key != "semantic_key"}
+        for _ in range(2):  # a duplicate pair per text exercises the occurrence mint too
+            rows["guides"].append({**_guide(x_nm), "layer_name": text})
+            rows["polygons"].append({**polygon, "net_name": text})
+            rows["dimensions"].append({**_dimension(x_nm), "layer_name": text})
+            rows["keepouts"].append({**_keepout(x_nm), "layer_name": text})
+    return rows
+
+
+def test_twins_agree_on_non_ascii_and_html_sensitive_text(tmp_path: Path):
+    python = _addresses(_pull("python", tmp_path, "py", _text_rows()))
+    assert all(len(set(python[family])) == 2 * len(TEXTS) for family in FAMILIES), python
+    assert python == _addresses(_pull("csharp", tmp_path, "cs", _text_rows()))
+
+
+def test_seed_escapes_like_system_text_json_default_encoder():
+    assert _canonical_seed({"a": "ä中\U0001F600"}) == '{"a":"\\u00E4\\u4E2D\\uD83D\\uDE00"}'
+    assert _canonical_seed(["\"&'+<>`\\/", "\n\r\t\b\f\x01\x7f"]) == \
+        '["\\u0022\\u0026\\u0027\\u002B\\u003C\\u003E\\u0060\\\\/","\\n\\r\\t\\b\\f\\u0001\\u007F"]'
+
+
+def test_seed_unchanged_for_plain_ascii_rows():
+    """Plain printable-ASCII rows keep the pre-SEEDESC seed, so their minted addresses do not move."""
+    corpus = [row for rows in (_rows(), _text_rows()) for family in rows.values() for row in family
+              if set(json.dumps(row, ensure_ascii=False)) <= set(_PLAIN + '"')]
+    corpus += [{"name": _PLAIN[i:] + _PLAIN[:i], "n": [i, i / 7, True, None], "nested": {"k": _PLAIN[::-1]}}
+               for i in range(0, len(_PLAIN), 5)]
+    assert len(corpus) > 30
+    for row in corpus:
+        assert _canonical_seed(row) == json.dumps(row, ensure_ascii=False, separators=(",", ":"))

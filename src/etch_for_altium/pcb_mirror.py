@@ -73,9 +73,44 @@ def _endpoint_key(values: Iterable[str]) -> str:
     return "\n".join(sorted(values))
 
 
+_SEED_SHORT_ESCAPES = {"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f"}
+_SEED_ESCAPED_ASCII = frozenset("\"&'+<>\\`")
+
+
+def _seed_string(text: str) -> str:
+    """One JSON string exactly as the System.Text.Json default encoder writes it (see _canonical_seed)."""
+    out = ['"']
+    for char in text:
+        code = ord(char)
+        if 0x20 <= code <= 0x7E and char not in _SEED_ESCAPED_ASCII:
+            out.append(char)
+        elif char in _SEED_SHORT_ESCAPES:
+            out.append(_SEED_SHORT_ESCAPES[char])
+        elif code > 0xFFFF:
+            code -= 0x10000
+            out.append(f"\\u{0xD800 + (code >> 10):04X}\\u{0xDC00 + (code & 0x3FF):04X}")
+        else:
+            out.append(f"\\u{code:04X}")
+    out.append('"')
+    return "".join(out)
+
+
 def _canonical_seed(value: Any) -> str:
-    """Match System.Text.Json's compact insertion-ordered snapshot encoding."""
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    """The one seed rule for every row-hash mint and canonical row order (C# twin PcbMirrorCodec.CanonicalSeed).
+
+    Compact JSON in insertion key order (keys NOT sorted); strings escaped like the System.Text.Json default encoder:
+    printable ASCII kept except " & ' + < > \\ and backtick; \\n \\r \\t \\b \\f and \\\\ as short escapes; everything
+    else (quote, DEL, other controls, all non-ASCII, non-BMP as a surrogate pair) as an uppercase \\uXXXX escape.
+    Non-string scalars are written by json.dumps as before. Plain printable-ASCII rows give the same seed as the old
+    ensure_ascii=False rule, so their addresses do not move.
+    """
+    if isinstance(value, str):
+        return _seed_string(value)
+    if isinstance(value, dict):
+        return "{" + ",".join(f"{_seed_string(str(key))}:{_canonical_seed(item)}" for key, item in value.items()) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ",".join(_canonical_seed(item) for item in value) + "]"
+    return json.dumps(value)
 
 
 def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str, bool]],
