@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from copy import deepcopy
@@ -326,3 +327,42 @@ def test_symbol_aliases_are_carried_and_absent_when_empty():
     plain = deepcopy(bundle)
     del plain["resources"][0]["spec"]["aliases"]
     assert "aliases" not in library_form.expand(library_form.compact(plain))["resources"][0]["spec"]
+
+
+CUSTOM_PAD = ROOT / "tests" / "fixtures" / "library_compare" / "custom_pad_resave.json"
+
+
+def _with_custom_pad() -> dict:
+    """relay.observed.json with pad 1 replaced by a custom-shape pad as the plugin pulled it."""
+    full = _full("relay.observed.json")
+    written = json.loads(CUSTOM_PAD.read_text(encoding="utf-8"))["written"]
+    pad = _pad(full, "1")
+    pad.clear()
+    pad.update(deepcopy(written), designator="1")
+    return full
+
+
+def test_a_pulled_custom_shape_pad_expands_and_hashes_like_the_plugin():
+    # A bundle with a custom pad used to fail PAD_SHAPE_INVALID in content_hash/expand. The plugin hashes the
+    # pulled bundle's canonical bytes; Python must give the same hash and keep the pad (shape, sizes, outline).
+    full = _with_custom_pad()
+    expected = "sha256:" + hashlib.sha256(library_state.canonical_bytes(full)).hexdigest()
+    assert library_state.content_hash(full) == expected
+    short = library_form.compact(full)
+    assert library_state.content_hash(short) == expected
+    pad = _pad(library_form.expand(short), "1")
+    written = json.loads(CUSTOM_PAD.read_text(encoding="utf-8"))["written"]
+    assert pad["shape"] == pad["top_shape"] == "customshape"
+    assert pad["custom_shapes"] == written["custom_shapes"]
+    assert pad["x_size_internal"] == written["x_size_internal"]
+
+
+@pytest.mark.parametrize("spelling", ["customshape", "custom", "eCustomShape", "Custom-Shape", "custom_shape"])
+def test_custom_shape_spellings_match_the_plugin(spelling):
+    assert library_form.canonical_shape(spelling) == "customshape"
+
+
+def test_an_unknown_pad_shape_is_still_refused():
+    with pytest.raises(library_form.FormError) as caught:
+        library_form.canonical_shape("triangle")
+    assert caught.value.code == "PAD_SHAPE_INVALID" and "customshape" in str(caught.value)

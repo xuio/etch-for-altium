@@ -262,7 +262,10 @@ PAD_SHAPES = {"rect": "rectangular", "rectangle": "rectangular", "rectangular": 
               "octagon": "octagonal", "octagonal": "octagonal", "eoctagonal": "octagonal",
               "roundrect": "roundedrectangular", "roundedrect": "roundedrectangular",
               "roundedrectangle": "roundedrectangular", "roundedrectangular": "roundedrectangular",
-              "eroundedrectangular": "roundedrectangular"}
+              "eroundedrectangular": "roundedrectangular",
+              # A custom-shape pad: pull writes "customshape" with its outline in `custom_shapes`; the outline is
+              # compared, the x/y size fields stay as pulled (they are part of the content hash).
+              "custom": "customshape", "customshape": "customshape", "ecustomshape": "customshape"}
 SHAPE_FIELDS = ("shape", "top_shape", "mid_shape", "bottom_shape")
 MASK_MODES = {"none": "none", "nomask": "none", "no": "none", "rule": "rule", "fromrule": "rule", "manual": "manual"}
 MASK_MODE_FIELDS = ("paste_mask_expansion_mode", "solder_mask_expansion_mode")
@@ -327,7 +330,7 @@ def canonical_shape(value: Any, field: str = "shape") -> Any:
         return value
     key = re.sub(r"[\s_-]", "", value).lower()
     if key not in PAD_SHAPES:
-        raise FormError("PAD_SHAPE_INVALID", f"{field}: expected rectangular, rounded, roundedrectangular or octagonal, not {value!r}")
+        raise FormError("PAD_SHAPE_INVALID", f"{field}: expected rectangular, rounded, roundedrectangular, octagonal or customshape, not {value!r}")
     return PAD_SHAPES[key]
 
 
