@@ -2591,6 +2591,8 @@ index exactly once and nothing else owned, removes exactly those with a desired-
 routes, so the created ownership indexes are the deletes), and compares the DRC count and an IR hash of the touched scope (every via plus the copper
 on the repoured pours' layers, unique ids left out) with the pre-apply board, and fails as undone or as `PARTIAL_APPLY`
 with the remove command and the native error codes (`fence_refusal`, `removal_error`: `code`, `native_code`, `message`).
+The CLI error envelope (and so the MCP reply) carries that detail as `error.details`: `status` (`undone` or
+`partial_apply`), `fence_refusal`, `grid_backup`, `drc` (`pre_apply`, `after_undo`), the scope hashes and the re-read counts.
 In `pcb.routing.quality` with `area_mm`, only copper whose midpoint lies inside is measured, `manhattan` and `ratio`
 are null (the pads are not clipped), and a segment cut at the area edge can count as a stub. Zero-length tracks are
 counted but take no part in corner or stub detection. `pcb.routing.topology.apply` replaces every primitive that
@@ -4615,7 +4617,11 @@ spaces them evenly on the region outline grown by `offset_nm`; sites closer than
 pitch to an earlier site merge. Each site is checked before apply: outside the board,
 too close to the board outline, a clearance conflict with other copper (Altium's
 clearance check on a detached probe via), a hole-to-hole or solder-mask-sliver conflict
-with a via or pad of any net (Altium's rules, `hole_to_hole` / `mask_sliver`), a conflict
+with a via or pad of any net (Altium's rules, `hole_to_hole` / `mask_sliver`; against a via
+also by geometry: round mask openings of diameter/2 plus the solder mask expansion rule, a gap
+above 0 and below the minimum sliver is `mask_sliver`, since Altium's pair check misses a
+detached probe against a board via; in `etch pcb stitch apply` this covers the grid vias
+written just before the fence, and those sites show as skipped in the fence's apply rows), a conflict
 with a site of an earlier generator of the same plan (same-net sites closer than 0.75 of
 the smaller pitch merge into the earlier one: `merged <id>`), or no same-net copper at the
 site (a via needs same-net pour copper, a region/fill, an internal plane of the net, or

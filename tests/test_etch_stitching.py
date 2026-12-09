@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import math
 
 import pytest
@@ -506,3 +507,39 @@ def test_own_vias_whose_tile_is_gone_are_still_deleted():
     second = st.plan(after, spec(), owned=owned_from(first))
     gone = {(v["x_mm"], v["y_mm"]) for v in first["vias"]} - {(v["x_mm"], v["y_mm"]) for v in second["vias"]}
     assert gone and all(x >= 10.0 for x, _ in gone) and second["counts"]["create"] == 0
+
+
+def test_cli_and_mcp_stitch_error_carry_the_detail(monkeypatch, capsys):
+    """STITCH-ERR-DETAIL: the undone/PARTIAL_APPLY detail (status, fence_refusal, grid_backup, DRC) reaches the CLI
+    envelope and the MCP reply, not only code + message."""
+    from etch_for_altium import etch_cli, mcp_server
+    error = st.StitchError("the fence write was refused (VIA_FENCE_DRC_REGRESSION); the grid write was undone")
+    error.detail = {"status": "undone", "fence_refusal": {"code": "PCB_VIA_FENCE_ROLLED_BACK", "native_code": "VIA_FENCE_DRC_REGRESSION",
+                                                          "message": "m"}, "grid_backup": "b1", "drc": {"pre_apply": 224, "after_undo": 224}}
+
+    def boom(args, bridge):
+        raise error
+    monkeypatch.setattr(st, "run", boom)
+    monkeypatch.setenv("ETCH_ERRORS", "json")
+    assert etch_cli.main(["pcb", "stitch", "apply", "--plan", "p.json"]) == 2
+    err = capsys.readouterr().err
+    envelope = json.loads(err[err.index("{"):])["error"]
+    assert envelope["code"] == "STITCH_STITCHERROR" and envelope["details"] == error.detail
+    reply = mcp_server._cli_result(2, "", err)
+    assert reply["error"]["details"]["status"] == "undone" and reply["error"]["details"]["grid_backup"] == "b1"
+    assert reply["error"]["details"]["fence_refusal"]["native_code"] == "VIA_FENCE_DRC_REGRESSION"
+
+
+def test_fence_site_check_counts_mask_sliver_against_board_vias_by_geometry():
+    """STITCH-SLIVER-SITECHECK: the per-site mask-sliver check of pcb.via_fence also measures the round mask openings of a
+    board via (the grid vias written earlier in the same stitch apply), since Altium's pair ActualCheck missed them live."""
+    import re
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    plan = source[source.index("static FencePlan[] PlanFences("):]
+    mask = plan[plan.index("var mask = drilled."):plan.index('Skip("mask_sliver "')]
+    assert "SliverByGeometry(board, probe, at, spec.DiameterNm, solid.Copper.Primitive)" in mask
+    conflict = source[source.index("static string? SiteConflict("):source.index("static string[] PlaneNets(")]
+    assert "SliverGapViolates(d, " in conflict
+    body = re.search(r"static bool SliverGapViolates\(([^)]*)\)\s*\{(.*?)\n    \}", source, re.S)
+    assert body and "gap > 0 && gap < minSliver" in body.group(2) and "centreDistance - openingA - openingB" in body.group(2)
