@@ -121,27 +121,80 @@ _SUMMARY = _object(["schema", "version", "project", "sheets", "counts", "part_ki
     "compile": _object(["stale"], {"compiled": _BOOL, "needs_compile": _BOOL, "violation_count": _INT,
                                    "stale": {"type": ["boolean", "null"]}, "partial_export": {"type": "array"}}),
     "erc": {"type": "object"}, "warnings": _WARNINGS, "exit_code": _EXIT})
+_NSTR = {"type": ["string", "null"]}
+
+#: outjob.inspect (OutJobActions.cs InspectOutJob): media sorted by their JSON; null fields may be omitted.
+_OUTJOB = _object(["schema", "version", "path", "sha256", "modified", "media"], {
+    "schema": {"const": "org.etch.outjob-native-state"}, "version": _STR, "path": _STR, "sha256": _STR,
+    "modified": _BOOL, "target_output_medium": _NSTR, "authority": _STR,
+    "media": {"type": "array", "items": _object(["name", "targeted", "enabled_outputs"], {
+        "name": _STR, "kind": _NSTR, "output_path": _NSTR, "output_base_path": _NSTR,
+        "open_output": {"type": ["boolean", "null"]}, "targeted": _BOOL,
+        "enabled_outputs": {"type": "array", "items": _object(["view_name", "generator_name"], {
+            "view_name": _NSTR, "generator_name": _NSTR, "document_path": _NSTR,
+            "supports_variants": {"type": ["boolean", "null"]}, "variant": _NSTR,
+            "print_order": {"type": ["integer", "null"]}})}})},
+    "resource_actuals": {"type": "object"}, "warnings": _WARNINGS})
+
+#: Read-set names whose reply shape has no recorded public reply yet (no Mac fixture): a VM capture comes first.
+NEEDS_CAPTURE = ("bom.inspect", "design.outjob.pull", "design.variant.pull", "design.variant.query", "etch_erc_config",
+                 "etch_pull", "pcb.rules.export", "variant.inspect")
+
 
 #: name -> result schema of the compact reply (MCP text payload / CLI --json; a native action: the job's ``result``).
 RESULTS: dict[str, dict[str, Any]] = {
     "etch_ask": _NET_QUERY,
     "etch_summary": _SUMMARY,
+    "outjob.inspect": _OUTJOB,
     "pcb.query": _native_query("the PCB query expression that was run"),
     "sch.query": _native_query("the schematic query expression that was run"),
 }
 
 
-def build(action_params: dict[str, Any], shared_keys: Any) -> dict[str, Any]:
+_ROW_TYPES = {"string": "string", "integer": "integer", "number": "number", "boolean": "boolean"}
+
+
+def verb_schema(rows: list[dict[str, Any]], aliases: dict[str, str] | None = None,
+                one_of: list[list[str]] | None = None) -> dict[str, Any]:
+    """A client verb's params (etch_exec {name, params}) from its describe rows (etch_mcp_catalog._param: argparse).
+    Closed like verb_argv: unknown keys fail; a long-flag spelling is an alias of its row."""
+    properties: dict[str, Any] = {}
+    for row in rows:
+        item: dict[str, Any] = {"type": _ROW_TYPES[row["type"].removesuffix("[]")]}
+        if row.get("choices"):
+            item["enum"] = list(row["choices"])
+        field = {"type": "array", "items": item} if row["type"].endswith("[]") else dict(item)
+        if "default" in row:
+            field["default"] = row["default"]
+        if row.get("help"):
+            field["description"] = row["help"]
+        properties[row["name"]] = field
+    for alias, dest in sorted((aliases or {}).items()):
+        properties[alias] = {**properties[dest], "description": f"alias of {dest}"}
+    schema: dict[str, Any] = {"type": "object", "properties": properties,
+                              "required": [row["name"] for row in rows if row.get("required")],
+                              "additionalProperties": False}
+    groups = [{"oneOf": [{"required": [key]} for key in group]} for group in one_of or []]
+    if groups:
+        schema["allOf"] = groups
+    return schema
+
+
+def build(action_params: dict[str, Any], shared_keys: Any,
+          verbs: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """The generated/action-schemas.json document (sorted, deterministic)."""
     actions = action_params["actions"]
     params = {name: param_schema(name, actions[name], shared_keys(name)) for name in sorted(actions)}
     return {"schema": SCHEMA, "version": VERSION, "dialect": DIALECT,
-            "note": "params generated from generated/action-params.json (handler-source reading); results from "
-                    "etch_schemas.RESULTS (compact reply). A null param schema = not derivable from the source.",
+            "note": "params generated from generated/action-params.json (handler-source reading); verbs from the "
+                    "client argparse definitions (the rows etch_describe lists); results from etch_schemas.RESULTS "
+                    "(compact reply). A null param schema = not derivable from the source.",
             "counts": {"params": sum(1 for value in params.values() if value is not None),
                        "params_missing": sorted(name for name, value in params.items() if value is None),
-                       "results": len(RESULTS)},
-            "params": params, "results": {name: RESULTS[name] for name in sorted(RESULTS)}}
+                       "verbs": len(verbs or {}), "results": len(RESULTS),
+                       "results_need_capture": sorted(NEEDS_CAPTURE)},
+            "params": params, "verbs": {name: (verbs or {})[name] for name in sorted(verbs or {})},
+            "results": {name: RESULTS[name] for name in sorted(RESULTS)}}
 
 
 @functools.lru_cache(maxsize=1)
@@ -152,5 +205,5 @@ def document() -> dict[str, Any]:
 
 def for_name(name: str, document: dict[str, Any], tool_input: dict[str, Any] | None = None) -> dict[str, Any]:
     """The ``schema`` section of one describe reply: params + result (null = not catalogued yet)."""
-    params = tool_input if tool_input is not None else document["params"].get(name)
+    params = tool_input if tool_input is not None else document["params"].get(name, document["verbs"].get(name))
     return {"$schema": DIALECT, "params": params, "result": document["results"].get(name)}

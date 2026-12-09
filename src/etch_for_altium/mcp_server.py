@@ -1556,7 +1556,7 @@ def describe_reply(arguments: dict[str, Any], listed: list[dict[str, Any]] | Non
 
 def describe_schema(target: str) -> dict[str, Any]:
     """{name, kind, schema: {$schema, params, result}}: a native action's params from generated/action-schemas.json,
-    a direct tool's from its inputSchema; result null = not catalogued yet (verbs: params null, see describe)."""
+    a client verb's from its argparse rows, a direct tool's from its inputSchema; result null = not catalogued yet."""
     kind = etch_mcp_catalog.kind_of(target)
     direct = next((tool for tool in PROFILES["all"] if tool["name"] == target), None)
     if kind is None and direct is None:

@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from etch_for_altium import etch_paging, etch_schemas
+from etch_for_altium import etch_mcp_catalog, etch_paging, etch_schemas
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "generated/action-schemas.json"
@@ -15,12 +15,13 @@ OUTPUT = ROOT / "generated/action-schemas.json"
 
 def render() -> str:
     params = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))
-    document = etch_schemas.build(params, etch_paging.shared_keys)
+    verbs = {name: etch_schemas.verb_schema(*etch_mcp_catalog.verb_schema_rows(name)) for name in etch_mcp_catalog.VERBS}
+    document = etch_schemas.build(params, etch_paging.shared_keys, verbs)
     compact = {"separators": (",", ":"), "ensure_ascii": False}
     lines = ["{"]
     for index, (key, value) in enumerate(document.items()):
         tail = "," if index < len(document) - 1 else ""
-        if key in ("params", "results"):    # one line per name: small diffs, greppable
+        if key in ("params", "verbs", "results"):    # one line per name: small diffs, greppable
             rows = [f" {json.dumps(name)}:{json.dumps(schema, **compact)}" for name, schema in value.items()]
             lines.append(f' {json.dumps(key)}: {{\n' + ",\n".join(rows) + f"\n }}{tail}")
         else:

@@ -75,6 +75,7 @@ def test_describe_schema_is_the_same_json_from_cli_and_mcp(name: str) -> None:
     assert over_mcp == _cli_json(["describe", name, "--schema", "--json"]) == \
         mcp_server.describe_reply({"name": name, "sections": ["schema"]})
     assert set(over_mcp) == {"name", "kind", "schema"} and over_mcp["schema"]["$schema"] == etch_schemas.DIALECT
+    assert over_mcp["schema"]["params"] is not None
 
 
 def test_describe_schema_refuses_unknown_sections_and_names() -> None:
@@ -147,3 +148,42 @@ def test_recorded_native_query_replies_match_through_compact_and_verbose(name: s
     one_row = {"status": "succeeded", "result": {"matches": recorded["job"]["result"]["matches"][:1]}}
     single = mcp_server._shape_job(one_row, {"verbose": False, "fields": [], "name": name})
     _valid(DOCUMENT["results"][name], single["result"])
+
+
+def test_recorded_outjob_inspect_reply_matches_through_compact_and_verbose() -> None:
+    recorded = _fixture("replies/outjob.inspect.json")
+    _valid(DOCUMENT["params"]["outjob.inspect"], recorded["params"])
+    for verbose in (False, True):
+        shaped = mcp_server._shape_job(recorded["job"], {"verbose": verbose, "fields": [], "name": "outjob.inspect"})
+        _valid(DOCUMENT["results"]["outjob.inspect"], shaped["result"])
+        assert shaped["result"]["media"][0]["enabled_outputs"]
+
+
+def test_results_needing_capture_are_known_names_without_a_schema() -> None:
+    need = set(DOCUMENT["counts"]["results_need_capture"])
+    tools = {tool["name"] for tool in mcp_server.PROFILES["all"]}
+    assert need and need.isdisjoint(DOCUMENT["results"]) and need <= set(DOCUMENT["params"]) | tools
+
+
+def _verb_example(name: str) -> dict:
+    rows, _, groups = etch_mcp_catalog.verb_schema_rows(name)
+    by_name = {row["name"]: row for row in rows}
+    example = {row["name"]: etch_mcp_catalog._placeholder(row) for row in rows if row.get("required")}
+    return {**example, **{group[0]: etch_mcp_catalog._placeholder(by_name[group[0]]) for group in groups}}
+
+
+@pytest.mark.parametrize("name", sorted(etch_mcp_catalog.VERBS))
+def test_verb_param_schema_matches_what_verb_argv_accepts(name: str) -> None:
+    schema = DOCUMENT["verbs"][name]
+    example = _verb_example(name)
+    _valid(schema, example)
+    etch_mcp_catalog.verb_argv(name, example)
+    assert not jsonschema.Draft202012Validator(schema).is_valid({**example, "not_a_param": 1})
+    with pytest.raises(ValueError):
+        etch_mcp_catalog.verb_argv(name, {**example, "not_a_param": 1})
+    rows = {row["name"]: row for row in etch_mcp_catalog.verb_schema_rows(name)[0]}
+    assert set(rows) <= set(schema["properties"]) and set(schema["required"]) <= set(rows)
+
+
+def test_every_verb_has_a_param_schema() -> None:
+    assert set(DOCUMENT["verbs"]) == set(etch_mcp_catalog.VERBS) and DOCUMENT["counts"]["verbs"] == len(DOCUMENT["verbs"])
