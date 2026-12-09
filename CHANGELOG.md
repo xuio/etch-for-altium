@@ -3,6 +3,23 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- `pcb.room.plan` (read-only): computes room edits from the board. `op: "wrap"` fits an existing room to its class
+  members or plans a new room (and, from `designators`, a new component class), as a rectangle or a convex hull with a
+  margin; `op: "slice"` splits a room along a line into a new room and class. The edits go into a `design.pcb.pull`
+  bundle (`etch_for_altium.room_edits.apply_room_plan`) and are written by `design.pcb.apply`, so they get its backup,
+  receipt, rollback and second-plan check. Stale class members are skipped and listed in `members_not_on_board`.
+
+### Fixed
+
+- `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
+  the plain address, later ones add the member kind and then a counter.
+- `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
+  own numbering); priorities are checked after all room writes instead of after each one.
+
 ## 1.8.7 - 2026-12-09
 
 ### Added

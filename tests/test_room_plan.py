@@ -129,8 +129,19 @@ def test_apply_room_plan_updates_shape_and_creates_room_and_class():
     assert new_class["altium"]["properties"]["native_member_kind"] == 1
     new_room = data["rooms"][1]["spec"]
     assert new_room["membership_rule"] == {"scope1": "InComponentClass('AUX')", "scope2": "All", "component_class_address": new_class["address"]}
-    assert new_room["priority"] == 2 and new_room["locked"] is False and new_room["rule_addresses"] == []
+    assert new_room["priority"] == 1 and data["rooms"][0]["spec"]["priority"] == 2 and new_room["locked"] is False and new_room["rule_addresses"] == []
     assert data["rooms"][1]["altium"]["properties"]["native_rule_kind"] == 7
+
+
+def test_create_shifts_untouched_existing_rooms():
+    data = bundle()
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "rooms": [edit("AUX", "create", "AUX", (5, 0, 9, 9))],
+            "component_classes": [{"name": "AUX", "action": "create", "members": ["C1"]}]}
+    touched = apply_room_plan(data, plan)
+    assert touched["rooms"] == ["pcb/room/r", mint("pcb/room/", "AUX")]
+    assert [row["spec"]["priority"] for row in data["rooms"]] == [2, 1]
+    assert data["rooms"][0]["ownership"] == "managed" and data["rooms"][0]["spec"]["rectangle_nm"] == [0, 0, 1, 1]
 
 
 @pytest.mark.parametrize("plan,message", [

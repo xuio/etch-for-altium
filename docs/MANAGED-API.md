@@ -921,6 +921,23 @@ widen what a request may do.
   failure restores the original file (`PCB_GROUPS_APPLY_ROLLED_BACK`). No unions, no locks.
 - `pcb.groups.move`: `path`, `expected_sha256`, `designators`, `delta_nm` `[dx, dy]`, `allow_locked`, `drc`: a rigid move of the
   named components (the user's "select the group and move it"), with readback, DRC delta and rollback.
+- `pcb.room.plan`: read-only room edits computed from the board, written only through `design.pcb.apply`. `path`,
+  `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
+  (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,
+  `layer` (`top`/`bottom`), `shape` `rectangle` (default) or `hull`, `margin_mm` (default 0.5). `slice`: `room`,
+  `line_nm` (two points), `new_room`, `new_component_class`: the members right of the line move into a new class
+  and room, the old room keeps the left part. Vertices are snapped to Altium's coordinate lattice; an existing room
+  that already fits gives `status: "no-change"`. Output (`org.etch.pcb-room-plan`): `status`, `rooms` (`action`
+  `create`/`update`, `boundary_nm`, `shape_kind`, `rectangle_nm`, layer, `confinement_style`, `lock_components`,
+  `enabled`), `component_classes` (`create` with `members`), `members_not_on_board` (stale class members, skipped;
+  `ROOM_COMPONENT_CLASS_NO_BOARD_MEMBERS` when none is on the board) and `next`. Apply: write the plan into a
+  `design.pcb.pull` bundle with `etch_for_altium.room_edits.apply_room_plan`, then `design.pcb.plan`/`design.pcb.apply`.
+  A new room gets priority 1 and every existing room moves down one place, which is how Altium numbers a newly added
+  room rule; the applier checks all room priorities after the last room write (`ROOM_PRIORITY_UNACHIEVABLE` rolls back).
+  A replan after the apply is `no-change` and a fresh `design.pcb.plan` is empty. Errors: `ROOM_PLAN_OP_INVALID`,
+  `ROOM_WRAP_TARGET_REQUIRED`, `ROOM_NOT_FOUND`, `ROOM_AMBIGUOUS`, `ROOM_NAME_TAKEN`, `ROOM_NAME_BOUND_TO_OTHER_CLASS`,
+  `ROOM_COMPONENT_CLASS_NOT_FOUND`, `ROOM_COMPONENT_CLASS_AMBIGUOUS`, `ROOM_COMPONENT_CLASS_MEMBERS_DIFFER`,
+  `ROOM_SCOPE_NOT_COMPONENT_CLASS`, `ROOM_SLICE_ARC_UNSUPPORTED`, `ROOM_LAYER_INVALID`.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),

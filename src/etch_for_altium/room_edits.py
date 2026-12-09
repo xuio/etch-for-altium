@@ -102,13 +102,20 @@ def apply_room_plan(collections: dict[str, list[dict[str, Any]]], plan: dict[str
                          "confinement_style": edit["confinement_style"], "lock_components": edit["lock_components"],
                          "locked": edit["lock_components"],
                          "membership_rule": {"scope1": scope, "scope2": "All", "component_class_address": class_address},
-                         "priority": len(rooms) + 1, "enabled": edit["enabled"]},
+                         "priority": 1, "enabled": edit["enabled"]},
                 "altium": {"object_kind": "IPCB_ConfinementConstraint", "round_trip_required": True,
                            "properties": {"native_rule_kind": donor["altium"]["properties"].get("native_rule_kind") if donor else None,
                                           "native_unique_id": "", "scope_expression": scope, "native_storage": None,
                                           "component_placement": "observe-only"}},
                 "ignore_changes": ["/altium/properties/native_unique_id", "/altium/properties/native_storage"],
             }
+            # Altium inserts a new confinement rule at priority 1 and moves every existing room down one place
+            # (live, 2026-12-09); the desired bundle must say the same or the second plan is not empty.
+            for existing in rooms:
+                existing["spec"]["priority"] = int(existing["spec"].get("priority") or 0) + 1
+                existing["ownership"] = "managed"
+                if existing["address"] not in touched["rooms"]:
+                    touched["rooms"].append(existing["address"])
             rooms.append(row)
         else:
             raise ValueError(f"unknown room edit action {edit['action']!r}")
