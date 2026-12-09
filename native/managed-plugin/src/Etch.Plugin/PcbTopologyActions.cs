@@ -37,7 +37,7 @@ internal static class PcbTopologyActions
 
     internal static object RoutingApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new", "remove_unique_ids");
+        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new", "remove_unique_ids", "allow_stale_pour_rows");
         // remove_unique_ids: compensation mode; removes exactly these primitives of the managed group (their native unique
         // ids, as an earlier apply reported them on its create rows) and nothing else; routes and reconnect must be empty.
         // repour: none (default) | touched (pours the written copper overlaps, on its layers) | all (whole board).
@@ -48,6 +48,8 @@ internal static class PcbTopologyActions
             throw new ApiException(400, "ROUTE_REPOUR_INVALID", repourMode);
         var checkDrc = JsonFields.Bool(parameters, "drc", false);
         var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
+        // allow_stale_pour_rows: accept DRC rows the baseline repour of stale pours adds (default: refuse, STALE_POUR_DRC_ROWS).
+        var allowStale = JsonFields.Bool(parameters, "allow_stale_pour_rows", false);
         if (allowedNew < 0)
             throw new ApiException(400, "ROUTE_DRC_ALLOWED_INVALID", allowedNew.ToString());
         var context = Open(client, parameters, true);
@@ -93,6 +95,8 @@ internal static class PcbTopologyActions
                     ["violations_before"] = stale.Before, ["violations_repoured"] = stale.After, ["stale_pour_rows"] = stale.Added.Count,
                     ["stale_by_rule"] = JsonSerializer.SerializeToNode(stale.AddedByRule), ["repoured_count"] = baselineRepour["repoured_count"]?.DeepClone()
                 };
+                baselineInfo["allow_stale_pour_rows"] = allowStale;
+                RefuseStalePourRows(stale.Added.Count, allowStale, new { repour = new { baseline = baselineInfo } });
                 drcBefore = repoured;
             }
             var nets = Nets(context.Board);
@@ -582,11 +586,12 @@ internal static class PcbTopologyActions
 
     internal static object TeardropsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops", "repour", "drc");
+        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops", "repour", "drc", "allow_stale_pour_rows");
         var repour = JsonFields.String(parameters, "repour", "auto");
         if (repour is not ("auto" or "never"))
             throw new ApiException(400, "TEARDROP_REPOUR_INVALID", repour ?? "");
         var checkDrc = JsonFields.Bool(parameters, "drc", true);
+        var allowStale = JsonFields.Bool(parameters, "allow_stale_pour_rows", false);
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
@@ -623,7 +628,11 @@ internal static class PcbTopologyActions
         try
         {
             if (before is not null && RepourTouched(context, repour, touchedLayers))
+            {
                 baseline = PcbTuningActions.DrcCounts(client, context.Path, "repoured-baseline", "teardrops");
+                RefuseStalePourRows(StaleRows(before, baseline), allowStale, new { drc = new { violations_before = before.Total, violations_repoured_baseline = baseline.Total,
+                    stale_pour_rows = StaleRows(before, baseline), stale_by_rule = PcbTuningActions.DrcDelta(before, baseline).Added } });
+            }
             var initial = Objects(context.Board);
             var nets = Nets(context.Board);
             context.Server.PreProcess();
@@ -724,7 +733,7 @@ internal static class PcbTopologyActions
             {
                 var after = PcbTuningActions.DrcCounts(client, context.Path, "after", "teardrops");
                 var (added, regressed) = PcbTuningActions.DrcDelta(baseline ?? before, after);
-                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
+                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["stale_pour_rows"] = baseline is null ? null : StaleRows(before, baseline), ["allow_stale_pour_rows"] = allowStale, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
                 if (regressed)
                     throw new ApiException(422, "TEARDROP_DRC_REGRESSION", "The board with these teardrops has DRC violations the original did not have; the original was restored.", new { drc });
             }
@@ -1557,6 +1566,17 @@ internal static class PcbTopologyActions
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
+    /// <summary>Shared stale-pour gate of the route and teardrop applies (RouteApplyGuard.StalePourRefusal): throws
+    /// STALE_POUR_DRC_ROWS (409) inside the caller's try, so its catch restores the original byte-exactly.</summary>
+    static void RefuseStalePourRows(int staleRows, bool allowed, object detail)
+    {
+        if (RouteApplyGuard.StalePourRefusal(staleRows, allowed) is { } message)
+            throw new ApiException(409, "STALE_POUR_DRC_ROWS", message, detail);
+    }
+
+    /// <summary>DRC rows a repoured baseline has beyond the board before (per rule growth, summed).</summary>
+    static int StaleRows(PcbTuningActions.DrcSummary before, PcbTuningActions.DrcSummary baseline) => PcbTuningActions.DrcDelta(before, baseline).Added.Values.Sum();
+
     internal static void Rollback(IClient client, string path, string backup, Exception error, string code)
     {
         try

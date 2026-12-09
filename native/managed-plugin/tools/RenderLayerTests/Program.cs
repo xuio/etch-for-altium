@@ -444,5 +444,8 @@ Check("stack_kind_by_layer_id", Kind(Top) == "signal" && Kind(Bottom) == "signal
     Check("guard_planned_arc_full_circle", plannedArc is { Layer: "L2" } && plannedArc.Box.SequenceEqual(new long[] { -110, -110, 110, 110 }));
     Check("guard_planned_unknown_or_incomplete_null", RouteApplyGuard.PlannedCopper("fill", Props("{}")) is null
         && RouteApplyGuard.PlannedCopper("via", Props("{\"at_nm\":[1,2]}")) is null && RouteApplyGuard.PlannedCopper("via", default) is null);
+    // Stale-pour rule: rows the baseline repour adds refuse the write (coded, rolled back) unless the caller opted in.
+    Check("guard_stale_pour_refusal_names_count", RouteApplyGuard.StalePourRefusal(177, false) is { } refusal && refusal.Contains("177 DRC row(s)") && refusal.Contains("allow_stale_pour_rows=true"));
+    Check("guard_stale_pour_opt_in_or_none_passes", RouteApplyGuard.StalePourRefusal(177, true) is null && RouteApplyGuard.StalePourRefusal(0, false) is null);
 }
 Console.WriteLine(JsonSerializer.Serialize(new { passed }));

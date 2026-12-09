@@ -272,3 +272,26 @@ def test_review_fixes_in_the_host_sources():
     assert "var segs = all.Where(s => s.Length > 0).ToList();" in quality and "area is null ? ManhattanTree(" in quality
     check = (PLUGIN / "PcbRoutingPathActions.cs").read_text(encoding="utf-8")
     assert "pours_crossed = poursCrossed" in check
+
+
+def test_native_stale_pour_rows_refuse_unless_opted_in():
+    # STITCH4 ruling: when the repoured baseline shows stale pour rows the apply refuses and rolls back with a coded error
+    # naming the count, unless allow_stale_pour_rows=true; one shared helper for the route and the teardrop apply.
+    guard = (PLUGIN / "RouteApplyGuard.cs").read_text(encoding="utf-8")
+    assert "internal static string? StalePourRefusal(int staleRows, bool allowed)" in guard
+    source = (PLUGIN / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    assert "static void RefuseStalePourRows(int staleRows, bool allowed, object detail)" in source and '"STALE_POUR_DRC_ROWS"' in source
+    assert "RouteApplyGuard.StalePourRefusal(staleRows, allowed)" in source
+    route = source[source.index('"pcb.routing.topology.apply params"'):source.index('"PCB_ROUTING_TOPOLOGY_ROLLED_BACK"')]
+    assert '"allow_stale_pour_rows"' in route and 'JsonFields.Bool(parameters, "allow_stale_pour_rows", false)' in route
+    assert route.index("RefuseStalePourRows(stale.Added.Count, allowStale,") > route.index('"repoured-baseline"')
+    assert route.index("RefuseStalePourRows(") < route.index("var nets = Nets(context.Board);")   # inside the try, before any write
+
+
+def test_route_apply_passes_the_stale_pour_opt_in_only_when_set(same_hash):
+    bridge = _ApplyBridge()
+    rp.host_apply(bridge, _plan(), allow_stale_pour_rows=True)
+    assert bridge.calls[0][1]["allow_stale_pour_rows"] is True
+    bridge = _ApplyBridge()
+    rp.host_apply(bridge, _plan())
+    assert "allow_stale_pour_rows" not in bridge.calls[0][1]

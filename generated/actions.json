@@ -3842,6 +3842,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_stale_pour_rows": "value",
         "drc": "value",
         "drc_allowed_new": "value",
         "expected_sha256": "handle",
@@ -4060,6 +4061,7 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "allow_stale_pour_rows": "value",
         "drc": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",

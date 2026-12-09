@@ -114,4 +114,12 @@ internal static class RouteApplyGuard
 
     internal static bool Overlaps(long[] a, long[] b, long margin) =>
         a[0] - margin <= b[2] && b[0] <= a[2] + margin && a[1] - margin <= b[3] && b[1] <= a[3] + margin;
+
+    /// <summary>Stale-pour rule (STITCH4 ruling): a repoured DRC baseline with rows the board before did not have shows
+    /// pours poured under older rules; refreshing them silently would leave the board with rows the write did not cause.
+    /// Returns the refusal message (the caller throws STALE_POUR_DRC_ROWS inside its rollback try), or null when there are
+    /// no stale rows or the caller opted in (allow_stale_pour_rows).</summary>
+    internal static string? StalePourRefusal(int staleRows, bool allowed) =>
+        staleRows <= 0 || allowed ? null
+            : $"Repouring the pours this write touches adds {staleRows} DRC row(s) the write does not cause (stale pours, poured under older rules); the original was restored. Repour the board first, or pass allow_stale_pour_rows=true to accept them.";
 }
