@@ -3401,6 +3401,55 @@
       }
     },
     {
+      "action": "pcb.routing.fanout.apply",
+      "description": "Candidate roots only: Altium's fanout of 1..16 components (optionally kept to 1..32 nets) with style, direction, BGA direction and via placement (temporary scoped Fanout Control rule, removed before save) and the Fanout Options check boxes (declared dialog, then OK); new vias/tracks adopted as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+      "effect": "write-design",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "allow_drc_delta": "value",
+        "allow_other_copper_changes": "value",
+        "bga_direction": "value",
+        "components": "value",
+        "diff_pairs_first": "value",
+        "direction": "value",
+        "escape_routes": "value",
+        "expected_sha256": "handle",
+        "id": "value",
+        "managed_prefix": "value",
+        "nets": "value",
+        "no_blind_vias": "value",
+        "outer_two_rows": "value",
+        "pads_without_nets": "value",
+        "path": "design-doc",
+        "style": "value",
+        "via_placement": "value"
+      }
+    },
+    {
+      "action": "pcb.routing.fanout.plan",
+      "description": "Read-only fanout plan for 1..16 components (optionally 1..32 of their nets): pads per net with and without copper, the Fanout Control rules in force, the options the apply sets; noop when every selected pad already has copper.",
+      "effect": "read",
+      "family": "routing",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "bga_direction": "value",
+        "components": "value",
+        "diff_pairs_first": "value",
+        "direction": "value",
+        "escape_routes": "value",
+        "nets": "value",
+        "no_blind_vias": "value",
+        "outer_two_rows": "value",
+        "pads_without_nets": "value",
+        "path": "design-doc",
+        "style": "value",
+        "via_placement": "value"
+      }
+    },
+    {
       "action": "pcb.routing.inspect",
       "description": "Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only.",
       "effect": "read",
