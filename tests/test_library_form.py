@@ -326,3 +326,14 @@ def test_symbol_aliases_are_carried_and_absent_when_empty():
     plain = deepcopy(bundle)
     del plain["resources"][0]["spec"]["aliases"]
     assert "aliases" not in library_form.expand(library_form.compact(plain))["resources"][0]["spec"]
+
+
+def test_custom_shape_pads_pass_through_expand():
+    # The plugin pulls a custom pad layer as `customshape` (with `custom_shapes`); expand must accept it and
+    # its spellings instead of refusing PAD_SHAPE_INVALID.
+    for spelling in ("customshape", "CustomShape", "eCustomShape", "custom", "custom_shape"):
+        assert library_form.canonical_shape(spelling) == "customshape"
+    pad = {"shape": "custom", "top_shape": "eCustomShape", "custom_shapes": [{"layer": "top", "shape_kind": 0}]}
+    library_form._expand_pad(pad, "pad")
+    assert pad["shape"] == pad["top_shape"] == "customshape"
+    assert pad["custom_shapes"] == [{"layer": "top", "shape_kind": 0}]
