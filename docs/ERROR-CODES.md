@@ -64,6 +64,10 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` | no | none: Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec |
 | `PCB_LAYER_SET_BUILTIN_READONLY` | no | none: Altium regenerates its built-in layer sets (names starting with '&') from the layer stack; edit the layer stack or a user layer set |
 | `PCB_LAYER_SET_DELETE_UNAVAILABLE` | no | none: the desired root drops a named layer set and the native API cannot delete one; keep every set in the desired root (an observe set is kept as is), delete it in Altium by hand |
+| `PCB_PAD_SWAP_IDS_INVALID` | no | none: send pad_swap_ids as [{designator, pad, swap_id_pad?, swap_id_part?}], each pad once and with at least one swap id |
+| `PCB_PAD_SWAP_PAD_AMBIGUOUS` | no | none: several pads of the component share that name; nothing was written (details.pad_matches) |
+| `PCB_PAD_SWAP_PAD_NOT_FOUND` | no | none: the named pad does not exist on exactly one PCB component; nothing was written (details.designator, details.pad); check the footprint pad names |
+| `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |

@@ -7,6 +7,21 @@ which always share one version number.
 
 ### Added
 
+- `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
+  `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
+  native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
+  pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
+  the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
+
+### Fixed
+
+- `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
+  now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
+  with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
+  the configuration modal is declared Cancel-then-fail (`SWAP_OPTIMIZER_CONFIGURATION_DIALOG`) as a safety net.
+
+### Added
+
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
   child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
   the action as ACTION_DIALOG_UNKNOWN (seen at save-board in `pcb.constraints.rule.apply`); variants with controls fail closed.
