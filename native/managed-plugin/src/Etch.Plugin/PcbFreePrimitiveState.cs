@@ -129,6 +129,9 @@ internal static class PcbFreePrimitiveState
     private static JsonObject Properties(string family, JsonObject spec, JsonObject geometry)
     {
         var props = geometry.DeepClone().AsObject();
+        // Pull writes name: null for an unnamed region/fill; null means "no name", and RoomActions only accepts a string.
+        if (props.ContainsKey("name") && props["name"] is null)
+            props.Remove("name");
         props["layer"] = spec["layer_name"]?.DeepClone();
         props["locked"] = spec["locked"]?.DeepClone();
         if (family == "region")
