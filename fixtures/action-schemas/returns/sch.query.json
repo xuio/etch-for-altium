@@ -1,0 +1,136 @@
+{
+ "action": "sch.query",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "columns_omitted": {
+    "properties": {
+     "locator": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "locator"
+    ],
+    "type": "object"
+   },
+   "expression": {
+    "type": "string"
+   },
+   "matches": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "locator": {
+       "properties": {
+        "fingerprint_sha256": {
+         "type": "string"
+        },
+        "identity": {
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_sha256",
+        "identity",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "net": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "kind",
+      "locator",
+      "net"
+     ],
+     "type": "object"
+    },
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "paging": {
+    "properties": {
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "truncated": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "expression",
+   "matches",
+   "paging",
+   "truncated"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "repo:sch.query.json",
+    "sha256": "07815d5d6373b00d45ec8bbe62d04c393e66cc961adde7a9eb10cc4df5e6a1d7"
+   }
+  ],
+  "replies": 2,
+  "sha256": "930b818024c02698e9277c85c9af338eb6831d32a807429c45d11c98a776b05b"
+ },
+ "version": "1.0.0"
+}

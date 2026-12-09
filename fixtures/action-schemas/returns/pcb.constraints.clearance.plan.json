@@ -1,0 +1,110 @@
+{
+ "action": "pcb.constraints.clearance.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "apply": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "board_was_open": {
+    "type": "boolean"
+   },
+   "current_minimum_nm": {
+    "type": "integer"
+   },
+   "expected_sha256": {
+    "type": "string"
+   },
+   "is_matrix": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "planned_minimum_nm": {
+    "type": "integer"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "rule_name": {
+    "type": "string"
+   },
+   "rule_system": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "unsaved_changes": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "apply",
+   "authority",
+   "board_was_open",
+   "current_minimum_nm",
+   "expected_sha256",
+   "is_matrix",
+   "path",
+   "planned_minimum_nm",
+   "project_path",
+   "resource_actuals",
+   "rule_name",
+   "rule_system",
+   "status",
+   "unsaved_changes"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.constraints.clearance.plan/cm-rules.json",
+    "sha256": "ab9b100b0deeb409f77f9e98515102bb5f8ecf0947ef7a7332813a51b38ba6fa"
+   }
+  ],
+  "replies": 1,
+  "sha256": "4b082a8e3c11c4b8ef6af1d9406dd61953b157001f04f6c09da6b343e864d0ac"
+ },
+ "version": "1.0.0"
+}

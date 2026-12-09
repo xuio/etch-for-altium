@@ -1,0 +1,319 @@
+{
+ "action": "pcb.routing.quality",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "area_mm": {
+    "type": "null"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "classes": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": [
+         "number",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": "object"
+   },
+   "definitions": {
+    "type": "string"
+   },
+   "frame": {
+    "type": "string"
+   },
+   "nets": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": [
+         "integer",
+         "null",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "columns",
+     "rows",
+     "total"
+    ],
+    "type": "object"
+   },
+   "not_computed": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "paging": {
+    "properties": {
+     "aliases": {
+      "properties": {
+       "max_rows": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "max_rows"
+      ],
+      "type": "object"
+     },
+     "hint": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "aliases",
+     "hint",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "pairs": {
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": [
+         "number",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "rules": {
+    "properties": {
+     "clearance": {
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "items": {
+         "items": {
+          "type": [
+           "number",
+           "string"
+          ]
+         },
+         "type": "array"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "columns",
+       "rows"
+      ],
+      "type": "object"
+     },
+     "diff_pair": {
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "items": {
+         "items": {
+          "type": [
+           "number",
+           "string"
+          ]
+         },
+         "type": "array"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "columns",
+       "rows"
+      ],
+      "type": "object"
+     },
+     "via": {
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "items": {
+         "items": {
+          "type": [
+           "number",
+           "string"
+          ]
+         },
+         "type": "array"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "columns",
+       "rows"
+      ],
+      "type": "object"
+     },
+     "width": {
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "rows": {
+        "items": {
+         "items": {
+          "type": [
+           "number",
+           "string"
+          ]
+         },
+         "type": "array"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "columns",
+       "rows"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "clearance",
+     "diff_pair",
+     "via",
+     "width"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "units": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "area_mm",
+   "authority",
+   "classes",
+   "definitions",
+   "frame",
+   "nets",
+   "not_computed",
+   "paging",
+   "pairs",
+   "path",
+   "read_only_unchanged",
+   "rules",
+   "schema",
+   "sha256",
+   "units",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.routing.quality/nodemcu-devkit.json",
+    "sha256": "c0245f82e2006414d2396b578e14a692940a848ea40e10ca4d81f2e62be67cab"
+   }
+  ],
+  "replies": 1,
+  "sha256": "0eb7c7b92eca4e8720909f6a8e2e03bb89e3f5fc4d89bd699d5eb3c7541de500"
+ },
+ "version": "1.0.0"
+}

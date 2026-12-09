@@ -1,0 +1,140 @@
+{
+ "action": "pcb.query",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "columns_omitted": {
+    "properties": {
+     "locator": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "locator"
+    ],
+    "type": "object"
+   },
+   "expression": {
+    "type": "string"
+   },
+   "matches": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "locator": {
+       "properties": {
+        "fingerprint_sha256": {
+         "type": "string"
+        },
+        "identity": {
+         "type": "string"
+        },
+        "unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_sha256",
+        "identity",
+        "unique_id"
+       ],
+       "type": "object"
+      },
+      "net": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "kind",
+      "locator",
+      "net"
+     ],
+     "type": "object"
+    },
+    "properties": {
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rows": {
+      "items": {
+       "items": {
+        "type": [
+         "null",
+         "string"
+        ]
+       },
+       "type": "array"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "columns",
+     "rows"
+    ],
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "paging": {
+    "properties": {
+     "hint": {
+      "type": "string"
+     },
+     "limit": {
+      "type": "integer"
+     },
+     "next_page": {
+      "type": "null"
+     },
+     "page": {
+      "type": "integer"
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "hint",
+     "limit",
+     "next_page",
+     "page",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "truncated": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "expression",
+   "matches",
+   "paging",
+   "truncated"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "repo:pcb.query.json",
+    "sha256": "b27f13745df66ae468b5c66fd57a38b01559851a9c1d6c60c4b5ae837b75b6d3"
+   }
+  ],
+  "replies": 2,
+  "sha256": "c92c2d9804124893ac4f952a6f9e11f13a2b54edf7132c887ab886abcebffe92"
+ },
+ "version": "1.0.0"
+}

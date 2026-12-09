@@ -4,9 +4,9 @@ One source per side, no hand-kept second copy:
 
 - params of a native action: ``generated/action-params.json`` (the static reading of the handler source,
   ``scripts/action_params.py``), converted by :func:`param_schema`. A direct MCP tool's params are its ``inputSchema``.
-- results: :data:`RESULTS` below, written against the real compact reply (the OUTCAP shapes: ``paging`` with
-  limit/page/truncated, columnar ``{columns, rows}`` tables). ``tests/test_action_schemas.py`` validates one recorded
-  example per schema (``fixtures/action-schemas/``) through the CLI and the MCP reply.
+- results: :data:`RESULTS`, generated from recorded replies by ``scripts/generate_reply_schemas.py`` (job receipts and
+  ``fixtures/action-schemas/replies``), never hand-written; ``tests/test_reply_schemas.py`` checks provenance and
+  rerun identity, ``tests/test_action_schemas.py`` validates the repo recordings through the CLI and the MCP reply.
 
 ``scripts/generate_action_schemas.py`` writes ``generated/action-schemas.json`` from both (``--check`` fails on drift);
 ``etch describe <name> --schema`` and MCP ``etch_describe sections=["schema"]`` serve it. Nothing here talks to Altium.
@@ -63,92 +63,20 @@ def param_schema(action: str, hint: dict[str, Any], shared: dict[str, str] | Non
 
 # ---- result schemas (the read set first; phase 2 adds the rest) -------------------------------------------------
 
-_STR = {"type": "string"}
-_INT = {"type": "integer", "minimum": 0}
-_BOOL = {"type": "boolean"}
-_STRS = {"type": "array", "items": _STR}
-_WARNINGS = {"type": "array"}
-_EXIT = {"type": "integer", "description": "MCP replies only (the CLI reports it as the process exit code)"}
-
-#: The shared ``paging`` object every paged read carries (etch_paging.annotate).
-PAGING = {"type": "object", "required": ["page", "truncated", "next_page"],
-          "properties": {"limit": {"type": "integer"}, "page": _INT, "truncated": _BOOL,
-                         "next_page": {"type": ["integer", "null"]}, "hint": _STR,
-                         "aliases": {"type": "object", "additionalProperties": _STR}}}
-
-#: A compact multi-row list: columnar {columns, rows} (two rows or more), else the row objects (etch_paging.columnar).
-ROWS = {"oneOf": [
-    {"type": "object", "required": ["columns", "rows"], "additionalProperties": False,
-     "properties": {"columns": _STRS, "rows": {"type": "array", "items": {"type": "array"}}}},
-    {"type": "array", "items": {"type": "object"}}]}
-
-
-def _object(required: list[str], properties: dict[str, Any]) -> dict[str, Any]:
-    """An open object (replies may grow keys; a new key is not a break)."""
-    return {"type": "object", "required": required, "properties": properties}
-
-
-def _native_query(expression: str) -> dict[str, Any]:
-    return _object(["matches"], {
-        "expression": {"type": "string", "description": expression},
-        "matches": ROWS, "truncated": _BOOL, "paging": PAGING,
-        "columns_omitted": {"type": "object", "additionalProperties": _STR}})
-
-
-_NET_QUERY = _object(["schema", "version", "source", "where", "count", "returned", "rows"], {
-    "schema": {"const": etch_netquery.SCHEMA}, "version": _STR,
-    "source": {"enum": list(etch_netquery.SOURCES)},
-    "where": _STRS, "variant": _STR, "group_by": _STR, "count": _INT, "returned": _INT,
-    "rows": {"type": "array", "items": {"type": "object"}},
-    "truncated": _BOOL, "hint": _STR, "notes": _STRS, "warnings": _WARNINGS, "exit_code": _EXIT})
-
-_SUMMARY = _object(["schema", "version", "project", "sheets", "counts", "part_kinds", "power_rails", "net_classes",
-                    "component_classes", "diff_pairs", "variants", "pin_types_reported", "compile"], {
-    "schema": {"const": etch_netquery.SUMMARY_SCHEMA}, "version": _STR, "project": {"type": ["string", "null"]},
-    "export_version": {"type": ["string", "null"]}, "content_sha256": {"type": ["string", "null"]},
-    "sheets": {"type": "array", "items": _object(["name", "parents", "children", "part_count", "net_count"], {
-        "name": _STR, "parents": _STRS, "children": _STRS, "part_count": _INT, "net_count": _INT})},
-    "hierarchy_reported": _BOOL,
-    "counts": _object(["components", "fitted", "nets", "pins", "single_pin_nets", "cross_sheet_nets",
-                       "multi_driver_nets"], {key: _INT for key in (
-                           "components", "fitted", "nets", "pins", "single_pin_nets", "cross_sheet_nets",
-                           "multi_driver_nets")}),
-    "part_kinds": {"type": "object", "additionalProperties": _object(["count", "reasons"], {
-        "count": _INT, "reasons": {"type": "object", "additionalProperties": _INT}})},
-    "power_rails": _STRS, "net_classes": _STRS, "component_classes": _STRS, "diff_pairs": _STRS, "variants": _STRS,
-    "parameter_names": {"type": "object", "additionalProperties": _INT}, "project_parameters": _STRS,
-    "pin_types_reported": _BOOL,
-    "compile": _object(["stale"], {"compiled": _BOOL, "needs_compile": _BOOL, "violation_count": _INT,
-                                   "stale": {"type": ["boolean", "null"]}, "partial_export": {"type": "array"}}),
-    "erc": {"type": "object"}, "warnings": _WARNINGS, "exit_code": _EXIT})
-_NSTR = {"type": ["string", "null"]}
-
-#: outjob.inspect (OutJobActions.cs InspectOutJob): media sorted by their JSON; null fields may be omitted.
-_OUTJOB = _object(["schema", "version", "path", "sha256", "modified", "media"], {
-    "schema": {"const": "org.etch.outjob-native-state"}, "version": _STR, "path": _STR, "sha256": _STR,
-    "modified": _BOOL, "target_output_medium": _NSTR, "authority": _STR,
-    "media": {"type": "array", "items": _object(["name", "targeted", "enabled_outputs"], {
-        "name": _STR, "kind": _NSTR, "output_path": _NSTR, "output_base_path": _NSTR,
-        "open_output": {"type": ["boolean", "null"]}, "targeted": _BOOL,
-        "enabled_outputs": {"type": "array", "items": _object(["view_name", "generator_name"], {
-            "view_name": _NSTR, "generator_name": _NSTR, "document_path": _NSTR,
-            "supports_variants": {"type": ["boolean", "null"]}, "variant": _NSTR,
-            "print_order": {"type": ["integer", "null"]}})}})},
-    "resource_actuals": {"type": "object"}, "warnings": _WARNINGS})
-
 #: Read-set names whose reply shape has no recorded public reply yet (no Mac fixture): a VM capture comes first.
 NEEDS_CAPTURE = ("bom.inspect", "design.outjob.pull", "design.variant.pull", "design.variant.query", "etch_erc_config",
                  "etch_pull", "pcb.rules.export", "variant.inspect")
 
 
-#: name -> result schema of the compact reply (MCP text payload / CLI --json; a native action: the job's ``result``).
-RESULTS: dict[str, dict[str, Any]] = {
-    "etch_ask": _NET_QUERY,
-    "etch_summary": _SUMMARY,
-    "outjob.inspect": _OUTJOB,
-    "pcb.query": _native_query("the PCB query expression that was run"),
-    "sch.query": _native_query("the schematic query expression that was run"),
-}
+def _generated_results() -> dict[str, dict[str, Any]]:
+    """name -> result schema GENERATED from recorded replies (scripts/generate_reply_schemas.py writes
+    generated/reply-schemas.json; fixtures/action-schemas/returns/<name>.json names the sources). Never hand-written."""
+    bundle = etch_resources.read_json("generated/reply-schemas.json")
+    return {name: entry["result"] for name, entry in sorted(bundle["results"].items())}
+
+
+#: name -> result schema (a native action: the job's ``result``; an MCP tool: its reply), generated, see above.
+RESULTS: dict[str, dict[str, Any]] = _generated_results()
 
 
 _ROW_TYPES = {"string": "string", "integer": "integer", "number": "number", "boolean": "boolean"}
@@ -187,12 +115,12 @@ def build(action_params: dict[str, Any], shared_keys: Any,
     params = {name: param_schema(name, actions[name], shared_keys(name)) for name in sorted(actions)}
     return {"schema": SCHEMA, "version": VERSION, "dialect": DIALECT,
             "note": "params generated from generated/action-params.json (handler-source reading); verbs from the "
-                    "client argparse definitions (the rows etch_describe lists); results from etch_schemas.RESULTS "
-                    "(compact reply). A null param schema = not derivable from the source.",
+                    "client argparse definitions (the rows etch_describe lists); results generated from recorded "
+                    "replies (etch_schemas.RESULTS). A null param schema = not derivable from the source.",
             "counts": {"params": sum(1 for value in params.values() if value is not None),
                        "params_missing": sorted(name for name, value in params.items() if value is None),
                        "verbs": len(verbs or {}), "results": len(RESULTS),
-                       "results_need_capture": sorted(NEEDS_CAPTURE)},
+                       "results_need_capture": sorted(set(NEEDS_CAPTURE) - set(RESULTS))},
             "params": params, "verbs": {name: (verbs or {})[name] for name in sorted(verbs or {})},
             "results": {name: RESULTS[name] for name in sorted(RESULTS)}}
 

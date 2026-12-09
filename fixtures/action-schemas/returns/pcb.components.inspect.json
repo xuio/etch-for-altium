@@ -1,0 +1,135 @@
+{
+ "action": "pcb.components.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "at_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "comment": {
+       "type": "string"
+      },
+      "correlation_key": {
+       "type": "string"
+      },
+      "default_address": {
+       "type": "string"
+      },
+      "designator": {
+       "type": "string"
+      },
+      "library_address": {
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "room_addresses": {
+       "type": "array"
+      },
+      "rotation_udeg": {
+       "type": "integer"
+      },
+      "side": {
+       "enum": [
+        "top"
+       ],
+       "type": "string"
+      },
+      "source_designator": {
+       "type": "string"
+      },
+      "source_hierarchical_path": {
+       "type": "string"
+      },
+      "source_library": {
+       "type": "string"
+      },
+      "source_reference": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "at_nm",
+      "comment",
+      "correlation_key",
+      "default_address",
+      "designator",
+      "library_address",
+      "locked",
+      "room_addresses",
+      "rotation_udeg",
+      "side",
+      "source_designator",
+      "source_hierarchical_path",
+      "source_library",
+      "source_reference",
+      "source_unique_id",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "exact_fields": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "view_focus_required": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "authority",
+   "component_count",
+   "components",
+   "exact_fields",
+   "native_sha256",
+   "path",
+   "read_only_unchanged",
+   "view_focus_required"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.components.inspect/nodemcu-devkit.json",
+    "sha256": "4b4e4242f5c8bc365635b0db201256619fafbf4beee0b9421f616b86ecf300df"
+   }
+  ],
+  "replies": 1,
+  "sha256": "414201dbcb11ede9c8431026cce17d561cdbf6b27493fe68e9c86836430d6d91"
+ },
+ "version": "1.0.0"
+}

@@ -102,7 +102,8 @@ def _doc_of(action, fn, entry):
     code_mode = ("callable here" if entry.get("kind") in ("read", "plan")
                  else "refused in code mode (read-only): use the etch tool/CLI")
     return (f"{entry.get('family')}.{fn}{_signature(entry)}\n"
-            f"action {action}  effect={entry.get('effect')}  kind={entry.get('kind')} ({code_mode})\n\n"
+            f"action {action}  effect={entry.get('effect')}  kind={entry.get('kind')} ({code_mode})\n"
+            f"Returns: {entry.get('returns') or _DISC.get('no_returns', 'dict')}\n\n"
             f"{entry.get('doc') or entry.get('summary') or ''}")
 
 
@@ -194,8 +195,6 @@ def help(name):  # noqa: A001 (etch_api.help, not the builtin)
         path = next(p for p, a in _PATHS.items() if a == action)
         entry = _REF.get(action)
         text = _doc_of(action, path.split(".", 1)[1], entry)
-        if entry:
-            text = text.replace("\n\n", f"\nreturns: {entry.get('returns') or _DISC.get('no_returns', 'dict')}\n\n", 1)
     return text if len(text) <= _HELP_CHARS else text[:_HELP_CHARS - 3] + "..."
 
 

@@ -1,0 +1,105 @@
+{
+ "action": "pcb.constraints.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_constraint_data": {
+    "properties": {
+     "data": {
+      "type": "null"
+     },
+     "length": {
+      "type": "integer"
+     },
+     "sha256": {
+      "type": [
+       "null",
+       "string"
+      ]
+     },
+     "truncated": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "data",
+     "length",
+     "sha256",
+     "truncated"
+    ],
+    "type": "object"
+   },
+   "board_migration_pending": {
+    "type": "boolean"
+   },
+   "classic_rule_count": {
+    "type": "integer"
+   },
+   "document_modified_after": {
+    "type": "boolean"
+   },
+   "document_modified_before": {
+    "type": "null"
+   },
+   "path": {
+    "type": "string"
+   },
+   "project": {
+    "type": "null"
+   },
+   "rule_system": {
+    "type": "string"
+   },
+   "schema": {
+    "enum": [
+     "org.etch.pcb-constraints-inspect"
+    ],
+    "type": "string"
+   },
+   "schematic_manager": {
+    "type": "null"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "board_constraint_data",
+   "board_migration_pending",
+   "classic_rule_count",
+   "document_modified_after",
+   "document_modified_before",
+   "path",
+   "project",
+   "rule_system",
+   "schema",
+   "schematic_manager",
+   "sha256",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "fixtures:pcb.constraints.inspect/cm-rules.json",
+    "sha256": "f2f8160bddd947a21376d7d82b1b56510d5a93d91bf2a27f5f1b594b80faf8ce"
+   },
+   {
+    "path": "fixtures:pcb.constraints.inspect/nodemcu-devkit.json",
+    "sha256": "d44ad4b7edd286523fe4f2fdfac006920e15a2176e7f00a0fbe46ce95d15fae5"
+   }
+  ],
+  "replies": 2,
+  "sha256": "ab362cda0296db760129c71044e956238ffac5bbec37f9162916bff5ac675598"
+ },
+ "version": "1.0.0"
+}

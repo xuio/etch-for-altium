@@ -1,0 +1,206 @@
+{
+ "action": "pcb.groups.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "allow_locked": {
+    "type": "boolean"
+   },
+   "apply": {
+    "type": "string"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "component_class": {
+    "type": "boolean"
+   },
+   "groups": {
+    "items": {
+     "properties": {
+      "anchor": {
+       "type": "string"
+      },
+      "box_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "members": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "anchor",
+      "box_nm",
+      "members",
+      "name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "moves": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "from": {
+       "properties": {
+        "at_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "rotation_udeg": {
+         "type": "integer"
+        },
+        "side": {
+         "enum": [
+          "top"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "at_nm",
+        "rotation_udeg",
+        "side"
+       ],
+       "type": "object"
+      },
+      "group": {
+       "type": "string"
+      },
+      "locked": {
+       "type": "boolean"
+      },
+      "to": {
+       "properties": {
+        "at_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "rotation_udeg": {
+         "type": "integer"
+        },
+        "side": {
+         "enum": [
+          "top"
+         ],
+         "type": "string"
+        }
+       },
+       "required": [
+        "at_nm",
+        "rotation_udeg",
+        "side"
+       ],
+       "type": "object"
+      }
+     },
+     "required": [
+      "designator",
+      "from",
+      "group",
+      "locked",
+      "to"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "native_sha256": {
+    "type": "string"
+   },
+   "options": {
+    "properties": {
+     "gap_nm": {
+      "type": "integer"
+     },
+     "grid_nm": {
+      "type": "integer"
+     },
+     "group_gap_nm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "gap_nm",
+     "grid_nm",
+     "group_gap_nm"
+    ],
+    "type": "object"
+   },
+   "overflow": {
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "rectangle_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "room": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "allow_locked",
+   "apply",
+   "authority",
+   "component_class",
+   "groups",
+   "moves",
+   "native_sha256",
+   "options",
+   "overflow",
+   "path",
+   "plan_hash",
+   "read_only_unchanged",
+   "rectangle_nm",
+   "room",
+   "schema",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.groups.plan/logs-016954b5c8257385.json",
+    "sha256": "ff3be27572c83d758c41db107934f1fafb0f2f8dd672b9b98ac18c3b25a4cad0"
+   }
+  ],
+  "replies": 1,
+  "sha256": "68d52833559356f5a81be81461db7c7fc1afcfa774dd95966d594104126e7458"
+ },
+ "version": "1.0.0"
+}

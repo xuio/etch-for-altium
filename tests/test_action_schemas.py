@@ -111,7 +111,8 @@ def test_example_params_validate_and_pass_the_mcp_guard(name: str) -> None:
 
 
 def test_every_result_schema_has_a_recorded_reply() -> None:
-    assert {path.stem for path in (FIXTURES / "replies").glob("*.json")} == set(DOCUMENT["results"])
+    assert {path.stem for path in (FIXTURES / "replies").glob("*.json")} <= set(DOCUMENT["results"])
+    assert {path.stem for path in (FIXTURES / "returns").glob("*.json")} == set(DOCUMENT["results"])
 
 
 @pytest.mark.parametrize("name", ["etch_ask", "etch_summary"])
@@ -129,9 +130,9 @@ def test_recorded_and_live_daily_replies_match_the_result_schema(name: str, tmp_
     over_mcp = call(daily_server(Mock())[0], name, arguments)["value"]
     over_cli = _cli_json([*argv, "--json"])
     _valid(schema, over_mcp)
-    _valid(schema, over_cli)
+    _valid(schema, {**over_cli, "exit_code": 0})   # the CLI reports exit_code as its process exit code
     assert {key: value for key, value in over_mcp.items() if key != "exit_code"} == over_cli
-    _valid(DOCUMENT["results"][name], {**over_cli, "unknown_future_key": 1})        # open objects: growth is no break
+    _valid(DOCUMENT["results"][name], {**over_cli, "exit_code": 0, "unknown_future_key": 1})        # open objects: growth is no break
 
 
 @pytest.mark.parametrize("name", ["pcb.query", "sch.query"])
@@ -143,12 +144,26 @@ def test_recorded_native_query_replies_match_through_compact_and_verbose(name: s
     job = etch_paging.annotate(recorded["job"], spec)
     # MCP etch_exec_read and CLI `etch call` share _shape_job (compact by default, --verbose / verbose=true full).
     shaped = mcp_server._shape_job(job, {"verbose": verbose, "fields": [], "name": name})
-    _valid(DOCUMENT["results"][name], shaped["result"])
+    # the generated schema documents the compact reply an etch_code call gets: every recording is shaped that way
+    # and validated, rows included, whichever form the caller asked for
+    compact = mcp_server._shape_job(job, {"verbose": False, "fields": [], "name": name})
+    _valid(DOCUMENT["results"][name], compact["result"])
     assert isinstance(shaped["result"]["matches"], list if verbose else dict)
     assert shaped["result"]["paging"]["truncated"] is recorded["job"]["result"]["truncated"]
-    one_row = {"status": "succeeded", "result": {"matches": recorded["job"]["result"]["matches"][:1]}}
+    one_row = {**job, "result": {**job["result"], "matches": job["result"]["matches"][:1]}}
     single = mcp_server._shape_job(one_row, {"verbose": False, "fields": [], "name": name})
+    assert isinstance(single["result"]["matches"], list)
     _valid(DOCUMENT["results"][name], single["result"])
+
+
+@pytest.mark.parametrize("path", sorted((FIXTURES / "replies").glob("*.json")), ids=lambda path: path.stem)
+def test_every_recorded_reply_validates_compact_against_its_generated_schema(path: Path) -> None:
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import generate_reply_schemas as gen
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    job = recorded.get("job")
+    reply = gen.code_reply(path.stem, {**job, "params": recorded.get("params")}) if isinstance(job, dict) else recorded
+    _valid(DOCUMENT["results"][path.stem], reply)
 
 
 def test_recorded_outjob_inspect_reply_matches_through_compact_and_verbose() -> None:

@@ -4,10 +4,16 @@ Run after scripts/generate_api_surface.py (it reads that script's action-params.
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 from pathlib import Path
 
 from etch_for_altium import etch_mcp_catalog, etch_paging, etch_schemas
+try:
+    from generated_io import write_if_changed
+except ImportError:  # loaded by path from the tests
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from generated_io import write_if_changed
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "generated/action-schemas.json"
@@ -38,7 +44,7 @@ def main() -> None:
         if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != content:
             raise SystemExit(f"generated action schemas are stale: run scripts/generate_action_schemas.py ({OUTPUT})")
         return
-    OUTPUT.write_text(content, encoding="utf-8")
+    write_if_changed(OUTPUT, content)
 
 
 if __name__ == "__main__":

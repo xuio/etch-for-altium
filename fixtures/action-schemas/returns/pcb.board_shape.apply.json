@@ -1,0 +1,275 @@
+{
+ "action": "pcb.board_shape.apply",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "after_hash": {
+    "type": "string"
+   },
+   "arc_count": {
+    "type": "integer"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "backup": {
+    "type": "string"
+   },
+   "before_hash": {
+    "type": "string"
+   },
+   "edge_count": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "readback": {
+    "properties": {
+     "arc_count": {
+      "type": "integer"
+     },
+     "arcs": {
+      "items": {
+       "properties": {
+        "center_x_internal": {
+         "type": "integer"
+        },
+        "center_x_mm": {
+         "type": "number"
+        },
+        "center_y_internal": {
+         "type": "integer"
+        },
+        "center_y_mm": {
+         "type": "number"
+        },
+        "end_angle_deg": {
+         "type": "number"
+        },
+        "radius_internal": {
+         "type": "integer"
+        },
+        "radius_mm": {
+         "type": "number"
+        },
+        "start_angle_deg": {
+         "type": "number"
+        },
+        "vertex_x_internal": {
+         "type": "integer"
+        },
+        "vertex_x_mm": {
+         "type": "number"
+        },
+        "vertex_y_internal": {
+         "type": "integer"
+        },
+        "vertex_y_mm": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "center_x_internal",
+        "center_x_mm",
+        "center_y_internal",
+        "center_y_mm",
+        "end_angle_deg",
+        "radius_internal",
+        "radius_mm",
+        "start_angle_deg",
+        "vertex_x_internal",
+        "vertex_x_mm",
+        "vertex_y_internal",
+        "vertex_y_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "outline_hash": {
+      "type": "string"
+     },
+     "track_count": {
+      "type": "integer"
+     },
+     "tracks": {
+      "items": {
+       "properties": {
+        "x1_internal": {
+         "type": "integer"
+        },
+        "x1_mm": {
+         "type": "number"
+        },
+        "x2_internal": {
+         "type": "integer"
+        },
+        "x2_mm": {
+         "type": "number"
+        },
+        "y1_internal": {
+         "type": "integer"
+        },
+        "y1_mm": {
+         "type": "number"
+        },
+        "y2_internal": {
+         "type": "integer"
+        },
+        "y2_mm": {
+         "type": "number"
+        }
+       },
+       "required": [
+        "x1_internal",
+        "x1_mm",
+        "x2_internal",
+        "x2_mm",
+        "y1_internal",
+        "y1_mm",
+        "y2_internal",
+        "y2_mm"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "arc_count",
+     "arcs",
+     "outline_hash",
+     "track_count",
+     "tracks"
+    ],
+    "type": "object"
+   },
+   "removed_orphaned_polygon_region_count": {
+    "type": "integer"
+   },
+   "removed_redundant_stack_region_count": {
+    "type": "integer"
+   },
+   "segments_nm": {
+    "items": {
+     "properties": {
+      "center_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "end_angle_udeg": {
+       "type": "integer"
+      },
+      "kind": {
+       "enum": [
+        "arc",
+        "line"
+       ],
+       "type": "string"
+      },
+      "radius_nm": {
+       "type": "integer"
+      },
+      "start_angle_udeg": {
+       "type": "integer"
+      },
+      "vertex_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "kind",
+      "vertex_nm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "status": {
+    "enum": [
+     "applied",
+     "unchanged"
+    ],
+    "type": "string"
+   },
+   "warnings": {
+    "items": {
+     "properties": {
+      "code": {
+       "type": "string"
+      },
+      "message": {
+       "type": "string"
+      },
+      "segment_indexes": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      },
+      "vertex_nm": {
+       "items": {
+        "type": "integer"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "code",
+      "message",
+      "segment_indexes",
+      "vertex_nm"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "after_hash",
+   "arc_count",
+   "authority",
+   "before_hash",
+   "edge_count",
+   "path",
+   "readback",
+   "segments_nm",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 5,
+  "listed": [
+   {
+    "path": "fixtures:pcb.board_shape.apply/logs-04dbc931d7b0f97d.json",
+    "sha256": "1897b4d862b0448667fb7e04254bddb1f0c35305a55ae0349b07e5e868473e25"
+   },
+   {
+    "path": "fixtures:pcb.board_shape.apply/logs-4669e48fe3257b0b.json",
+    "sha256": "e3c9b43f8e44b2b721b485715a6fdcf8eeab26952776b051a34218ac80325a59"
+   },
+   {
+    "path": "fixtures:pcb.board_shape.apply/logs-50108d2f6b46c9f0.json",
+    "sha256": "cbf79243d74a1ea1772019573addc843b7997b7328dfab88e7b70c34ea636c10"
+   },
+   {
+    "path": "fixtures:pcb.board_shape.apply/logs-c2f3aeead291a447.json",
+    "sha256": "54023aefe24cfa320e5e96ee4674490f6cc724e8ed61c1307cf5504a275b12d5"
+   },
+   {
+    "path": "fixtures:pcb.board_shape.apply/logs-d9fda8d1c8bbeb1f.json",
+    "sha256": "c6aa83cbf1e90449a7931e48e2ef2c7d04e2659f0e682a7b1b71d0a0087bd27b"
+   }
+  ],
+  "replies": 5,
+  "sha256": "abf804b7df7d9ae607bf80dff5c5a4c7bb978f51669349cabe849d9f4799c34a"
+ },
+ "version": "1.0.0"
+}
