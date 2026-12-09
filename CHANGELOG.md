@@ -76,6 +76,7 @@ which always share one version number.
 
 ### Fixed
 
+- `etch dev install` / `etch dev reload`: a failed plugin build on the host now names its first compiler errors (up to 20 lines) and the path of the kept build log (`last-build.log` in the host's receipts folder) instead of only "Managed plugin build failed with exit code 1". `windows/build-plugin.ps1` keeps the full dotnet output (`-BuildLog` / `ETCH_BUILD_LOG`, default `obj\build-plugin.log`).
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

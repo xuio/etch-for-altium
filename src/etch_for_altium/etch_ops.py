@@ -68,8 +68,41 @@ def _run(command: list[str]) -> str:
     output = "\n".join(line for line in (result.stdout + result.stderr).splitlines()
                        if "post-quantum" not in line and "store now" not in line and "openssh.com/pq" not in line)
     if result.returncode != 0:
-        raise RuntimeError(f"{' '.join(command[:2])} failed ({result.returncode}):\n{output[-4000:]}")
+        tail = output[-4000:]
+        # build-plugin.ps1's error/log lines survive the truncation (VM-BUILD-SILENT), bounded like the rest
+        head = [line.lstrip() for line in output[:-4000].splitlines()]
+        marks = ([line for line in head if line.startswith(_BUILD_ERROR_MARK)][:_BUILD_ERRORS_SHOWN]
+                 + [line for line in head if line.startswith(_BUILD_LOG_MARK)][-1:])
+        kept = "\n".join(line[:300] for line in marks)
+        raise RuntimeError(f"{' '.join(command[:2])} failed ({result.returncode}):\n{kept + chr(10) if kept else ''}{tail}")
     return output
+
+
+#: Lines windows/build-plugin.ps1 prints (Write-Host, so no caller's capture drops them) when the dotnet build fails.
+_BUILD_ERROR_MARK = "ETCH_BUILD_ERROR: "
+_BUILD_LOG_MARK = "ETCH_BUILD_LOG: "
+_BUILD_ERRORS_SHOWN = 20
+
+
+def _host_build_failure(output: str) -> str | None:
+    """A compact message for a failed host-side plugin build (first compiler errors + the kept log path), or None
+    when ``output`` shows no build failure."""
+    errors: list[str] = []
+    log = ""
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith(_BUILD_ERROR_MARK):
+            error = line[len(_BUILD_ERROR_MARK):].strip()[:300]
+            if error not in errors:
+                errors.append(error)
+        elif line.startswith(_BUILD_LOG_MARK):
+            log = line[len(_BUILD_LOG_MARK):].strip()
+    if not errors and not log:
+        return None
+    shown = errors[:_BUILD_ERRORS_SHOWN]
+    more = f"\n... {len(errors) - len(shown)} more" if len(errors) > len(shown) else ""
+    return ("managed plugin build failed on the host; first compiler errors:\n" + ("\n".join(shown) or "(none parsed)")
+            + more + f"\nbuild log (host): {log or 'not kept'}")
 
 
 def re_overlay_root() -> Path | None:
@@ -137,9 +170,16 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
         if mode == "install":   # the health check after the install probes the client's target URL
             host = target.rsplit("@", 1)[-1]
             selected += f" -BaseUri {_instance_base_uri(_settings_url() or f'https://{host}:8766', instance_id)}"
-        output = _run(["ssh", "-o", "BatchMode=yes", target,
-                       f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
-                       f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
+        try:
+            output = _run(["ssh", "-o", "BatchMode=yes", target,
+                           f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
+                           f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
+        except RuntimeError as failure:
+            # VM-BUILD-SILENT: name the compiler errors instead of only "build failed with exit code 1".
+            build = _host_build_failure(str(failure))
+            if build:
+                raise RuntimeError(build) from None
+            raise
     finally:
         try:
             _run(["ssh", "-o", "BatchMode=yes", target,
