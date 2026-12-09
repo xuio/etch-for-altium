@@ -2048,7 +2048,7 @@
       },
       {
         "action": "project.documents.compare",
-        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. Project vs PCB is design.sync.check.",
+        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. The two documents must be in two projects: pass second_project_path (copy the project folder for a second copy); a same-project pair is refused with COMPARE_SAME_PROJECT_UNSUPPORTED because Altium's comparator raises a modal error there. Project vs PCB is design.sync.check.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -2929,7 +2929,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:bce026ea2854fc122be92e0a81d02dfe06f0fadec3e64ba9625a751d2404403e",
+    "content_hash": "sha256:001bd8139407e574828ee59c871e09f1a655abf2e0710756cfb959d78fbf35b7",
     "host_sha256": "sha256:5d4798938ac2f8ee91fe1a7233cfd7f1f528904998b867074a2b6f192f433648",
     "native_modules": [
       {
@@ -2988,12 +2988,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:2a1f13762013011a9b309430de79d2a44309fbab96a2b524e61df54cd37d1ea7",
+    "provider_data_sha256": "sha256:efc5752b231143c12604bc9bd3831c96fff998bb11020f0c1e70fa0e9a9aa190",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:01983ee69d348d55ebcdf80434102f2d6214248e7a78e6db55779955783f1cbe"
+    "worker_sha256": "sha256:46711534fa3c1fc9abba7d049617127ac234fcefdd70da096e55cf4e2cbf5a01"
   },
-  "provider_fingerprint": "sha256:bce026ea2854fc122be92e0a81d02dfe06f0fadec3e64ba9625a751d2404403e",
+  "provider_fingerprint": "sha256:001bd8139407e574828ee59c871e09f1a655abf2e0710756cfb959d78fbf35b7",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
