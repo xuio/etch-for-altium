@@ -234,7 +234,8 @@ which always share one version number.
 - `design.draftsman.drawing.plan`/`apply`: `radial-dimension` items (`target_mm` on a hole,
   round pad or arc edge of a board view, `at_mm` text point, `value` `radius` | `diameter`).
   The target snaps to the closest arc within the snap distance as Altium's own placement does;
-  the leader runs from the arc centre to `at_mm`.
+  the leader runs from the arc centre to `at_mm`. Only board-primitive arcs (outline corners,
+  cutouts, holes, round pads) snap, not component outline graphics of an assembly view.
 - `design.draftsman.drawing.plan/apply` offers `ordinate-dimension` (`origin_mm`,
   `points_mm` with 1-64 points, optional `at_mm`): apply snaps the origin and every
   point to board-view point snaps within 0.5 mm (as `linear-dimension`) and lays the

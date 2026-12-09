@@ -1948,7 +1948,10 @@ widen what a request may do.
   apply and an empty second plan for assembly-view, component-view, note,
   center-mark, datum-feature, surface-finish, linear-dimension, ordinate-dimension and
   radial-dimension (`target_mm` on an arc or circle edge, `at_mm`, `value` radius | diameter).
-  Section, detail and region views, callouts, radial/diametral/angular
+  A radial target snaps only to arcs of board primitives (outline corners, cutouts, holes,
+  round pads); arcs drawn by component outline graphics in an assembly view are not snap
+  points, so a target on them fails with `DRAFTSMAN_ANCHOR_NOT_FOUND`.
+  Section, detail and region views, callouts, diametral/angular
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
   kind and occurrence; items the spec does not name stay. Only typed calls to the
