@@ -128,6 +128,10 @@ def test_apply_writes_verifies_and_records_state(tmp_path):
     assert receipt["unchanged_nets"] == [address("C")]
     native = [c for c in bridge.calls if c[0] == copper_apply.NATIVE_ACTION][0][1]
     assert native["expected_sha256"] and native["plan_hash"] == p["plan_hash"] and [n["net"] for n in native["nets"]] == ["A", "B"]
+    pull = [c for c in bridge.calls if c[0] == "design.pcb.pull"][0][1]
+    # the pull bundle is a HOST path beside the PcbDoc (live: a local work dir is PATH_NOT_ALLOWED on the host)
+    assert pull["output_directory"] == "C:/canary\\.etch-copper-apply\\pull-" + p["plan_hash"].removeprefix("sha256:")[:16]
+    assert str(tmp_path) not in pull["output_directory"]
     assert len(bridge.board["A"]) == 1                                  # both native pieces of the merged member removed
     again = plan(desired, resources(bridge.board), json.loads(state.read_text()))
     assert again["ops"] == [] and again["applicable"]

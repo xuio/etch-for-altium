@@ -13,6 +13,7 @@ The plan is the three-way plan from :mod:`copper_ir`. This module is the host-si
 from __future__ import annotations
 
 import json
+import ntpath
 import os
 from pathlib import Path
 from typing import Any, Protocol
@@ -78,8 +79,8 @@ def _grid(*indexes: dict[str, dict[str, Any]]) -> int:
     return grids.pop() if grids else copper_ir.DEFAULT_GRID_NM
 
 
-def _pull(bridge: Bridge, path: str, bundle: Path, scope: list[str], grid: int) -> tuple[dict[str, dict[str, Any]], str]:
-    value = bridge.call("design.pcb.pull", {"path": path, "output_directory": str(bundle), "select": scope})
+def _pull(bridge: Bridge, path: str, bundle: str, scope: list[str], grid: int) -> tuple[dict[str, dict[str, Any]], str]:
+    value = bridge.call("design.pcb.pull", {"path": path, "output_directory": bundle, "select": scope})
     reply = copper_ir.pull_reply(value, scope, members=True, grid_nm=grid)
     return copper_ir._index(reply["copper"]), str(value.get("native_sha256", "")).removeprefix("sha256:")
 
@@ -105,7 +106,9 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     nets, adopted = write_ops(plan)
     grid = _grid(d, last)
     work = Path(work_dir)
-    fresh, sha = _pull(bridge, path, work / "pull-before", scope, grid) if scope else ({}, "")
+    # The pull bundle is written by the host, so it is a host path beside the PcbDoc; ``work`` is local (receipt only).
+    bundle = ntpath.join(ntpath.dirname(path), ".etch-copper-apply", "pull-" + plan_hash.removeprefix("sha256:")[:16])
+    fresh, sha = _pull(bridge, path, bundle, scope, grid) if scope else ({}, "")
     if _inputs_hash(fresh) != plan["inputs"]["actual"]:
         raise CopperApplyError("PLAN_STALE", "Altium copper changed since planning; pull and re-plan",
                                {"expected": plan["inputs"]["actual"], "actual": _inputs_hash(fresh)})

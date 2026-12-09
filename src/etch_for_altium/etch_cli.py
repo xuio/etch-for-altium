@@ -1904,7 +1904,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     copper_a.add_argument("--plan-hash", required=True)
     copper_a.add_argument("--desired", required=True)
     copper_a.add_argument("--state", help="Last-applied copper state: read if present, written after a verified apply")
-    copper_a.add_argument("--work-dir", help="Re-pull bundle + receipt directory (default <plan dir>/copper-apply)")
+    copper_a.add_argument("--work-dir", help="Local receipt directory (default <plan dir>/copper-apply); the re-pull bundle goes beside the PcbDoc on the host (.etch-copper-apply)")
     copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
     copper_a.add_argument("--drc-allowed-new", type=int, default=0)
 
