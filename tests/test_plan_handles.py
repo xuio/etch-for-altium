@@ -139,11 +139,12 @@ class PlanHandleCoreTests(unittest.TestCase):
 
 
 class PlanHandleWiringTests(unittest.TestCase):
-    """Source order: no Altium on the Mac; these pin the wiring a live proof then exercises."""
+    """Source order without Altium: these pin the wiring a live proof then exercises."""
 
     def test_execute_routes_through_plan_handles(self):
         text = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
-        self.assertIn("PlanHandles.Run(action, parameters, (inner, innerParameters) => Dispatch(client, inner, innerParameters))", text)
+        self.assertIn("PlanHandles.Run(action, parameters, (inner, innerParameters) =>", text)
+        self.assertIn("return Dispatch(client, inner, innerParameters);", text)
         worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
         self.assertIn('Include="..\\Etch.Plugin\\PlanHandles.cs"', worker)
 

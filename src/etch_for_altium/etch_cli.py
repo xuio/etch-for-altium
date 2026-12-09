@@ -1706,8 +1706,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     cross_probe.add_argument("--width", type=int, default=1600)
     cross_probe.add_argument("--height", type=int, default=1000)
 
+    # No prefix matching: "--plan" must not silently become "--plan-id" (the daily apply has no plan file).
     apply = sub.add_parser(
-        "apply", help="Converge a library to desired state (daily), or apply a stored plan by --plan-id",
+        "apply", allow_abbrev=False, help="Converge a library to desired state (daily), or apply a stored plan by --plan-id",
         description="Plan, print the diff and electrical-risk table, then one converge job with the plan's "
                     "risk approvals inline. Local files are staged to their host slot and the converged library "
                     "is written back. An approved release plan is applied with `etch release apply`; "
@@ -1741,14 +1742,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     release_apply.add_argument("--options", default="{}")
     release_apply.add_argument("--options-file", type=Path)
 
-    review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources; "
-                                                   "--plan-id ID hash-checks a stored plan (plan.review)")
-    review.add_argument("path", nargs="?")
-    review.add_argument("--desired", "--desired-bundle-path", dest="desired", help="Required without --plan-id")
-    review.add_argument("--plan", help="Required without --plan-id")
-    review.add_argument("--review", help="Required without --plan-id (defaults into the plan folder with it)")
-    review.add_argument("--output", "--output-directory", dest="output", help="Required without --plan-id")
-    review.add_argument("--plan-id", help=PLAN_ID_HELP)
+    review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources")
+    review.add_argument("path")
+    review.add_argument("--desired", "--desired-bundle-path", dest="desired", required=True)
+    review.add_argument("--plan", required=True)
+    review.add_argument("--review", required=True)
+    review.add_argument("--output", "--output-directory", dest="output", required=True)
     review.add_argument("--options", default="{}")
     review.add_argument("--options-file", type=Path)
 
@@ -2782,7 +2781,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.apply_design_workspace(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.apply_library_state(args.path, args.desired, args.plan, **options))
-        elif args.command in {"release review", "release review-plan"} and args.plan_id:
+        elif args.command == "release review-plan" and args.plan_id:
             value = bridge.review_plan_id(args.plan_id, **({"review_path": args.review} if args.review else {}))
         elif args.command == "release review":
             _need(args, "path", "desired", "plan", "review", "output")

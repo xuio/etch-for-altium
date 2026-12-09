@@ -398,7 +398,7 @@ PLAN_ID = "pl-pcb-20261209T061500-0a1b2c3d"
 
 @pytest.mark.parametrize("tool, path, params", [
     ("etch_apply", "apply", {"plan_id", "strict"}), ("etch_plan", "release plan", {"strict"}),
-    ("etch_review", "release review", {"plan_id"}), ("etch_review_plan", "release review-plan", {"plan_id"}),
+    ("etch_review_plan", "release review-plan", {"plan_id"}),
 ])
 def test_plan_handle_params_are_on_both_surfaces(tool, path, params):
     mcp = next(t for t in mcp_server.TOOLS if t["name"] == tool)["inputSchema"]
@@ -411,7 +411,6 @@ def test_plan_handle_params_are_on_both_surfaces(tool, path, params):
     (["release", "apply", "--plan-id", PLAN_ID, "--approval", "C:\\a.json"], "apply_plan_id", (PLAN_ID,),
      {"approval_path": "C:\\a.json"}),
     (["apply", "--plan-id", PLAN_ID], "apply_plan_id", (PLAN_ID,), {}),
-    (["release", "review", "--plan-id", PLAN_ID], "review_plan_id", (PLAN_ID,), {}),
     (["release", "review-plan", "--plan-id", PLAN_ID, "--review", "C:\\r.json"], "review_plan_id", (PLAN_ID,),
      {"review_path": "C:\\r.json"}),
 ])
@@ -442,7 +441,6 @@ def test_release_plan_strict_reaches_the_plan_call(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("tool, arguments, method, kwargs", [
     ("etch_apply", {"plan_id": PLAN_ID, "strict": True}, "apply_plan_id", {"strict": True}),
-    ("etch_review", {"plan_id": PLAN_ID}, "review_plan_id", {}),
     ("etch_review_plan", {"plan_id": PLAN_ID, "review_path": "C:\\r.json"}, "review_plan_id", {"review_path": "C:\\r.json"}),
 ])
 def test_mcp_plan_id_routes_to_the_stored_plan(tool, arguments, method, kwargs):

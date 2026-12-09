@@ -215,7 +215,7 @@ keeps these figures within 10 % of the measured size):
   reply as MCP (`etch --inline` prints in full).
 - Plan handles: a plan reply (`etch_plan`, `etch release plan`) carries `plan_id` and a compact `plan_summary`; the
   plan files stay on the host. Pass the id alone to apply (`etch_apply` `plan_id`, `etch release apply --plan-id`)
-  or review (`etch_review_plan` `plan_id`, `etch release review --plan-id`): no client-side paths. `strict` binds
+  or review (`etch_review_plan` `plan_id`, `etch release review-plan --plan-id`): no client-side paths. `strict` binds
   to the whole document; otherwise an edit outside the plan's scope rebases it (see MANAGED-API "Plan handles").
 - Agent access has three modes. **Full (the default):** an agent may run every
   catalogued action, including `approve`/`reject`, electrical-risk rows,

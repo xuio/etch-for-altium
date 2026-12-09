@@ -3652,9 +3652,8 @@ which records the plan parameters, the plan hash and the binding.
 
 CLI: `etch release plan ... [--strict]` prints the reply with `plan_id`;
 `etch release apply --plan-id ID [--strict]` (and `etch apply --plan-id ID`);
-`etch release review --plan-id ID` / `etch release review-plan --plan-id ID`
-run `plan.review`. MCP: `etch_plan` `strict`, `etch_apply` `plan_id` +
-`strict`, `etch_review` / `etch_review_plan` `plan_id`.
+`etch release review-plan --plan-id ID` runs `plan.review`. MCP: `etch_plan` `strict`, `etch_apply` `plan_id` +
+`strict`, `etch_review_plan` `plan_id`.
 
 ### Plan-input refusals (`PLAN_INPUT_INVALID`)
 

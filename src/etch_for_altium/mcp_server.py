@@ -470,7 +470,7 @@ TOOLS = [
     {"name": "etch_process_policy_inspect", "description": "Inspect the centralized interactive-process exclusion policy or run a declared fail-closed policy probe without dispatching Altium.", "inputSchema": _schema({"probe_process": {"type": "string"}, "probe_action": {"type": "string"}, "artifact_path": {"type": "string"}})},
     {"name": "etch_import", "description": "Adopt a complete native library into desired and state bundles with explicit ownership and zero native mutation.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "state_path": {"type": "string"}, "adoption_report_path": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "state_path", "adoption_report_path"])},
     {"name": "etch_plan", "description": "Create a hash-bound library or PcbDoc IR-v2 semantic plan; PcbDoc planning is side-effect free.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "options": {"type": "object"}, "strict": {"type": "boolean"}}, ["path", "desired_bundle_path"])},
-    {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources; plan_id alone hash-checks a stored plan (plan.review).", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}, "plan_id": {"type": "string"}})},
+    {"name": "etch_review", "description": "Stale-check a saved library plan and natively render only affected existing resources.", "inputSchema": _schema({"path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"}, "review_path": {"type": "string"}, "output_directory": {"type": "string"}, "options": {"type": "object"}}, ["path", "desired_bundle_path", "plan_path", "review_path", "output_directory"])},
     {"name": "etch_review_plan", "description": "Hash-check and summarize any managed plan without Altium UI (plan_path + review_path, or plan_id).", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "plan_id": {"type": "string"}})},
     {"name": "etch_approve", "description": "Issue an exact plan/policy/provider-bound approval from a plugin-pinned channel principal assertion.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "approval_path": {"type": "string"}, "tier": {"enum": ["low", "elevated", "top"]}, "assertion_path": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "approval_path", "tier", "assertion_path"])},
     {"name": "etch_reject", "description": "Issue an exact hash-bound rejection sidecar with principal, channel and reason.", "inputSchema": _schema({"plan_path": {"type": "string"}, "review_path": {"type": "string"}, "rejection_path": {"type": "string"}, "principal": {"type": "string"}, "channel": {"type": "string"}, "reason": {"type": "string"}, "directive_ref": {"type": "string"}}, ["plan_path", "review_path", "rejection_path", "principal", "channel", "reason"])},
@@ -530,7 +530,8 @@ HYBRID_TOOLS = [
                             ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and render only affected resources (`etch release review`).",
      "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "plan_path": {}, "review_path": {},
-                             "output_directory": {}, "plan_id": {"description": "stored plan id: hash-check it instead"}})},
+                             "output_directory": {}}, ["path", "desired_bundle_path", "plan_path", "review_path",
+                                                          "output_directory"])},
 ]
 
 HYBRID_TOOLS = [etch_mcp_cli_schema.generated(tool, etch_mcp_catalog._parser(), etch_mcp_catalog.VERBS)
@@ -831,9 +832,6 @@ def _stager(bridge: Any, log: Log, *, overwrite_host: bool = False) -> etch_dail
 
 
 def _etch_review(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
-    if arguments.get("plan_id"):
-        return bridge.review_plan_id(arguments["plan_id"], **({"review_path": arguments["review_path"]}
-                                                             if arguments.get("review_path") else {}))
     _required(arguments, "path", "desired_bundle_path", "plan_path", "review_path", "output_directory")
     return bridge.review_library_state(arguments["path"], arguments["desired_bundle_path"], arguments["plan_path"],
                                        arguments["review_path"], arguments["output_directory"],
@@ -842,7 +840,8 @@ def _etch_review(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, 
 
 def _etch_review_plan(bridge: ManagedBridge, arguments: dict[str, Any]) -> dict[str, Any]:
     if arguments.get("plan_id"):
-        return _etch_review(bridge, arguments)
+        return bridge.review_plan_id(arguments["plan_id"], **({"review_path": arguments["review_path"]}
+                                                             if arguments.get("review_path") else {}))
     _required(arguments, "plan_path", "review_path")
     return bridge.call("plan.review", {"plan_path": arguments["plan_path"], "review_path": arguments["review_path"]})
 

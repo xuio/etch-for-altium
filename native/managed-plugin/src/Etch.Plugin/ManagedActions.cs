@@ -32,7 +32,12 @@ internal static class ManagedActions
             if (outermost)
                 ReadOnlyJobFlags.CurrentAction = action;
             readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
-            result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) => Dispatch(client, inner, innerParameters)));
+            result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>
+            {
+                // A plan handle resolves paths and sidecars server-side: check the resolved call again.
+                OutputFolders.RefuseDesignOutputs(inner, innerParameters);
+                return Dispatch(client, inner, innerParameters);
+            }));
         }
         catch (Exception error) when (outermost && MissingFile(error, action, parameters) is { } missing)
         {

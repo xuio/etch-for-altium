@@ -19,8 +19,8 @@ which always share one version number.
   refuses `PLAN_SCOPE_STALE` with the fresh hash and the re-plan call;
   `strict: true` keeps the whole-document hash. CLI: `etch release plan
   --strict`, `etch apply` / `etch release apply --plan-id`, `etch release
-  review` / `review-plan --plan-id`; MCP `etch_plan`, `etch_apply`,
-  `etch_review`, `etch_review_plan` take the same params.
+  review-plan --plan-id`; MCP `etch_plan`, `etch_apply`,
+  `etch_review_plan` take the same params.
 
 - `project.documents.compare`: read-only comparison of two documents of one
   kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own document

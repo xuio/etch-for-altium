@@ -1544,7 +1544,7 @@ VERBS: dict[str, dict] = {
         "options": "options", "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
         "release": "value",
     }),
-    'release review': _d('write-design', {"plan_id": "handle", 
+    'release review': _d('write-design', {
         "desired": "input-path", "options": "options", "options_file": "options", "output": "output-path",
         "path": "input-path", "plan": "input-path", "review": "output-path",
     }),
@@ -1794,7 +1794,7 @@ TOOLS: dict[str, dict] = {
     # beside the library on the host, so read-only access refuses it (PcbDoc/OutJob plans are refused with it).
     'etch_plan': _d('read', {"strict": "value", "desired_bundle_path": "input-path", "options": "options", "path": "input-path"},
                     reaches=[["library.state.plan", "writes"]]),
-    'etch_review': _d('read', {"plan_id": "handle", 
+    'etch_review': _d('read', {
         "desired_bundle_path": "input-path", "options": "options", "output_directory": "output-path",
         "path": "input-path", "plan_path": "input-path", "review_path": "output-path",
     }, forwards='library.state.review'),
