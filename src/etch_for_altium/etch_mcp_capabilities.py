@@ -843,14 +843,14 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
-    'pcb.constraints.inspect': _d('read', {"include_data": "value", "path": "design-doc", "project_path": "design-doc"}),
+    'pcb.constraints.inspect': _d('read', {"include_data": "value", "open_schematic_manager": "value", "path": "design-doc", "project_path": "design-doc"}),
     'pcb.constraints.clearance.plan': _d('read', {"minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value"}),
     'pcb.constraints.clearance.apply': _d('write-design', {
         "expected_sha256": "handle", "minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value",
     }),
-    'pcb.constraints.rule.plan': _d('read', {"kind": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value", "values": "value"}),
+    'pcb.constraints.rule.plan': _d('read', {"kind": "value", "op": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value", "values": "value"}),
     'pcb.constraints.rule.apply': _d('write-design', {
-        "expected_sha256": "handle", "kind": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value",
+        "expected_sha256": "handle", "kind": "value", "op": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value",
         "values": "value",
     }),
     'pcb.routing.tuning.apply': _d('write-design', {

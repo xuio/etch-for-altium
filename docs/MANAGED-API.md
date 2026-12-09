@@ -4789,9 +4789,18 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   refusals: `CONSTRAINT_VALUES_REQUIRED`, `CONSTRAINT_VALUE_UNKNOWN`, `CONSTRAINT_KIND_INVALID`,
   `CONSTRAINT_RULE_KIND_MISMATCH` (the given `kind` differs from the rule's), `CONSTRAINT_RULE_KIND_UNSUPPORTED`,
   `CONSTRAINT_RULE_NOT_FOUND`. Altium stores lengths on its internal coordinate grid, so a read-back value can differ
-  from the requested one by one grid unit (for example 0.3 mm reads back as 299999 nm). The "given key 'Advanced'" error
+  from the requested one by one grid unit (for example 0.3 mm reads back as 299999 nm); plan and apply treat a value
+  within one grid unit as equal, so a re-plan after the apply says `unchanged`. The "given key 'Advanced'" error
   box is admitted under the same registry policies as for `pcb.constraints.clearance.apply`. The clearance pair stays
   available with its own params.
+  Optional `op`: `edit` (default) changes an existing rule; `create` adds a missing rule of the given `kind`
+  (`CONSTRAINT_KIND_REQUIRED` without one) through Altium's public rule factory, named `rule_name`, scope All on both
+  sides, DRC enabled, fields not named keep the factory defaults (the plan lists them as `factory_defaults`). The rule
+  joins the board inside the same PreProcess/PostProcess, backup, save, Constraint Manager sync and fresh-open
+  readback as an edit; output says `operation` and `created`. A rule of that name that already holds the values
+  answers `unchanged` (so a repeated create is safe); with other values it is refused with `CONSTRAINT_RULE_EXISTS`
+  (use `op` `edit`), never replaced. There is no delete op for Constraint Manager boards; on classic boards
+  `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
