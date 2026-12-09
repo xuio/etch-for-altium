@@ -60,6 +60,12 @@ which always share one version number.
 
 ### Fixed
 
+- Library converge (PcbLib): unnamed regions converge. Altium returns no name for an unnamed region; the readback
+  compared that null to the planned `""` and rolled back with `LIBRARY_PRIMITIVE_READBACK_MISMATCH`. Pull now writes
+  `""`, and a region `name` of `""` is accepted. Solder and paste mask modes and manual expansions on fills and
+  regions converge and re-plan to no change (live). An integral number such as `60.0` in a desired bundle hashes
+  like `60` on the host, so the plan is no longer `LIBRARY_BUNDLE_HASH_STALE`. `paste_mask_percent` on a fill,
+  region or other non-pad primitive is refused with `LIBRARY_PASTE_PERCENT_PAD_ONLY` (Altium does not keep it).
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
   no longer rolls back on the readback. A fixed port without `width_internal` / `height_internal` now gets the native
