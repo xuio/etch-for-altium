@@ -17,7 +17,7 @@ namespace Etch.Plugin;
 /// fingerprint (kind, text, location, bounds, owner, pin/parameter detail), keyed by unique id.</summary>
 internal static partial class AnnotationSwapActions
 {
-    internal sealed record SheetObject(string Kind, string? UniqueId, string Fingerprint, string? Text);
+    internal sealed record SheetObject(string Kind, string? UniqueId, string Fingerprint, string? Text, PinSwapSheetCheck.PinFacts? Pin = null);
     internal sealed record SheetState(string Path, bool Loaded, bool Modified, string Hash, IReadOnlyDictionary<string, SheetObject> Objects);
 
     /// <summary>Sheets left modified by etch's own compile: path -> (object-state hash after that compile, real object changes it made).</summary>
@@ -76,11 +76,26 @@ internal static partial class AnnotationSwapActions
             var key = record.unique_id ?? "fp:" + record.locator.fingerprint_sha256;
             for (var n = 2; objects.ContainsKey(key); n++)
                 key = (record.unique_id ?? "fp:" + record.locator.fingerprint_sha256) + "#" + n;
-            objects[key] = new SheetObject(record.kind, record.unique_id, record.locator.fingerprint_sha256, value.GetState_Text());
+            objects[key] = new SheetObject(record.kind, record.unique_id, record.locator.fingerprint_sha256, value.GetState_Text(), PinFactsOf(value));
         }
         var hash = CanonicalJson.Hash(objects.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new[] { pair.Key, pair.Value.Fingerprint }).ToArray());
         return new SheetState(path, true, IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true, hash, objects);
     }
+
+    /// <summary>Pin identity (number, name, electrical type) and position (location, orientation, length, owner,
+    /// part) for the "pin" update method's sheet check; null for every other kind.</summary>
+    private static PinSwapSheetCheck.PinFacts? PinFactsOf(SCH.ISch_GraphicalObject value)
+    {
+        if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("ePin"))
+            return null;
+        var pin = (SCH.ISch_Pin)value;
+        var location = SCH.ISch_GraphicalObjectHelper.GetState_Location(value);
+        var geometry = CanonicalJson.Hash(new { at = new[] { location.X, location.Y }, orientation = pin.Internal_GetState_Orientation().ToString(), length = pin.GetState_PinLength(), display_mode = value.GetState_OwnerPartDisplayMode() });
+        var owner = SCH.ISch_PinHelper.OwnerSchComponent(pin);
+        return new PinSwapSheetCheck.PinFacts(owner is null ? null : owner.GetState_UniqueId(), pin.GetState_OwnerPartId(), pin.GetState_Designator() ?? "", pin.GetState_Name() ?? "", pin.Internal_GetState_Electrical().ToString(), geometry);
+    }
+
+    private static object? PinDetail(PinSwapSheetCheck.PinFacts? pin) => pin is null ? null : new { owner_unique_id = pin.OwnerUid, part_id = pin.PartId, number = pin.Number, name = pin.Name, electrical = pin.Electrical, geometry_sha256 = pin.Geometry };
 
     private static Dictionary<string, SheetState> ReadSheets(IClient client, IEnumerable<string> paths, bool openMissing)
     {
@@ -121,7 +136,13 @@ internal static partial class AnnotationSwapActions
             if (had && has && old!.Fingerprint == now!.Fingerprint)
                 continue;
             var item = (now ?? old)!;
-            changes.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", !had ? "added" : !has ? "removed" : "changed" }, { "kind", item.Kind }, { "unique_id", item.UniqueId }, { "text_before", old?.Text }, { "text_after", now?.Text } });
+            var row = new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", !had ? "added" : !has ? "removed" : "changed" }, { "kind", item.Kind }, { "unique_id", item.UniqueId }, { "text_before", old?.Text }, { "text_after", now?.Text } };
+            if (item.Pin is not null)
+            {
+                row["pin_before"] = JsonSerializer.SerializeToNode(PinDetail(old?.Pin), JsonOptions.Default);
+                row["pin_after"] = JsonSerializer.SerializeToNode(PinDetail(now?.Pin), JsonOptions.Default);
+            }
+            changes.Add(row);
         }
         return changes;
     }
@@ -198,7 +219,7 @@ internal static partial class AnnotationSwapActions
 
     /// <summary>Post-apply proof: the reopened sheets differ from the pre-apply (pre-compile) readback only in object
     /// kinds the declared transaction may change.</summary>
-    private static JsonObject SheetReadback(Dictionary<string, SheetState> before, Dictionary<string, SheetState> after, bool swapOnly)
+    private static JsonObject SheetReadback(Dictionary<string, SheetState> before, Dictionary<string, SheetState> after, bool swapOnly, IReadOnlyList<PinSwapSheetCheck.DeclaredPair>? pinSwapPairs = null)
     {
         var allowed = swapOnly ? SwapSheetKinds : AnnotationSheetKinds;
         var changes = new JsonArray();
@@ -212,8 +233,27 @@ internal static partial class AnnotationSwapActions
             foreach (var change in SheetDiff(old, now))
                 changes.Add(change!.DeepClone());
         }
-        var unintended = new JsonArray(changes.OfType<JsonObject>().Where(change => change["change"]?.GetValue<string>() != "reidentified" && !allowed.Contains(change["kind"]?.GetValue<string>() ?? "")).Select(change => (JsonNode?)change.DeepClone()).ToArray());
-        var result = new JsonObject { { "comparison", "reopened sheets vs pre-apply pre-compile readback (ObjectRecords fingerprints)" }, { "allowed_kinds", new JsonArray(allowed.Select(kind => (JsonNode?)kind).ToArray()) }, { "compared_object_count", before.Values.Sum(sheet => sheet.Objects.Count) }, { "changes", changes }, { "unintended", unintended } };
+        // "pin" update method: pin rows pass only when they are exactly a declared swap of this plan (per sheet).
+        var swapPins = new HashSet<string>(StringComparer.Ordinal);
+        var pinCheck = new JsonArray();
+        if (pinSwapPairs is { Count: > 0 })
+            foreach (var (path, old) in before.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!after.TryGetValue(path, out var now))
+                    continue;
+                static Dictionary<string, PinSwapSheetCheck.PinFacts> Pins(SheetState sheet) => sheet.Objects.Where(pair => pair.Value.Pin is not null && pair.Value.UniqueId is not null).ToDictionary(pair => pair.Value.UniqueId!, pair => pair.Value.Pin!, StringComparer.Ordinal);
+                var oldPins = Pins(old);
+                if (!pinSwapPairs.Any(pair => oldPins.Values.Any(pin => string.Equals(pin.OwnerUid, pair.ComponentUid, StringComparison.OrdinalIgnoreCase))))
+                    continue;
+                var outcome = PinSwapSheetCheck.Evaluate(oldPins, Pins(now), pinSwapPairs);
+                foreach (var id in outcome.Allowed)
+                    swapPins.Add(Path.GetFileName(path) + "|" + id);
+                foreach (var note in outcome.Notes)
+                    pinCheck.Add((JsonNode?)(Path.GetFileName(path) + ": " + note));
+            }
+        bool DeclaredSwapPin(JsonObject change) => change["kind"]?.GetValue<string>() == "pin" && change["change"]?.GetValue<string>() == "changed" && swapPins.Contains(change["document"]?.GetValue<string>() + "|" + change["unique_id"]?.GetValue<string>());
+        var unintended = new JsonArray(changes.OfType<JsonObject>().Where(change => change["change"]?.GetValue<string>() != "reidentified" && !allowed.Contains(change["kind"]?.GetValue<string>() ?? "") && !DeclaredSwapPin(change)).Select(change => (JsonNode?)change.DeepClone()).ToArray());
+        var result = new JsonObject { { "comparison", "reopened sheets vs pre-apply pre-compile readback (ObjectRecords fingerprints)" }, { "allowed_kinds", new JsonArray(allowed.Select(kind => (JsonNode?)kind).ToArray()) }, { "compared_object_count", before.Values.Sum(sheet => sheet.Objects.Count) }, { "pin_swap_check", pinSwapPairs is { Count: > 0 } ? pinCheck : null }, { "changes", changes }, { "unintended", unintended } };
         if (unintended.Count > 0)
             throw new ApiException(422, "ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE", "Reopened schematic differs from the pre-apply readback beyond the declared transaction.", result);
         return result;

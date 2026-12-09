@@ -60,6 +60,11 @@ which always share one version number.
   to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
   `etch_api.gather` is refused (`CODE_GATHER_WRITE`: gather runs in parallel and takes reads only); plans called one
   at a time work as before, writes stay `CODE_WRITE_REFUSED`. `etch_api.help` marks plans "not in gather".
+- `design.annotation_swap`: swaps that start on the PCB (routes typed-pad-net, native-pin-pairs and
+  selection-command) now need `schematic_update_method` "pin"; any other method is refused with the blocker
+  `SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH`. The native-normalize route keeps "net-label". With "pin", the
+  sheet readback accepts a changed schematic pin only as the exact exchange of a declared swap pair; every
+  other sheet change is still refused with `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE`.
 - Code mode: an `etch_code` script / `etch run` gets 64 etch calls by default (was 32); `max_calls` / `--max-calls`
   still accepts 1..200. The tool description and `etch run --help` give both numbers.
 - The CLI builds its argument parser once per process instead of on every call (about 30 ms each); in-process
@@ -75,6 +80,9 @@ which always share one version number.
 - Install: a per-instance install that cannot read the running instance's health names the real restart (the instance's scheduled task `EtchInstance-<id>`) instead of a non-existent `etch instance-ctl`.
 - Install: when the instance's health probe fails, `etch dev install` now quotes what it got (for example `HTTP 403 {"error":{"code":"CLIENT_ADDRESS_NOT_ALLOWED",...}}` or the timeout) instead of saying the health "does not answer"; the post-install readiness timeout quotes the last probe error too.
 - Etch pause: `POST /v1/artifacts/batch/write` is refused while agent changes are paused, like the single-object `POST /v1/artifacts/content`; the batch reads still work.
+- A writing job that fails a post-job check now lists every file its journal backed up in `declared_files`
+  (not only the param-declared ones), and its `next_step` names the journal restore instead of a rollback
+  action that does not exist.
 
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
   fixed-width port (`auto_size` resolves to false), so Altium keeps the width instead of auto-sizing it and the apply
@@ -382,6 +390,7 @@ which always share one version number.
   point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
   could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
 - `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
+- `design.annotation_swap` links every gate of a multipart component through its one PCB-linked gate: the check compared the PCB designator ("U1") with the gate's full designator ("U1A") and reported each unlinked gate as `COMPONENT_LINK_INCOMPLETE` (37 on a 31-gate + 2-gate board). CLI twin `annotation-link-sibling` (ProviderDataCli). Apply looks up the swap target and its pad owners by the schematic key of their PCB source id, so a hierarchical board no longer rolls back at `configure-pcb-swap-metadata` with a missing `SHEET\COMP` key.
 - `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
   `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
   (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).

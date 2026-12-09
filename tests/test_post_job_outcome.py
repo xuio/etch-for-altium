@@ -137,3 +137,42 @@ def test_lifecycle_error_still_fails_the_job() -> None:
     assert 'outcome = "failed";' in finish
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
     assert '"DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED"' in lifecycle
+
+
+JOURNAL = {"schema": "org.etch.annotation-swap-transaction-journal", "resources": [
+    {"path": "C:\\work\\b.PcbDoc", "existed": True, "backup": "C:\\work\\.etch\\bk\\b.PcbDoc", "sha256": "sha256:" + "a" * 64},
+    {"path": "C:\\work\\sheet.SchDoc", "existed": True, "backup": "C:\\work\\.etch\\bk\\sheet.SchDoc", "sha256": "sha256:" + "a" * 64},
+    {"path": "C:\\work\\same.SchDoc", "existed": True, "backup": "C:\\work\\.etch\\bk\\same.SchDoc", "sha256": SHA},
+    {"path": "C:\\work\\new.SchDoc", "existed": False, "backup": None, "sha256": None}]}
+JOURNAL_NOWS = [{"path": "C:\\work\\sheet.SchDoc", "exists": True, "length": 9, "last_write_utc": T1, "sha256": SHA},
+                {"path": "C:\\work\\same.SchDoc", "exists": True, "length": 9, "last_write_utc": T0, "sha256": SHA},
+                {"path": "C:\\work\\new.SchDoc", "exists": True, "length": 9, "last_write_utc": T1, "sha256": SHA}]
+
+
+def test_journal_backed_files_are_declared(tmp_path: Path) -> None:
+    # PS-RECEIPT-UNDECLARED: every file the journal backs up is listed, not only the param-declared ones.
+    base = lost_result_case(tmp_path)
+    nows = base["details"]["declared_files"]
+    out = lost_result_case(tmp_path, journal=JOURNAL,
+        nows=[{"path": "C:\\work\\b.PcbDoc", "exists": True, "length": 12, "last_write_utc": T1, "sha256": SHA},
+              {"path": "C:\\work\\b.PrjPcb", "exists": True, "length": 5, "last_write_utc": T0, "sha256": SHA}] + JOURNAL_NOWS)
+    files = {item["path"]: item for item in out["details"]["declared_files"]}
+    assert len(out["details"]["declared_files"]) == len(files) == 5
+    # A param-declared file the journal also backs up stays a single, unchanged declared entry.
+    assert files["C:\\work\\b.PcbDoc"] == {"path": "C:\\work\\b.PcbDoc", "change": "changed", "sha256": SHA} == {i["path"]: i for i in nows}["C:\\work\\b.PcbDoc"]
+    assert files["C:\\work\\sheet.SchDoc"] == {"path": "C:\\work\\sheet.SchDoc", "change": "changed", "sha256": SHA, "source": "journal"}
+    assert files["C:\\work\\same.SchDoc"]["change"] == "unchanged" and files["C:\\work\\same.SchDoc"]["source"] == "journal"
+    assert files["C:\\work\\new.SchDoc"]["change"] == "created"
+
+
+def test_journal_file_without_current_state_is_reported(tmp_path: Path) -> None:
+    out = lost_result_case(tmp_path, journal={"resources": [{"path": "C:\\work\\gone.SchDoc", "existed": True, "sha256": SHA}]})
+    files = {item["path"]: item for item in out["details"]["declared_files"]}
+    assert files["C:\\work\\gone.SchDoc"] == {"path": "C:\\work\\gone.SchDoc", "change": "deleted", "sha256": None, "source": "journal"}
+
+
+def test_next_step_names_the_journal_restore_not_a_missing_action(tmp_path: Path) -> None:
+    # No journal-rollback action exists: the text must name the real step (restore the journal's backups).
+    step = lost_result_case(tmp_path)["details"]["rollback"]["next_step"]
+    assert "own rollback" not in step
+    assert "resources" in step and "backup" in step and "version control" in step

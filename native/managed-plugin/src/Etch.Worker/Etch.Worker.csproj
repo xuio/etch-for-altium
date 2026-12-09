@@ -57,6 +57,8 @@
     <Compile Include="..\Etch.Plugin\AltiumMessageCapture.cs" Link="AltiumMessageCapture.cs" />
     <Compile Include="..\Etch.Plugin\MessageCaptureCore.cs" Link="MessageCaptureCore.cs" />
     <Compile Include="..\Etch.Plugin\AnnotationSwapActions.cs" Link="AnnotationSwapActions.cs" />
+    <Compile Include="..\Etch.Plugin\SwapOptionScope.cs" Link="SwapOptionScope.cs" />
+    <Compile Include="..\Etch.Plugin\PinSwapSheetCheck.cs" Link="PinSwapSheetCheck.cs" />
     <Compile Include="..\Etch.Plugin\AnnotationSwapSheetState.cs" Link="AnnotationSwapSheetState.cs" />
     <Compile Include="..\Etch.Plugin\NativeSavePrompt.cs" Link="NativeSavePrompt.cs" />
     <Compile Include="..\Etch.Plugin\PadOwnershipProbeActions.cs" Link="PadOwnershipProbeActions.cs" />

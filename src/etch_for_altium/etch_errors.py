@@ -104,6 +104,9 @@ CODES: dict[str, Entry] = {
     "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
                             "union or another etch feature); leave it observed, or remove it from that union in Altium "
                             "first (details.address, details.union_index)"),
+    # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
+    "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
+                                      "swap whose two pins are on the same part, or use the default update method"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
