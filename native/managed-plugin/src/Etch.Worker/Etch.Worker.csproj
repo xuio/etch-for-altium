@@ -131,6 +131,7 @@
     <Compile Include="..\Etch.Plugin\SelectionActions.cs" Link="SelectionActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionMapping.cs" Link="SelectionMapping.cs" />
     <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />
+    <Compile Include="..\Etch.Plugin\DocumentCompareActions.cs" Link="DocumentCompareActions.cs" />
     <Compile Include="..\Etch.Plugin\GeometryDistanceActions.cs" Link="GeometryDistanceActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCollisionActions.cs" Link="PcbCollisionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbPlacementActions.cs" Link="PcbPlacementActions.cs" />

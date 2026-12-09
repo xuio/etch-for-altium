@@ -1,0 +1,140 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using Altium.WorkspaceManager.DataModel;
+using Altium.WorkspaceManager.Differences;
+using Differences.Interfaces;
+using DXP;
+using EDP;
+using Etch.ProviderData;
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// <c>project.documents.compare</c>: Altium's own document comparator (the engine behind Project >
+/// Show Physical Differences) between two documents of one kind, SchDoc vs SchDoc or PcbDoc vs
+/// PcbDoc, through the public typed <c>IWSM_ProjectHelper.DoCompare(document1, document2, project1,
+/// project2, eCompareOnly, ...)</c>; the modal document chooser is never opened. Read-only: both
+/// projects are compiled (as design.sync.check does), no ECO is created or executed, and every
+/// document and project file is hashed before and after (a change fails the call with
+/// COMPARE_MUTATED_FILE). Compact by default: one row per difference; <c>detail=true</c> returns the
+/// full typed records of <see cref="PcbEcoActions.Describe"/>. Project vs PCB stays design.sync.check.
+/// </summary>
+internal static class DocumentCompareActions
+{
+    internal const string Schema = "org.etch.project-documents-compare";
+    internal const string Version = "1.0.0";
+    private const int DefaultMaxRows = 200;
+    private const int MaxRowsCeiling = 5000;
+
+    internal static object Compare(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "project.documents.compare params", "first_path", "second_path", "first_project_path", "second_project_path", "report_path", "detail", "max_rows");
+        JsonFields.Require(parameters, "first_path", "second_path", "first_project_path");
+        var config = ServerConfig.Load();
+        var firstPath = config.RequireAllowedPath(JsonFields.String(parameters, "first_path")!);
+        var secondPath = config.RequireAllowedPath(JsonFields.String(parameters, "second_path")!);
+        var firstProjectPath = config.RequireAllowedPath(JsonFields.String(parameters, "first_project_path")!);
+        var secondProjectPath = JsonFields.String(parameters, "second_project_path") is string second ? config.RequireAllowedPath(second) : firstProjectPath;
+        var detail = JsonFields.Bool(parameters, "detail", false);
+        var maxRows = JsonFields.Int(parameters, "max_rows", DefaultMaxRows);
+        if (maxRows < 1 || maxRows > MaxRowsCeiling)
+            throw new ApiException(400, "COMPARE_MAX_ROWS_INVALID", $"max_rows must be 1..{MaxRowsCeiling}.", new { max_rows = maxRows });
+        var kind = Kind(firstPath);
+        if (kind is null || Kind(secondPath) != kind)
+            throw new ApiException(409, "COMPARE_DOCUMENT_KIND_UNSUPPORTED", "project.documents.compare takes two .SchDoc or two .PcbDoc paths; project vs PCB is design.sync.check.",
+                new { first_path = firstPath, second_path = secondPath });
+        if (Path.GetFullPath(firstPath).Equals(Path.GetFullPath(secondPath), StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "COMPARE_SAME_DOCUMENT", "first_path and second_path are the same document.", new { path = firstPath });
+        foreach (var path in new[] { firstPath, secondPath, firstProjectPath, secondProjectPath })
+            if (!File.Exists(path))
+                throw new ApiException(404, "FILE_NOT_FOUND", path);
+        var report = JsonFields.String(parameters, "report_path");
+        var reportPath = report is null ? PcbEcoActions.DefaultPreviewReportPath(firstPath) : config.RequireAllowedPath(report);
+        OutputFolderCore.RefuseDesignFile(reportPath, "report_path");
+
+        var guarded = new[] { firstPath, secondPath, firstProjectPath, secondProjectPath }.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var before = guarded.ToDictionary(path => path, PcbEcoActions.Hash, StringComparer.OrdinalIgnoreCase);
+        AutomationModule.LeaseDocumentPaths([firstPath, secondPath]);
+        var projectA = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = firstProjectPath }, JsonOptions.Default));
+        var projectB = string.Equals(firstProjectPath, secondProjectPath, StringComparison.OrdinalIgnoreCase)
+            ? projectA
+            : WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = secondProjectPath }, JsonOptions.Default));
+        object result;
+        using (var loadedA = new PcbEcoActions.SchematicSourcesLoaded(client, projectA))
+        using (var loadedB = ReferenceEquals(projectA, projectB) ? null : new PcbEcoActions.SchematicSourcesLoaded(client, projectB))
+        {
+            Compile(projectA, "first_project_path");
+            if (!ReferenceEquals(projectA, projectB))
+                Compile(projectB, "second_project_path");
+            var documentA = Document(projectA, firstPath, "first_path");
+            var documentB = Document(projectB, secondPath, "second_path");
+            IDifferenceService service = DifferenceServiceFactory.DifferenceService;
+            var differences = service.CreateDocumentDifferenceManager();
+            Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
+            if (File.Exists(reportPath))
+                File.Delete(reportPath);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var returned = new ProjectHelper().DoCompare((RT_Workspace.IDocument)documentA, (RT_Workspace.IDocument)documentB,
+                (RT_Workspace.IProject)projectA, (RT_Workspace.IProject)projectB, AltiumEnum.Value<TCompareMode>("eCompareOnly"), reportPath, string.Empty, differences);
+            var compareMs = timer.Elapsed.TotalMilliseconds;
+            var items = PcbEcoActions.Describe(differences, service);
+            var records = JsonSerializer.SerializeToElement(items, JsonOptions.Default).EnumerateArray().ToArray();
+            var byKind = records.GroupBy(item => item.GetProperty("kind").GetString() ?? "")
+                .OrderBy(group => group.Key, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count());
+            var rows = new List<object?[]>();
+            foreach (var item in records)
+            {
+                if (rows.Count >= maxRows)
+                    break;
+                var id = item.GetProperty("difference_id").GetString() ?? string.Empty;
+                rows.Add([id.Length > 12 ? id.Substring(0, 12) : id, item.GetProperty("kind").GetString(), item.GetProperty("object_kind").GetString(), item.GetProperty("tree_descriptor").GetString()]);
+            }
+            result = new
+            {
+                schema = Schema,
+                version = Version,
+                document_kind = kind,
+                first_path = firstPath,
+                second_path = secondPath,
+                first_project_path = firstProjectPath,
+                second_project_path = secondProjectPath,
+                first_sha256 = before[firstPath],
+                second_sha256 = before[secondPath],
+                identical = records.Length == 0,
+                difference_count = records.Length,
+                by_kind = byKind,
+                columns = new[] { "id", "kind", "object", "descriptor" },
+                rows = detail ? null : rows,
+                truncated = !detail && records.Length > maxRows,
+                differences = detail ? items : null,
+                comparison_returned = returned,
+                report_path = File.Exists(reportPath) ? reportPath : null,
+                compare_ms = compareMs,
+                authority = "IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) + typed IDifference descriptors; projects compiled, no ECO created",
+                read_only = true
+            };
+        }
+        var changed = guarded.Where(path => PcbEcoActions.Hash(path) != before[path]).ToArray();
+        if (changed.Length > 0)
+            throw new ApiException(500, "COMPARE_MUTATED_FILE", "Compare-only document comparison changed native source bytes.", new { changed });
+        return result;
+    }
+
+    private static string? Kind(string path) =>
+        path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) ? "SCH" : path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) ? "PCB" : null;
+
+    private static void Compile(IProject project, string field)
+    {
+        project.DM_ClearViolations();
+        if (!project.DM_Compile())
+            throw new ApiException(422, "PROJECT_COMPILE_FAILED", $"The {field} project did not compile before the comparison.", new { field, project_path = project.DM_ProjectFullPath(), violation_count = project.DM_ViolationCount() });
+    }
+
+    private static IDocument Document(IProject project, string path, string field) =>
+        Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .FirstOrDefault(value => value is not null && Path.GetFullPath(value.DM_FullPath()).Equals(Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase))
+        ?? throw new ApiException(409, "COMPARE_DOCUMENT_NOT_IN_PROJECT", $"{field} is not a logical document of its project.", new { field, path, project_path = project.DM_ProjectFullPath() });
+}
