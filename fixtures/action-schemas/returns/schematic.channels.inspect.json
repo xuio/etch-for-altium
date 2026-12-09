@@ -1,0 +1,118 @@
+{
+ "action": "schematic.channels.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "compile": {
+    "properties": {
+     "modified_by_compile": {
+      "type": "array"
+     },
+     "modified_by_open": {
+      "type": "array"
+     },
+     "primitive_kinds_without_bounds": {
+      "type": "array"
+     },
+     "violation_count": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "modified_by_compile",
+     "modified_by_open",
+     "primitive_kinds_without_bounds",
+     "violation_count"
+    ],
+    "type": "object"
+   },
+   "naming": {
+    "properties": {
+     "designator_format": {
+      "type": "string"
+     },
+     "room_level_separator": {
+      "type": "string"
+     },
+     "room_naming_style": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "designator_format",
+     "room_level_separator",
+     "room_naming_style"
+    ],
+    "type": "object"
+   },
+   "project": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sheets": {
+    "type": "array"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "compile",
+   "naming",
+   "project",
+   "resource_actuals",
+   "schema",
+   "sheets",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:schematic.channels.inspect/nodemcu-devkit.json",
+    "sha256": "8447c869d56cac98f1a89a47f59818e91e393c2493e3359e2d1fc02f0a786ffc"
+   }
+  ],
+  "replies": 1,
+  "sha256": "646445afb38ce3a54f8387ab1b56d0a3dae67ed91c14dac9c71938cf7ce75f09"
+ },
+ "version": "1.0.0"
+}
