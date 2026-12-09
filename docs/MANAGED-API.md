@@ -3776,14 +3776,27 @@ gives `SCRIPT_NOT_ALLOWLISTED`.
 
 1. `system.script.plan` (read-only). Params: `script_path` (`.pas`, `.vbs` or
    `.js`), `entry` (a plain procedure identifier, `SCRIPT_ENTRY_INVALID`
-   otherwise), `plan_path`, optional `script_project_path` (`.PrjScr`). It
+   otherwise), `plan_path`, optional `script_project_path` (`.PrjScr`) and
+   optional `target_project_path` (the design project the script works on). It
    hashes the script and checks the allowlist. Then it writes a hash-bound plan
    with the script hash, the entry, the language, the optional script-project
-   hash and a pull of the open documents (`documents_before`).
-2. A person approves the plan with `etch release approve` (sealed, single-use).
+   hash and a pull of the targeted projects' open documents
+   (`documents_before`). The pull covers only the script project and the
+   target project. Other open workspace projects are only counted
+   (`other_open_projects`); their documents are never listed, hashed or named.
+   A document of a targeted project outside every allowed root refuses with
+   403 `SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS` (details: the project and the
+   document index), before anything is written or run. The plan has the
+   shared plan shape, so `plan.review` and `plan.approve` accept it: one
+   `script.run` operation (script hash, entry, language, script-project hash,
+   target project) at `required_tier` `top`, an empty `blockers` array, and
+   the `policy_hash` and `provider_fingerprint` the sealed decision binds.
+2. A person approves the plan with `etch release approve` (sealed, single-use),
+   or `plan.review` + `plan.approve` (tier `top`, a directive reference).
 3. `system.script.apply` (destructive). Params: `plan_path`,
    `expected_plan_hash`, `approval_path`, `attribution_ledger_path`,
-   `receipt_path`. It re-checks the plan hash (`SCRIPT_PLAN_STALE`), the script
+   `receipt_path`. It re-checks the plan hash and the plan's policy and
+   provider hashes (`SCRIPT_PLAN_STALE`), the script
    hash (`SCRIPT_HASH_MISMATCH` after any edit: re-plan and re-approve), the
    script-project hash and the allowlist (a hash removed after approval no
    longer runs), then the sealed approval. Every target needs the approval; the
@@ -3791,8 +3804,11 @@ gives `SCRIPT_NOT_ALLOWLISTED`.
    through Altium's scripting-system process (`ScriptingSystem:RunScript` with
    `ProjectName` and `ProcName`), with no UI input. The receipt (`etch.system.script.apply.receipt/v1`)
    carries the plan hash, script hash, entry, any process error and a diff of
-   the open documents before and after (`changed`, `opened`, `closed`,
-   `unchanged`), plus the approval attribution.
+   the targeted projects' open documents before and after (`changed`,
+   `opened`, `closed`, `unchanged`), the count of other open projects before
+   and after (`other_open_projects`), plus the approval attribution. A
+   supplied `approval_path` that is not a string refuses with 409
+   `APPROVAL_INPUT_INVALID` (no details), like every generic-channel apply.
 
 Over MCP both actions are left out of a default `etch_search` (shown with
 `include_hidden=true`). Read-only access refuses `system.script.apply`;

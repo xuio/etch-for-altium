@@ -16,11 +16,18 @@ namespace Etch.Plugin;
 /// its SHA-256 is on the host allowlist (instance root, script-allowlist.json; never the repo), under a sealed,
 /// single-use approval of the exact plan (effect destructive, user step in restricted mode). Receipt: script hash,
 /// entry, open-document pull before/after diff. Native route: process call ScriptingSystem:RunScript with parameters.
+/// The pull covers only the projects the plan targets (the script project and the optional target project); every
+/// covered document must lie under an allowed root. Other open workspace projects are never hashed, named or recorded
+/// (count only), so a shared instance with a non-etch project open exposes nothing of it in a plan or receipt.
 /// </summary>
 internal static class SystemScriptActions
 {
     internal const string AllowlistFile = "script-allowlist.json";
     internal const string PlanKind = "etch.system.script.plan/v1";
+    /// <summary>The policy and provider a sealed script decision binds (plan.approve -> apply); a plan written under
+    /// another policy or provider is stale at apply.</summary>
+    internal static readonly string PolicyHash = ProviderDocuments.QualifiedHash(new JsonObject { ["schema"] = "org.etch.system-script-policy", ["version"] = "1.0.0", ["minimum_approval_tier"] = "top", ["allowlist"] = "host script-allowlist.json by script sha256, re-read at apply", ["approval"] = "sealed single-use operator approval of the exact plan", ["scope"] = "targeted projects under allowed roots; other open projects counted only", ["ui_automation"] = false });
+    internal static readonly string ProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject { ["provider"] = "org.etch.system-script", ["version"] = "1.0.0", ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName)", ["ui_automation"] = false });
     private static readonly Dictionary<string, string> Languages = new(StringComparer.OrdinalIgnoreCase)
     {
         [".pas"] = "DelphiScript", [".vbs"] = "VBScript", [".js"] = "JScript"
@@ -28,27 +35,39 @@ internal static class SystemScriptActions
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "system.script.plan params", "script_path", "entry", "script_project_path", "plan_path");
+        JsonFields.Only(parameters, "system.script.plan params", "script_path", "entry", "script_project_path", "target_project_path", "plan_path");
         var config = ServerConfig.Load();
         var script = config.RequireAllowedPath(Required(parameters, "script_path"));
         var entry = RequireEntry(Required(parameters, "entry"));
         var project = parameters.TryGetProperty("script_project_path", out var p) && p.ValueKind == JsonValueKind.String ? config.RequireAllowedPath(p.GetString()!) : null;
+        var target = parameters.TryGetProperty("target_project_path", out var t) && t.ValueKind == JsonValueKind.String ? config.RequireAllowedPath(t.GetString()!) : null;
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         if (!File.Exists(script)) throw new ApiException(404, "SCRIPT_FILE_NOT_FOUND", script);
         if (!Languages.TryGetValue(Path.GetExtension(script), out var language))
             throw new ApiException(400, "SCRIPT_LANGUAGE_UNSUPPORTED", Path.GetExtension(script), new { supported = Languages.Keys.ToArray() });
         var hash = Sha256(script);
         RequireAllowlisted(hash);
+        var (before, others) = Pull(client, config, project, target);
         var plan = new JsonObject
         {
             ["kind"] = PlanKind, ["action"] = "system.script.apply", ["script_path"] = script, ["script_sha256"] = hash,
             ["entry"] = entry, ["language"] = language, ["script_project_path"] = project,
-            ["script_project_sha256"] = project is null ? null : Sha256(project),
-            ["documents_before"] = Pull(client)
+            ["script_project_sha256"] = project is null ? null : Sha256(project), ["target_project_path"] = target,
+            ["documents_before"] = before, ["other_open_projects"] = others,
+            // Shared plan shape (plan.review / plan.approve): one script.run operation, tier top, bound hashes.
+            ["operations"] = new JsonArray(new JsonObject
+            {
+                ["op"] = "script.run", ["risk"] = "script-execution", ["required_tier"] = "top", ["script_sha256"] = hash,
+                ["entry"] = entry, ["language"] = language, ["script_project_sha256"] = project is null ? null : Sha256(project),
+                ["target_project_path"] = target
+            }),
+            ["blockers"] = new JsonArray(), ["required_tier"] = "top", ["policy_hash"] = PolicyHash,
+            ["provider_fingerprint"] = ProviderFingerprint,
+            ["summary"] = new JsonObject { ["operation_count"] = 1, ["blocker_count"] = 0, ["required_tier"] = "top" }
         };
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         File.WriteAllText(planPath, plan.ToJsonString(JsonOptions.Indented));
-        return new { plan_path = planPath, plan_hash = plan["content_hash"]!.GetValue<string>(), script_sha256 = hash, entry, language, approval = "required (destructive)" };
+        return new { plan_path = planPath, plan_hash = plan["content_hash"]!.GetValue<string>(), script_sha256 = hash, entry, language, approval = "required (destructive)", required_tier = "top" };
     }
 
     internal static object Apply(IClient client, JsonElement parameters)
@@ -62,7 +81,8 @@ internal static class SystemScriptActions
         var plan = JsonNode.Parse(File.ReadAllText(planPath))?.AsObject() ?? throw new ApiException(400, "SCRIPT_PLAN_INVALID", planPath);
         var saved = plan["content_hash"]?.GetValue<string>();
         plan.Remove("content_hash");
-        if (saved != expected || ProviderDocuments.QualifiedHash(plan) != expected || plan["kind"]?.GetValue<string>() != PlanKind)
+        if (saved != expected || ProviderDocuments.QualifiedHash(plan) != expected || plan["kind"]?.GetValue<string>() != PlanKind
+            || plan["policy_hash"]?.GetValue<string>() != PolicyHash || plan["provider_fingerprint"]?.GetValue<string>() != ProviderFingerprint)
             throw new ApiException(409, "SCRIPT_PLAN_STALE", "The saved plan is not the expected plan.", new { expected, saved });
         plan["content_hash"] = saved;
         var script = config.RequireAllowedPath(plan["script_path"]!.GetValue<string>());
@@ -74,20 +94,25 @@ internal static class SystemScriptActions
         var project = plan["script_project_path"]?.GetValue<string>();
         if (project is not null && Sha256(config.RequireAllowedPath(project)) != plan["script_project_sha256"]?.GetValue<string>())
             throw new ApiException(409, "SCRIPT_PROJECT_HASH_MISMATCH", project);
+        var target = plan["target_project_path"]?.GetValue<string>() is { } plannedTarget ? config.RequireAllowedPath(plannedTarget) : null;
         var attribution = ApprovalAttributionActions.Require(parameters, plan);   // always: no canary shortcut for scripts
-        var before = Pull(client);
+        // RunScript opens the script project and its members: leased here, the lifecycle closes them as job-owned; a member
+        // outside every allowed root is refused before the run, and any other document the script opens stays unexpected.
+        AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));
+        var (before, othersBefore) = Pull(client, config, project, target);
         var entry = RequireEntry(plan["entry"]!.GetValue<string>());
         var processParameters = (project is null ? "" : "ProjectName=" + project + "|") + "ProcName=" + script + ">" + entry;
         string? error = null;
         try { NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript", ref processParameters, null); }
         catch (Exception e) when (e is not ApiException) { error = e.Message; }
-        var after = Pull(client);
+        var (after, othersAfter) = Pull(client, config, project, target);
         var receipt = new JsonObject
         {
             ["kind"] = "etch.system.script.apply.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,
             ["script_sha256"] = actual, ["entry"] = entry, ["language"] = plan["language"]?.DeepClone(),
             ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName); no UI input",
-            ["process_error"] = error, ["documents"] = Diff(before, after)
+            ["process_error"] = error, ["documents"] = Diff(before, after),
+            ["other_open_projects"] = new JsonObject { ["before"] = othersBefore, ["after"] = othersAfter }
         };
         ApprovalAttributionActions.Attach(receipt, attribution);
         receipt["content_hash"] = ProviderDocuments.QualifiedHash(receipt);
@@ -96,6 +121,10 @@ internal static class SystemScriptActions
         if (error is not null) throw new ApiException(422, "SCRIPT_PROCESS_FAILED", error, new { receipt_path = receiptPath });
         return new { receipt_path = receiptPath, script_sha256 = actual, entry, documents = receipt["documents"] };
     }
+
+    /// <summary>The documents RunScript opens: the script, and with a script project the project file and its members.</summary>
+    internal static string[] ScriptDocuments(string script, string? project) =>
+        project is null ? [script] : [script, project, .. ValidationFindingsCore.ProjectDocuments(File.ReadAllText(project), project)];
 
     internal static IReadOnlySet<string> LoadAllowlist()
     {
@@ -128,16 +157,32 @@ internal static class SystemScriptActions
         entry.Length is > 0 and <= 128 && (char.IsLetter(entry[0]) || entry[0] == '_') && entry.All(c => char.IsLetterOrDigit(c) || c == '_')
             ? entry : throw new ApiException(400, "SCRIPT_ENTRY_INVALID", "entry must be a plain procedure identifier.");
 
-    private static JsonArray Pull(IClient client)
+    /// <summary>
+    /// Pull of the targeted projects only. A workspace project whose path is not one of <paramref name="targets"/> is
+    /// skipped unread (only counted): its documents are never enumerated, hashed or named. A covered document outside
+    /// every allowed root refuses (403 SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS, details name the targeted project and the
+    /// document index only), before any native step.
+    /// </summary>
+    private static (JsonArray Rows, int OtherOpenProjects) Pull(IClient client, ServerConfig config, params string?[] targets)
     {
         var rows = new JsonArray();
+        var others = 0;
+        var covered = targets.OfType<string>().ToArray();
         var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", ""));
         for (var i = 0; i < workspace.DM_ProjectCount(); i++)
         {
             var project = workspace.DM_Projects(i);
+            var target = covered.FirstOrDefault(c => SamePath(project.DM_ProjectFullPath(), c));
+            if (target is null) { others++; continue; }   // not targeted: never enumerated, hashed or named
             for (var j = 0; j < project.DM_LogicalDocumentCount(); j++)
             {
                 var path = project.DM_LogicalDocuments(j).DM_FullPath();
+                try { path = config.RequireAllowedPath(path); }
+                catch (ApiException)
+                {
+                    throw new ApiException(403, "SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS", "A document of a targeted project lies outside every allowed root; the script is not planned or run.",
+                        new { project = target, document_index = j });
+                }
                 rows.Add(new JsonObject
                 {
                     ["path"] = path, ["sha256"] = File.Exists(path) ? Sha256(path) : null,
@@ -145,7 +190,14 @@ internal static class SystemScriptActions
                 });
             }
         }
-        return rows;
+        return (rows, others);
+    }
+
+    private static bool SamePath(string? candidate, string target)
+    {
+        if (string.IsNullOrWhiteSpace(candidate) || !Path.IsPathFullyQualified(candidate)) return false;
+        try { return string.Equals(Path.GetFullPath(candidate), target, StringComparison.OrdinalIgnoreCase); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
     internal static JsonObject Diff(JsonArray before, JsonArray after)

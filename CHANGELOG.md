@@ -62,6 +62,19 @@ which always share one version number.
 - Library pull and converge round-trip a pad's separate bottom solder mask expansion
   (`solder_mask_bottom_expansion_internal`) and paste sized by percent (`paste_mask_percent`). Before, pull dropped
   both silently. An absent field means off; the expansion Altium derives from a paste percent is not compared.
+- `system.script.plan` / `system.script.apply`: the open-document pull covers only the script project and the optional
+  `target_project_path`. Other open projects are only counted
+  (`other_open_projects`): never listed, hashed or named. A targeted
+  document outside the allowed roots refuses with
+  `SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS`.
+  The script plan has the shared plan shape (one `script.run` operation at
+  tier `top`, empty `blockers`, `policy_hash`, `provider_fingerprint`), so
+  `plan.review` and `plan.approve` accept it; apply refuses a plan written
+  under another policy or provider (`SCRIPT_PLAN_STALE`).
+  `system.script.apply` declares the script, its script project and the
+  project's member scripts before `RunScript` opens them, so they are closed
+  as job documents instead of failing the run with
+  `UNEXPECTED_DOCUMENT_OPENED` after the script has already run.
 
 ### Fixed
 
@@ -108,6 +121,9 @@ which always share one version number.
 - `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
   `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
   (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
+- Generic approval channel: a supplied `approval_path` that is not a string
+  now refuses with 409 `APPROVAL_INPUT_INVALID`, as documented (was 400
+  `FIELD_REQUIRED`).
 
 ### Changed
 

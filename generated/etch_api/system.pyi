@@ -150,6 +150,7 @@ def system_script_plan(
     plan_path: str,
     script_path: str,
     script_project_path: str = ...,
+    target_project_path: str = ...,
 ) -> dict[str, Any]:
     """Read-only: hash a DelphiScript/VBScript/JScript file, refuse unless the SHA-256 is on the host script allowlist, and..."""
 

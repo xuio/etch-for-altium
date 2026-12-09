@@ -307,7 +307,7 @@ ACTIONS: dict[str, dict] = {
         "plan_path": "output-path", "receipt_path": "output-path",
     }, restricted='script apply'),
     'system.script.plan': _d('read', {
-        "entry": "value", "plan_path": "output-path", "script_path": "design-doc", "script_project_path": "design-doc",
+        "entry": "value", "plan_path": "output-path", "script_path": "design-doc", "script_project_path": "design-doc", "target_project_path": "design-doc",
     }),
     'design.variant.delete': _d('destructive', {
         "approval_ledger_path": "output-path", "approval_path": "output-path", "approval_request_path": "output-path",

@@ -390,7 +390,7 @@
  "system.ping":{"type":"object","properties":{},"additionalProperties":false},
  "system.process_policy.inspect":{"type":"object","properties":{"artifact_path":{"type":"string"},"probe_action":{"type":"string"},"probe_compile_stage":{},"probe_pin_frame":{},"probe_process":{"type":"string"},"probe_storage_key":{"type":"string"}},"additionalProperties":false},
  "system.script.apply":{"type":"object","properties":{"approval_path":{"type":"string"},"attribution_ledger_path":{"type":"string"},"expected_plan_hash":{"type":"string"},"plan_path":{"type":"string"},"receipt_path":{"type":"string"}},"required":["expected_plan_hash","plan_path","receipt_path"],"additionalProperties":false},
- "system.script.plan":{"type":"object","properties":{"entry":{"type":"string"},"plan_path":{"type":"string"},"script_path":{"type":"string"},"script_project_path":{"type":"string"}},"required":["entry","plan_path","script_path"],"additionalProperties":false},
+ "system.script.plan":{"type":"object","properties":{"entry":{"type":"string"},"plan_path":{"type":"string"},"script_path":{"type":"string"},"script_project_path":{"type":"string"},"target_project_path":{"type":"string"}},"required":["entry","plan_path","script_path"],"additionalProperties":false},
  "system.server_commands":{"type":"object","properties":{"server_name":{"type":"string"}},"additionalProperties":false},
  "system.servers":{"type":"object","properties":{"names":{"type":"array"}},"additionalProperties":false},
  "system.upgrade_gate.accept_canary":{"type":"object","properties":{"receipt":{"type":"object"}},"additionalProperties":false},
