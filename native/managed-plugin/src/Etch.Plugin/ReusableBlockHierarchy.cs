@@ -233,6 +233,208 @@ internal static partial class ReusableBlockActions
         return ports;
     }
 
+    /// <summary>schematic.block.sync.plan/apply: synchronize one sheet symbol's entries with the ports of its existing
+    /// child sheet (renames, I/O types, missing ports/entries; never deletes). Both files are hash-bound, backed up and
+    /// restored on failure; the apply re-reads both after close/reopen and must re-plan as unchanged. Every sheet the
+    /// call opened is closed again (same rule as sheet_from_symbol).</summary>
+    internal static object Sync(IClient client, JsonElement parameters, bool apply)
+    {
+        var sheets = new JobSheets(client);
+        object result;
+        try { result = SyncCore(client, sheets, parameters, apply); }
+        finally { sheets.CloseAll(); }
+        var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+        node["job_opened_sheets"] = JsonSerializer.SerializeToNode(sheets.Report, JsonOptions.Default);
+        return node;
+    }
+
+    private sealed record SyncRead(SCH.ISch_Document Parent, SCH.ISch_SheetSymbol Symbol, SheetSymbolReadback Detail, string ChildPath, SCH.ISch_Document Child, SCH.ISch_Port[] Ports, PortReadback[] PortRows);
+
+    private static SyncRead ReadSync(IClient client, JobSheets sheets, string path, string stableId, Action<string>? beforeChildOpen = null)
+    {
+        sheets.Open(path);
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var parent = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        var symbol = AltiumCast.Sch<SCH.ISch_SheetSymbol>(RootObjects(parent).FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase)), "eSheetSymbol", "eReuseSheetSymbol")
+            ?? throw new ApiException(404, "SHEET_SYMBOL_NOT_FOUND", stableId);
+        var detail = SheetSymbolDetail(symbol);
+        if (string.IsNullOrWhiteSpace(detail.file_name) || !Path.GetExtension(detail.file_name).Equals(".SchDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "SHEET_SYMBOL_FILE_NAME_INVALID", detail.file_name);
+        var childPath = ServerConfig.Load().RequireAllowedPath(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, detail.file_name)));
+        if (!File.Exists(childPath))
+            throw new ApiException(404, "CHILD_SHEET_NOT_FOUND", childPath, new { next = "schematic.block.sheet_from_symbol.plan creates the child sheet" });
+        beforeChildOpen?.Invoke(childPath);
+        sheets.Open(childPath);
+        var child = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, childPath) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", childPath);
+        var ports = RootObjects(child).Select(value => AltiumCast.Sch<SCH.ISch_Port>(value, "ePort")).OfType<SCH.ISch_Port>().Where(port => !string.IsNullOrEmpty(port.GetState_Name())).ToArray();
+        var rows = ports.Select(port =>
+        {
+            var at = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)port);
+            return new PortReadback(port.GetState_Name(), (int)SCH.ISch_PortHelper.GetState_IOType(port), NativeUnits.CoordToNanometers(at.X), NativeUnits.CoordToNanometers(at.Y));
+        }).ToArray();
+        return new(parent, symbol, detail, childPath, child, ports, rows);
+    }
+
+    private static SyncRename[] SyncRenames(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("renames", out var value) || value.ValueKind == JsonValueKind.Null)
+            return [];
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "INVALID_SYNC_RENAMES", "renames must be an array of {entry, port, keep}.");
+        return [.. value.EnumerateArray().Select(item =>
+        {
+            JsonFields.Only(item, "schematic.block.sync rename", "entry", "port", "keep");
+            return new SyncRename(RequiredString(item, "entry"), RequiredString(item, "port"), JsonFields.String(item, "keep") ?? "entry");
+        })];
+    }
+
+    private static object SyncCore(IClient client, JobSheets sheets, JsonElement parameters, bool apply)
+    {
+        JsonFields.Only(parameters, "schematic.block.sync params", "path", "stable_id", "direction", "io_from", "renames", "expected_sha256", "expected_child_sha256");
+        var path = RequirePath(parameters, "path", ".SchDoc");
+        var stableId = RequiredString(parameters, "stable_id");
+        var direction = JsonFields.String(parameters, "direction") ?? "both";
+        var ioFrom = JsonFields.String(parameters, "io_from");
+        var renames = SyncRenames(parameters);
+        var parentHash = HashFile(path);
+        // Read before this call opens anything: opening a hidden sheet can set the modified flag without an edit.
+        var parentModified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        var childModified = false;
+        var read = ReadSync(client, sheets, path, stableId, childPath => childModified = IClientHelper.GetDocumentByPath(client, childPath)?.GetModified() == true);
+        var childHash = HashFile(read.ChildPath);
+        var result = SheetHierarchyPlan.SyncPlan(read.Detail, read.PortRows, direction, ioFrom, renames);
+        var plan = new
+        {
+            path,
+            stable_id = stableId,
+            child_path = read.ChildPath,
+            result.state,
+            result.direction,
+            result.io_from,
+            result.operations,
+            result.conflicts,
+            result.unmatched_entries,
+            result.unmatched_ports,
+            result.new_height_nm,
+            expected_sha256 = parentHash,
+            expected_child_sha256 = childHash
+        };
+        if (apply)
+        {
+            if (!parentHash.Equals(RequiredString(parameters, "expected_sha256"), StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(409, "NATIVE_STATE_STALE", "Parent SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_sha256"), actual = parentHash });
+            if (!childHash.Equals(RequiredString(parameters, "expected_child_sha256"), StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(409, "NATIVE_STATE_STALE", "Child SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_child_sha256"), actual = childHash });
+        }
+        if (!apply || result.state == "unchanged")
+            return apply ? new { status = "unchanged", plan } : plan;
+        if (result.state == "conflict")
+            throw new ApiException(409, "BLOCK_SYNC_CONFLICT", "Resolve the listed conflicts (io_from, renames) and plan again.", plan);
+        if (parentModified || childModified)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Save or close the parent and child SchDoc before schematic.block.sync.apply.", new { path, parent_modified = parentModified, child_path = read.ChildPath, child_modified = childModified });
+        var childOps = result.operations.Where(op => op.op is "add_port" or "rename_port" or "set_port_io").ToArray();
+        var parentOps = result.operations.Where(op => op.op is "add_entry" or "rename_entry" or "set_entry_io").ToArray();
+        var parentBackup = parentOps.Length > 0 || result.new_height_nm is not null ? Backup(path) : null;
+        var childBackup = childOps.Length > 0 ? Backup(read.ChildPath) : null;
+        try
+        {
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+            if (childBackup is not null)
+            {
+                foreach (var op in childOps)
+                {
+                    if (op.op == "add_port")
+                    {
+                        var port = AltiumCast.Sch<SCH.ISch_Port>(SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("ePort"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")), "ePort")
+                            ?? throw new ApiException(422, "PORT_CREATE_FAILED", op.name);
+                        port.SetState_Name(op.name);
+                        port.SetState_IOType(op.io_type!.Value);
+                        ((SCH.ISch_GraphicalObject)port).SetState_Location(new DXP.Point { X = NativeUnits.NanometersToCoord(op.at_nm![0]), Y = NativeUnits.NanometersToCoord(op.at_nm[1]) });
+                        read.Child.RegisterSchObjectInContainer(port);
+                        continue;
+                    }
+                    var existing = read.Ports.FirstOrDefault(port => port.GetState_Name().Equals(op.name, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(422, "PORT_NOT_FOUND", op.name);
+                    if (op.op == "rename_port")
+                        existing.SetState_Name(op.to!);
+                    else
+                        existing.SetState_IOType(op.io_type!.Value);
+                }
+                var childDocument = IClientHelper.GetDocumentByPath(client, read.ChildPath) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", read.ChildPath);
+                childDocument.SetModified(true);
+                childDocument.DoSafeFileSave("");
+            }
+            if (parentBackup is not null)
+            {
+                var entries = ChildObjects(read.Symbol).Where(child => AltiumEnum.NameOf((SCH.TObjectId)child.Internal_GetState_ObjectId()) == "eSheetEntry").Cast<SCH.ISch_SheetEntry>().ToArray();
+                if (result.new_height_nm is { } height)
+                {
+                    var delta = height - read.Detail.height_nm;
+                    ((SCH.ISch_RectangularGroup)read.Symbol).SetState_YSize(NativeUnits.NanometersToCoord(height));
+                    // The file-name label sits below the bottom edge: move it down with the edge.
+                    foreach (var label in ChildObjects(read.Symbol).Where(child => AltiumEnum.NameOf((SCH.TObjectId)child.Internal_GetState_ObjectId()) == "eSheetFileName"))
+                    {
+                        var at = SCH.ISch_GraphicalObjectHelper.GetState_Location((SCH.ISch_GraphicalObject)label);
+                        ((SCH.ISch_GraphicalObject)label).SetState_Location(new DXP.Point { X = at.X, Y = at.Y - NativeUnits.NanometersToCoord(delta) });
+                    }
+                }
+                foreach (var op in parentOps)
+                {
+                    if (op.op == "add_entry")
+                    {
+                        var entry = AltiumCast.Sch<SCH.ISch_SheetEntry>(SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("eSheetEntry"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")), "eSheetEntry")
+                            ?? throw new ApiException(422, "SHEET_ENTRY_CREATE_FAILED", op.name);
+                        entry.SetState_UniqueId(stableId + ":entry:" + op.name);
+                        entry.SetState_Name(op.name);
+                        entry.SetState_Side(op.side == "right" ? 1 : 0);
+                        read.Symbol.AddSchObject(entry);
+                        entry.SetState_DistanceFromTop(NativeUnits.NanometersToCoord(read.Detail.y_nm - op.at_nm![1]));
+                        entry.SetState_IOType(op.io_type!.Value);
+                        continue;
+                    }
+                    var existing = entries.FirstOrDefault(entry => entry.GetState_Name().Equals(op.name, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(422, "SHEET_ENTRY_NOT_FOUND", op.name);
+                    if (op.op == "rename_entry")
+                        existing.SetState_Name(op.to!);
+                    else
+                        existing.SetState_IOType(op.io_type!.Value);
+                }
+                var parentDocument = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+                parentDocument.SetModified(true);
+                parentDocument.DoSafeFileSave("");
+            }
+            ClosePath(client, read.ChildPath);
+            ClosePath(client, path);
+            var reread = ReadSync(client, sheets, path, stableId);
+            var replan = SheetHierarchyPlan.SyncPlan(reread.Detail, reread.PortRows, direction, ioFrom, renames);
+            if (replan.state != "unchanged")
+                throw new ApiException(422, "BLOCK_SYNC_READBACK_MISMATCH", "Re-plan after close/reopen is not unchanged.", replan);
+            return new
+            {
+                status = "applied",
+                plan,
+                parent_sha256 = HashFile(path),
+                child_sha256 = HashFile(read.ChildPath),
+                parent_backup = parentBackup,
+                child_backup = childBackup,
+                readback = new { replan.state, entry_count = reread.Detail.entries.Length, port_count = reread.PortRows.Length },
+                authority = "AD26 ISch_SheetSymbol/ISch_SheetEntry/ISch_Port typed setters and factory, close/reopen re-plan"
+            };
+        }
+        catch (Exception applyError)
+        {
+            try
+            {
+                ClosePath(client, read.ChildPath);
+                ClosePath(client, path);
+                if (childBackup is not null)
+                    File.Copy(childBackup, read.ChildPath, true);
+                if (parentBackup is not null)
+                    File.Copy(parentBackup, path, true);
+            }
+            catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sync failed and rollback could not be completed.", new { parentBackup, childBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
+            throw new ApiException(422, "BLOCK_SYNC_ROLLED_BACK", "sync failed; both sheets were restored from their backups.", new { error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
+        }
+    }
+
     private static object InstanceJson(InstanceSpec spec) => new
     {
         stable_id = spec.StableId,

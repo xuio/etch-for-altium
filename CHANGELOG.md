@@ -91,6 +91,12 @@ which always share one version number.
 - `pcb.layout.replicate.plan`: multi-channel layout replication (copy room formats). From a source room it plans each
   matched channel part's pose, the room shape and optionally the channel copper for the target rooms, applied with
   `pcb.room.apply`. Copper already on a target's mapped nets blocks the plan (`target-room-has-copper`).
+- `schematic.block.sync.plan/apply`: synchronize the entries of a sheet symbol with the ports of its existing
+  child sheet. Renames an entry or a port from an explicit `{entry, port, keep}` pair, fixes I/O types from the
+  side you choose (`io_from`, or the side `direction` names), adds a port for each entry without one and an
+  entry for each port without one (`direction` both / to_sheet / to_symbol). Nothing is deleted. Apply is bound
+  to both file hashes, backs up and restores both sheets, re-plans as `unchanged` after close/reopen, and a
+  repeat apply returns `unchanged`.
 
 ### Fixed
 

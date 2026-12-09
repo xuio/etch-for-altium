@@ -296,6 +296,8 @@ internal static class ManagedActions
         "schematic.block.from_sheet" => ReusableBlockActions.FromSheet(client, parameters),
         "schematic.block.sheet_from_symbol.plan" => ReusableBlockActions.SheetFromSymbol(client, parameters, false),
         "schematic.block.sheet_from_symbol.apply" => ReusableBlockActions.SheetFromSymbol(client, parameters, true),
+        "schematic.block.sync.plan" => ReusableBlockActions.Sync(client, parameters, false),
+        "schematic.block.sync.apply" => ReusableBlockActions.Sync(client, parameters, true),
         "schematic.channels.inspect" => ChannelActions.Inspect(client, parameters),
         "schematic.channels.plan" => ChannelActions.Plan(client, parameters),
         "schematic.channels.apply" => ChannelActions.Apply(client, parameters),

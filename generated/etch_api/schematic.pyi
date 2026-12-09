@@ -1,4 +1,4 @@
-"""etch API stubs, family schematic (49 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family schematic (51 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -206,6 +206,34 @@ def schematic_block_sheet_from_symbol_plan(
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its..."""
+
+
+# schematic.block.sync.apply  effect=write-design
+def schematic_block_sync_apply(
+    *,
+    path: str,
+    stable_id: str,
+    direction: str = ...,
+    expected_child_sha256: str = ...,
+    expected_sha256: str = ...,
+    io_from: str = ...,
+    renames: list[Any] = ...,
+) -> dict[str, Any]:
+    """Synchronize sheet entries and ports: apply a sync plan to the parent and child SchDoc (both hash-bound, backed up..."""
+
+
+# schematic.block.sync.plan  effect=read
+def schematic_block_sync_plan(
+    *,
+    path: str,
+    stable_id: str,
+    direction: str = ...,
+    expected_child_sha256: str = ...,
+    expected_sha256: str = ...,
+    io_from: str = ...,
+    renames: list[Any] = ...,
+) -> dict[str, Any]:
+    """Synchronize sheet entries and ports, plan: for one sheet symbol and its existing child SchDoc, the renames, I/O-type..."""
 
 
 # schematic.channels.apply  effect=write-design

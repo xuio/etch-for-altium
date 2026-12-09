@@ -3,7 +3,7 @@
  "version": "1.0.0",
  "dialect": "https://json-schema.org/draft/2020-12/schema",
  "note": "params generated from generated/action-params.json (handler-source reading); verbs from the client argparse definitions (the rows etch_describe lists); results from etch_schemas.RESULTS (compact reply). A null param schema = not derivable from the source.",
- "counts": {"params":401,"params_missing":["system.worker.reload","system.worker.status"],"verbs":98,"results":5,"results_need_capture":["bom.inspect","design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","pcb.rules.export","variant.inspect"]},
+ "counts": {"params":403,"params_missing":["system.worker.reload","system.worker.status"],"verbs":98,"results":5,"results_need_capture":["bom.inspect","design.outjob.pull","design.variant.pull","design.variant.query","etch_erc_config","etch_pull","pcb.rules.export","variant.inspect"]},
  "params": {
  "altium.selection.get":{"type":"object","properties":{"page":{"type":"integer","default":0},"page_size":{"type":"integer","default":200},"snapshot_id":{"type":"string"},"limit":{"type":"integer","description":"shared paging name: alias of page_size"}},"additionalProperties":false},
  "altium.selection.validate":{"type":"object","properties":{"objects":{"type":"string"},"snapshot_id":{"type":"string"}},"additionalProperties":false},
@@ -321,6 +321,8 @@
  "schematic.block.plan":{"type":"object","properties":{"allow_update":{"type":"boolean","default":false},"delete_stable_ids":{"type":"array"},"instances":{"type":"array"},"path":{"type":"string","default":".SchDoc"}},"required":["path"],"additionalProperties":false},
  "schematic.block.sheet_from_symbol.apply":{"type":"object","properties":{"expected_sha256":{"type":"string"},"path":{"type":"string","default":".SchDoc"},"project_path":{"type":"string"},"stable_id":{"type":"string"}},"required":["expected_sha256","path","stable_id"],"additionalProperties":false},
  "schematic.block.sheet_from_symbol.plan":{"type":"object","properties":{"expected_sha256":{"type":"string"},"path":{"type":"string","default":".SchDoc"},"project_path":{"type":"string"},"stable_id":{"type":"string"}},"required":["expected_sha256","path","stable_id"],"additionalProperties":false},
+ "schematic.block.sync.apply":{"type":"object","properties":{"direction":{"type":"string"},"expected_child_sha256":{"type":"string"},"expected_sha256":{"type":"string"},"io_from":{"type":"string"},"path":{"type":"string","default":".SchDoc"},"renames":{"type":"array"},"stable_id":{"type":"string"}},"required":["path","stable_id"],"additionalProperties":false},
+ "schematic.block.sync.plan":{"type":"object","properties":{"direction":{"type":"string"},"expected_child_sha256":{"type":"string"},"expected_sha256":{"type":"string"},"io_from":{"type":"string"},"path":{"type":"string","default":".SchDoc"},"renames":{"type":"array"},"stable_id":{"type":"string"}},"required":["path","stable_id"],"additionalProperties":false},
  "schematic.channels.apply":{"type":"object","properties":{"desired":{"type":"object"},"expected_plan_hash":{"type":"string"},"project_path":{"type":"string"}},"additionalProperties":false},
  "schematic.channels.inspect":{"type":"object","properties":{"artifact_path":{"type":"string"},"project_path":{"type":"string"}},"additionalProperties":false},
  "schematic.channels.plan":{"type":"object","properties":{"artifact_path":{"type":"string"},"desired":{"type":"object"},"project_path":{"type":"string"}},"additionalProperties":false},

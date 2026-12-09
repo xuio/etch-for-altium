@@ -4812,6 +4812,40 @@
       }
     },
     {
+      "action": "schematic.block.sync.apply",
+      "description": "Synchronize sheet entries and ports: apply a sync plan to the parent and child SchDoc (both hash-bound, backed up, restored on failure); close/reopen re-plan must be unchanged; repeat apply = unchanged.",
+      "effect": "write-design",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "direction": "value",
+        "expected_child_sha256": "handle",
+        "expected_sha256": "handle",
+        "io_from": "value",
+        "path": "design-doc",
+        "renames": "value",
+        "stable_id": "value"
+      }
+    },
+    {
+      "action": "schematic.block.sync.plan",
+      "description": "Synchronize sheet entries and ports, plan: for one sheet symbol and its existing child SchDoc, the renames, I/O-type fixes and missing ports/entries (direction both/to_sheet/to_symbol; nothing deleted) with both file hashes.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "direction": "value",
+        "expected_child_sha256": "handle",
+        "expected_sha256": "handle",
+        "io_from": "value",
+        "path": "design-doc",
+        "renames": "value",
+        "stable_id": "value"
+      }
+    },
+    {
       "action": "schematic.channels.apply",
       "description": "Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback.",
       "effect": "write-design",

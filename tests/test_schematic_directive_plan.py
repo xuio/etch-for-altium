@@ -40,6 +40,9 @@ def plan_cases():
     "sheet_order_project_keeps_project_order", "sheet_order_name_sorts_file_names_case_free", "sheet_order_explicit_table",
     "sheet_order_explicit_mismatch_refused", "sheet_order_unknown_or_conflict_refused", "sheet_parameters_numbering",
     "sheet_parameters_without_numbering", "sheet_parameters_conflicts_refused", "sheet_parameter_state_table", "template_state_table",
+    "sync_equal_is_unchanged", "sync_both_adds_port_and_entry", "sync_one_direction_lists_the_other", "sync_io_mismatch_needs_a_winner",
+    "sync_rename_keep_entry_then_noop", "sync_rename_keep_port_then_noop", "sync_rename_conflicts", "sync_new_entries_grow_the_symbol",
+    "sync_full_sheet_refused_per_port", "sync_invalid_direction_and_io_from",
 ])
 def test_schematic_directive_plan_case_passed(plan_cases, case):
     assert case in plan_cases

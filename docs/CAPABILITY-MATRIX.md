@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **403**.
+Total actions: **405**.
 
 ## connectivity
 
@@ -387,6 +387,8 @@ Total actions: **403**.
 | `schematic.block.plan` | `available` | no | yes | Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply. |
 | `schematic.block.sheet_from_symbol.apply` | `available` | yes | yes | Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged. |
 | `schematic.block.sheet_from_symbol.plan` | `available` | no | yes | Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict). |
+| `schematic.block.sync.apply` | `available` | yes | yes | Synchronize sheet entries and ports: apply a sync plan to the parent and child SchDoc (both hash-bound, backed up, restored on failure); close/reopen re-plan must be unchanged; repeat apply = unchanged. |
+| `schematic.block.sync.plan` | `available` | no | yes | Synchronize sheet entries and ports, plan: for one sheet symbol and its existing child SchDoc, the renames, I/O-type fixes and missing ports/entries (direction both/to_sheet/to_symbol; nothing deleted) with both file hashes. |
 | `schematic.channels.apply` | `available` | yes | yes | Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback. |
 | `schematic.channels.inspect` | `available` | no | yes | Compile a multi-channel project; read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel). |
 | `schematic.channels.plan` | `available` | no | yes | Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the live project. |

@@ -1057,6 +1057,10 @@ ACTIONS: dict[str, dict] = {
                                                           "project_path": "design-doc", "stable_id": "value"}),
     'schematic.block.sheet_from_symbol.apply': _d('write-design', {"expected_sha256": "handle", "path": "design-doc",
                                                                    "project_path": "design-doc", "stable_id": "value"}),
+    'schematic.block.sync.plan': _d('read', {"direction": "value", "expected_child_sha256": "handle", "expected_sha256": "handle",
+                                             "io_from": "value", "path": "design-doc", "renames": "value", "stable_id": "value"}),
+    'schematic.block.sync.apply': _d('write-design', {"direction": "value", "expected_child_sha256": "handle", "expected_sha256": "handle",
+                                                      "io_from": "value", "path": "design-doc", "renames": "value", "stable_id": "value"}),
     'schematic.channels.apply': _d('write-design', {
         "desired": "value", "expected_plan_hash": "handle", "project_path": "design-doc",
     }),

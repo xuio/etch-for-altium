@@ -5,6 +5,10 @@ internal sealed record InstanceSpec(string StableId, string Mode, string Name, s
 internal sealed record EntryReadback(string stable_id, string name, int side, int io_type, long x_nm, long y_nm, string? harness_type);
 internal sealed record SheetSymbolReadback(string stable_id, string mode, string name, string file_name, long x_nm, long y_nm, long width_nm, long height_nm, EntryReadback[] entries, Dictionary<string, string> parameters);
 internal sealed record PortSpec(string Name, int IoType, long[] AtNm);
+internal sealed record PortReadback(string Name, int IoType, long X, long Y);
+internal sealed record SyncRename(string Entry, string Port, string Keep);
+internal sealed record SyncOperation(string op, string name, string? to = null, int? io_type = null, string? side = null, long[]? at_nm = null);
+internal sealed record SyncResult(string state, string direction, string? io_from, SyncOperation[] operations, object[] conflicts, string[] unmatched_entries, string[] unmatched_ports, long? new_height_nm);
 
 // Altium-free rules for hierarchy blocks: the desired-vs-native diff behind schematic.block.plan/apply,
 // the sheet symbol derived from a child sheet's ports (schematic.block.from_sheet) and the ports placed
@@ -112,6 +116,118 @@ internal static class SheetHierarchyPlan
         foreach (var name in actual.Keys.Where(name => expected.All(port => !port.Name.Equals(name, StringComparison.OrdinalIgnoreCase))).OrderBy(name => name, StringComparer.Ordinal))
             differences.Add(new { port = name, code = "extra" });
         return differences;
+    }
+
+    internal static readonly string[] SyncDirections = ["both", "to_sheet", "to_symbol"];
+
+    /// <summary>Synchronize one sheet symbol's entries with its existing child sheet's ports (the Altium "synchronize
+    /// sheet entries and ports" job): explicit entry/port renames first, then I/O types of matched names (entry wins
+    /// for to_sheet, port wins for to_symbol, both needs io_from), then entries without a port get a port (both,
+    /// to_sheet) and ports without an entry get an entry (both, to_symbol). Nothing is ever deleted. New ports go
+    /// below the lowest port (left entries at 1000 mil, right entries at 6000 mil); new entries go 100 mil below
+    /// the lowest entry of their side (outputs right) and the symbol grows when they pass its bottom edge.</summary>
+    internal static SyncResult SyncPlan(SheetSymbolReadback symbol, PortReadback[] ports, string direction, string? ioFrom, SyncRename[] renames)
+    {
+        if (!SyncDirections.Contains(direction))
+            throw new ApiException(400, "INVALID_SYNC_DIRECTION", direction);
+        ioFrom ??= direction == "to_sheet" ? "entry" : direction == "to_symbol" ? "port" : null;
+        if (ioFrom is not (null or "entry" or "port"))
+            throw new ApiException(400, "INVALID_SYNC_IO_FROM", ioFrom);
+        var cmp = StringComparer.OrdinalIgnoreCase;
+        // Working name sets: renames change them before the match so one plan covers rename + re-sync.
+        var entryNames = symbol.entries.GroupBy(entry => entry.name, cmp).ToDictionary(group => group.Key, group => group.First(), cmp);
+        var portNames = ports.GroupBy(port => port.Name, cmp).ToDictionary(group => group.Key, group => group.First(), cmp);
+        var operations = new List<SyncOperation>();
+        var conflicts = new List<object>();
+        foreach (var rename in renames)
+        {
+            if (rename.Keep is not ("entry" or "port"))
+                throw new ApiException(400, "INVALID_SYNC_RENAME_KEEP", rename.Keep);
+            var hasEntry = entryNames.TryGetValue(rename.Entry, out var entry);
+            var hasPort = portNames.TryGetValue(rename.Port, out var port);
+            var target = rename.Keep == "entry" ? rename.Entry : rename.Port;
+            if (cmp.Equals(rename.Entry, rename.Port) || hasEntry && hasPort && entry!.name == port!.Name)
+                continue;
+            // Re-plan after an applied rename: the old name is gone and the kept name is matched on both sides.
+            if (!(rename.Keep == "entry" ? hasPort : hasEntry) && entryNames.ContainsKey(target) && portNames.ContainsKey(target))
+                continue;
+            if (!hasEntry || !hasPort)
+            {
+                conflicts.Add(new { code = "rename_source_missing", entry = rename.Entry, port = rename.Port, entry_found = hasEntry, port_found = hasPort });
+                continue;
+            }
+            if (rename.Keep == "entry")
+            {
+                if (portNames.ContainsKey(target))
+                {
+                    conflicts.Add(new { code = "rename_target_exists", side = "port", name = target });
+                    continue;
+                }
+                operations.Add(new("rename_port", port!.Name, to: entry!.name));
+                portNames.Remove(port.Name);
+                portNames[target] = port with { Name = entry.name };
+            }
+            else
+            {
+                if (entryNames.ContainsKey(target))
+                {
+                    conflicts.Add(new { code = "rename_target_exists", side = "entry", name = target });
+                    continue;
+                }
+                operations.Add(new("rename_entry", entry!.name, to: port!.Name));
+                entryNames.Remove(entry.name);
+                entryNames[target] = entry with { name = port.Name };
+            }
+        }
+        foreach (var (name, entry) in entryNames.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (!portNames.TryGetValue(name, out var port) || port.IoType == entry.io_type)
+                continue;
+            if (ioFrom == "entry")
+                operations.Add(new("set_port_io", port.Name, io_type: entry.io_type));
+            else if (ioFrom == "port")
+                operations.Add(new("set_entry_io", entry.name, io_type: port.IoType));
+            else
+                conflicts.Add(new { code = "io_type_mismatch", name, entry_io = entry.io_type, port_io = port.IoType });
+        }
+        var unmatchedEntries = entryNames.Values.Where(entry => !portNames.ContainsKey(entry.name)).OrderByDescending(entry => entry.y_nm).ThenBy(entry => entry.name, StringComparer.Ordinal).ToArray();
+        var unmatchedPorts = portNames.Values.Where(port => !entryNames.ContainsKey(port.Name)).OrderBy(port => port.Name, StringComparer.Ordinal).ToArray();
+        long? newHeight = null;
+        if (direction != "to_symbol" && unmatchedEntries.Length > 0)
+        {
+            var y = (ports.Length > 0 ? ports.Min(port => port.Y) : 7200 * Mil) - PortPitchNm;
+            foreach (var entry in unmatchedEntries)
+            {
+                if (y < 200 * Mil)
+                {
+                    conflicts.Add(new { code = "no_room_for_port", name = entry.name });
+                    continue;
+                }
+                operations.Add(new("add_port", entry.name, io_type: entry.io_type, at_nm: [entry.side == 1 ? 6000 * Mil : 1000 * Mil, y]));
+                y -= PortPitchNm;
+            }
+        }
+        if (direction != "to_sheet" && unmatchedPorts.Length > 0)
+        {
+            var bottom = symbol.y_nm - symbol.height_nm;
+            foreach (var side in new[] { 0, 1 })
+            {
+                var existing = symbol.entries.Where(entry => entry.side == side).Select(entry => entry.y_nm).ToArray();
+                var y = existing.Length > 0 ? existing.Min() : symbol.y_nm;
+                foreach (var port in unmatchedPorts.Where(port => (port.IoType == 1 ? 1 : 0) == side))
+                {
+                    y -= EntryPitchNm;
+                    operations.Add(new("add_entry", port.Name, io_type: port.IoType, side: side == 1 ? "right" : "left", at_nm: [side == 1 ? symbol.x_nm + symbol.width_nm : symbol.x_nm, y]));
+                    if (y - EntryPitchNm < bottom)
+                        bottom = y - EntryPitchNm;
+                }
+            }
+            if (bottom < symbol.y_nm - symbol.height_nm)
+                newHeight = symbol.y_nm - bottom;
+        }
+        var state = conflicts.Count > 0 ? "conflict" : operations.Count == 0 && newHeight is null ? "unchanged" : "sync";
+        return new(state, direction, ioFrom, [.. operations], [.. conflicts],
+            [.. unmatchedEntries.Select(entry => entry.name)], [.. unmatchedPorts.Select(port => port.Name)], newHeight);
     }
 
     private static int RoundUp100(int mil) => (mil + 99) / 100 * 100;
