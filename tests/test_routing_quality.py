@@ -211,6 +211,20 @@ def test_native_route_write_gates_drc_and_scopes_repour():
     assert "RouteApplyGuard.PoursToRepour(" in source and "RepourPolygons(list)" in source
 
 
+def test_native_route_drc_gate_compares_against_repoured_baseline():
+    # A repour refreshes every pour it touches; a stale pour then shows rows the write did not cause (STITCH3: 2 vias,
+    # 177 Clearance_Via_Inner rows on inner pours). The gate repours the predicted touched pours first, takes that DRC as
+    # the baseline, and repours the same set again after the write.
+    source = (PLUGIN / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    baseline = source.index('DrcRows(client, context.Path, "repoured-baseline")')
+    assert source.index("TouchedPourIndexes(context, PlannedTouch(context, prefix, specs))") < baseline
+    assert baseline < source.index("var nets = Nets(context.Board);", baseline)
+    assert "RepourForRoutes(context, repourMode, written, baselinePours)" in source
+    assert 'repourReceipt["baseline"] = baselineInfo' in source and '["stale_pour_rows"]' in source
+    guard = (PLUGIN / "RouteApplyGuard.cs").read_text(encoding="utf-8")
+    assert "internal static Copper? PlannedCopper(string? family, JsonElement props)" in guard
+
+
 def test_apply_refuses_no_repour_with_no_drc_for_a_plan_checked_without_pours(same_hash):
     with pytest.raises(rp.RouteError, match="without poured copper"):
         rp.host_apply(_ApplyBridge(), _plan(), repour=False, drc=False)

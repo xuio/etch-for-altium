@@ -432,5 +432,17 @@ Check("stack_kind_by_layer_id", Kind(Top) == "signal" && Kind(Bottom) == "signal
     Check("guard_repour_stitch_grid_region_only", RouteApplyGuard.PoursToRepour(pours, stitchGrid, 0, Same).SequenceEqual(new[] { 0, 2 })
         && RouteApplyGuard.PoursToRepour(pours, stitchGrid, 400, Same).SequenceEqual(new[] { 0, 2, 3 }));
     Check("guard_repour_removed_via_counts", RouteApplyGuard.PoursToRepour(pours, [new("GND", "Multi-Layer", [5400, 5400, 5600, 5600])], 0, Same).SequenceEqual(new[] { 1 }));
+    // Repoured DRC baseline: the copper a route spec writes is known before the write, so the baseline repours the same
+    // pours the write will (a stale pour's rows then land in the baseline, not in the write's delta).
+    JsonElement Props(string json) => JsonDocument.Parse(json).RootElement;
+    var plannedVia = RouteApplyGuard.PlannedCopper("via", Props("{\"net_name\":\"GND\",\"at_nm\":[500,500],\"diameter_nm\":200}"));
+    Check("guard_planned_via_multilayer_box", plannedVia is { Layer: "Multi-Layer" } && plannedVia.Box.SequenceEqual(new long[] { 400, 400, 600, 600 }));
+    Check("guard_planned_via_repours_like_written", plannedVia is not null && RouteApplyGuard.PoursToRepour(pours, [plannedVia], 0, Same).SequenceEqual(RouteApplyGuard.PoursToRepour(pours, via, 0, Same)));
+    var plannedTrack = RouteApplyGuard.PlannedCopper("track", Props("{\"layer\":\"L1\",\"start_nm\":[1000,200],\"end_nm\":[100,100],\"width_nm\":100}"));
+    Check("guard_planned_track_box", plannedTrack is { Layer: "L1" } && plannedTrack.Box.SequenceEqual(new long[] { 50, 50, 1050, 250 }));
+    var plannedArc = RouteApplyGuard.PlannedCopper("arc", Props("{\"layer\":\"L2\",\"center_nm\":[0,0],\"radius_nm\":100,\"line_width_nm\":20}"));
+    Check("guard_planned_arc_full_circle", plannedArc is { Layer: "L2" } && plannedArc.Box.SequenceEqual(new long[] { -110, -110, 110, 110 }));
+    Check("guard_planned_unknown_or_incomplete_null", RouteApplyGuard.PlannedCopper("fill", Props("{}")) is null
+        && RouteApplyGuard.PlannedCopper("via", Props("{\"at_nm\":[1,2]}")) is null && RouteApplyGuard.PlannedCopper("via", default) is null);
 }
 Console.WriteLine(JsonSerializer.Serialize(new { passed }));
