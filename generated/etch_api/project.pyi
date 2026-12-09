@@ -83,7 +83,7 @@ def project_compile_explain(
     project_path: str = ...,
     verify_full: bool = True,
 ) -> dict[str, Any]:
-    """Explain native incremental/full compile selection from source hashes, project graph and Altium compile state."""
+    """Explain native incremental/full compile selection from source hashes, project graph and Altium compile state"""
 
 
 # project.compile_diagnostics  effect=read
@@ -111,7 +111,7 @@ def project_compile_incremental(
     project_path: str = ...,
     verify_full: bool = True,
 ) -> dict[str, Any]:
-    """Compile changed native documents and prove equivalence against an optional full Altium compile."""
+    """Compile changed native documents and prove equivalence against an optional full Altium compile"""
 
 
 # project.constraint_manager.migrate  effect=write-design

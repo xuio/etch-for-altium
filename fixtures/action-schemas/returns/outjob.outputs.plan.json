@@ -1,0 +1,131 @@
+{
+ "action": "outjob.outputs.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "applied": {
+    "type": "null"
+   },
+   "operations": {
+    "items": {
+     "properties": {
+      "category": {
+       "type": "string"
+      },
+      "container": {
+       "type": "string"
+      },
+      "generator": {
+       "type": "string"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "name": {
+       "type": "string"
+      },
+      "op": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "project": {
+       "type": "string"
+      },
+      "settings": {
+       "type": "null"
+      },
+      "source": {
+       "type": "string"
+      },
+      "type": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "op"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "outjob_exists": {
+    "type": "boolean"
+   },
+   "path": {
+    "type": "string"
+   },
+   "plan_sha256": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "type": "string"
+   },
+   "warnings": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "applied",
+   "operations",
+   "outjob_exists",
+   "path",
+   "plan_sha256",
+   "project_path",
+   "resource_actuals",
+   "status",
+   "warnings"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:outjob.outputs.plan/nodemcu-devkit-outjob.json",
+    "sha256": "8a0c813ac9585a40e80e005c3ce11c61a85743d05c21e4fa29ee549b670d5d3f"
+   }
+  ],
+  "replies": 1,
+  "sha256": "a69aa7cd3ca655b3cc4f540059f566ef39ab6b5e86a5b563156b95fed675b83e"
+ },
+ "version": "1.0.0"
+}

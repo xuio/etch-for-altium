@@ -17,7 +17,7 @@ internal static class BomValidationActions
         if (!File.Exists(bomPath))
             throw new ApiException(404, "BOM_NOT_FOUND", bomPath);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before BOM reconciliation.", new
             {
                 violation_count = project.DM_ViolationCount()

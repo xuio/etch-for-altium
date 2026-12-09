@@ -4632,6 +4632,436 @@
    },
    "source": "803fd74de74699b6ac7b5af1ece4b15595fd0f005b4cc9b132167e7745539ccb"
   },
+  "outjob.compatibility_probe": {
+   "result": {
+    "properties": {
+     "active_bom_documents": {
+      "type": "array"
+     },
+     "authority": {
+      "type": "string"
+     },
+     "bom_document_kinds": {
+      "items": {
+       "properties": {
+        "caption": {
+         "type": "string"
+        },
+        "error": {
+         "type": "null"
+        },
+        "extension": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "kind": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "caption",
+        "error",
+        "extension",
+        "kind"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "missing_project_documents": {
+      "type": "array"
+     },
+     "outjob_sha256": {
+      "type": "string"
+     },
+     "outputs": {
+      "items": {
+       "properties": {
+        "default_document_string": {
+         "type": "string"
+        },
+        "document_kind": {
+         "type": "string"
+        },
+        "document_path": {
+         "type": "string"
+        },
+        "generator_name": {
+         "type": "string"
+        },
+        "index": {
+         "type": "integer"
+        },
+        "media": {
+         "items": {
+          "properties": {
+           "can_enable": {
+            "type": "boolean"
+           },
+           "enabled": {
+            "type": "boolean"
+           },
+           "name": {
+            "type": "string"
+           },
+           "output_path": {
+            "type": "string"
+           },
+           "page_compatible": {
+            "type": "boolean"
+           }
+          },
+          "required": [
+           "can_enable",
+           "enabled",
+           "name",
+           "output_path",
+           "page_compatible"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "missing_files": {
+         "type": "boolean"
+        },
+        "native": {
+         "properties": {
+          "authority": {
+           "type": "string"
+          },
+          "current_output_generator_returned": {
+           "type": "boolean"
+          },
+          "current_output_generator_runtime_type": {
+           "type": "null"
+          },
+          "first_valid_document_returned": {
+           "type": "boolean"
+          },
+          "first_valid_document_runtime_type": {
+           "type": "string"
+          },
+          "page_options": {
+           "properties": {
+            "canonical_paper_kind": {
+             "type": "string"
+            },
+            "orientation": {
+             "type": "string"
+            },
+            "paper_kind": {
+             "type": "string"
+            },
+            "paper_kind_supported": {
+             "type": "boolean"
+            },
+            "paper_length": {
+             "type": "integer"
+            },
+            "paper_width": {
+             "type": "integer"
+            },
+            "print_kind": {
+             "type": "string"
+            },
+            "print_scale": {
+             "type": "integer"
+            },
+            "print_scale_mode": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "canonical_paper_kind",
+            "orientation",
+            "paper_kind",
+            "paper_kind_supported",
+            "paper_length",
+            "paper_width",
+            "print_kind",
+            "print_scale",
+            "print_scale_mode"
+           ],
+           "type": "object"
+          },
+          "project_configuration": {
+           "type": "boolean"
+          },
+          "supports_project_as_data_source": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "authority",
+          "current_output_generator_returned",
+          "current_output_generator_runtime_type",
+          "first_valid_document_returned",
+          "first_valid_document_runtime_type",
+          "page_options",
+          "project_configuration",
+          "supports_project_as_data_source"
+         ],
+         "type": "object"
+        },
+        "raw_document_path": {
+         "type": "string"
+        },
+        "view_name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "default_document_string",
+        "document_kind",
+        "document_path",
+        "generator_name",
+        "index",
+        "media",
+        "missing_files",
+        "native",
+        "raw_document_path",
+        "view_name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "path": {
+      "type": "string"
+     },
+     "project_documents": {
+      "items": {
+       "properties": {
+        "exists": {
+         "type": "boolean"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "loaded": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "physical": {
+         "type": "boolean"
+        },
+        "virtual_document": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "exists",
+        "kind",
+        "loaded",
+        "path",
+        "physical",
+        "virtual_document"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "active_bom_documents",
+     "authority",
+     "bom_document_kinds",
+     "missing_project_documents",
+     "outjob_sha256",
+     "outputs",
+     "path",
+     "project_documents",
+     "project_path",
+     "resource_actuals",
+     "schema",
+     "version"
+    ],
+    "type": "object"
+   },
+   "source": "d224ccf9633917794bc1f7df9aab346d44d23525a59eaf2d6c2ccd8d6b26be16"
+  },
+  "outjob.discover": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "documents": {
+      "items": {
+       "properties": {
+        "kind": {
+         "type": "string"
+        },
+        "loaded": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "kind",
+        "loaded",
+        "path"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "generators": {
+      "items": {
+       "properties": {
+        "available": {
+         "type": "boolean"
+        },
+        "document_path": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "generator_name": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "requested_name": {
+         "type": "string"
+        },
+        "variant": {
+         "type": [
+          "null",
+          "string"
+         ]
+        },
+        "view_name": {
+         "type": [
+          "null",
+          "string"
+         ]
+        }
+       },
+       "required": [
+        "available",
+        "document_path",
+        "generator_name",
+        "requested_name",
+        "variant",
+        "view_name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "output_folder_selectors": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "project": {
+      "type": "string"
+     },
+     "project_variants": {
+      "type": "array"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "authority",
+     "documents",
+     "generators",
+     "output_folder_selectors",
+     "project",
+     "project_variants",
+     "resource_actuals"
+    ],
+    "type": "object"
+   },
+   "source": "c179333be09f0cb6fd044a1439824bc5eaf8fea8e1a5818db1e3262492fcb56d"
+  },
   "outjob.inspect": {
    "result": {
     "properties": {
@@ -4682,13 +5112,22 @@
          "type": "string"
         },
         "open_output": {
-         "type": "boolean"
+         "type": [
+          "boolean",
+          "null"
+         ]
         },
         "output_base_path": {
-         "type": "string"
+         "type": [
+          "null",
+          "string"
+         ]
         },
         "output_path": {
-         "type": "string"
+         "type": [
+          "null",
+          "string"
+         ]
         },
         "targeted": {
          "type": "boolean"
@@ -4748,6 +5187,9 @@
       "type": "object"
      },
      "schema": {
+      "enum": [
+       "org.etch.outjob-native-state"
+      ],
       "type": "string"
      },
      "sha256": {
@@ -4773,7 +5215,564 @@
     ],
     "type": "object"
    },
-   "source": "a2485c30eefc945a88d05afff098820256448340446421713131179e4b4ce1aa"
+   "source": "2d79281ac0a295dce67a0d5e7b96c11f4e0f91a98ce32db8085de4e5de8ff6a0"
+  },
+  "outjob.outputs.plan": {
+   "result": {
+    "properties": {
+     "applied": {
+      "type": "null"
+     },
+     "operations": {
+      "items": {
+       "properties": {
+        "category": {
+         "type": "string"
+        },
+        "container": {
+         "type": "string"
+        },
+        "generator": {
+         "type": "string"
+        },
+        "kind": {
+         "type": "string"
+        },
+        "name": {
+         "type": "string"
+        },
+        "op": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        },
+        "project": {
+         "type": "string"
+        },
+        "settings": {
+         "type": "null"
+        },
+        "source": {
+         "type": "string"
+        },
+        "type": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "op"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "outjob_exists": {
+      "type": "boolean"
+     },
+     "path": {
+      "type": "string"
+     },
+     "plan_sha256": {
+      "type": "string"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "status": {
+      "type": "string"
+     },
+     "warnings": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "applied",
+     "operations",
+     "outjob_exists",
+     "path",
+     "plan_sha256",
+     "project_path",
+     "resource_actuals",
+     "status",
+     "warnings"
+    ],
+    "type": "object"
+   },
+   "source": "a69aa7cd3ca655b3cc4f540059f566ef39ab6b5e86a5b563156b95fed675b83e"
+  },
+  "outjob.validate": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "editor_clean": {
+      "type": "boolean"
+     },
+     "error_count": {
+      "type": "integer"
+     },
+     "global_codes": {
+      "type": "array"
+     },
+     "model_project_paths": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "outjob_sha256": {
+      "type": "string"
+     },
+     "outputs": {
+      "items": {
+       "properties": {
+        "all_enabled_bindings_bound": {
+         "type": "boolean"
+        },
+        "bom_batch_mode": {
+         "type": "null"
+        },
+        "bom_mode": {
+         "type": "null"
+        },
+        "bom_template": {
+         "type": "null"
+        },
+        "bom_template_exists": {
+         "type": "boolean"
+        },
+        "bom_template_resolved": {
+         "type": "null"
+        },
+        "bound_binding_count": {
+         "type": "integer"
+        },
+        "codes": {
+         "type": "array"
+        },
+        "container_bindings": {
+         "items": {
+          "properties": {
+           "code": {
+            "type": "null"
+           },
+           "compatible": {
+            "type": "boolean"
+           },
+           "configuration_valid": {
+            "type": "boolean"
+           },
+           "enabled": {
+            "type": "boolean"
+           },
+           "medium": {
+            "type": "string"
+           },
+           "medium_kind": {
+            "enum": [
+             "folder",
+             "hard-copy",
+             "multimedia",
+             "pdf"
+            ],
+            "type": "string"
+           },
+           "page_compatible": {
+            "type": "boolean"
+           },
+           "source_resolved": {
+            "type": "boolean"
+           },
+           "status": {
+            "enum": [
+             "bound",
+             "disabled"
+            ],
+            "type": "string"
+           }
+          },
+          "required": [
+           "code",
+           "compatible",
+           "configuration_valid",
+           "enabled",
+           "medium",
+           "medium_kind",
+           "page_compatible",
+           "source_resolved",
+           "status"
+          ],
+          "type": "object"
+         },
+         "type": "array"
+        },
+        "document_path": {
+         "type": "string"
+        },
+        "enabled_binding_count": {
+         "type": "integer"
+        },
+        "enabled_media": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "generator_name": {
+         "type": "string"
+        },
+        "incompatible_media": {
+         "type": "array"
+        },
+        "index": {
+         "type": "integer"
+        },
+        "missing_files": {
+         "type": "boolean"
+        },
+        "native_compatibility": {
+         "properties": {
+          "authority": {
+           "type": "string"
+          },
+          "current_output_generator_returned": {
+           "type": "boolean"
+          },
+          "current_output_generator_runtime_type": {
+           "type": "null"
+          },
+          "first_valid_document_returned": {
+           "type": "boolean"
+          },
+          "first_valid_document_runtime_type": {
+           "type": "string"
+          },
+          "page_options": {
+           "properties": {
+            "canonical_paper_kind": {
+             "type": "string"
+            },
+            "orientation": {
+             "type": "string"
+            },
+            "paper_kind": {
+             "type": "string"
+            },
+            "paper_kind_supported": {
+             "type": "boolean"
+            },
+            "paper_length": {
+             "type": "integer"
+            },
+            "paper_width": {
+             "type": "integer"
+            },
+            "print_kind": {
+             "type": "string"
+            },
+            "print_scale": {
+             "type": "integer"
+            },
+            "print_scale_mode": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "canonical_paper_kind",
+            "orientation",
+            "paper_kind",
+            "paper_kind_supported",
+            "paper_length",
+            "paper_width",
+            "print_kind",
+            "print_scale",
+            "print_scale_mode"
+           ],
+           "type": "object"
+          },
+          "project_configuration": {
+           "type": "boolean"
+          },
+          "supports_project_as_data_source": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "authority",
+          "current_output_generator_returned",
+          "current_output_generator_runtime_type",
+          "first_valid_document_returned",
+          "first_valid_document_runtime_type",
+          "page_options",
+          "project_configuration",
+          "supports_project_as_data_source"
+         ],
+         "type": "object"
+        },
+        "native_csv_bom": {
+         "type": "boolean"
+        },
+        "native_default_bom": {
+         "type": "boolean"
+        },
+        "output_category": {
+         "type": "string"
+        },
+        "resolved_source": {
+         "type": "string"
+        },
+        "source_binding": {
+         "properties": {
+          "code": {
+           "type": "null"
+          },
+          "exists": {
+           "type": "boolean"
+          },
+          "kind": {
+           "type": "string"
+          },
+          "native_missing_files": {
+           "type": "boolean"
+          },
+          "project_member": {
+           "type": "boolean"
+          },
+          "resolved_path": {
+           "type": "string"
+          },
+          "status": {
+           "enum": [
+            "bound"
+           ],
+           "type": "string"
+          },
+          "token": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "code",
+          "exists",
+          "kind",
+          "native_missing_files",
+          "project_member",
+          "resolved_path",
+          "status",
+          "token"
+         ],
+         "type": "object"
+        },
+        "source_binding_valid": {
+         "type": "boolean"
+        },
+        "status": {
+         "enum": [
+          "ok"
+         ],
+         "type": "string"
+        },
+        "ui_indicator": {
+         "properties": {
+          "connector_color_semantics": {
+           "type": "string"
+          },
+          "semantic_status_source": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "connector_color_semantics",
+          "semantic_status_source"
+         ],
+         "type": "object"
+        },
+        "view_name": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "all_enabled_bindings_bound",
+        "bom_batch_mode",
+        "bom_mode",
+        "bom_template",
+        "bom_template_exists",
+        "bom_template_resolved",
+        "bound_binding_count",
+        "codes",
+        "container_bindings",
+        "document_path",
+        "enabled_binding_count",
+        "enabled_media",
+        "generator_name",
+        "incompatible_media",
+        "index",
+        "missing_files",
+        "native_compatibility",
+        "native_csv_bom",
+        "native_default_bom",
+        "output_category",
+        "resolved_source",
+        "source_binding",
+        "source_binding_valid",
+        "status",
+        "ui_indicator",
+        "view_name"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "path": {
+      "type": "string"
+     },
+     "project_binding_valid": {
+      "type": "boolean"
+     },
+     "project_member": {
+      "type": "boolean"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "project_pcb_documents": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "release_error_count": {
+      "type": "integer"
+     },
+     "release_ready": {
+      "type": "boolean"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "stale_output_paths": {
+      "type": "array"
+     },
+     "ui_indicator_policy": {
+      "properties": {
+       "authoritative_fields": {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "connector_color_semantics": {
+        "type": "string"
+       },
+       "red_connection_requires_investigation": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "authoritative_fields",
+       "connector_color_semantics",
+       "red_connection_requires_investigation"
+      ],
+      "type": "object"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "authority",
+     "editor_clean",
+     "error_count",
+     "global_codes",
+     "model_project_paths",
+     "outjob_sha256",
+     "outputs",
+     "path",
+     "project_binding_valid",
+     "project_member",
+     "project_path",
+     "project_pcb_documents",
+     "release_error_count",
+     "release_ready",
+     "resource_actuals",
+     "schema",
+     "stale_output_paths",
+     "ui_indicator_policy",
+     "version"
+    ],
+    "type": "object"
+   },
+   "source": "83ad9dc2b16e2c5ed55df5b6089ce9b94750bc9a7496cce6550e555e8ceba2a8"
   },
   "pcb.advanced.inspect": {
    "result": {
@@ -8738,6 +9737,232 @@
    },
    "source": "b68db0219734dd9d2d68b86a271ebdf2e8f88afe8f94e2293408f4b00630879d"
   },
+  "pcb.export": {
+   "result": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "bom_report_outputs": {
+      "type": "array"
+     },
+     "configuration_count": {
+      "type": "integer"
+     },
+     "configured_output_path": {
+      "type": "string"
+     },
+     "effective_output_base_path": {
+      "type": "string"
+     },
+     "empty_by_design_files": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "expects_bom": {
+      "type": "boolean"
+     },
+     "files": {
+      "items": {
+       "properties": {
+        "bytes": {
+         "type": "integer"
+        },
+        "last_write_utc": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "bytes",
+        "last_write_utc",
+        "path",
+        "sha256"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "hard_copy_submission": {
+      "type": "null"
+     },
+     "incompatible_outputs": {
+      "type": "array"
+     },
+     "missing_intermediate_warnings": {
+      "type": "array"
+     },
+     "native_fallback_used": {
+      "type": "boolean"
+     },
+     "native_hash_after_run": {
+      "type": "string"
+     },
+     "native_hash_before_run": {
+      "type": "string"
+     },
+     "native_results": {
+      "items": {
+       "properties": {
+        "accepted": {
+         "type": "boolean"
+        },
+        "generator": {
+         "type": "string"
+        },
+        "output": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "accepted",
+        "generator",
+        "output"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "native_source_files": {
+      "type": "array"
+     },
+     "open_output": {
+      "type": "boolean"
+     },
+     "outjob": {
+      "type": "string"
+     },
+     "output_directory": {
+      "type": "string"
+     },
+     "output_kind": {
+      "type": "string"
+     },
+     "output_medium": {
+      "type": "string"
+     },
+     "overwrite_existing": {
+      "type": "boolean"
+     },
+     "page_settings": {
+      "type": "array"
+     },
+     "parameters": {
+      "type": "string"
+     },
+     "process": {
+      "type": "string"
+     },
+     "project": {
+      "type": "string"
+     },
+     "resource_actuals": {
+      "properties": {
+       "opened_modified_documents": {
+        "items": {
+         "properties": {
+          "fingerprint_at_open": {
+           "type": "string"
+          },
+          "modified_at_open": {
+           "type": "boolean"
+          },
+          "path": {
+           "type": "string"
+          },
+          "sha256_before_open": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "fingerprint_at_open",
+          "modified_at_open",
+          "path",
+          "sha256_before_open"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       }
+      },
+      "required": [
+       "opened_modified_documents"
+      ],
+      "type": "object"
+     },
+     "silent_file_generation": {
+      "type": "boolean"
+     },
+     "skipped_outputs": {
+      "type": "array"
+     },
+     "status": {
+      "type": "string"
+     },
+     "target_medium_before_run": {
+      "type": "string"
+     },
+     "target_medium_restored": {
+      "type": "boolean"
+     },
+     "variant_name": {
+      "type": "null"
+     },
+     "variant_outputs": {
+      "type": "array"
+     },
+     "warnings": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "authority",
+     "bom_report_outputs",
+     "configuration_count",
+     "configured_output_path",
+     "effective_output_base_path",
+     "empty_by_design_files",
+     "expects_bom",
+     "files",
+     "hard_copy_submission",
+     "incompatible_outputs",
+     "missing_intermediate_warnings",
+     "native_fallback_used",
+     "native_hash_after_run",
+     "native_hash_before_run",
+     "native_results",
+     "native_source_files",
+     "open_output",
+     "outjob",
+     "output_directory",
+     "output_kind",
+     "output_medium",
+     "overwrite_existing",
+     "page_settings",
+     "parameters",
+     "process",
+     "project",
+     "resource_actuals",
+     "silent_file_generation",
+     "skipped_outputs",
+     "status",
+     "target_medium_before_run",
+     "target_medium_restored",
+     "variant_name",
+     "variant_outputs",
+     "warnings"
+    ],
+    "type": "object"
+   },
+   "source": "2fdcc4c4b12cf955acedaa679c344b9211de696abb66c10737bb5d136f57d297"
+  },
   "pcb.geometry.distance": {
    "result": {
     "properties": {
@@ -9962,6 +11187,203 @@
    },
    "source": "ededd9b55372dfb1cadf04937e5d36bf2893e4b95efceb1cbf36914f162788dc"
   },
+  "pcb.layout.replicate.plan": {
+   "result": {
+    "properties": {
+     "apply_with": {
+      "type": "string"
+     },
+     "authority": {
+      "type": "string"
+     },
+     "expected_sha256": {
+      "type": "string"
+     },
+     "match": {
+      "type": "string"
+     },
+     "operation_count": {
+      "type": "integer"
+     },
+     "path": {
+      "type": "string"
+     },
+     "plan": {
+      "properties": {
+       "applicable": {
+        "type": "boolean"
+       },
+       "bind_instance_classes": {
+        "type": "boolean"
+       },
+       "conflicts": {
+        "type": "array"
+       },
+       "operations": {
+        "items": {
+         "properties": {
+          "action": {
+           "enum": [
+            "create"
+           ],
+           "type": "string"
+          },
+          "address": {
+           "type": "string"
+          },
+          "family": {
+           "type": "string"
+          },
+          "instance_id": {
+           "type": "string"
+          },
+          "properties": {
+           "properties": {
+            "at_nm": {
+             "items": {
+              "type": "integer"
+             },
+             "type": "array"
+            },
+            "designator": {
+             "type": "string"
+            },
+            "locked": {
+             "type": "boolean"
+            },
+            "points_nm": {
+             "items": {
+              "type": "array"
+             },
+             "type": "array"
+            },
+            "room": {
+             "type": "string"
+            },
+            "rotation_udeg": {
+             "type": "integer"
+            },
+            "side": {
+             "enum": [
+              "top"
+             ],
+             "type": "string"
+            },
+            "source_hierarchical_path": {
+             "type": "string"
+            }
+           },
+           "required": [],
+           "type": "object"
+          }
+         },
+         "required": [
+          "action",
+          "address",
+          "family",
+          "instance_id",
+          "properties"
+         ],
+         "type": "object"
+        },
+        "type": "array"
+       },
+       "plan_hash": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "applicable",
+       "bind_instance_classes",
+       "conflicts",
+       "operations",
+       "plan_hash"
+      ],
+      "type": "object"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     },
+     "source_room": {
+      "type": "string"
+     },
+     "status": {
+      "type": "string"
+     },
+     "targets": {
+      "items": {
+       "properties": {
+        "copper_copied": {
+         "type": "integer"
+        },
+        "copper_skipped_nets": {
+         "type": "array"
+        },
+        "locked": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "matched": {
+         "type": "integer"
+        },
+        "moved": {
+         "type": "integer"
+        },
+        "offset_nm": {
+         "items": {
+          "type": "integer"
+         },
+         "type": "array"
+        },
+        "room": {
+         "type": "string"
+        },
+        "room_shape": {
+         "type": "boolean"
+        },
+        "unmatched_source": {
+         "type": "array"
+        },
+        "unmatched_target": {
+         "type": "array"
+        }
+       },
+       "required": [
+        "copper_copied",
+        "copper_skipped_nets",
+        "locked",
+        "matched",
+        "moved",
+        "offset_nm",
+        "room",
+        "room_shape",
+        "unmatched_source",
+        "unmatched_target"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "apply_with",
+     "authority",
+     "expected_sha256",
+     "match",
+     "operation_count",
+     "path",
+     "plan",
+     "read_only_unchanged",
+     "source_room",
+     "status",
+     "targets"
+    ],
+    "type": "object"
+   },
+   "source": "d667cdab76b79c691ddf3b3e03e5c02ffcfd0d953b6162a43cfd3db38f8c35a2"
+  },
   "pcb.mcad.inspect": {
    "result": {
     "properties": {
@@ -10938,6 +12360,44 @@
     "type": "object"
    },
    "source": "a0ed0ab7a5a7a43bc5923018ed6a6df11aa956c6ebfccb48e1edba42693cc514"
+  },
+  "pcb.room.verify": {
+   "result": {
+    "properties": {
+     "checked_operation_count": {
+      "type": "integer"
+     },
+     "difference_count": {
+      "type": "integer"
+     },
+     "differences": {
+      "type": "array"
+     },
+     "native_state_hash": {
+      "type": "string"
+     },
+     "passed": {
+      "type": "boolean"
+     },
+     "plan_hash": {
+      "type": "string"
+     },
+     "read_only_unchanged": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "checked_operation_count",
+     "difference_count",
+     "differences",
+     "native_state_hash",
+     "passed",
+     "plan_hash",
+     "read_only_unchanged"
+    ],
+    "type": "object"
+   },
+   "source": "2c0bd00ebf7a64d5db398dd123e2c758dcdcce8d3769d82391d24a77b959bf7d"
   },
   "pcb.rooms.inspect": {
    "result": {
