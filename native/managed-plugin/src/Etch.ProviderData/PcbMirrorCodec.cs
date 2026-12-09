@@ -854,8 +854,8 @@ public static class PcbMirrorCodec
         return ((uniqueId.Length > 0 ? prior.UniqueId.GetValueOrDefault(uniqueId) : null) ?? Mint("pcb/keepout/k-", CanonicalSeed(keepout)), false);
     }
     /// <summary>
-    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Rows are visited in
-    /// canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
+    /// The mirror addresses of a set of native keepout rows (index-aligned with <paramref name="rows"/>). Provider-owned rows
+    /// are visited first, then the rest, each in canonical order; a row whose <see cref="KeepoutAddress"/> is already taken (identical rows without a UniqueID, or a
     /// shared prior identity) gets a deterministic occurrence disambiguator and is never provider-owned. Identical rows are
     /// interchangeable, so a re-pull of an unchanged board, in any input order, gives the same addresses. The pull projection
     /// and the keepout writer both use this, so the plan and the apply agree.
@@ -869,8 +869,8 @@ public static class PcbMirrorCodec
         DistinctAddresses(rows, row => DimensionAddress(row, prior), "pcb/dimension/d-");
     /// <summary>
     /// The shared address rule for primitive families whose address can be a row hash (no native UniqueID to tell copies
-    /// apart): index-aligned with <paramref name="rows"/>, rows visited in canonical (compact JSON, ordinal) order, the first
-    /// row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
+    /// apart): index-aligned with <paramref name="rows"/>, provider-owned rows first, then the rest, each group visited in
+    /// canonical (compact JSON, ordinal) order; the first row keeps its <paramref name="address"/>, every later row that repeats a taken address gets
     /// <paramref name="mintPrefix"/> + hash(row JSON + "\n#" + occurrence) and is never provider-owned. Identical rows are
     /// interchangeable, so a re-pull in any input order gives the same addresses. Python twin: pcb_mirror._distinct_addresses.
     /// </summary>
@@ -879,9 +879,12 @@ public static class PcbMirrorCodec
     {
         var result = new (string Address, bool ProviderOwned, int Occurrence)[rows.Count];
         var used = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
+        var claimed = rows.Select(address).ToArray();
+        // Provider-owned rows claim their recorded address first, so an unowned identical twin never takes it.
+        foreach (var index in Enumerable.Range(0, rows.Count).OrderBy(index => claimed[index].ProviderOwned ? 0 : 1)
+                     .ThenBy(index => CanonicalSeed(rows[index]), StringComparer.Ordinal))
         {
-            var (rowAddress, providerOwned) = address(rows[index]);
+            var (rowAddress, providerOwned) = claimed[index];
             var occurrence = 1;
             if (!used.Add(rowAddress))
             {

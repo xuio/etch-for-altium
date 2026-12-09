@@ -158,14 +158,17 @@ def _distinct_addresses(rows: list[dict], address_of: Callable[[dict], tuple[str
                         mint_prefix: str) -> list[tuple[str, bool, int]]:
     """Shared address rule for families whose address can be a row hash (C# twin PcbMirrorCodec.DistinctAddresses).
 
-    Index-aligned with rows. Rows are visited in canonical order; the first keeps its address, every later row that
+    Index-aligned with rows. Provider-owned rows are visited first, then the rest, each group in canonical order; the
+    first keeps its address, every later row that
     repeats a taken address gets mint_prefix + hash(row + "\\n#" + occurrence) and is never provider-owned. Identical rows
     are interchangeable, so a re-pull in any input order gives the same addresses.
     """
     result: list[tuple[str, bool, int]] = [("", False, 0)] * len(rows)
     used: set[str] = set()
-    for index in sorted(range(len(rows)), key=lambda i: _canonical_seed(rows[i])):
-        address, owned = address_of(rows[index])
+    claimed = [address_of(row) for row in rows]
+    # Provider-owned rows claim their recorded address first, so an unowned identical twin never takes it.
+    for index in sorted(range(len(rows)), key=lambda i: (0 if claimed[i][1] else 1, _canonical_seed(rows[i]))):
+        address, owned = claimed[index]
         occurrence = 1
         if address in used:
             seed = _canonical_seed(rows[index])
