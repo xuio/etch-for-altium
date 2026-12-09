@@ -2879,7 +2879,7 @@ keeps `min_spacing_mm` from the vias placed before it (shield rows first, then t
 grid). Grid points are snapped to the board origin at the pitch. Shield rows are planned
 by `pcb.via_fence.plan` (generator id `shield-<net>` or `shield-<net>@<layer>`, prefix
 `<prefix>-fence`); their sites are reserved before the grid is spaced, and the apply
-order is grid vias, then `pcb.via_fence.apply`, then one repour.
+order is grid vias, then `pcb.via_fence.apply`; each write repours what it touched.
 
 The plan (`org.etch.pcb-stitch-plan`) records the source path and SHA-256, the
 normalized spec, the desired vias with their route ids (`<net>@<x_nm>,<y_nm>`, a
@@ -2888,8 +2888,18 @@ against the owned vias (`create`, `delete`), skip reasons, warnings and `plan_sh
 over its content. `apply` refuses a changed plan or a PcbDoc whose hash moved since
 the plan, sends the whole desired set to `pcb.routing.topology.apply` under the
 managed prefix (kept vias are `noop`, unwanted owned vias are deleted; backup,
-rollback and save/reopen readback as for every routing apply), then repours
-(`pcb.maintenance.run repour-all`, skip with `--no-repour`). An empty plan is a
+rollback and save/reopen readback as for every routing apply) with the route-apply
+guard (`repour` `touched`, `drc` true): only the poured, unshelved pours whose box (plus
+the board's largest clearance) overlaps an added or removed via are repoured, on every
+layer for a through via, and a write whose DRC has rows the original did not have is
+restored byte-exactly and refused (`ROUTING_DRC_REGRESSION`, `VIA_FENCE_DRC_REGRESSION`).
+The result carries `guard`, `repour` (`mode`, `repoured_count`, `untouched_count`,
+`repoured` pour names, `skipped`) and `drc` (`before`, `after`, `added_count`,
+`removed_count`, `allowed_new`), and the same under `fence` for the fence write.
+`--repour-all` repours the whole board (the old behaviour), `--no-repour` none,
+`--no-drc` skips the gate. The grid and the fence are two writes: a refused fence after
+an applied grid fails as `partial apply` (the grid passed its own gate and stays;
+re-plan or `remove`). An empty plan is a
 `noop` without a host write. `remove --net GND [--prefix P]` plans and applies the
 empty set: every via of the group goes, nothing else.
 
@@ -4612,6 +4622,11 @@ polygons first) skips it with the reason.
 Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
 baseline runs before planning and the after-DRC before the readback re-plan, so the detached
 probe vias of the site checks never reach either DRC.
+`pcb.via_fence.apply` takes the route-apply guard: `repour` `none` (default) | `touched` (the
+poured, unshelved pours an added or removed via overlaps, on every layer) | `all`;
+with `drc: true`, more new DRC rows than `drc_allowed_new` (default 0) restore the file
+byte-exactly and refuse with `VIA_FENCE_DRC_REGRESSION` (inside `PCB_VIA_FENCE_ROLLED_BACK`).
+The result carries `repour` and `drc` receipts (it no longer has `drc_delta`). `etch pcb stitch apply` sends `touched` and `drc: true`.
 Vias owned under `managed_prefix` are no obstacle for the plan that regenerates them. The vias carry the
 generator id and the SHA-256 of its parameters under `managed_prefix`, so a re-plan
 regenerates the same set and an applied plan re-plans empty. `strict: true` fails the
