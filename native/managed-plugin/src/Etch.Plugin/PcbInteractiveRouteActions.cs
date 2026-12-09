@@ -201,12 +201,12 @@ internal static class PcbInteractiveRouteActions
         {
             case "fanout":
             {
-                var pads = PadIndex(board);
                 foreach (var designator in fanout!.Components)
                 {
-                    targets.Add(PcbFanoutActions.Component(objects, designator));
-                    foreach (var pad in pads.Where(p => p.Key.StartsWith(designator + "-", StringComparison.OrdinalIgnoreCase)))
-                        if (RoomActions.NetName(pad.Value) is { } net)
+                    var component = PcbFanoutActions.Component(objects, designator);
+                    targets.Add(component);
+                    foreach (var pad in PcbFanoutActions.Pads(component, designator))
+                        if (RoomActions.NetName(pad) is { } net)
                             routedNets.Add(net);
                 }
                 foreach (var net in fanout.Nets)

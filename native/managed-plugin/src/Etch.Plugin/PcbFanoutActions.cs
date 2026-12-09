@@ -112,9 +112,8 @@ internal static class PcbFanoutActions
         var pending = 0;
         foreach (var designator in spec.Components)
         {
-            _ = Component(objects, designator);
-            var pads = objects.Where(v => RoomActions.Family(v) == "pad" && PCB.IPCB_PrimitiveHelper.GetState_Component(v) is { } owner
-                && string.Equals(PCB.IPCB_ComponentHelper.GetState_Name(owner)?.GetState_Text(), designator, StringComparison.OrdinalIgnoreCase)).ToList();
+            // component pads through the component's group iterator (the board object list does not carry them, 26.10 live)
+            var pads = Pads(Component(objects, designator), designator);
             var nets = new SortedDictionary<string, int[]>(StringComparer.Ordinal);
             foreach (var pad in pads)
             {
@@ -156,6 +155,10 @@ internal static class PcbFanoutActions
             .Where(c => string.Equals(PCB.IPCB_ComponentHelper.GetState_Name(c)?.GetState_Text(), designator, StringComparison.OrdinalIgnoreCase)).ToArray();
         return matches.Length == 1 ? matches[0] : throw new ApiException(404, "ROUTER_COMPONENT_NOT_FOUND", designator, new { matches = matches.Length });
     }
+
+    /// <summary>The component's pads; a component without pads fails (never a silent noop).</summary>
+    internal static List<PCB.IPCB_Pad> Pads(PCB.IPCB_Component component, string designator) =>
+        GeometryDistanceActions.ComponentPads(component) is { Count: > 0 } pads ? pads : throw new ApiException(422, "FANOUT_COMPONENT_HAS_NO_PADS", designator);
 
     private static (int X1, int Y1, int X2, int Y2) Box(PCB.IPCB_Primitive value)
     {
