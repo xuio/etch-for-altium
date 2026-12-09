@@ -25,6 +25,9 @@ which always share one version number.
 - Maintainer list: the `system` hand proof now records its live job (`proof_job` =
   `1f42b6fa4c164534a4007914663bb7a8`, a sealed-approval no-op script apply on the 1.8.9 build), so
   `make_altium_compat_list.py --proven system` succeeds and writes `hand_proven.system.proof_job`.
+- A sparse PcbDoc patch can delete managed resources it lists under `delete: [address, ...]` (plan shows delete ops).
+  An observed or unknown address is refused (PATCH_DELETE_NOT_MANAGED, PATCH_DELETE_UNKNOWN); leaving a resource
+  out of a patch still never deletes it.
 
 ### Changed
 
@@ -34,6 +37,9 @@ which always share one version number.
   callers such as the describe parity checks run much faster. It is rebuilt only when a variable that sets an
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
+- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
+  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
+
 ### Fixed
 
 - Schematic ports (`schematic.plan` / `schematic.apply`): a port with `width_internal` and no `auto_size` is now a
@@ -45,14 +51,10 @@ which always share one version number.
 - Logical connectivity (`logical.connectivity.apply`): ports now resolve their size through the same rule, so a
   port with `width_internal` above 1,000,000 and no `auto_size` is placed as a fixed-width port instead of being
   refused with `PORT_WIDTH_IGNORED_BY_AUTO_SIZE`; a port without a width keeps `auto_size: true`.
-### Fixed
-
 - Copper apply safety: the candidate rule (canary or daily work root) now runs before any document work.
   `design.pcb.copper.apply` checks the allowed path and candidate rule before it opens the PcbDoc, and its new
   `preflight: true` mode runs only that check. `etch apply-copper` / `etch_apply_copper` call the preflight
   first, so a refused board (403 `COPPER_APPLY_CANDIDATE_ONLY`) is never opened, re-pulled or given a pull bundle.
-### Fixed
-
 - `project.scaffold.plan`/`apply`: a relative `template` name (such as `blank.SchDoc`) now resolves under etch's
   template root `C:\Etch\templates` instead of the Altium process working folder (`C:\WINDOWS\system32`), where
   apply rolled back with `SCAFFOLD_APPLY_ROLLED_BACK`. A full path is kept as given. Plan now refuses a template
@@ -75,8 +77,6 @@ which always share one version number.
 - design.pcb adopt (`ownership: managed` on an observed resource) now also covers keepouts and dimensions: apply sets
   the etch UnionIndex in place (no remove/recreate). A keepout or dimension in a user union is refused with
   `ADOPT_UNION_FOREIGN`; `ADOPT_NOT_STORABLE` names the family and the reason.
-
-### Fixed
 - Adopting one of several identical keepouts or dimensions converges: on a re-pull, rows etch owns claim their
   recorded address before unowned identical twins (both codec twins), so the adopted row keeps its address and stays
   managed instead of being renamed and rolled back with `DESIGN_CONVERGENCE_FAILED`. PcbDoc codec 2.7.2: bundles
@@ -93,13 +93,6 @@ which always share one version number.
 - Adopting an observed free text, fill or region (only `ownership: managed`, no other edit) plans one `adopt` op and
   apply stores the ownership (the re-pull reads managed); it planned 0 ops and dropped the claim. An adopt of a family
   that cannot store ownership plans a blocker ADOPT_NOT_STORABLE.
-
-### Added
-- A sparse PcbDoc patch can delete managed resources it lists under `delete: [address, ...]` (plan shows delete ops).
-  An observed or unknown address is refused (PATCH_DELETE_NOT_MANAGED, PATCH_DELETE_UNKNOWN); leaving a resource
-  out of a patch still never deletes it.
-### Fixed
-
 - `system.script.apply` receipt: each open SchDoc/PcbDoc of the targeted
   projects now also carries `primitives` (count) and `fingerprint`
   (`sha256:` + 16 hex over the document's primitives, order-free), read
@@ -111,20 +104,13 @@ which always share one version number.
   text frames (e.g. `=CurrentTime`), not the evaluated display text, so two
   reads of an unchanged sheet give the same fingerprint.
   Other documents keep `null` for both.
-
-### Fixed
-
 - Tests: the three host-pin installer harness tests that need Windows PowerShell are marked Windows-only, so
   Linux CI no longer fails on them; on Windows they run unchanged.
-
-### Fixed
-
 - `design.pcb.plan`: document, grid, guide, layer-set, dimension and text operations (and their approval tuples)
   now carry risk `low-risk`, the value the design-plan 2.0.0 schema allows; they said `low`, so such a plan failed
   schema validation. The required approval tier is unchanged (both values rank lowest). Plans with these operations
   get a new content hash: re-plan before apply. A test validates a full layer-set + text plan from both planners
   against the schema.
-### Fixed
 - `etch pcb stitch apply`: a refused fence write after the grid now returns its detail in the error envelope (`error.details`: `status` undone/partial_apply, `fence_refusal`, `grid_backup`, DRC before/after) on the CLI and through MCP; before, only the code and message came through.
 - `pcb.via_fence` site check: a fence site whose solder mask opening would leave a sliver below the minimum against a board via (for example a grid via written by the same `etch pcb stitch apply`) is now skipped as `mask_sliver` by geometry; Altium's pair check missed it and the fence write was refused with 3 new MinimumSolderMaskSliver rows.
 - `etch pcb stitch plan` after an apply no longer plans to delete the stitching vias that sit next to a pour tile seam. Altium returns a pour as tiles with straight seams, and a seam through a via's relief void made that void a notch in two tiles, so the planner saw no copper under the via (a 4-layer test board: 74 of 311 vias planned for deletion, a few new ones planned). The planner now joins the tiles back into one copper area before it checks the copper under a via. Plans for boards without stitching vias are unchanged.
@@ -167,17 +153,8 @@ which always share one version number.
 - `pcb.drill_pairs.apply` on boards with renamed outer layers: the kept top-to-bottom platform pair is found by layer id,
   and a pair spec naming "Top Layer"/"Bottom Layer" matches the board's own layer names on readback. Stack layer kinds
   (signal/plane/other) now come from the layer id instead of an interface type test that always answers yes.
-
-### Changed
-- `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
-  rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
-
-### Fixed
-
 - `etch model apply`: a repeat apply that the host reports as `unchanged` (every body already holds its previewed transform) no longer downloads the library again; the local file keeps its bytes, the result now carries `status` (`applied` or `unchanged`), and an `unchanged` reply whose library hash moved is refused with a pull hint.
 - `etch model preview` on a named instance writes its renders under that instance's work root (`<work>\canaries\model-preview`); the fixed shared folder was outside the instance's allowed roots and every preview failed with `PATH_NOT_ALLOWED`. The default instance keeps `C:\Etch\canaries\model-preview`.
-### Fixed
-
 - `workspace.inspect` lists only projects that lie below a granted work root. Projects opened elsewhere are counted in `outside_work_root_project_count`; `project_count` is the number listed, and `focused_project` / `focused_document` are null when they lie outside a work root.
 - `system.servers` reports a requested name that has no known module file in `not_probed` (with `not_probed_reason`) instead of `unavailable`; `unavailable` now means a known module whose file is missing.
 - A missing input file named in a `bulk.execute` item or reached by a `design.state.inspect` scope is reported as `FILE_NOT_FOUND` (404), like a direct call, instead of `ALTIUM_OPERATION_FAILED`.
@@ -191,13 +168,7 @@ which always share one version number.
   is refused with `HASH_INVALID` (400) naming that form, instead of a misleading `NATIVE_STATE_STALE`.
 - The lifecycle receipt of a job that opened documents records `advisory.memory_census` (Altium private memory after
   the job's documents are closed, and the managed heap), so repeated large jobs show their memory floor per run.
-
-### Fixed
-
 - pcb.initialize: `vertices_nm` (the board outline) is now a declared required parameter and a missing or non-array value is refused with FIELD_REQUIRED / VERTICES_REQUIRED before any file is created. Before, the call created and cleared the PcbDoc, then failed with a bare "The given key was not present in the dictionary." reported as PCB_INITIALIZE_ROLLED_BACK.
-
-### Fixed
-
 - `library.transfer.apply` (SchLib): a symbol whose native component copy came back without its pins
   and graphics (seen on a MOSFET symbol: 29 primitives in the source, 9 in the copy) is now repaired
   natively before saving: the missing ordinary children are copied one by one, as schematic placement
@@ -205,13 +176,17 @@ which always share one version number.
 - `library.transfer.apply` (SchLib): a `primitive-count-mismatch` difference now lists the counts by
   kind (`by_kind` rows `[kind, source, copy]`), each applied row reports `rehydrated_children` and
   `clone_by_kind`, and a rolled-back transfer includes the `applied` rows.
-
-### Fixed
-
 - `etch pull` of a board with a board-only component (a logo, fiducial or mounting hole placed from a footprint
   library, with no schematic link) no longer reports a loss that makes the whole board observe-only. Such a component
   is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`. Only a component
   with no schematic link, no board UniqueID and no designator still raises `COMPONENT_IDENTITY_UNAVAILABLE`.
+- Schematic IR / compile guard: evaluated special strings (`=CurrentTime`,
+  `=CurrentDate`, `=Time`, `=DocumentFullPathAndName` ...) no longer act as state. Text-bearing SCH IR records
+  (labels, parameters, net labels, power ports, text frames) store and hash their raw text as `identifier` and no
+  `description`, so two refreshes of an unchanged sheet give the same parameter address and the plan between them
+  has 0 blockers (parameter addresses of earlier bundles change once). `schematic.inspect` primitive rows of text
+  objects carry `raw_text`; the compile-transient guard compares it, so a clock that ticks between the identifier
+  and description reads no longer fails with `COMPILE_TRANSIENT_NATIVE_DRIFT`.
 
 ## 1.8.10 - 2026-12-09
 
@@ -304,13 +279,6 @@ which always share one version number.
 
 ### Fixed
 
-- Schematic IR / compile guard (SCHIR-FOLLOW, CLOCK-SNAPSHOT-RACE): evaluated special strings (`=CurrentTime`,
-  `=CurrentDate`, `=Time`, `=DocumentFullPathAndName` ...) no longer act as state. Text-bearing SCH IR records
-  (labels, parameters, net labels, power ports, text frames) store and hash their raw text as `identifier` and no
-  `description`, so two refreshes of an unchanged sheet give the same parameter address and the plan between them
-  has 0 blockers (parameter addresses of earlier bundles change once). `schematic.inspect` primitive rows of text
-  objects carry `raw_text`; the compile-transient guard compares it, so a clock that ticks between the identifier
-  and description reads no longer fails with `COMPILE_TRANSIENT_NATIVE_DRIFT`.
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.

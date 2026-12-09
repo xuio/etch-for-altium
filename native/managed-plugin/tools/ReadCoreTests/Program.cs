@@ -116,7 +116,7 @@ foreach (var kind in new[] { "eWire", "eRectangle", "ePin", "eJunction" })
     Case($"sch ir: non-text kind {kind} keeps identifier and description",
         kept["identifier"]?.GetValue<string>() == "Wire 12" && kept["description"]?.GetValue<string>() == "Wire from 1 to 2", kept.ToJsonString());
 }
-// INT-PREP1: SchTextIdentity and ScriptReceiptCore.SchKey share one raw-text rule; old callers get identical results.
+// SchTextIdentity and ScriptReceiptCore.SchKey share one raw-text rule; old callers get identical results.
 Case("sch key: raw text key unchanged", ScriptReceiptCore.SchKey("eLabel", "AB12", 10, -20, "9:31:58 AM", "=CurrentTime") == "eLabel|AB12|10,-20|=CurrentTime");
 Case("sch key: identifier key unchanged", ScriptReceiptCore.SchKey("eWire", "CD34", 0, 5, "Wire 12", null, "v=0,5;10,5") == "eWire|CD34|0,5|Wire 12|v=0,5;10,5");
 Case("sch key: null text and identifier unchanged", ScriptReceiptCore.SchKey("eJunction", "EF56", 1, 2, null, null) == "eJunction|EF56|1,2|");
