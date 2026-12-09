@@ -7,6 +7,12 @@ which always share one version number.
 
 ### Added
 
+- `design.draftsman.drawing.plan/apply`: new item kinds `realistic-view` (top/bottom), `projection-view` (top, bottom,
+  left, right, front, back and the four ISO sides), `component-view` (`designator`), and the annotations
+  `linear-dimension` (`start_mm`, `end_mm`, `at_mm` = dimension-line point), `center-mark`, `datum-feature` (`label`)
+  and `surface-finish` (`label` = first requirement), all through public Draftsman constructors. Annotations are
+  placed by page-point anchors and read back by their anchor, so an applied spec plans nothing; `size_mm` is refused
+  for them.
 - `pcb.routing.corridors` and `etch pcb route corridors`: a read-only free-corridor query. Per signal layer it lists the
   bands of offsets from a straight line between two points in which a track of the net's rule width keeps the
   clearance rule to other-net copper, keepouts and the board outline, with the bounding copper on each side, how many

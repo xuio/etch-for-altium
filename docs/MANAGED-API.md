@@ -1753,9 +1753,19 @@ widen what a request may do.
 
   `design.draftsman.drawing.plan/apply` manage whole drawings from a small spec
   (`org.etch.draftsman-drawing` 1.0.0: pages of items with `kind` assembly-view,
-  fabrication-view, bom, note, drill-table, drill-view or layer-stack-legend, and
-  optional `side`, `at_mm`, `size_mm`, and for a note `lines` and `width_mm`;
-  Altium numbers note lines itself). Items are matched by page,
+  fabrication-view, realistic-view, projection-view, component-view, bom, note,
+  drill-table, drill-view, layer-stack-legend, linear-dimension, center-mark,
+  datum-feature or surface-finish, and optional `side`, `at_mm`, `size_mm`; for a
+  note `lines` and `width_mm` (Altium numbers note lines itself); for a
+  component-view the required `designator`; for a linear-dimension the required
+  page points `start_mm` and `end_mm`; for a datum-feature its `label` and for a
+  surface-finish its first requirement as `label`). The annotation kinds
+  (linear-dimension, center-mark, datum-feature, surface-finish) are placed by
+  page-point anchors: `at_mm` is the target anchor, for a linear dimension the
+  dimension-line reference point; Altium sizes them, so `size_mm` is refused.
+  Section, detail and region views, callouts, radial/diametral/angular
+  dimensions and transmission-line/connection tables are not offered: they have
+  no public constructor or need a snap to board geometry. Items are matched by page,
   kind and occurrence; items the spec does not name stay. Only typed calls to the
   metadata-public Draftsman model are used: the server document's own editor view
   (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
