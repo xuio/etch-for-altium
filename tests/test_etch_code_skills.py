@@ -107,6 +107,29 @@ def test_run_load_list_delete_from_a_script(tmp_path):
     assert s.list() == []
 
 
+def test_skill_save_and_delete_are_traced_as_host_events_without_the_code(tmp_path):
+    import hashlib
+    s = store(tmp_path)
+    env, host = run(f"etch_api.skills.save('rd', {READ!r}, 'read one thing')\n"
+                    "a = etch_api.skills.run('rd')\netch_api.skills.list()\netch_api.skills.load('rd')\n"
+                    "etch_api.skills.delete('rd')\netch_api.skills.delete('rd')\n"
+                    "try:\n    etch_api.skills.save('bad', 'def (', '')\nexcept Exception:\n    pass\nresult = a", s)
+    assert env["ok"], env.get("error")
+    assert env["calls"] == 1 and host.calls == [("board.read_thing", {"n": 1})]
+    digest = hashlib.sha256(READ.encode()).hexdigest()
+    hosts = [e for e in env["trace"] if "host" in e]
+    assert hosts == [
+        {"host": "skills.save", "skill": "rd", "bytes": len(READ.encode()), "sha256": digest, "replaced": False,
+         "after": 0},
+        {"host": "skills.delete", "skill": "rd", "deleted": True, "bytes": len(READ.encode()), "sha256": digest,
+         "after": 1},
+        {"host": "skills.delete", "skill": "rd", "deleted": False, "after": 1},
+    ]
+    assert [e.get("host", e.get("name")) for e in env["trace"]] == [
+        "skills.save", "board.read_thing", "skills.delete", "skills.delete"]
+    assert "read_thing(n=1)" not in json.dumps(env["trace"])
+
+
 def test_a_skill_runs_under_the_same_caps_and_write_rule(tmp_path):
     s = store(tmp_path)
     s.save("two", "etch_api.board.read_thing()\netch_api.board.read_thing()\n", "two reads")

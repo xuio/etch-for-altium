@@ -511,6 +511,10 @@ current script (same call cap, read-only rule and timeout; a fresh namespace wit
 returns its `result`; `load(name)` -> {name, doc, code}, `list()` -> [{name, doc, bytes}], `delete(name)`.
 `etch_api.search()` and `help()` list saved skills under the family `skills` (kind `skill`, summary = the doc line).
 Skill operations are answered by the host store, never sent to Altium, and do not count against `max_calls`.
+Each `save` and `delete` (a host-store write) appears in the run's `trace` as a host event
+`{host: "skills.save"|"skills.delete", skill, bytes, sha256, after}` (`sha256` of the code, never the code body;
+`after` = etch calls made before it; a `delete` of a missing skill has `deleted: false` and no hash). The calls a
+skill makes through `run` are traced like any other etch call. Host events do not count in `calls`.
 Errors: `CODE_SKILL_NAME`, `CODE_SKILL_BAD`, `CODE_SKILL_TOO_LARGE`, `CODE_SKILL_SYNTAX`, `CODE_SKILL_LIMIT`,
 `CODE_SKILL_UNKNOWN`, `CODE_SKILL_IO`.
 

@@ -11,6 +11,9 @@ which always share one version number.
   store under the etch cache (`code-skills/`, one file per skill with a doc line; 16 KB, 200 skills). Saving never
   runs the code; `run` executes it inside the current script under its caps and read-only rule. `etch_api.search()`
   and `help()` list saved skills under the family `skills`.
+- `etch_code` trace: each skill `save` / `delete` (a host-store write) appears in the run's `trace` as a host
+  event (`host`, `skill`, `bytes`, `sha256` of the code, `after` = etch calls before it; never the code body).
+  Host events do not count in `calls`.
 - `etch_code` `fingerprint` argument / `etch run --fingerprint {workspace,off}`: `off` keeps a session without
   reading `workspace.inspect` (instances with a project the caller did not open); default unchanged.
 - `etch_code` REPL sessions: optional `session` argument (default `"default"`); variables, defs, imports and read

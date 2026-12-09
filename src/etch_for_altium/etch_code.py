@@ -479,20 +479,58 @@ class CodeSkills:
         return {"name": name, "deleted": gone}
 
 
-def _handle_skill(msg: dict[str, Any], skills: CodeSkills | None) -> dict[str, Any]:
+def _skill_event(op: str, name: str, code: str | None, after: int, **extra: Any) -> dict[str, Any]:
+    """A trace host event for a skill-store write: name, size and sha256 of the code, never the code itself."""
+    event: dict[str, Any] = {"host": f"skills.{op}", "skill": name, **extra}
+    if code is not None:
+        event.update(bytes=len(code.encode()), sha256=hashlib.sha256(code.encode()).hexdigest())
+    event["after"] = after
+    return event
+
+
+def _with_host_events(trace: list[dict[str, Any]], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Trace with the host events placed after the etch call they followed (``after`` = etch calls before it)."""
+    if not events:
+        return trace
+    out: list[dict[str, Any]] = []
+    pending = iter(events)
+    event = next(pending, None)
+    for n in range(len(trace) + 1):
+        while event is not None and event["after"] <= n:
+            out.append(event)
+            event = next(pending, None)
+        if n < len(trace):
+            out.append(trace[n])
+    return out
+
+
+def _handle_skill(msg: dict[str, Any], skills: CodeSkills | None, events: list[dict[str, Any]] | None = None,
+                  after: int = 0) -> dict[str, Any]:
+    """Answer an etch.skills.* call from the store; save and delete (host-store writes) append a host event."""
+    events = events if events is not None else []
     op = str(msg.get("name"))[len(SKILL_CALL_PREFIX):]
     params = msg.get("params") if isinstance(msg.get("params"), dict) else {}
     if skills is None:
         return {"ok": False, "code": "CODE_SKILLS_UNAVAILABLE", "message": "this host keeps no saved skills"}
     try:
         if op == "save":
-            return {"ok": True, "result": skills.save(params.get("name"), params.get("code"), params.get("doc", ""))}
+            saved = skills.save(params.get("name"), params.get("code"), params.get("doc", ""))
+            events.append(_skill_event("save", saved["name"], params["code"], after, replaced=saved["replaced"]))
+            return {"ok": True, "result": saved}
         if op in ("load", "run"):
             return {"ok": True, "result": skills.load(params.get("name"))}
         if op == "list":
             return {"ok": True, "result": skills.list()}
         if op == "delete":
-            return {"ok": True, "result": skills.delete(params.get("name"))}
+            try:
+                old = skills.load(params.get("name"))["code"]
+            except CodeSkillError as exc:
+                if exc.code != "CODE_SKILL_UNKNOWN":
+                    raise
+                old = None
+            gone = skills.delete(params.get("name"))
+            events.append(_skill_event("delete", gone["name"], old, after, deleted=gone["deleted"]))
+            return {"ok": True, "result": gone}
     except CodeSkillError as exc:
         return {"ok": False, "code": exc.code, "message": exc.message}
     except OSError as exc:
@@ -840,6 +878,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
     base["runner"] = "warm" if warm else "cold"
     proc, lines = runner.proc, runner.lines
     trace: list[dict[str, Any]] = []
+    host_events: list[dict[str, Any]] = []
     safety: list[dict[str, Any]] = []
     done: dict[str, Any] | None = None
     error: dict[str, Any] | None = None
@@ -885,7 +924,7 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                     index = {}
                 send(_run_message(script=script, state=state, keep=sessions is not None, info=info, skills=index))
             elif op == "call" and started and str(msg.get("name")).startswith(SKILL_CALL_PREFIX):
-                send(_handle_skill(msg, skills))
+                send(_handle_skill(msg, skills, host_events, len(trace)))
             elif op == "call" and started:
                 send(_handle_call(msg, call_host, effects, max_calls, trace, safety, fields_map))
             elif op == "done" and started:
@@ -907,7 +946,8 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
                            type=script_error.get("type"), traceback=script_error.get("traceback"))
     if sessions is not None:
         base["session"] = _session_block(sessions, name, base["session"], done, state, fp)
-    return _finish(base, t0, error=error, result=result, stdout=stdout, trace=trace, safety=safety)
+    return _finish(base, t0, error=error, result=result, stdout=stdout, trace=_with_host_events(trace, host_events),
+                   safety=safety)
 
 
 def _refusal(name: Any, params: Any, effects: dict[str, str], max_calls: int, used: int,
@@ -1057,7 +1097,7 @@ def _session_block(sessions: CodeSessions, name: str, block: dict[str, Any], don
 def _finish(base: dict[str, Any], t0: float, *, error: dict[str, Any] | None, result: Any = None, stdout: str | None = None,
             trace: list[dict[str, Any]] | None = None, safety: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     out: dict[str, Any] = {"ok": error is None, "result": result, "stdout": stdout or "", "error": error,
-                           "calls": len(trace or []), "trace": trace or [], **base}
+                           "calls": sum(1 for e in trace or [] if "host" not in e), "trace": trace or [], **base}
     if safety:
         out["safety"] = safety
         if any(item.get("partial") for item in safety):
