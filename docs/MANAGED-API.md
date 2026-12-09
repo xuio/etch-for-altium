@@ -2204,6 +2204,12 @@ widen what a request may do.
   `compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable`.
   Unknown dialogs hard-stop; component-set and net-class scopes fail before
   invocation rather than being inferred from selection state.
+  When a component is eligible, Altium first asks "Confirm Iterative
+  Optimizer?"; the action answers it from `iterative` (bool, default `false`:
+  No, a single optimizer pass with bounded runtime; `true`: Yes, iterative
+  passes). Journal, receipt and result record `iterative_confirm`
+  (`requested`, `asked`, `answer`). Any other modal, or this one with a changed
+  fingerprint, still hard-stops.
 - `design.pin_swap_option.set`: sets the PCB component's native
   `EnablePinSwapping` on disposable candidates and, with `pad_swap_ids`
   (`[{designator, pad, swap_id_pad?, swap_id_part?}]`), the per-pad swap IDs

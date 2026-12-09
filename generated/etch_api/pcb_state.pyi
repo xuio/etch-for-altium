@@ -167,6 +167,7 @@ def design_swap_optimizer_run(
     receipt_path: str,
     artifact_path: str = ...,
     discovery_only: bool = False,
+    iterative: bool = False,
     scope: Any = ...,
 ) -> dict[str, Any]:
     """Run the zero-parameter native optimizer only as a candidate rollback probe; exact scope and swap-pair enumeration..."""

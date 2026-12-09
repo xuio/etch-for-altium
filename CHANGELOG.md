@@ -12,6 +12,10 @@ which always share one version number.
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing
   pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
   the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
+- `design.swap_optimizer.run` answers Altium's "Confirm Iterative Optimizer?" modal (SWAPOPT-ITERATIVE): new
+  parameter `iterative` (bool, default `false` = No, a single pass; `true` = Yes); the audited dialog identity
+  `sha256:02dce137...bac45` is declared in the action's dialog policy; journal, receipt and result record
+  `iterative_confirm` (`requested`, `asked`, `answer`). Any other modal stays refused.
 
 ### Fixed
 

@@ -26,6 +26,10 @@ internal static partial class SwapOptimizerActions
     internal const string ConfigureSwapAlias = "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21";
     /// <summary>Audited "Results From Net/Pin Optimization" acknowledgement (OK), as in the dialog-policy registry.</summary>
     internal const string ResultsAckAlias = "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668";
+    /// <summary>"Confirm Iterative Optimizer?" (TMessageForm, &amp;No/&amp;Yes), opened by PinSwapper:RunAutoPinSwapper
+    /// when a component is eligible. Answered by the <c>iterative</c> parameter: false (default) = No, a single
+    /// optimizer pass; true = Yes, iterative passes. SWAPOPT-ITERATIVE.</summary>
+    internal const string IterativeConfirmAlias = "sha256:02dce137f9e3bca7574c17ea4cde7018a7975148da13c5200375e8f3d23bac45";
     private static readonly Regex OptimizerName = new(
         @"swap.?optimizer|optimi[sz].*(pin|part).*swap|(pin|part).*swap.*optimi[sz]|auto.*(pin|part).*swap|(pin|part).*swap.*auto",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -320,7 +324,7 @@ internal static partial class SwapOptimizerActions
     /// </summary>
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "design.swap_optimizer.run params", "project_path", "pcb_path", "scope", "journal_path", "receipt_path", "fault_after", "artifact_path", "discovery_only");
+        JsonFields.Only(parameters, "design.swap_optimizer.run params", "project_path", "pcb_path", "scope", "journal_path", "receipt_path", "fault_after", "artifact_path", "discovery_only", "iterative");
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));
@@ -359,6 +363,10 @@ internal static partial class SwapOptimizerActions
                 throw new ApiException(404, "FILE_NOT_FOUND", source);
         // SWAPOPT-MODAL: read swap information natively first; no native PinSwapper command runs before this.
         var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
+        var iterative = JsonFields.Bool(parameters, "iterative", false);
+        var iterativeAnswer = iterative ? "Yes" : "No";
+        JsonObject IterativeConfirm(bool asked) => new() { { "requested", iterative }, { "asked", asked }, { "answer", asked ? iterativeAnswer : null } };
+        var iterativeAsked = false;
         var hashesBefore = sources.Select(source => "sha256:" + Hash(source)).ToArray();
         var eligibility = SwapEligibility(client, pcbPath, out var eligibleCount);
         if (discoveryOnly)
@@ -390,15 +398,18 @@ internal static partial class SwapOptimizerActions
         {
             var process = nativeCommand;
             var processParameters = "";
-            // Declared dialogs only: the results acknowledgement (OK) and, as a safety net, the configuration
-            // modal (Cancel, then fail). Any other dialog is closed and fails the run.
+            // Declared dialogs only: the iterative-optimizer confirmation (No unless iterative), the results
+            // acknowledgement (OK) and, as a safety net, the configuration modal (Cancel, then fail). Any other
+            // dialog is closed and fails the run.
             using (var dialogs = ActionDialogPolicy.Start("design.swap_optimizer.run",
-                [new ActionDialogPolicy.Allow(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK"),
+                [new ActionDialogPolicy.Allow(IterativeConfirmAlias, "TMessageForm", "Confirm Iterative Optimizer?", "TXPBitBtn", iterativeAnswer),
+                 new ActionDialogPolicy.Allow(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK"),
                  new ActionDialogPolicy.Allow(ConfigureSwapAlias, "TConfigureAllPinSwap", "Configure Swapping Information In Components", "TXPBitBtn", "Cancel")], TimeSpan.FromMinutes(10)))
             {
                 NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
                 System.Windows.Forms.Application.DoEvents();
                 var events = dialogs.Complete(TimeSpan.FromMilliseconds(300));
+                iterativeAsked = events.Any(value => value.DeclaredIdentityAlias == IterativeConfirmAlias);
                 if (events.Any(value => value.DeclaredIdentityAlias == ConfigureSwapAlias))
                     throw new ApiException(422, "SWAP_OPTIMIZER_CONFIGURATION_DIALOG", "Altium opened its pin-swap configuration dialog; it was cancelled and the run failed.");
             }
@@ -418,6 +429,7 @@ internal static partial class SwapOptimizerActions
             throw new ApiException(500, "SWAP_OPTIMIZER_ROLLBACK_FAILED", "Candidate bytes did not restore exactly.", restored);
         journal["status"] = failure is null ? "fingerprint-walled-restored" : "forced-failure-rolled-back";
         journal["modified_after_native_command"] = modifiedAfterCommand;
+        journal["iterative_confirm"] = IterativeConfirm(iterativeAsked);
         journal["restored_resources"] = new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray());
         journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (failure is not null)
@@ -433,7 +445,7 @@ internal static partial class SwapOptimizerActions
                 journal_path = journalPath,
                 byte_exact = true
             });
-        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "fingerprint-walled" }, { "provider_fingerprint", RunFingerprint() }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "native_command", "PinSwapper:RunAutoPinSwapper" }, { "native_command_parameter_count", 0 }, { "governed_dialog_fingerprint", "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668" }, { "operator_approval_date", "2026-08-25" }, { "observed_outcome_enumerated", false }, { "compiled_netlist_delta", null }, { "sync_delta", null }, { "changed_objects", null }, { "ratification", "not-offered" }, { "approval_consumed", false }, { "verification_level", "compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable" }, { "wall_reasons", new JsonArray("native command is zero-parameter and exposes no machine-verifiable component-set or net-class scope", "the only observed window is a post-run acknowledgement and exposes no typed proposal or changed-object set", "AD26 board readback exposes pad nets but not exact pad-to-component ownership pairing, so Etch cannot prove that an observed exchange stayed inside one configured swap group") }, { "rollback", new JsonObject { { "byte_exact", true }, { "resources", new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray()) } } }, { "documentation", "https://www.altium.com/documentation/altium-designer/sch-pcb/swapping-pins-pairs-parts" }, { "authority", "zero-parameter native PinSwapper command + exact in-process dialog fingerprint + byte-exact candidate transaction; fail-closed without inferred proposal semantics" } };
+        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "fingerprint-walled" }, { "provider_fingerprint", RunFingerprint() }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "native_command", "PinSwapper:RunAutoPinSwapper" }, { "native_command_parameter_count", 0 }, { "iterative_confirm", IterativeConfirm(iterativeAsked) }, { "governed_dialog_fingerprint", "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668" }, { "operator_approval_date", "2026-08-25" }, { "observed_outcome_enumerated", false }, { "compiled_netlist_delta", null }, { "sync_delta", null }, { "changed_objects", null }, { "ratification", "not-offered" }, { "approval_consumed", false }, { "verification_level", "compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable" }, { "wall_reasons", new JsonArray("native command is zero-parameter and exposes no machine-verifiable component-set or net-class scope", "the only observed window is a post-run acknowledgement and exposes no typed proposal or changed-object set", "AD26 board readback exposes pad nets but not exact pad-to-component ownership pairing, so Etch cannot prove that an observed exchange stayed inside one configured swap group") }, { "rollback", new JsonObject { { "byte_exact", true }, { "resources", new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray()) } } }, { "documentation", "https://www.altium.com/documentation/altium-designer/sch-pcb/swapping-pins-pairs-parts" }, { "authority", "zero-parameter native PinSwapper command + exact in-process dialog fingerprint + byte-exact candidate transaction; fail-closed without inferred proposal semantics" } };
         WriteJournal(receiptPath, receipt);
         return new
         {
@@ -443,6 +455,7 @@ internal static partial class SwapOptimizerActions
             journal_path = journalPath,
             approval_consumed = false,
             byte_exact_rollback = true,
+            iterative_confirm = IterativeConfirm(iterativeAsked),
             verification_level = receipt["verification_level"]!.GetValue<string>()
         };
     }
