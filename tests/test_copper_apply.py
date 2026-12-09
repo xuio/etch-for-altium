@@ -204,3 +204,24 @@ def test_apply_files_and_mcp_twin_share_one_route(tmp_path):
     assert reply["value"]["status"] == "applied", reply
     again = call(server, "etch_apply_copper", args)                      # same plan on the written board: stale
     assert "PLAN_STALE" in json.dumps(again)
+
+
+def test_apply_copper_cli_offline_applies_then_refuses_stale(tmp_path, monkeypatch, capsys):
+    """`etch apply-copper` runs the same route as the MCP twin: rc 0 + applied, then the same plan is PLAN_STALE (rc 2, no write)."""
+    from etch_for_altium import etch_cli
+    bridge, desired, last, p = setup(tmp_path, DESIRED)
+    for name, value in (("d.json", desired), ("p.json", p), ("s.json", last)):
+        (tmp_path / name).write_text(json.dumps(value))
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
+    argv = ["apply-copper", "C:/canary/b.PcbDoc", "--plan", str(tmp_path / "p.json"), "--plan-hash", p["plan_hash"],
+            "--desired", str(tmp_path / "d.json"), "--state", str(tmp_path / "s.json"), "--work-dir", str(tmp_path / "w")]
+    assert etch_cli.main(argv) == 0
+    out = capsys.readouterr().out
+    value = json.JSONDecoder().raw_decode(out[out.index("{"):])[0]
+    assert value["status"] == "applied", value
+    written = bridge.sha()
+    saved = {r["address"]: r for r in json.loads((tmp_path / "s.json").read_text())["resources"]}
+    assert saved[address("B")]["summary"]["hash"] == net_resource("B", DESIRED["B"])["summary"]["hash"]
+    assert etch_cli.main(argv) == 2
+    assert "PLAN_STALE" in capsys.readouterr().err
+    assert bridge.sha() == written and [c[0] for c in bridge.calls].count(copper_apply.NATIVE_ACTION) == 1

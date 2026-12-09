@@ -101,7 +101,7 @@ def design_pcb_copper_apply(
     restore_sha256: str = ...,
     rollback_backup: str = ...,
 ) -> dict[str, Any]:
-    """Write an applicable copper IR plan (the host checks plan_hash and a fresh scoped re-pull first): delete the board..."""
+    """Apply a copper IR plan: the host checks plan_hash and a fresh scoped re-pull first; delete the board copper each..."""
 
 
 # design.pcb.plan  effect=read

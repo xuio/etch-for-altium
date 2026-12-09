@@ -677,7 +677,7 @@
     },
     {
       "action": "design.pcb.copper.apply",
-      "description": "Write an applicable copper IR plan (the host checks plan_hash and a fresh scoped re-pull first): delete the board copper each net's remove members cover, create the added tracks/arcs/vias on the net through the typed object factory in one batch, safe-save, reopen, return the touched nets for the host's normalized-hash check, optional DRC delta; byte-exact rollback on any failure or on request (rollback_backup). Candidate (canary/daily work root) boards only.",
+      "description": "Apply a copper IR plan: the host checks plan_hash and a fresh scoped re-pull first; delete the board copper each net's remove members cover, create the added tracks/arcs/vias on the net through the typed object factory in one batch, safe-save, reopen, return the touched nets for the host's normalized-hash check, optional DRC delta; byte-exact rollback on any failure or on request (rollback_backup). Candidate (canary/daily work root) boards only.",
       "effect": "write-design",
       "family": "pcb-state",
       "maturity": "available",
