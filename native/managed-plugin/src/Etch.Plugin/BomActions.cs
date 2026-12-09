@@ -181,6 +181,9 @@ internal static class BomActions
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "BOM source documents must be saved before planning.", documents);
         // Unchanged-detect: diff every edit against the saved source component (loaded read-only for the plan), so a
         // second plan of an applied desired state has zero changes and apply writes nothing.
+        // Bulk sheets come from the project, not from a *_path parameter: lease them before the first open, or the
+        // lifecycle reports them as UNEXPECTED_DOCUMENT_OPENED.
+        AutomationModule.LeaseDocumentPaths(paths);
         foreach (var p in paths)
             _ = IClientHelper.GetDocumentByPath(client, p) ?? IClientHelper.OpenDocument(client, "SCH", p) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", p);
         var components = sheets.SelectMany(ReadComponents).ToArray();
