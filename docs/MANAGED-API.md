@@ -2859,8 +2859,10 @@ sub-stacks. `pcb.board_regions.plan/apply` take `split_lines` (the full desired 
 board-origin `from_mm`/`to_mm`) and/or `regions` `[{at_mm, layer_stack}]` (sub-stack
 name or id); apply creates split lines (Altium rebuilds the board regions when the
 saved board is reopened), assigns sub-stacks, then saves, reopens and re-plans to
-empty. Refused at plan time: deleting a split line (Altium keeps both cut regions,
-so the board would be inconsistent) and split-line changes together with `regions`
+empty. Deleting works as a delete-all (`split_lines: []`, the apply rebuilds the
+regions). Refused at plan time: a delete that keeps or creates other lines (the
+region rebuild drops them: delete all, then re-create in a second apply) and
+split-line changes together with `regions`
 in one request (the new regions exist only after the reopen: split first, then
 assign). Region sub-stack assignment is not live-proven yet.
 

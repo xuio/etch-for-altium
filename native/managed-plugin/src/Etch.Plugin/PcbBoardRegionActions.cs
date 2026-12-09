@@ -39,7 +39,7 @@ internal static partial class PcbHoleActions
     {
         JsonFields.Only(parameters, "pcb.board_regions.apply params", "path", "split_lines", "regions", "expected_sha256");
         return ApplyCore(client, parameters, "BOARD_REGIONS", ComputeRegions, (context, plan) => WriteRegions(context.Board, parameters, plan), RegionReport,
-            "AD26 IPCB_BoardOutlineHelper.CreateSplitLine/DeleteSplitLine + outline BeginModify/EndModify/Validate (no RebuildSplitBoardRegions: it drops API split lines) + IPCB_BoardEx2Helper.GetBoardRegionAtPoint + IPCB_BoardRegion.SetState_LayerStack; safe-save/close/reopen, re-plan to empty", reportOnMismatch: true);
+            "AD26 IPCB_BoardOutlineHelper.CreateSplitLine/DeleteSplitLine + outline BeginModify/EndModify/Validate (RebuildSplitBoardRegions only for a delete-all: it drops API split lines) + IPCB_BoardEx2Helper.GetBoardRegionAtPoint + IPCB_BoardRegion.SetState_LayerStack; safe-save/close/reopen, re-plan to empty", reportOnMismatch: true);
     }
 
     sealed record SplitSpec(long[] From, long[] To);
@@ -54,12 +54,17 @@ internal static partial class PcbHoleActions
         if (splits is not null)
         {
             var current = SplitLines(outline).Select(line => (From: Nm(line.From), To: Nm(line.To))).ToList();
-            foreach (var line in current.Where(line => !splits.Any(spec => SameSplit(spec, line.From, line.To))))
-                // Deleting a split line keeps both cut regions after the reopen (live 2026-12-09: 0 lines, 2 regions), so a delete
-                // would leave the board silently inconsistent: refused at plan time. Pass the existing lines in split_lines.
-                blockers.Add("split@" + Mm(board, line.From) + ">" + Mm(board, line.To) + ": deleting a split line is not supported (Altium keeps the cut board regions); include it in split_lines");
-            foreach (var spec in splits.Where(spec => !current.Any(line => SameSplit(spec, line.From, line.To))))
+            var deletes = current.Where(line => !splits.Any(spec => SameSplit(spec, line.From, line.To))).ToList();
+            var creates = splits.Where(spec => !current.Any(line => SameSplit(spec, line.From, line.To))).ToList();
+            foreach (var line in deletes)
+                changes.Add(new("delete-split-line", "split@" + Mm(board, line.From) + ">" + Mm(board, line.To), new { }));
+            foreach (var spec in creates)
                 changes.Add(new("create-split-line", "split@" + Mm(board, spec.From) + ">" + Mm(board, spec.To), new { }));
+            // A delete needs IPCB_Board.RebuildSplitBoardRegions to merge the cut regions (without it both regions stay after
+            // the reopen), and that full rebuild drops every other split line, kept or new (live 2026-12-09: delete-all gives
+            // 0 lines + 1 region; deleting 1 of 2 left 0 in memory and rolled back). So a delete must remove all lines.
+            if (deletes.Count > 0 && splits.Length > 0)
+                blockers.Add("deleting a split line rebuilds the board regions, which drops the other split lines: delete all (split_lines: []) first, then create the lines to keep in a second apply");
         }
         // Regions cut by a new split line exist only after the save/reopen, so a stack assignment in the same apply would
         // land on the parent region: split first, assign in a second apply.
@@ -99,11 +104,15 @@ internal static partial class PcbHoleActions
             // notifications. No IPCB_Board.RebuildSplitBoardRegions here: its full rebuild drops a split line created through
             // the API (live 2026-12-09: 1 line after create/EndModify/Validate, 0 after the rebuild). The board regions are
             // rebuilt from the saved split lines when the board is reopened, which the safe-save/reopen readback checks.
+            var deleted = 0;
             outline.BeginModify();
             try
             {
                 foreach (var line in SplitLines(outline).Where(line => !splits.Any(spec => SameSplit(spec, Nm(line.From), Nm(line.To)))).ToList())
+                {
                     PCB.IPCB_BoardOutlineHelper.DeleteSplitLine(outline, line.Line);
+                    deleted++;
+                }
                 var current = SplitLines(outline).Select(line => (From: Nm(line.From), To: Nm(line.To))).ToList();
                 foreach (var spec in splits.Where(spec => !current.Any(line => SameSplit(spec, line.From, line.To))))
                     if (PCB.IPCB_BoardOutlineHelper.CreateSplitLine(outline, Coord(spec.From), Coord(spec.To)) is null)
@@ -111,6 +120,10 @@ internal static partial class PcbHoleActions
             }
             finally { outline.EndModify(); }
             outline.Validate();
+            // Delete-all request (the plan refuses a delete that keeps or creates lines): the full rebuild merges the cut
+            // regions; the in-memory check below still guards the line count.
+            if (deleted > 0)
+                board.RebuildSplitBoardRegions(true);
             var inMemory = SplitLines(outline).Count;
             if (inMemory != splits.Length)
                 throw new ApiException(422, "SPLIT_LINE_NOT_IN_MEMORY", $"After the edit the outline has {inMemory} split lines, expected {splits.Length}.");

@@ -112,11 +112,12 @@ def test_board_regions_use_the_object_api_and_the_shared_apply_core():
     assert 'ApplyCore(client, parameters, "BOARD_REGIONS", ComputeRegions' in regions
     write = regions[regions.index("static void WriteRegions("):regions.index("static (SplitSpec[]? Splits")]
     assert write.index("outline.BeginModify()") < write.index("DeleteSplitLine") < write.index("CreateSplitLine") < write.index("outline.EndModify()") < write.index("SPLIT_LINE_NOT_IN_MEMORY") < write.index("SetState_LayerStack(stack)")
-    # The full region rebuild drops API split lines (live 2026-12-09); the reopen rebuilds the regions.
-    assert "board.RebuildSplitBoardRegions(" not in regions
+    # The full region rebuild drops every other split line (live 2026-12-09): only a delete-all runs it, after the modify block.
+    assert regions.count("board.RebuildSplitBoardRegions(true)") == 1 and "if (deleted > 0)" in write
+    assert write.index("outline.Validate()") < write.index("board.RebuildSplitBoardRegions(true)") < write.index("SPLIT_LINE_NOT_IN_MEMORY")
     compute = regions[regions.index("static Plan ComputeRegions("):regions.index("static void WriteRegions(")]
     assert compute.index("apply split_lines first, then regions") < compute.index("RegionAt(board, spec.At)")
-    assert "deleting a split line is not supported" in compute and '"delete-split-line"' not in compute
+    assert '"delete-split-line"' in compute and "deletes.Count > 0 && splits.Length > 0" in compute and "delete all (split_lines: [])" in compute
     assert "reportOnMismatch: true" in regions and "in_memory = inMemory" in HOLES
     assert "SendMessage" not in regions and "RunProcess" not in regions
     csproj = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")

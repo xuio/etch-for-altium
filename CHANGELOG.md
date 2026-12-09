@@ -48,8 +48,10 @@ which always share one version number.
   `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
   `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
   `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
-  reopen (live AD26: 1 line, 2 regions, re-plan empty). Limits, refused at plan time: deleting a split
-  line (Altium keeps both cut regions) and split-line changes together with `regions` in one request
+  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
+  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
+  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
+  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
   (split first, assign in a second apply). Region sub-stack assignment is not live-proven (no canary
   with two sub-stacks). A readback mismatch now reports the in-memory and reopened state. Bending
   lines and rigid-flex mode stay in `pcb.construction.apply`.
