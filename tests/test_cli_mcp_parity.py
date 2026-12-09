@@ -144,7 +144,7 @@ def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeyp
         for verbose in (False, True):
             cli = _cli_text(["describe", name, "--json"] + (["--verbose"] if verbose else []), capsys)
             mcp = _mcp_text("etch_describe", {"name": name, "verbose": verbose})
-            if '"result_inline":false' in mcp:      # the MCP inline cap spilled it; the CLI prints it whole (OUTCAP unit)
+            if '"result_inline":false' in mcp:      # the MCP inline cap spilled it; the CLI prints it whole
                 spilled = json.loads(mcp)["result_file"]["local_path"]
                 assert json.loads(cli) == json.loads(Path(spilled).read_text(encoding="utf-8")), name
                 continue
@@ -200,7 +200,7 @@ def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(mo
     assert etch_cli.main(["status", "--cached-only"]) == 2          # offline flags need --input
 
 
-#: CLI flags with no MCP param on the direct tool, one reason each (PARITY2, 2026-12-09). A new CLI flag must reach the
+#: CLI flags with no MCP param on the direct tool, one reason each. A new CLI flag must reach the
 #: MCP schema or be added here with a reason; delete entries as they close.
 _VERB_ROUTE = "declared on the twin verb or its sub-verb: reachable with this name through etch_exec; the direct tool keeps the common subset"
 _METAVAR = "the metavar of a CLI flag whose value is an MCP param (or a twin verb param) under another name"
