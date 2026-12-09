@@ -16,8 +16,6 @@ namespace Etch.Plugin;
 /// </summary>
 internal static class PcbHoleActions
 {
-    static readonly string[] ViaTypeFields = ["path", "create", "from_used", "from_used_kind", "assign"];
-    static readonly string[] CounterholeFields = ["path", "targets"];
     const int ListLimit = 50;
 
     sealed record Change(string Op, string Target, object Detail);
@@ -42,7 +40,7 @@ internal static class PcbHoleActions
 
     internal static object ViaTypesPlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.via_types.plan params", ViaTypeFields);
+        JsonFields.Only(parameters, "pcb.via_types.plan params", "path", "create", "from_used", "from_used_kind", "assign");
         var context = PcbTopologyActions.Open(client, parameters);
         var plan = ComputeViaTypes(context.Board, parameters);
         return PlanResult("org.etch.pcb-via-types-plan", context.Path, plan, ViaTypeReport(context.Board));
@@ -50,7 +48,7 @@ internal static class PcbHoleActions
 
     internal static object ViaTypesApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.via_types.apply params", [.. ViaTypeFields, "expected_sha256"]);
+        JsonFields.Only(parameters, "pcb.via_types.apply params", "path", "create", "from_used", "from_used_kind", "assign", "expected_sha256");
         return ApplyCore(client, parameters, "VIA_TYPES", ComputeViaTypes, WriteViaTypes, ViaTypeReport,
             "AD26 IPCB_Board2.CreateDrillLayerPair + IPCB_DrillLayerPairManager.Add (type, substacks), IPCB_ViaHelper.SetState_LowLayer/HighLayer; safe-save/close/reopen, re-plan to empty");
     }
@@ -286,7 +284,7 @@ internal static class PcbHoleActions
 
     internal static object CounterholesPlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.counterholes.plan params", CounterholeFields);
+        JsonFields.Only(parameters, "pcb.counterholes.plan params", "path", "targets");
         var context = PcbTopologyActions.Open(client, parameters);
         var plan = ComputeCounterholes(context.Board, parameters);
         return PlanResult("org.etch.pcb-counterholes-plan", context.Path, plan, null);
@@ -294,7 +292,7 @@ internal static class PcbHoleActions
 
     internal static object CounterholesApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.counterholes.apply params", [.. CounterholeFields, "expected_sha256"]);
+        JsonFields.Only(parameters, "pcb.counterholes.apply params", "path", "targets", "expected_sha256");
         return ApplyCore(client, parameters, "COUNTERHOLES", ComputeCounterholes, WriteCounterholes, board => TargetReport(board, parameters),
             "AD26 IPCB_Pad3.GetProperty_CounterHoles().Replicate/Clear/AddNew + IPCB_CounterHoleParams setters + SetProperty_CounterHoles/UpdateCounterHoles; safe-save/close/reopen, re-plan to empty");
     }

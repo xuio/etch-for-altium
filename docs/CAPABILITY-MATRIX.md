@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **365**.
+Total actions: **371**.
 
 ## connectivity
 
@@ -230,8 +230,14 @@ Total actions: **365**.
 
 | Action | Maturity | Mutation | Source build | Contract |
 | --- | --- | --- | --- | --- |
+| `pcb.counterholes.apply` | `available` | yes | yes | Hash-bound apply of the pcb.counterholes.plan request on plated or non-plated pad holes, then save, reopen, re-plan to empty and restore otherwise. Via counterholes are read-only. |
+| `pcb.counterholes.plan` | `available` | no | yes | Plan pad counterholes: targets [{pad (designator-pad) or at {x_nm, y_nm}, counterholes [{type counterbore\|countersink, side top\|bottom, diameter_nm, depth_nm or angle_degrees}]}]; read-only. |
 | `pcb.drill_pairs.apply` | `available` | yes | yes | Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them). |
 | `pcb.drill_pairs.inspect` | `available` | no | yes | Inspect exact native regular, microvia, backdrill and counterhole layer-pair topology, plot flags and substack membership. |
+| `pcb.holes.inspect` | `available` | no | yes | Inspect per-hole back drilling (stop layers, unused stubs, oversize), counterholes on pads and vias, and the back-drilling rules. |
+| `pcb.via_types.apply` | `available` | yes | yes | Hash-bound apply of the pcb.via_types.plan request: creates drill pairs and sets via low/high layers, then saves, reopens, re-plans to empty and restores the file otherwise. |
+| `pcb.via_types.inspect` | `available` | no | yes | Inspect the layer-stack via types (native drill pairs) with the vias that use each, the via spans that have no type yet, and the pad/via template links. |
+| `pcb.via_types.plan` | `available` | no | yes | Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at {x_nm, y_nm}) to a span; read-only. |
 
 ## pcb-state
 
