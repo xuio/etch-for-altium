@@ -736,7 +736,8 @@ widen what a request may do.
   summary; `MidLayer1` is the mid summary itself (`PAD_STACK_MID_LAYER1_IS_SUMMARY` refuses a different row).
   Offsets follow what Altium saves: ONE offset from the hole per pad in every pad mode (`offset_x_internal`,
   `offset_y_internal`). A differing `mid_offset_*`/`bottom_offset_*` or a `stack_layers` row offset would reopen
-  as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back.
+  as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back. Like every
+  length, offsets and `solder_mask_bottom_expansion` also take the short form with units (`offset_x: "0.5mm"`).
 - Pad masks: pull writes `solder_mask_bottom_expansion_internal` only when a pad keeps separate top and bottom
   solder mask expansions, and `paste_mask_percent` only when paste is sized by percent (pads only). Converge
   treats an absent field as off, so a seeded copy never keeps a seed's value, and reads both back at once
