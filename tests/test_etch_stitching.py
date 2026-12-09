@@ -570,3 +570,20 @@ def test_fence_sliver_mask_opening_honours_disabled_rule_and_via_override():
     conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
     assert "ViaMaskOpening(board, other, " in geometry and "+ MaskExpansion(" not in geometry
     assert "ViaMaskOpening(board, probe, " in conflict and "+ MaskExpansion(" not in conflict
+
+
+def test_fence_sliver_checks_sites_of_the_same_generator():
+    """STITCH-D4: the 3 live MinimumSolderMaskSliver rows (6.554 / 6.89 / 8.918 mil, fence f4/f5) were pairs of sites of the
+    SAME fence generator at segment joints (0.75-0.85 mm apart, gap below the 10 mil rule). SiteConflict skipped every
+    same-generator pair, so it must check hole-to-hole and the mask sliver for them too (only the merge test is cross-generator)."""
+    import re
+    from pathlib import Path
+    native = Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin"
+    source = (native / "PcbRouteAuxActions.cs").read_text(encoding="utf-8")
+    conflict = source[source.index("static string? SiteConflict("):source.index("static bool SliverByGeometry(")]
+    assert not re.search(r"if \(ReferenceEquals\(other\.Spec, spec\)\)\s*continue;", conflict), "same-generator pairs skipped"
+    same = conflict.index("ReferenceEquals(other.Spec, spec)")
+    assert same < conflict.index('"merged "') < conflict.index('"hole_to_hole site "') < conflict.index('"mask_sliver site "')
+    assert "SliverGapViolates(d, " in conflict
+    plan = source[source.index("static FencePlan[] PlanFences("):source.index("static object FenceRow(FencePlan plan) =>")]
+    assert plan.index("SiteConflict(board, probe, spec, at, accepted") < plan.index("accepted.Add((at.X, at.Y, spec, probe))")
