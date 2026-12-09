@@ -191,7 +191,7 @@ internal static class PcbFanoutActions
         if (spec.Rule.Count == 0)
             return (null, originals);
         var kind = AltiumEnum.Value<PCB.TRuleKind>("eRule_FanoutControl");
-        var existing = PcbRuleActions.Rules(board).Where(r => PCB.IPCB_RuleHelper.GetState_RuleKind(r) == kind).Cast<PCB.IPCB_FanoutControlRule>().ToArray();
+        var existing = FanoutRules(board);
         string? name = null;
         if (existing.Length == 0)
         {
@@ -250,6 +250,13 @@ internal static class PcbFanoutActions
     }
 
     /// <summary>The four options of a Fanout Control rule (public SDK getters), in setter order.</summary>
+    /// <summary>The board's Fanout Control rules (rule kind checked through <see cref="AltiumCast.Rule{T}"/>).</summary>
+    internal static PCB.IPCB_FanoutControlRule[] FanoutRules(PCB.IPCB_Board board)
+    {
+        var kind = AltiumEnum.Value<PCB.TRuleKind>("eRule_FanoutControl");
+        return PcbRuleActions.Rules(board).Select(r => AltiumCast.Rule<PCB.IPCB_FanoutControlRule>(r, kind)).Where(r => r is not null).Select(r => r!).ToArray();
+    }
+
     internal static int[] Values(PCB.IPCB_FanoutControlRule rule) =>
     [
         (int)PCB.IPCB_FanoutControlRuleHelper.GetState_FanoutStyle(rule), (int)PCB.IPCB_FanoutControlRuleHelper.GetState_FanoutDirection(rule),
@@ -260,7 +267,7 @@ internal static class PcbFanoutActions
     /// (or did not come back at all). Empty = no modified rule persisted.</summary>
     internal static string[] Changed(PCB.IPCB_Board board, Dictionary<string, int[]> originals)
     {
-        var found = PcbRuleActions.Rules(board).OfType<PCB.IPCB_FanoutControlRule>()
+        var found = FanoutRules(board)
             .GroupBy(r => r.GetState_Name(), StringComparer.Ordinal).ToDictionary(g => g.Key, g => Values(g.First()), StringComparer.Ordinal);
         return originals.Where(pair => !found.TryGetValue(pair.Key, out var now) || !now.SequenceEqual(pair.Value)).Select(pair => pair.Key).Order().ToArray();
     }
@@ -278,7 +285,7 @@ internal static class PcbFanoutActions
             }
         var restored = 0;
         foreach (var rule in rules)
-            if (originals.TryGetValue(rule.GetState_Name(), out var value) && rule is PCB.IPCB_FanoutControlRule fanout)
+            if (originals.TryGetValue(rule.GetState_Name(), out var value) && AltiumCast.Rule<PCB.IPCB_FanoutControlRule>(rule, AltiumEnum.Value<PCB.TRuleKind>("eRule_FanoutControl")) is { } fanout)
             {
                 fanout.BeginModify();
                 try

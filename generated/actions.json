@@ -3402,7 +3402,7 @@
     },
     {
       "action": "pcb.routing.fanout.apply",
-      "description": "Refused up front for now (FANOUT_APPLY_NO_COPPER: live Altium 26.10 runs created no copper; place fanout copper with pcb.routing.topology.apply). Candidate roots only: Altium's fanout of 1..16 components (optionally kept to 1..32 nets) with style, direction, BGA direction and via placement (temporary scoped Fanout Control rule, removed before save) and the Fanout Options check boxes (declared dialog, then OK); new vias/tracks adopted as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+      "description": "Refused for now: FANOUT_APPLY_NO_COPPER. Live Altium 26.10 runs created no copper; place fanout copper with pcb.routing.topology.apply. Candidate roots only: Altium's fanout of 1..16 components (optionally kept to 1..32 nets) with style, direction, BGA direction and via placement (temporary scoped Fanout Control rule, removed before save) and the Fanout Options check boxes (declared dialog, then OK); new vias/tracks adopted as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
       "effect": "write-design",
       "family": "routing",
       "maturity": "available",

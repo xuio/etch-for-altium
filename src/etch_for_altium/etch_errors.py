@@ -58,6 +58,10 @@ CODES: dict[str, Entry] = {
                             "or call without strict to place only the passing sites"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "FANOUT_APPLY_NO_COPPER": (False, None, "fanout apply is refused for now (live runs created no copper); "
+                               "place fanout copper with pcb.routing.topology.apply"),
+    "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
+    "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
