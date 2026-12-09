@@ -1,0 +1,219 @@
+"""Error-code registry: for every error code etch emits (client and host), whether the same call can be retried as
+is (``retryable``) and the call that usually follows (``next``, as an MCP call and its CLI twin), or no next call
+with the reason. One source: the MCP replies, ``etch call``/verb ``--json`` errors and docs/ERROR-CODES.md read it.
+
+A code is declared explicitly in ``CODES`` or by its family (``FAMILIES``: suffix, prefix or exact rules, first match
+wins). tests/test_error_registry.py fails on an emitted code that resolves to neither.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any
+
+#: Next-call kinds -> (MCP call, CLI command). ``{name}`` = the action or verb the error came from, ``{plan}`` = the
+#: plan action of an apply, ``{job}`` = the job id.
+NEXT: dict[str, tuple[str, str]] = {
+    "describe": ("etch_describe name={name}", "etch describe {name}"),
+    "replan": ("etch_exec name={plan}", "etch call {plan}"),
+    "status": ("etch_status", "etch status"),
+    "doctor": ("etch_doctor", "etch doctor"),
+    "job": ("etch_job job_id={job}", "etch job {job} --wait"),
+    "wait": ("etch_wait_idle", "etch host wait_idle"),
+    "search": ("etch_search query={name}", "etch search {name}"),
+}
+
+#: Why a family or code has no next call (the reason the registry declares instead).
+_FIX_INPUT = "the input names something that does not exist or cannot be used; correct the value"
+_USER = "needs the user (approval, an interactive step or a setting); the reply names the step"
+_INSPECT = "the operation ran and failed; read message/details (and the job diagnostics) before changing anything"
+_EXISTS = "the target already exists or clashes; choose another target or pass the overwrite option"
+_STATE = "the design is not in the state this call needs; read message/details"
+_INTERNAL = "an internal or integrity fault; report it with the job id"
+
+#: (retryable, next kind or None, reason when next is None)
+Entry = tuple[bool, "str | None", str]
+
+#: Explicit codes (checked before the families).
+CODES: dict[str, Entry] = {
+    "USER_STEP": (False, None, _USER),
+    "DESIGN_FILE": (False, None, _USER),
+    "READ_ONLY": (False, None, _USER),
+    "UNDECLARED": (False, "search", ""),
+    "UNKNOWN_ACTION": (False, "search", ""),
+    "INVALID_PARAMS": (False, "describe", ""),
+    "USAGE": (False, "describe", ""),
+    "EXEC_TIMEOUT": (True, "job", ""),
+    "JOB_WAIT_TIMEOUT": (True, "job", ""),
+    "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
+    "ETCH_PAUSED": (True, "wait", ""),
+    "HOST_SLOT_OCCUPIED": (True, "wait", ""),
+    "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
+    "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
+    "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+}
+
+#: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
+FAMILIES: list[tuple[str, bool, str | None, str]] = [
+    # client exceptions without a code: the code is the exception class name (etch_cli._error_code)
+    (r"^(TIMEOUTERROR|JOBWAITTIMEOUT)$", True, "job", ""),
+    (r"^(CONNECTION[A-Z]*ERROR|URLERROR|BROKENPIPEERROR)$", True, "doctor", ""),
+    (r"^[A-Z]+(ERROR|EXCEPTION|SKIPPED|CONFLICT|MISSING)$", False, None, _INSPECT),
+    # client exceptions whose code is a prefix + the exception class (`etch cam`, `etch route`, ...): bad input
+    (r"^(CAM|CIRCUIT|ISLANDS|VIEW|ROUTE|STITCH|SPATIAL|REUSE)_([A-Z]*ERROR)?$", False, "describe", ""),
+    # release, packaging and qualification tooling (maintainer commands, not agent calls)
+    (r"^(ALTIUM_QUALIFICATION|PACKAGE|UPGRADE_CHECK|UPGRADE_GATE|MA\d+|CARRIER|CERTIFICATE)_", False, None, _INSPECT),
+    # stale hashes and plans: re-read / re-plan, then pass the fresh hash (never retry the refused value)
+    (r"_(STALE|CHANGED|CHURN|DRIFT|DRIFTED|OUTDATED|EXPIRED)$", False, "replan", ""),
+    # transient host conditions: the same call can succeed later
+    (r"(_|^)(TIMEOUT|TIMED_OUT|BUSY|LOCKED|IN_PROGRESS|RUNNING|QUEUED|PENDING|RETRY|THROTTLED|PAUSED|CANCELLED|"
+     r"CANCELED|INTERRUPTED)(_|$)", True, "wait", ""),
+    (r"^(HOST|CLIENT|BRIDGE|SERVER|WORKER|PLUGIN|ALTIUM|INSTANCE)_UNAVAILABLE$", True, "doctor", ""),
+    (r"(_|^)(UNREACHABLE|OFFLINE|NOT_RUNNING|NOT_READY|NOT_CONNECTED|CONNECTION|DISCONNECTED|NOT_STARTED|STOPPED|"
+     r"CRASHED|RESTART)(_|$)", True, "doctor", ""),
+    # a native API object or service this Altium build/document does not offer: doctor shows the host's state
+    (r"(_|^)UNAVAILABLE(_|$)", False, "doctor", ""),
+    # approvals, policy and permissions: the user decides
+    (r"(_|^)(APPROVAL|APPROVED|UNAPPROVED|FORBIDDEN|DENIED|NOT_ALLOWED|BLOCKED|REFUSED|READ_ONLY|PERMISSION|"
+     r"UNAUTHORIZED|SIGNATURE|SIGNED|UNSIGNED|POLICY|CONSENT|CONFIRM|USER|LICEN[CS]E|TRUST|TRUSTED|UNTRUSTED|"
+     r"PROTECTED|QUALIFIED|UNQUALIFIED|PROMOTED|NOT_PROMOTED|TEST_ONLY|GATED|SEALED|REVOKED)(_|$)", False, None, _USER),
+    # bad call input: the action's params say what is accepted
+    (r"(_|^)(INVALID|REQUIRED|UNKNOWN|UNSUPPORTED|MALFORMED|TYPE|FIELD|FIELDS|EXTENSION|ARGUMENT|ARGUMENTS|"
+     r"PARAM|PARAMS|OPTION|OPTIONS|FORMAT|SCHEMA|VERSION|RANGE|NEGATIVE|ZERO|TOO_LARGE|TOO_SMALL|TOO_LONG|"
+     r"TOO_MANY|TOO_FEW|LARGE|SMALL|LONG|SHORT|COUNT|LIMIT|AMBIGUOUS|MISMATCH|ONLY|EXCLUSIVE|COMBINATION|"
+     r"CONFLICTING|UNEXPECTED|NOT_APPLICABLE|INAPPLICABLE|SYNTAX|PARSE|DECODE|ENCODING|JSON|BAD|WRONG|ILLEGAL|"
+     r"OUT_OF_RANGE|OVERFLOW|UNITS?|NAME|ID|KIND|MODE|SCOPE|SELECTOR|QUERY|EXPRESSION|PATH|PATHS|URL|KEY|"
+     r"CURSOR|PAGE|DIGEST|BUDGET|EXCEEDED)(_|$)", False, "describe", ""),
+    # things that exist already or clash
+    (r"(_|^)(EXISTS|EXIST|ALREADY|DUPLICATE|DUPLICATED|COLLISION|COLLIDES|CONFLICT|CLASH|OCCUPIED|TAKEN|IN_USE|"
+     r"OVERLAP|OVERLAPS|REUSED)(_|$)", False, None, _EXISTS),
+    # missing inputs, files and objects
+    (r"(_|^)(NOT_FOUND|MISSING|EMPTY|ABSENT|NONE|NO|NOTHING|UNRESOLVED|UNREADABLE|NOT_READABLE|UNMATCHED|"
+     r"ORPHAN|ORPHANED|DANGLING|DELETED|REMOVED|GONE|LOST|UNKNOWN_\w+|FILE|DOCUMENT|PROJECT|SHEET|LIBRARY|"
+     r"COMPONENT|BOARD|NET|LAYER|TEMPLATE|BUNDLE|ASSETS?|SOURCE|TARGET|DESTINATION|OUTPUT|INPUT)(_|$)",
+     False, None, _FIX_INPUT),
+    # the operation ran and failed
+    (r"(_|^)(FAILED|FAILURE|FAIL|FAULT|ERROR|ERRORS|EXCEPTION|REJECTED|ABORTED|INCOMPLETE|PARTIAL|UNVERIFIED|"
+     r"VERIFY|VERIFICATION|VIOLATION|VIOLATIONS|CRASH|LEAK|LEAKED|NOT_CLEAN|DIRTY|UNSAVED|NOT_SAVED|BACK|"
+     r"ROLLED_BACK|ROLLBACK|RESTORE|RESTORED|DIVERGED|DIVERGENT|DIFFERS|DIFFERENT|UNEQUAL|NOT_EQUAL|LOSS|LOSSY)"
+     r"(_|$)", False, None, _INSPECT),
+    # design or host state that does not fit the call
+    (r"(_|^)(OPEN|CLOSED|NOT_OPEN|ACTIVE|INACTIVE|NOT_ACTIVE|FOCUS|STATE|MODE|DISABLED|ENABLED|NOT_ENABLED|"
+     r"HIDDEN|VISIBLE|READ|WRITE|SAVE|COMPILE|COMPILED|NOT_COMPILED|ANNOTATED|UNANNOTATED|DIALOG|MODAL|UI|"
+     r"WINDOW|FOREGROUND|SESSION|INSTANCE|HOST|PLUGIN|SERVER|CLIENT|BRIDGE|OVERLAY|RE|NATIVE|MANAGED|WORKER|"
+     r"CAPABILITY|FEATURE|NOT_IMPLEMENTED|UNIMPLEMENTED|DEPRECATED|LEGACY|NOT_SUPPORTED|NOT_IN_DOMAIN(_\d+)?)"
+     r"(_|$)", False, None, _STATE),
+    # integrity and internal faults
+    (r"(_|^)(INTERNAL|INTEGRITY|CORRUPT|CORRUPTED|HASH|CHECKSUM|SHA256|BINDING|BINDINGS|ASSERT|ASSERTION|BUG|"
+     r"UNREACHABLE_CODE|INVARIANT|PANIC)(_|$)", False, None, _INTERNAL),
+    # the call ran, then a guard saw an unexpected change or an unproven result
+    (r"(_|^)(MUTATED|MODIFIED|REGRESSION|DELTA|REVERTED|TRUNCATED|UNCHANGED|READBACK|PRESENT|UNPROVEN|"
+     r"NONDETERMINISTIC|IMPLAUSIBLE|NULL|VOID|UNBOUNDED|SUSPECT|DIFF|NOT_STABLE|NOT_WRITTEN|NOT_CREATED|"
+     r"NOT_DURABLE|NOT_OBSERVED|NOT_REACHED|NOT_ENUMERATED|NOT_SUCCEEDED|REPLAYED)(_|$)", False, None, _INSPECT),
+    # transient host conditions without the usual words
+    (r"(_|^)(FULL|STABILIZE|STALLED|OBSCURED|EXHAUSTED)(_|$)", True, "wait", ""),
+    (r"(_|^)NOT_(FRESH|CURRENT)(_|$)", False, "replan", ""),
+    # the request itself cannot work as given
+    (r"(_|^)(REQUIRES|NEEDS|NOT_A|SAME|IDENTICAL|EQUAL|NONFINITE|NONPHYSICAL|DEGENERATE|ASYMMETRIC|DISJOINT|"
+     r"ROTATION|FORM|NOT_LOCAL|BROAD|NOT_RELATIVE|NOT_IN|EXCLUDED|UNBOUND|CYCLE|RECURSION|MIXED|REPEATED|NESTED|"
+     r"UNSAFE|OUTSIDE|INSIDE|NOT_REPRESENTABLE|FIXED|RENAMED|NOT_STEP|NOT_PRJPCB|NOT_INSTALLER|NOT_CUSTOM|"
+     r"NOT_ONE_TO_ONE|REDUNDANT|NONCANONICAL|EXTRA|LINK|LAST|CHOICE|DELEGATED|UNACHIEVABLE|PRIORITY|INPUTS|"
+     r"USE_EXPLICIT|NOT_AFFINE|NOT_ALLOWLISTED|COVERED|ROUTED|REFERENCED|INCOMPATIBLE|UNPROMOTED|"
+     r"MUTATING|BOUND|POINTS|NOT_BREP|DURABLE)(_|$)", False, "describe", ""),
+    # any other "not in the needed state" refusal (NOT_LOADED, NOT_CONFIRMED, NOT_OWNED, HAS_CONFLICTS, ...)
+    (r"(_|^)(NOT_[A-Z0-9_]+|HAS_[A-Z0-9_]+|DETACHED|SHARED|ISOLATED|PRIVATE|REPARSE_POINT|ROOT)(_|$|[A-Z0-9_]*$)",
+     False, None, _STATE),
+]
+_COMPILED = [(re.compile(pattern), retryable, kind, reason) for pattern, retryable, kind, reason in FAMILIES]
+
+
+def resolve(code: str) -> Entry | None:
+    """(retryable, next kind or None, reason) of a code, or None when the registry does not declare it."""
+    entry = CODES.get(code)
+    if entry is not None:
+        return entry
+    for pattern, retryable, kind, reason in _COMPILED:
+        if pattern.search(code):
+            return retryable, kind, reason
+    return None
+
+
+def _plan_of(name: str) -> str | None:
+    if name in ("apply", "etch_apply", "release", "etch_release", "apply_release", "etch_apply_release"):
+        return "plan"                   # the verb pair: etch_plan / `etch release plan`
+    if name.endswith(".apply"):
+        return name[: -len(".apply")] + ".plan"
+    return None
+
+
+def next_call(kind: str | None, *, name: str = "", job: str = "") -> dict[str, str] | None:
+    """{mcp, cli} of a next-call kind for this call, or None when the kind needs context the reply lacks."""
+    if kind is None:
+        return None
+    if kind == "replan":
+        plan = _plan_of(name)
+        if plan is None:
+            kind = "status"             # a stale hash outside a plan/apply pair: status says what changed
+        elif plan == "plan":
+            return {"mcp": "etch_plan", "cli": "etch release plan"}
+        else:
+            return {"mcp": NEXT["replan"][0].format(plan=plan), "cli": NEXT["replan"][1].format(plan=plan)}
+    if kind == "job":
+        if not job:
+            kind = "wait"
+        else:
+            return {"mcp": NEXT["job"][0].format(job=job), "cli": NEXT["job"][1].format(job=job)}
+    if kind in ("describe", "search") and not name:
+        name = "<name>"
+    mcp, cli = NEXT[kind]
+    return {"mcp": mcp.format(name=name), "cli": cli.format(name=name)}
+
+
+#: Detail keys a stale refusal carries the file's current value in (host and client spellings), in order.
+_FRESH_KEYS = ("actual", "current", "actual_sha256", "current_sha256", "actualSha256", "currentSha256", "currentHash",
+               "actualHash", "actual_hash", "current_hash", "actualPlanHash", "actualDesiredHash", "actual_native_sha256",
+               "actualNative", "actualLibrary")
+_HEX = re.compile(r"^(sha256:)?[0-9a-fA-F]{16,}$")
+
+
+def fresh_hash(error: dict[str, Any]) -> str | None:
+    """The current hash a *_STALE refusal reports in its details (so the caller re-plans against it)."""
+    details = error.get("details")
+    for source in (details, details.get("details") if isinstance(details, dict) else None, error):
+        if not isinstance(source, dict):
+            continue
+        for key in _FRESH_KEYS:
+            value = source.get(key)
+            if isinstance(value, str) and _HEX.match(value):
+                return value
+    return None
+
+
+def annotate_error(error: dict[str, Any], *, name: str = "", job: str = "") -> dict[str, Any]:
+    """The error object with ``retryable`` and ``next`` (and ``fresh_hash`` on a stale refusal) added from the
+    registry; keys already set are kept. Unregistered or non-string codes are returned unchanged."""
+    code = error.get("code")
+    if not isinstance(code, str) or "retryable" in error:
+        return error
+    entry = resolve(code)
+    if entry is None:
+        return error
+    retryable, kind, _ = entry
+    out = {**error, "retryable": retryable}
+    step = next_call(kind, name=name, job=job)
+    if step is not None and "next" not in error:
+        out["next"] = step
+    if code.endswith("_STALE") and "fresh_hash" not in error:
+        fresh = fresh_hash(error)
+        if fresh:
+            out["fresh_hash"] = fresh
+    return out
+
+
+def annotate(value: Any, *, name: str = "") -> Any:
+    """A reply with its top-level ``error`` object annotated (job envelopes name their action and id)."""
+    if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
+        return value
+    name = name or str(value.get("action") or "")
+    job = str(value.get("id") or value.get("job_id") or "")
+    error = annotate_error(value["error"], name=name, job=job)
+    return value if error is value["error"] else {**value, "error": error}
