@@ -911,8 +911,20 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     actions_p.add_argument("--family", help="only this family, e.g. pcb, schematic, render")
     actions_p.add_argument("--read-only", action="store_true", help="leave out mutating actions")
     actions_p.add_argument("--json", action="store_true")
-    describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values), errors and an example call for one action; no host")
-    describe_p.add_argument("action")
+    search_p = sub.add_parser("search", help="Find verbs, native actions and raw host tools (the etch_search rows: name, "
+                                            "kind, read_only, summary); no host")
+    search_p.add_argument("query", nargs="*", help="words that must all match (synonyms count)")
+    search_p.add_argument("--kind", choices=["verb", "action", "tool"], help="only this kind of row")
+    search_p.add_argument("--limit", type=int, default=12, help="rows (default 12)")
+    search_ro = search_p.add_mutually_exclusive_group()
+    search_ro.add_argument("--read-only", dest="read_only", action="store_const", const=True, default=None,
+                           help="only read-only rows")
+    search_ro.add_argument("--writes", dest="read_only", action="store_const", const=False, help="only writing rows")
+    search_p.add_argument("--json", action="store_true")
+    describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values) and an example call "
+                                                "for one verb, action or tool (the etch_describe reply); no host")
+    describe_p.add_argument("name", metavar="name", help="an etch search name or a direct tool (etch_open)")
+    describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
     describe_p.add_argument("--json", action="store_true")
     ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
                                               "pin-map mismatches against a symbol's pins; no host")
@@ -2093,13 +2105,23 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
         if args.command == "describe-warning":
             return _describe_warning(args)
-        if args.command == "describe":
+        if args.command in ("search", "describe"):
+            from . import mcp_server
             try:
-                value = etch_actions.describe(args.action)
-            except ValueError as exc:
-                ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc)}})
+                if args.command == "search":
+                    value = mcp_server.search_reply({"query": " ".join(args.query) or None, "kind": args.kind,
+                                                     "limit": args.limit, "read_only": args.read_only})
+                    lines = [f"{row['name']}  {row['kind']}  {'read' if row['read_only'] else 'write'}  {row['summary']}"
+                             for row in value.get("results", [])]
+                    lines += [f"... {value['truncated']} more (--limit)"] if value.get("truncated") else []
+                else:
+                    value = mcp_server.describe_reply({"name": args.name, "verbose": args.verbose})
+                    lines = (etch_actions.describe_lines(etch_actions.describe(args.name)) if value.get("kind") == "action"
+                             else [json.dumps(value, indent=1, ensure_ascii=False)])
+            except (KeyError, ValueError, etch_daily.InputError) as exc:
+                ux.emit_error({"error": {"code": "UNKNOWN_NAME", "message": str(exc).strip("'")}})
                 return 2
-            etch_actions.emit(value, etch_actions.describe_lines(value), args.json)
+            etch_actions.emit(value, lines, args.json)
             return 0
         if args.command == "dev":
             etch_snapshot.refuse_live(args, "etch dev")

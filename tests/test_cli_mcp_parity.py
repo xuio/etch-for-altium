@@ -6,6 +6,7 @@ delete its line)."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -15,8 +16,6 @@ from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as cat
 
 _SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
 _ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
-_SEARCH = "`etch actions` covers native actions only: no verbs, raw tools, kind or limit (needs `etch search`)"
-_DESCRIBE = "`etch describe` takes one action positional and always prints the notes (needs --verbose, verbs, tools)"
 _RELEASE = "`etch release plan/review` take --desired/--out spellings of the library IR flow"
 _POLICY = "reached through `etch call system.process_policy.inspect --params` (the params object)"
 
@@ -29,7 +28,6 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
     ("etch_check", "verify_native"): _ROUTE,
     ("etch_clean", "older_than_days"): _SPELLING,
-    ("etch_describe", "name"): _DESCRIBE, ("etch_describe", "verbose"): _DESCRIBE,
     ("etch_design_review_queue", "render_result_paths"): _SPELLING,
     ("etch_dialog", "action"): _SPELLING,
     ("etch_eco", "deny_kinds"): _SPELLING,
@@ -41,7 +39,6 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_process_policy_inspect", "probe_process"): _POLICY,
     ("etch_project_complete", "board"): _SPELLING,
     ("etch_render", "library"): "CLI takes the library or document as one positional",
-    ("etch_search", "kind"): _SEARCH, ("etch_search", "limit"): _SEARCH, ("etch_search", "query"): _SEARCH,
     ("etch_selection", "objects"): _SPELLING, ("etch_selection", "snapshot_id"): _SPELLING,
     ("etch_sheets", "apply"): _SPELLING, ("etch_sheets", "book"): _SPELLING, ("etch_sheets", "mode"): _SPELLING,
     ("etch_sheets", "pages"): _SPELLING,
@@ -122,3 +119,39 @@ def test_etch_call_read_only_refuses_a_writing_action_before_the_host(monkeypatc
                   if (catalog.declaration("action", name) or {}).get("effect") == "write-design")
     assert etch_cli.main(["call", writer, "--read-only", "--params", "{}"]) == 2
     assert json.loads(capsys.readouterr().out)["exit_code"] == 2
+
+
+def _mcp_text(tool: str, arguments: dict) -> str:
+    reply = mcp_server.McpServer(Mock(), profile="all")._call_tool({"name": tool, "arguments": arguments})
+    return reply["content"][0]["text"]
+
+
+def _cli_text(argv: list[str], capsys) -> str:
+    assert etch_cli.main(argv) == 0, argv
+    return capsys.readouterr().out.rstrip("\n")
+
+
+@pytest.mark.parametrize("query, kind, read_only, limit", [
+    ("drc", None, None, 12), ("pour stitch", "action", None, 5), (None, "tool", True, 40), ("bom", "verb", False, 3)])
+def test_search_json_is_the_etch_search_reply_byte_for_byte(query, kind, read_only, limit, capsys):
+    argv = ["search", *(query or "").split(), "--limit", str(limit), "--json"] + (["--kind", kind] if kind else []) \
+        + ({True: ["--read-only"], False: ["--writes"], None: []}[read_only])
+    assert _cli_text(argv, capsys) == _mcp_text("etch_search", {"query": query, "kind": kind, "read_only": read_only,
+                                                                 "limit": limit})
+
+
+def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeypatch, tmp_path):
+    """(d)+(e): one implementation behind both surfaces, every verb, action, raw tool and direct tool."""
+    monkeypatch.setenv("HOME", str(tmp_path))          # MCP spills of big verbose replies land here
+    rows = mcp_server.search_reply({"limit": 100000})["results"]
+    names = [row["name"] for row in rows] + ["etch_open", "etch_check"]
+    assert len(rows) > 200
+    for name in names:
+        for verbose in (False, True):
+            cli = _cli_text(["describe", name, "--json"] + (["--verbose"] if verbose else []), capsys)
+            mcp = _mcp_text("etch_describe", {"name": name, "verbose": verbose})
+            if '"result_inline":false' in mcp:      # the MCP inline cap spilled it; the CLI prints it whole (OUTCAP unit)
+                spilled = json.loads(mcp)["result_file"]["local_path"]
+                assert json.loads(cli) == json.loads(Path(spilled).read_text(encoding="utf-8")), name
+                continue
+            assert cli == mcp, name

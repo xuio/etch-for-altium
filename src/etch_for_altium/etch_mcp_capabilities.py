@@ -1485,7 +1485,8 @@ VERBS: dict[str, dict] = {
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
     'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
-    'describe': _d('read', {"action": "value"}),
+    'search': _d('read', {"kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'describe': _d('read', {"name": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),
     'release plan': _d('write-design', {
         "assets": "input-path", "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},

@@ -59,7 +59,8 @@ Setup and health:
 Advanced:
   job               Show, follow or cancel a host job
   actions           List the plugin's actions
-  describe          Parameters and an example call for one action
+  search            Find verbs, actions and host tools by words
+  describe          Parameters and an example call for one verb, action or tool
   call              Run any plugin action directly
   dialog            Dialog watch status; dismiss a blocking dialog
   settings          Read or change reviewed Altium preferences

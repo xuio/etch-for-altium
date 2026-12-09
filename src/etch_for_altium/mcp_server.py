@@ -1503,6 +1503,29 @@ def capped_reply(value: Any) -> tuple[str, bool]:
     return text, failed
 
 
+def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
+    """etch_search and `etch search` (one implementation, the same rows)."""
+    return etch_mcp_catalog.search(PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
+                                   kind=arguments.get("kind"),
+                                   limit=int(12 if arguments.get("limit") is None else arguments["limit"]))
+
+
+def describe_reply(arguments: dict[str, Any], listed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """etch_describe and `etch describe` (one implementation): a direct tool of the listed profile gives its schema,
+    every other name (verb, action, raw tool) its catalogue description; verbose adds errors and source notes."""
+    target = arguments.get("name") or arguments.get("action")
+    if not target:
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
+    direct = next((tool for tool in (PROFILES["all"] if listed is None else listed) if tool["name"] == target), None)
+    if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
+            and etch_mcp_catalog.kind_of(str(target)) in (None, "tool"):
+        schema = direct.get("inputSchema") or {}
+        return {"name": target, "kind": "direct-tool", "description": direct.get("description"),
+                "params": schema.get("properties") or {}, "required": schema.get("required", []),
+                "call": f"call {target} directly (not through etch_exec)"}
+    return etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=bool(arguments.get("verbose")))
+
+
 def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
 
@@ -1825,21 +1848,8 @@ class McpServer:
                 if name in ("etch_exec_read", "etch_exec"):
                     return self._exec(arguments, read_only=name == "etch_exec_read")
                 if name == "etch_search":
-                    return _text_result(etch_mcp_catalog.search(
-                        PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
-                        kind=arguments.get("kind"), limit=int(12 if arguments.get("limit") is None else arguments["limit"])))
-                target = arguments.get("name") or arguments.get("action")
-                if not target:
-                    raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
-                direct = next((tool for tool in self.listed_tools() if tool["name"] == target), None)
-                if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
-                        and etch_mcp_catalog.kind_of(str(target)) in (None, "tool"):
-                    schema = direct.get("inputSchema") or {}
-                    return _text_result({"name": target, "kind": "direct-tool", "description": direct.get("description"),
-                                         "params": schema.get("properties") or {}, "required": schema.get("required", []),
-                                         "call": f"call {target} directly (not through etch_exec)"})
-                return _text_result(etch_mcp_catalog.describe(str(target), PROFILES["all"],
-                                                              verbose=bool(arguments.get("verbose"))))
+                    return _text_result(search_reply(arguments))
+                return _text_result(describe_reply(arguments, self.listed_tools()))
             except etch_mcp_catalog.PolicyRefusal as exc:
                 return _refused(exc)
             except (KeyError, TypeError, ValueError) as exc:
