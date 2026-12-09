@@ -23,6 +23,10 @@ which always share one version number.
   tier `top`, empty `blockers`, `policy_hash`, `provider_fingerprint`), so
   `plan.review` and `plan.approve` accept it; apply refuses a plan written
   under another policy or provider (`SCRIPT_PLAN_STALE`).
+  `system.script.apply` declares the script, its script project and the
+  project's member scripts before `RunScript` opens them, so they are closed
+  as job documents instead of failing the run with
+  `UNEXPECTED_DOCUMENT_OPENED` after the script has already run.
 
 ### Fixed
 

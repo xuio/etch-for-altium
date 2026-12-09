@@ -96,6 +96,9 @@ internal static class SystemScriptActions
             throw new ApiException(409, "SCRIPT_PROJECT_HASH_MISMATCH", project);
         var target = plan["target_project_path"]?.GetValue<string>() is { } plannedTarget ? config.RequireAllowedPath(plannedTarget) : null;
         var attribution = ApprovalAttributionActions.Require(parameters, plan);   // always: no canary shortcut for scripts
+        // RunScript opens the script project and its members: leased here, the lifecycle closes them as job-owned; a member
+        // outside every allowed root is refused before the run, and any other document the script opens stays unexpected.
+        AutomationModule.LeaseDocumentPaths(ScriptDocuments(script, project));
         var (before, othersBefore) = Pull(client, config, project, target);
         var entry = RequireEntry(plan["entry"]!.GetValue<string>());
         var processParameters = (project is null ? "" : "ProjectName=" + project + "|") + "ProcName=" + script + ">" + entry;
@@ -118,6 +121,10 @@ internal static class SystemScriptActions
         if (error is not null) throw new ApiException(422, "SCRIPT_PROCESS_FAILED", error, new { receipt_path = receiptPath });
         return new { receipt_path = receiptPath, script_sha256 = actual, entry, documents = receipt["documents"] };
     }
+
+    /// <summary>The documents RunScript opens: the script, and with a script project the project file and its members.</summary>
+    internal static string[] ScriptDocuments(string script, string? project) =>
+        project is null ? [script] : [script, project, .. ValidationFindingsCore.ProjectDocuments(File.ReadAllText(project), project)];
 
     internal static IReadOnlySet<string> LoadAllowlist()
     {
