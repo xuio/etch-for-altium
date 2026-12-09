@@ -158,13 +158,31 @@ def _reader(stream: Any, lines: queue.Queue) -> None:
 
 
 class _Runner:
-    """One sandbox process plus the queue its stdout lines arrive on. Used for exactly one run, then killed."""
+    """One sandbox process plus the queue its stdout lines arrive on. Used for exactly one run, then killed.
+    ``setup`` (the encoded setup line: prelude, surface, reference) is written at start by a background thread, so a
+    pre-started runner has it parsed and etch_api built before a run takes it; the run line then carries the script."""
 
-    def __init__(self, cmd: list[str]):
+    def __init__(self, cmd: list[str], setup: bytes = b""):
         self.cmd = tuple(cmd)
+        self.setup = setup
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.lines: queue.Queue = queue.Queue()
         threading.Thread(target=_reader, args=(self.proc.stdout, self.lines), daemon=True).start()
+        self._writer = threading.Thread(target=self._write_setup, daemon=True)
+        self._writer.start()
+
+    def _write_setup(self) -> None:
+        if not self.setup:
+            return
+        try:
+            self.proc.stdin.write(self.setup)
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass   # the runner died; the run reports it
+
+    def setup_written(self, timeout: float) -> bool:
+        self._writer.join(max(timeout, 0.001))
+        return not self._writer.is_alive()
 
     def kill(self) -> None:
         try:
@@ -184,20 +202,21 @@ class RunnerPool:
         self._waiting: _Runner | None = None
         self._closed = False
 
-    def take(self, cmd: list[str]) -> tuple[_Runner, bool]:
-        """(runner, warm): the waiting runner when it was started for ``cmd`` and is alive, else a new one; either
-        way a replacement for ``cmd`` starts before this returns."""
+    def take(self, cmd: list[str], setup: bytes = b"") -> tuple[_Runner, bool]:
+        """(runner, warm): the waiting runner when it was started for ``cmd`` + ``setup`` and is alive, else a new one;
+        either way a replacement for ``cmd`` + ``setup`` starts before this returns."""
         with self._lock:
             waiting, self._waiting = self._waiting, None
-        warm = waiting is not None and waiting.cmd == tuple(cmd) and waiting.proc.poll() is None
+        warm = (waiting is not None and waiting.cmd == tuple(cmd) and waiting.setup == setup
+                and waiting.proc.poll() is None)
         if waiting is not None and not warm:
             waiting.kill()
-        runner = waiting if warm else _Runner(cmd)
-        self._refill(cmd)
+        runner = waiting if warm else _Runner(cmd, setup)
+        self._refill(cmd, setup)
         return runner, warm
 
-    def _refill(self, cmd: list[str]) -> None:
-        fresh = None if self._closed else _Runner(cmd)
+    def _refill(self, cmd: list[str], setup: bytes = b"") -> None:
+        fresh = None if self._closed else _Runner(cmd, setup)
         with self._lock:
             stale, self._waiting = self._waiting, fresh
             if self._closed and fresh is not None:
@@ -322,10 +341,36 @@ def reference(rows: list[dict[str, Any]] | None = None, hints: dict[str, dict[st
     return out
 
 
-def _run_message(*, prelude: str, script: str, surface: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
-    return {"op": "run", "prelude": prelude, "script": script, "surface": surface, "reference": reference,
+_ENCODED_REFERENCE: list[Any] = [None, ""]   # [reference object, its JSON]: encoded once per reference object
+
+
+def _setup_message(*, prelude: str, surface: dict[str, Any], reference: dict[str, Any]) -> dict[str, Any]:
+    return {"op": "setup", "reference": reference, "prelude": prelude, "surface": surface,   # reference first: _setup_line
             "discovery": {"limit_default": SEARCH_LIMIT_DEFAULT, "limit_max": SEARCH_LIMIT_MAX,
                           "help_chars": HELP_CHARS_MAX, "no_returns": NO_RESULT_SCHEMA}}
+
+
+def _setup_line(*, prelude: str, surface: dict[str, Any], reference: dict[str, Any]) -> bytes:
+    """The setup message as one JSON line; the reference part (~300 KB) is encoded once per reference object."""
+    msg = _setup_message(prelude=prelude, surface=surface, reference={})
+    if _ENCODED_REFERENCE[0] is not reference:
+        _ENCODED_REFERENCE[:] = [reference, json.dumps(reference, default=str)]
+    head = json.dumps(msg, default=str)
+    marker = '"reference": {}'
+    return (head.replace(marker, '"reference": ' + _ENCODED_REFERENCE[1], 1) + "\n").encode()
+
+
+_PRELUDE: list[str] = []
+
+
+def _prelude() -> str:
+    if not _PRELUDE:
+        _PRELUDE.append((SANDBOX_DIR / "prelude.py").read_text(encoding="utf-8"))
+    return _PRELUDE[0]
+
+
+def _run_message(*, script: str) -> dict[str, Any]:
+    return {"op": "run", "script": script}
 
 
 def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
@@ -352,8 +397,8 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
         cmd = command or runtime_command()
     except CodeModeUnavailable as exc:
         return _finish(base, t0, error=_error(exc.code, str(exc)))
-    prelude = (SANDBOX_DIR / "prelude.py").read_text(encoding="utf-8")
-    runner, warm = pool.take(cmd) if pool is not None else (_Runner(cmd), False)
+    setup = _setup_line(prelude=_prelude(), surface=surface_map, reference=reference or {})
+    runner, warm = pool.take(cmd, setup) if pool is not None else (_Runner(cmd, setup), False)
     base["runner"] = "warm" if warm else "cold"
     proc, lines = runner.proc, runner.lines
     trace: list[dict[str, Any]] = []
@@ -390,8 +435,10 @@ def run_script(script: str, *, call_host: Callable[[str, dict[str, Any]], Any],
             if op == "ready" and not started:
                 started = True
                 base["runtime"] = msg.get("runtime")
-                send(_run_message(prelude=prelude, script=script, surface=surface_map,
-                                  reference=reference or {}))
+                if not runner.setup_written(t0 + timeout_s - time.monotonic()):
+                    error = _error("CODE_TIMEOUT", f"the sandbox did not take its setup within {timeout_s:g} s")
+                    break
+                send(_run_message(script=script))
             elif op == "call" and started:
                 send(_handle_call(msg, call_host, effects, max_calls, trace, safety))
             elif op == "done" and started:

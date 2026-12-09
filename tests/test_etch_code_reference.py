@@ -1,5 +1,6 @@
 """CODEREF1: the generated in-sandbox reference (signature + doc per action) and local discovery (search/help)."""
 import ast
+import json
 import sys
 from pathlib import Path
 
@@ -96,15 +97,15 @@ def test_test_only_params_are_left_out_like_the_stub():
 
 
 def test_default_run_ships_the_catalogue_reference(monkeypatch):
-    """Production callers pass no surface: the run message then carries the full generated reference."""
+    """Production callers pass no surface: the setup message then carries the full generated reference."""
     sent = {}
-    real = etch_code._run_message
+    real = etch_code._setup_line
 
     def spy(**kw):
-        msg = real(**kw)
-        sent.update(msg)
-        return msg
-    monkeypatch.setattr(etch_code, "_run_message", spy)
+        line = real(**kw)
+        sent.update(json.loads(line))
+        return line
+    monkeypatch.setattr(etch_code, "_setup_line", spy)
     out = etch_code.run_script("result = sum(1 for m in vars(etch_api).values() if hasattr(m, '__path__') is False "
                                "and isinstance(m, type(etch_api)) for f in vars(m).values() "
                                "if callable(f) and hasattr(f, '__signature__'))",

@@ -3,7 +3,9 @@
 //   [--snapshot <file>]   start from a Pyodide memory snapshot (taken right after load, before any user code)
 //   [--make-snapshot <file>]  (with --allow-write=<file> only) load, write the snapshot, exit; never runs user code
 // No --allow-net / --allow-run / --allow-write / --allow-env: Deno refuses those effects even if a script reaches the JS side.
-// Protocol: one JSON object per line. host -> runner: {"op":"run","prelude":...,"script":...,"surface":{...}} | {"op":"exit"}.
+// Protocol: one JSON object per line. host -> runner: {"op":"setup","prelude","surface","reference","discovery"} once,
+// written when the runner starts (before it is handed out; the large reference ships once per runner), then
+// {"op":"run","script"} | {"op":"exit"}. Setup answers nothing (a failed setup fails the run).
 // runner -> host: {"op":"ready","ms"} once, {"op":"call","name","params"} per proxied call (host answers one line),
 // {"op":"done","ms","result","stdout","error"} per run.
 const D = Deno;
@@ -60,21 +62,34 @@ const hostCall = (req) => {
 send({ op: "ready", ms: Math.round(performance.now() - t0),
        runtime: "pyodide " + py.version + (flag === "--snapshot" ? " (snapshot)" : "") });
 
+let g = null;          // the prelude's globals after setup (etch_api built); one-use runner, so never shared
+let setupError = null;
 for (;;) {
   let line;
   try { line = readLineSync(); } catch { break; }
   const msg = JSON.parse(line);
+  if (msg.op === "setup" && g === null && setupError === null) {
+    g = py.toPy({});
+    try {
+      g.set("__etch_msg", line);
+      g.set("__etch_host_call", hostCall);
+      py.runPython(msg.prelude, { globals: g });
+    } catch (e) {
+      setupError = String(e).slice(0, 2000);
+    }
+    continue;
+  }
   if (msg.op !== "run") break;
   const t = performance.now();
-  const g = py.toPy({});
+  if (g === null || setupError !== null) {
+    send({ op: "done", ms: 0, error: { type: "SandboxError", message: "runner setup failed: " + (setupError || "no setup") } });
+    continue;
+  }
   try {
-    g.set("__etch_msg", line);
-    g.set("__etch_host_call", hostCall);
-    const out = py.runPython(msg.prelude, { globals: g });
+    g.set("__etch_script", msg.script);
+    const out = py.runPython("_run(__etch_script)", { globals: g });
     send({ op: "done", ms: Math.round(performance.now() - t), ...JSON.parse(out) });
   } catch (e) {
     send({ op: "done", ms: Math.round(performance.now() - t), error: { type: "SandboxError", message: String(e).slice(0, 2000) } });
-  } finally {
-    g.destroy();
   }
 }
