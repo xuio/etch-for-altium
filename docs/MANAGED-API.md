@@ -2395,12 +2395,13 @@ widen what a request may do.
     idempotent by the stable ids: content that already reads back as requested
     (including text positions) returns `unchanged` without saving; otherwise
     the managed objects are replaced. After save, close and reopen, the readback
-    must show every wire end connected (by Altium) to the requested pins. Wire
-    ends and pin wire lists are compile output that Altium clears on reopen, so
-    the readback first runs the document's `DM_ScrapCompile` (the owning
-    project's `DM_Compile` when that fills no wire end); file bytes and the
-    modified flag stay unchanged, and `readback.connectivity_compile` reports
-    which compile filled them.
+    must show every wire end connected (by Altium) to the requested pins. Before
+    reading wire ends and pin wire lists the readback runs the document's
+    `DM_ScrapCompile` (and the owning project's `DM_Compile` when that fills no
+    wire end); file bytes and the modified flag stay unchanged, and
+    `readback.connectivity_compile` reports what each compile filled. Known
+    issue (HARNESS-WIRE-ENDPOINTS-NULL, open): neither compile fills the ends of
+    wires written by this action, so the readback currently fails and rolls back.
   - `etch_for_altium.harness_wiring.plan_from_harnesses` builds the
     `harness.wiring.apply` parameters for two boards from `harness.inspect`
     definitions or from the sheets' harness connectors (`schematic.inspect`

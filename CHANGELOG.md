@@ -100,7 +100,7 @@ which always share one version number.
 
 ### Fixed
 
-- `harness.wiring.apply` readback no longer reports every wire end as null (HARNESS-WIRE-ENDPOINTS-NULL): wire ends and pin wire lists are compile output that Altium clears on reopen, so the readback now compiles the reopened document first (`DM_ScrapCompile`, project `DM_Compile` as fallback) with bytes and modified flag unchanged, and reports `readback.connectivity_compile`.
+- `harness.wiring.apply` readback compiles the reopened document before it reads wire ends (`DM_ScrapCompile`, project `DM_Compile` as fallback) with bytes and modified flag unchanged, and reports `readback.connectivity_compile`. This is a diagnostic, not a fix: HARNESS-WIRE-ENDPOINTS-NULL is still open (live, neither compile fills the wire ends, so the readback still fails with `HARNESS_WIRING_READBACK_MISMATCH` and rolls back).
 - `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
   now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
   with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
