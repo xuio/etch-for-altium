@@ -8,6 +8,10 @@ which always share one version number.
 ### Fixed
 - Error replies whose next step is waiting for Altium now name `etch host wait-idle` (the CLI verb); they said
   `etch host wait_idle`, which the CLI refuses. A test parses every `next.cli` hint with the CLI.
+- `design.pcb.apply` creates a free region or fill copied from a pulled one: the pulled `geometry.name: null`
+  (unnamed) no longer fails the apply with INVALID_FIELD_TYPE and a rollback; a null name means no name.
+- A sparse PcbDoc patch may add the first fill, region, keepout or dimension of a board without a hand-written
+  `patch.collections` entry; the family's collection is used (was PATCH_RESOURCE_INVALID).
 
 ## 1.8.10 - 2026-12-09
 

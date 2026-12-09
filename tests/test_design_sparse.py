@@ -340,3 +340,17 @@ def test_pull_reply_hints_that_observed_resources_need_managed_ownership(tmp_pat
     monkeypatch.setattr(etch_cli, "_bridge", lambda args: bridge)
     assert etch_cli._main(["pull", "C:\\W\\B.PcbDoc", "--bundle", str(root), "--select", "pcb/dimension/*", "--json"]) == 0
     assert json.loads(capsys.readouterr().out).get("hint") == value["hint"]
+
+
+def test_first_resource_of_a_family_the_board_lacks_finds_its_collection(tmp_path):
+    # C04-TEXT3 Flag 3: a new managed fill on a board without fills needed a hand-written patch.collections entry.
+    root = _pull(tmp_path / "board.observed")
+    first = _dimensions(root)[0]
+    patch_file = tmp_path / "f.patch.json"
+    design_sparse.pull_extras(root, [first["address"]], patch_file)
+    patch = json.loads(patch_file.read_text())
+    fill = deepcopy(first); fill.update(address="pcb/fill/f-new", resource_type="fill", ownership="managed")
+    patch["resources"] = [fill]; patch_file.write_text(json.dumps(patch))
+    desired, named = design_sparse.resolve(patch_file)
+    assert named == ["pcb/fill/f-new"]
+    assert [row["address"] for row in read_collections(Path(desired) / "manifest.json", Path(desired))["fills"]] == ["pcb/fill/f-new"]

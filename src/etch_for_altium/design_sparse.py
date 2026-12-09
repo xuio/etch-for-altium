@@ -34,6 +34,9 @@ FAMILIES = {
 }
 SPARSE_TYPES = frozenset(kind for kinds in FAMILIES.values() for kind in kinds)
 COPPER_PREFIX = "pcb.copper"
+# Collection of a family the board does not have yet (first fill/region/keepout/dimension in a patch); names as
+# the PcbDoc bundle writes them, so a new managed resource needs no hand-written patch.collections entry.
+NEW_FAMILY_HOMES = {"dimension": "dimensions", "fill": "fills", "region": "regions", "keepout": "keepouts"}
 
 __all__ = ["FAMILIES", "PATCH_SCHEMA", "SPARSE_TYPES", "is_copper_select", "merge", "mirror", "pull", "pull_extras",
            "refuse_violations", "require_readable", "resolve", "select", "selected_rows", "upload_root"]
@@ -269,7 +272,7 @@ def merge(base_root: Path, patch: dict, output: Path) -> dict:
     for name, items in sorted(collections.items()):
         merged[name] = [named.pop(item["address"]) if item.get("address") in named else item for item in items]
     for address, item in named.items():
-        home = homes.get(address) or by_type.get(item["resource_type"])
+        home = homes.get(address) or by_type.get(item["resource_type"]) or NEW_FAMILY_HOMES.get(item["resource_type"])
         if home is None:
             raise SparseError("PATCH_RESOURCE_INVALID", f"{address}: no collection for a new {item['resource_type']}; "
                               "add it to the patch binding's collections map")
