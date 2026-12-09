@@ -66,3 +66,16 @@ def test_part_swap_pins_span_every_gate_of_one_component():
     key = SOURCE[SOURCE.index("internal static string ComponentDesignator(string full"):]
     key = key[:key.index("private static IPart[] ComponentNativeParts(")]
     assert "(n - 1) % 26" in key and "(n - 1) / 26" in key and 'full.EndsWith(suffix' in key
+
+
+def test_pin_swap_option_receipt_is_compact_not_a_board_pin_pair_dump():
+    # A whole-board IPCB_PinPairsManager dump made one option.set receipt 10.8 MB (OUTCAP 32 KB):
+    # the receipt keeps counts, a hash of the full manager state and only the touched pairs.
+    optimizer = (ROOT / "native/managed-plugin/src/Etch.Plugin/SwapOptimizerActions.cs").read_text()
+    assert '{ "pin_pairs_manager", PinPairsManagerState(board, targets, pcbPath) }' in optimizer
+    state = optimizer[optimizer.index("private static JsonObject PinPairsManagerState("):]
+    state = state[:state.index("private static JsonArray NativeServerCommands(")]
+    for key in ('"pin_pair_count"', '"pin_pairs_sha256"', '"touched_pin_pair_count"', '"touched_pin_pairs"'):
+        assert key in state, key
+    assert '{ "pin_pairs", pairs }' not in state
+    assert "IncrementalHash.CreateHash(HashAlgorithmName.SHA256)" in state

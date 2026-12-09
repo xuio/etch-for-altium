@@ -243,7 +243,7 @@ internal static partial class SwapOptimizerActions
                 before,
                 after
             });
-        var canonical = new JsonObject { { "schema", "org.etch.pin-swap-option-state" }, { "version", "2.0.0" }, { "pcb_path", pcbPath }, { "pcb_sha256", "sha256:" + Hash(pcbPath) }, { "desired_checked", desired }, { "explicit_scope", explicitlyScoped }, { "before", before }, { "after", after }, { "changed_component_count", changed.Length }, { "pin_pairs_manager", PinPairsManagerState(board) }, { "document_modified", document.GetModified() }, { "focus_required", false }, { "visibility_required", false }, { "global_interactive_routing_preference_touched", false }, { "authority", "native PCB-specific IPCB_Component EnablePinSwapping state plus board IPCB_PinPairsManager readback; no editor command, Preferences dialog, UI input, focus, or visibility" } };
+        var canonical = new JsonObject { { "schema", "org.etch.pin-swap-option-state" }, { "version", "2.0.0" }, { "pcb_path", pcbPath }, { "pcb_sha256", "sha256:" + Hash(pcbPath) }, { "desired_checked", desired }, { "explicit_scope", explicitlyScoped }, { "before", before }, { "after", after }, { "changed_component_count", changed.Length }, { "pin_pairs_manager", PinPairsManagerState(board, targets, pcbPath) }, { "document_modified", document.GetModified() }, { "focus_required", false }, { "visibility_required", false }, { "global_interactive_routing_preference_touched", false }, { "authority", "native PCB-specific IPCB_Component EnablePinSwapping state plus board IPCB_PinPairsManager readback; no editor command, Preferences dialog, UI input, focus, or visibility" } };
         canonical["content_hash"] = ProviderDocuments.QualifiedHash(canonical);
         return InspectionArtifacts.Complete(parameters, new JsonObject { { "schema", "org.etch.pin-swap-option-receipt" }, { "version", "2.0.0" }, { "canonical", canonical }, { "content_hash", canonical["content_hash"]!.DeepClone() } });
     }
@@ -481,7 +481,10 @@ internal static partial class SwapOptimizerActions
         return (JsonNode?)new JsonObject { { "designator", PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "" }, { "source_unique_id", component.GetState_SourceUniqueId() ?? "" }, { "enable_pin_swapping", component.GetState_EnablePinSwapping() }, { "configured_pad_count", configured.Length }, { "pads", new JsonArray(pads.Select(pad => (JsonNode?)new JsonObject { { "pad", pad.GetState_Name() ?? "" }, { "unique_id", pad.GetState_UniqueId() ?? "" }, { "pin_descriptor", pad.GetState_PinDescriptorString() ?? "" }, { "net", pad.GetState_Net()?.GetState_Name() ?? "" }, { "pin_swap_id", pad.GetState_SwapID_Pad() ?? "" }, { "part_swap_id", pad.GetState_SwapID_Part() ?? "" }, { "owner_part_id", pad.GetState_OwnerPart_ID() } }).ToArray()) }, { "pin_swap_ids", new JsonArray(configured.Select(pad => (JsonNode?)new JsonObject { { "pad", pad.GetState_Name() ?? "" }, { "pin_swap_id", pad.GetState_SwapID_Pad() ?? "" }, { "part_swap_id", pad.GetState_SwapID_Part() ?? "" } }).ToArray()) } };
     }).OrderBy(value => value!["designator"]!.GetValue<string>(), StringComparer.Ordinal).ToArray());
 
-    private static JsonObject PinPairsManagerState(PCB.IPCB_Board board)
+    /// <summary>Board pin-pair manager readback for the option receipt: counts, a SHA-256 of every pair
+    /// (name + primitive unique ids, in manager order) and only the pairs touching the target components.
+    /// A whole-board dump made one receipt 10.8 MB; the hash still proves the full manager state.</summary>
+    private static JsonObject PinPairsManagerState(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Component> targets, string pcbPath)
     {
         var native = PCB.IPCB_BoardHelper.GetState_PinPairsManager(board);
         if (native is null)
@@ -489,21 +492,30 @@ internal static partial class SwapOptimizerActions
         try
         {
             var manager = (RTP.IPCB_PinPairsManager)(object)native;
-            var pairs = new JsonArray();
-            for (var index = 0; index < manager.GetState_PinPairsCount(); index++)
+            var touchedPads = new HashSet<string>(targets.SelectMany(component => ComponentPads(board, component, pcbPath)).Select(pad => pad.GetState_UniqueId() ?? "").Where(id => id.Length > 0), StringComparer.Ordinal);
+            var touched = new JsonArray();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var count = manager.GetState_PinPairsCount();
+            for (var index = 0; index < count; index++)
             {
                 var pair = PCB.IPCB_PinPairsManagerHelper.GetState_PinPairs(native, index);
                 if (pair is null)
                     continue;
                 var primitives = new JsonArray();
+                var hit = false;
                 for (var primitiveIndex = 0; primitiveIndex < pair.GetState_PrimitivesCount(); primitiveIndex++)
                 {
                     var primitive = PCB.IPCB_PinPairHelper.GetPrimitives(pair, primitiveIndex);
-                    primitives.Add(new JsonObject { { "unique_id", primitive?.GetState_UniqueId() ?? "" }, { "object_id", primitive?.Internal_GetState_ObjectID() }, { "display_name", primitive is null ? "" : pair.GetPinPairItemDisplayName(primitive) } });
+                    var uid = primitive?.GetState_UniqueId() ?? "";
+                    hit |= touchedPads.Contains(uid);
+                    primitives.Add(new JsonObject { { "unique_id", uid }, { "object_id", primitive?.Internal_GetState_ObjectID() }, { "display_name", primitive is null ? "" : pair.GetPinPairItemDisplayName(primitive) } });
                 }
-                pairs.Add(new JsonObject { { "index", index }, { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitives", primitives } });
+                var row = new JsonObject { { "index", index }, { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitives", primitives } };
+                hash.AppendData(Encoding.UTF8.GetBytes(row.ToJsonString() + "\n"));
+                if (hit)
+                    touched.Add(row);
             }
-            return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "state_id", manager.StateID() }, { "pin_pair_count", manager.GetState_PinPairsCount() }, { "pin_pairs", pairs }, { "readback_error", null } };
+            return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "state_id", manager.StateID() }, { "pin_pair_count", count }, { "pin_pairs_sha256", "sha256:" + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant() }, { "touched_pin_pair_count", touched.Count }, { "touched_pin_pairs", touched }, { "readback_error", null } };
         }
         catch (Exception exception) { return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "pin_pair_count", null }, { "readback_error", exception.GetBaseException().Message } }; }
     }

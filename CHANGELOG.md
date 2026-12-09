@@ -21,6 +21,9 @@ which always share one version number.
   the anchored canaries root or the instance's own work root, never a release root or a path through a reparse
   point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
   could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
+- `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
+  `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
+  (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
 
 ## 1.8.8 - 2026-12-09
 
