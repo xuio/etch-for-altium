@@ -50,22 +50,13 @@
        "type": "string"
       },
       "open_output": {
-       "type": [
-        "boolean",
-        "null"
-       ]
+       "type": "boolean"
       },
       "output_base_path": {
-       "type": [
-        "null",
-        "string"
-       ]
+       "type": "string"
       },
       "output_path": {
-       "type": [
-        "null",
-        "string"
-       ]
+       "type": "string"
       },
       "targeted": {
        "type": "boolean"
@@ -125,9 +116,6 @@
     "type": "object"
    },
    "schema": {
-    "enum": [
-     "org.etch.outjob-native-state"
-    ],
     "type": "string"
    },
    "sha256": {
@@ -154,19 +142,15 @@
   "type": "object"
  },
  "source": {
-  "files": 2,
+  "files": 1,
   "listed": [
    {
     "path": "repo:outjob.inspect.json",
     "sha256": "a2d5f47c13d19f7ffdb6e08b3a46f8cd887a52a159f0ecb6903e1718c591a360"
-   },
-   {
-    "path": "s8:outputs8/inspect1.json",
-    "sha256": "ccd55284cfe21dd52e8e14e0cd8a3ee487f4aa8b3972b77fdae0cb4c9db3b4cf"
    }
   ],
-  "replies": 2,
-  "sha256": "32eaeee195b6d6d152a43741cc400edb76feca47d01e95864a634af2b96fa657"
+  "replies": 1,
+  "sha256": "a2485c30eefc945a88d05afff098820256448340446421713131179e4b4ce1aa"
  },
  "version": "1.0.0"
 }

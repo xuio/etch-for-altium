@@ -4,7 +4,10 @@ import importlib.util
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
+
+import pytest
 
 from etch_for_altium import etch_code, etch_schemas
 
@@ -12,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 RETURNS = ROOT / "fixtures" / "action-schemas" / "returns"
 REPLIES = ROOT / "fixtures" / "action-schemas" / "replies"
 BUNDLE = ROOT / "generated" / "reply-schemas.json"
+ACTION_REPLIES = ROOT / "fixtures" / "action-replies"
+USERS = "/" + "Us" + "ers/"  # built, so the literal is in no public file
 _SPEC = importlib.util.spec_from_file_location("generate_reply_schemas", ROOT / "scripts" / "generate_reply_schemas.py")
 gen = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(gen)
@@ -85,7 +90,8 @@ def _roots(tmp_path):
     return [("s8", a)]
 
 
-def test_inference_types_optional_enums_maps_and_provenance(tmp_path):
+def test_inference_types_optional_enums_maps_and_provenance(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen, "ROOT", tmp_path)          # tmp_path stands in for a checkout
     docs = gen.render(gen.collect(_roots(tmp_path), {"pcb.query", "sch.query"}))
     assert set(docs) == {"pcb.query"}
     doc = docs["pcb.query"]
@@ -101,7 +107,8 @@ def test_inference_types_optional_enums_maps_and_provenance(tmp_path):
     assert "GND" not in json.dumps(doc)                                  # values are not copied out
 
 
-def test_rerun_is_byte_identical(tmp_path):
+def test_rerun_is_byte_identical(tmp_path, monkeypatch):
+    monkeypatch.setattr(gen, "ROOT", tmp_path)
     roots = _roots(tmp_path)
     shutil.copytree(REPLIES, tmp_path / "replies")
     outs = []
@@ -122,3 +129,89 @@ def test_no_hand_written_result_schema_in_source():
 def test_docs_carry_a_returns_block():
     prelude = (ROOT / "src" / "etch_for_altium" / "code_sandbox" / "prelude.py").read_text(encoding="utf-8")
     assert prelude.count("Returns: ") == 1 and "def _doc_of" in prelude   # __doc__ and help() share _doc_of
+
+
+def test_generator_refuses_a_source_outside_the_repo(tmp_path):
+    outside = tmp_path / "logs"
+    outside.mkdir()
+    (outside / "job.json").write_text(json.dumps(_receipt("pcb.query", {"matches": []})), encoding="utf-8")
+    with pytest.raises(ValueError, match="outside the repo"):
+        gen.collect([("logs", outside)], {"pcb.query"})
+    with pytest.raises(SystemExit):
+        gen.main(["--root", f"logs={outside}"])
+
+
+def test_every_imported_fixture_has_a_header_and_feeds_its_schema():
+    files = sorted(ACTION_REPLIES.glob("*/*.json"))
+    assert files
+    for path in files:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        header = doc["header"]
+        assert header["action"] == path.parent.name and path.stem.startswith(header["source_kind"] + "-")
+        assert path.stem.endswith(header["original_sha256"][:16]) and header["replies"] == len(doc["replies"])
+        assert {"etch_version", "date", "trimmed"} <= set(header)
+        listed = {row["path"] for row in json.loads((RETURNS / f"{header['action']}.json").read_text())["source"]["listed"]}
+        assert len(listed) == 20 or f"fixtures:{header['action']}/{path.name}" in listed
+
+
+def test_no_fixture_contains_a_user_path_host_or_owner_name():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import import_action_replies as imp
+    terms = [re.escape(t) for t in imp.local_terms()] + [re.escape(USERS), r"/home/", r"[A-Za-z]:\\\\" + "Us" + "ers"]
+    private = re.compile("|".join(terms), re.IGNORECASE)
+    folders = [ACTION_REPLIES, REPLIES, RETURNS]
+    hits = [p.name for f in folders for p in sorted(f.rglob("*.json")) if private.search(p.read_text(encoding="utf-8"))]
+    assert not hits
+    assert private.search(json.dumps({"p": "C:\\" + "Us" + "ers\\x\\a.PcbDoc"}))      # the check sees an escaped drive path
+
+
+def test_import_sanitizes_paths_hosts_and_e_mail():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import import_action_replies as imp
+    clean, _ = imp.Sanitizer(["examplehost"]).value(
+        {"path": USERS + "someone/a.PcbDoc", "win": "C:\\" + "Us" + "ers\\x", "host": "box1", "note": "examplehost.local",
+         "mail": "a.b@example.com", USERS + "x/key": 1, "kind": "track"})
+    assert clean["path"] == clean["win"] == clean["host"] == clean["note"] == clean["mail"] == imp.REDACTED
+    assert clean["kind"] == "track" and not any(USERS in key for key in clean)
+
+
+def _logged_receipt(document: str) -> dict:
+    return {"action": "pcb.copper.inspect", "status": "succeeded", "completedUtc": "2026-12-09T10:00:00Z",
+            "result": {"document": "C:\\work\\" + document, "tracks": [{"layer": "Top", "width": 0.2}]}}
+
+
+def test_import_keeps_fixture_projects_only_and_applies_the_leak_guard(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import import_action_replies as imp
+    allow = imp.fixture_documents()
+    assert "nodemcu_esp12" in allow
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    (logs / "fixture.json").write_text(json.dumps({"jobs": [_logged_receipt("NODEMCU_ESP12.PcbDoc")]}))
+    (logs / "other.json").write_text(json.dumps({"jobs": [_logged_receipt("Private Board.PcbDoc")]}))
+    (logs / "mixed.json").write_text(json.dumps({"jobs": [
+        dict(_logged_receipt("NODEMCU_ESP12.PcbDoc"), result={"a": "NODEMCU_ESP12.PcbDoc", "b": "Private Board.SchDoc"})]}))
+    nodoc = _logged_receipt("x")
+    nodoc["result"] = {"tracks": []}
+    (logs / "nodoc.json").write_text(json.dumps({"jobs": [nodoc]}))
+    (logs / "guarded.json").write_text(json.dumps({"jobs": [
+        dict(_logged_receipt("NODEMCU_ESP12.PcbDoc"), result={"document": "NODEMCU_ESP12.PcbDoc", "note": "zq-secret-zq"})]}))
+    docs = imp.build([("logs", logs)], {"pcb.copper.inspect"}, imp.Sanitizer([]), set(), allow,
+                     [re.compile("zq-secret-zq"), re.compile("(?!)")])
+    sources = {doc["header"]["original_sha256"] for doc in docs.values()}
+    expected = hashlib.sha256((logs / "fixture.json").read_bytes()).hexdigest()
+    assert sources == {expected}, "only the recording of a repo fixture project survives"
+
+
+def test_import_refuses_the_cache_and_patterns_inside_the_repo(tmp_path):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import import_action_replies as imp
+    cache = tmp_path / ".cache" / "etch" / "instances"
+    cache.mkdir(parents=True)
+    patterns = tmp_path / "p.py"
+    patterns.write_text("import re\nLEAK = re.compile('a')\nNEVER = re.compile('b')\n")
+    with pytest.raises(SystemExit):
+        imp.main(["--logs", str(cache), "--leak-patterns", str(patterns), "--out", str(tmp_path / "out")])
+    with pytest.raises(SystemExit):
+        imp.load_guard(ROOT / "scripts" / "generate_reply_schemas.py")
+    assert len(imp.load_guard(patterns)) == 2

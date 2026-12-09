@@ -1,9 +1,13 @@
 """Generate per-action reply schemas (code-mode "Returns:") from recorded replies, never by hand.
 
-Sources are labelled roots (``--root label=path``). A recorded reply is either
+Sources are repo files only, so a rerun on any checkout is byte-identical (a root outside the repo is refused).
+A recorded reply is either
 
-- a job receipt anywhere under a root: a JSON object ``{"action": <catalogue action>, "status": "succeeded",
-  "result": {...}}`` (live sweeps, job receipts, the local instance cache), or
+- a fixture ``fixtures/action-replies/<action>/<source>.json`` (root ``fixtures``): ``{"header": {"action": ...},
+  "replies": [...]}``, replies already in the compact etch_code shape (scripts/import_action_replies.py copies them
+  from live sweeps and the instance cache, sanitized), or
+- a job receipt anywhere under another root: ``{"action": <catalogue action>, "status": "succeeded",
+  "result": {...}}``, or
 - a file ``<name>.json`` in the ``repo`` root (fixtures/action-schemas/replies): ``{"job": {"result": ...}}`` or the
   reply itself (the MCP tools etch_ask / etch_summary).
 
@@ -33,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT_DIR = ROOT / "fixtures" / "action-schemas" / "returns"
 BUNDLE = ROOT / "generated" / "reply-schemas.json"
 REPO_REPLIES = ROOT / "fixtures" / "action-schemas" / "replies"
+ACTION_REPLIES = ROOT / "fixtures" / "action-replies"
 SCHEMA = "org.etch.reply-schemas"
 VERSION = "1.0.0"
 GENERATOR = "scripts/generate_reply_schemas.py"
@@ -175,12 +180,22 @@ def _files(root: Path) -> list[Path]:
     return found
 
 
+def inside(path: Path) -> Path:
+    """The path, if it lies in the repo (symlinks resolved); a source outside it raises ValueError."""
+    resolved = Path(path).expanduser().resolve()
+    if not resolved.is_relative_to(ROOT.resolve()):
+        raise ValueError(f"reply source outside the repo: {path} (import it with scripts/import_action_replies.py)")
+    return resolved
+
+
 def collect(roots: list[tuple[str, Path]], actions: set[str]) -> dict[str, dict[str, Any]]:
     """action -> {"node": Node, "sources": {sha256: label path}} over all roots (a file counted once by content)."""
     per: dict[str, dict[str, Any]] = {}
     seen_files: set[str] = set()
     for label, root in roots:
+        inside(root)
         for path in _files(root):
+            inside(path)
             try:
                 if path.stat().st_size > MAX_FILE_BYTES:
                     continue
@@ -192,13 +207,23 @@ def collect(roots: list[tuple[str, Path]], actions: set[str]) -> dict[str, dict[
             if digest in seen_files:
                 continue
             seen_files.add(digest)
-            hits = _receipts(obj, actions)
+            header = obj.get("header") if isinstance(obj, dict) else None
+            if isinstance(header, dict) and isinstance(obj.get("replies"), list):
+                action = header.get("action")
+                hits = [(action, r) for r in obj["replies"] if isinstance(r, (dict, list))] if action in actions else []
+            else:
+                hits = _receipts(obj, actions)
             if label == "repo" and not hits and isinstance(obj, dict):
                 job = obj.get("job")
                 reply = code_reply(path.stem, {**job, "params": obj.get("params")}) if (
                     isinstance(job, dict) and job.get("status") == "succeeded") else (None if "job" in obj else obj)
                 if isinstance(reply, (dict, list)):
                     hits = [(path.stem, reply)]
+                rows = job.get("result", {}).get("matches") if isinstance(job, dict) and isinstance(
+                    job.get("result"), dict) else None
+                if hits and isinstance(rows, list) and rows:   # a one-row page stays a row list: learn its rows too
+                    one = {**job, "result": {**job["result"], "matches": rows[:1]}, "params": obj.get("params")}
+                    hits.append((path.stem, code_reply(path.stem, one)))
             name = f"{label}:{path.relative_to(root).as_posix()}"
             for action, result in hits:
                 entry = per.setdefault(action, {"node": Node(), "sources": {}})
@@ -257,7 +282,8 @@ def _actions() -> set[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     parser.add_argument("--root", action="append", default=[], metavar="LABEL=PATH",
-                        help="a labelled source root (repeatable); the repo replies folder is always root 'repo'")
+                        help="an extra labelled source root inside the repo (repeatable); always read: root 'repo' "
+                             "(fixtures/action-schemas/replies) and root 'fixtures' (fixtures/action-replies)")
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--bundle", type=Path, default=BUNDLE)
     parser.add_argument("--check", action="store_true",
@@ -270,12 +296,15 @@ def main(argv: list[str] | None = None) -> int:
             bad.append(args.bundle.name)
         print("reply-schemas: " + ("stale: " + ", ".join(bad) if bad else f"ok ({len(docs)} actions)"))
         return 1 if bad else 0
-    roots = [("repo", REPO_REPLIES)]
+    roots = [("repo", REPO_REPLIES), ("fixtures", ACTION_REPLIES)]
     for spec in args.root:
         label, _, path = spec.partition("=")
-        if not label or not path or label == "repo":
-            parser.error(f"--root wants LABEL=PATH with a label other than repo, got {spec!r}")
-        roots.append((label, Path(path).expanduser()))
+        if not label or not path or label in ("repo", "fixtures"):
+            parser.error(f"--root wants LABEL=PATH with a label other than repo/fixtures, got {spec!r}")
+        try:
+            roots.append((label, inside(Path(path))))
+        except ValueError as exc:
+            parser.error(str(exc))
     docs = render(collect(roots, _actions()))
     write(docs, args.out, args.bundle)
     print(f"reply-schemas: {len(docs)} actions written to {args.out}")

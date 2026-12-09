@@ -3,9 +3,6 @@
  "generator": "scripts/generate_reply_schemas.py",
  "result": {
   "properties": {
-   "authority": {
-    "type": "string"
-   },
    "columns_omitted": {
     "properties": {
      "locator": {
@@ -17,114 +14,24 @@
     ],
     "type": "object"
    },
-   "current_view_before": {
-    "type": "null"
-   },
-   "dialect": {
-    "properties": {
-     "source": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "source"
-    ],
-    "type": "object"
-   },
    "expression": {
     "type": "string"
-   },
-   "limit": {
-    "type": "integer"
-   },
-   "match_count": {
-    "type": "integer"
    },
    "matches": {
     "items": {
      "properties": {
-      "bounds_mm": {
-       "items": {
-        "type": "number"
-       },
-       "type": "array"
-      },
       "designator": {
-       "type": [
-        "null",
-        "string"
-       ]
-      },
-      "document": {
-       "enum": [
-        "sch"
-       ],
        "type": "string"
-      },
-      "extra": {
-       "properties": {
-        "identifier": {
-         "type": [
-          "null",
-          "string"
-         ]
-        },
-        "length_mm": {
-         "type": [
-          "null",
-          "number"
-         ]
-        },
-        "line_width_enum": {
-         "type": [
-          "integer",
-          "null"
-         ]
-        },
-        "unavailable_fields": {
-         "type": "array"
-        }
-       },
-       "required": [
-        "identifier",
-        "length_mm",
-        "line_width_enum",
-        "unavailable_fields"
-       ],
-       "type": "object"
       },
       "kind": {
-       "enum": [
-        "component",
-        "net-label",
-        "wire"
-       ],
        "type": "string"
-      },
-      "layer": {
-       "type": "null"
       },
       "locator": {
        "properties": {
-        "dimension_guid": {
-         "type": "null"
-        },
-        "document_path": {
-         "type": "string"
-        },
-        "document_sha256": {
-         "type": "string"
-        },
         "fingerprint_sha256": {
          "type": "string"
         },
-        "guid": {
-         "type": "null"
-        },
         "identity": {
-         "enum": [
-          "unique_id"
-         ],
          "type": "string"
         },
         "unique_id": {
@@ -132,60 +39,21 @@
         }
        },
        "required": [
-        "dimension_guid",
-        "document_path",
-        "document_sha256",
         "fingerprint_sha256",
-        "guid",
         "identity",
         "unique_id"
        ],
        "type": "object"
       },
-      "mapping": {
-       "type": "null"
-      },
       "net": {
-       "type": [
-        "null",
-        "string"
-       ]
-      },
-      "object_id": {
-       "type": "integer"
-      },
-      "owner": {
-       "type": "null"
-      },
-      "pad": {
-       "type": "null"
-      },
-      "physical_designator": {
-       "type": "null"
-      },
-      "unavailable_fields": {
-       "type": "array"
-      },
-      "unique_id": {
        "type": "string"
       }
      },
      "required": [
-      "bounds_mm",
       "designator",
-      "document",
-      "extra",
       "kind",
-      "layer",
       "locator",
-      "mapping",
-      "net",
-      "object_id",
-      "owner",
-      "pad",
-      "physical_designator",
-      "unavailable_fields",
-      "unique_id"
+      "net"
      ],
      "type": "object"
     },
@@ -241,190 +109,28 @@
     ],
     "type": "object"
    },
-   "path": {
-    "type": "string"
-   },
-   "query_applied_to_document": {
-    "type": "boolean"
-   },
-   "read_only": {
-    "type": "boolean"
-   },
-   "read_only_unchanged": {
-    "type": "boolean"
-   },
-   "record_schema": {
-    "properties": {
-     "schema": {
-      "enum": [
-       "org.etch.object-record"
-      ],
-      "type": "string"
-     },
-     "version": {
-      "type": "string"
-     }
-    },
-    "required": [
-     "schema",
-     "version"
-    ],
-    "type": "object"
-   },
-   "returned": {
-    "type": "integer"
-   },
-   "schema": {
-    "enum": [
-     "org.etch.sch-query"
-    ],
-    "type": "string"
-   },
-   "source_sha256": {
-    "type": "string"
-   },
    "truncated": {
     "type": "boolean"
-   },
-   "units": {
-    "properties": {
-     "authority": {
-      "type": "string"
-     },
-     "coordinate_per_100_mil": {
-      "type": "integer"
-     },
-     "coordinate_per_mm": {
-      "type": "integer"
-     },
-     "hundred_mil_roundtrip_mil": {
-      "type": "integer"
-     },
-     "millimeters_per_coordinate": {
-      "type": "number"
-     },
-     "one_mm_roundtrip_mm": {
-      "type": "integer"
-     },
-     "scale_sample_coordinates": {
-      "type": "integer"
-     },
-     "scale_sample_mm": {
-      "type": "integer"
-     }
-    },
-    "required": [
-     "authority",
-     "coordinate_per_100_mil",
-     "coordinate_per_mm",
-     "hundred_mil_roundtrip_mil",
-     "millimeters_per_coordinate",
-     "one_mm_roundtrip_mm",
-     "scale_sample_coordinates",
-     "scale_sample_mm"
-    ],
-    "type": "object"
-   },
-   "unresolved": {
-    "type": "array"
-   },
-   "version": {
-    "type": "string"
    }
   },
   "required": [
    "expression",
    "matches",
+   "paging",
    "truncated"
   ],
   "type": "object"
  },
  "source": {
-  "files": 109,
+  "files": 1,
   "listed": [
    {
-    "path": "cache:par2/upgrade/20261206-194447/c6_sch.query_2.job.json",
-    "sha256": "754c2ab1cbb91579141bf3fb9d4aae50464714b7b32742a9d092240b024c37e4"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-194447/c6_sch.query_3.job.json",
-    "sha256": "3f7b0ed937bea336519eae9922fc46d043f2a2f065698687aa6d3879f7c8dcd4"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-194447/c6_sch.query_4.job.json",
-    "sha256": "0c13fee3ca4710324ad4eabaae472b9c8135f72bfd8f54fa31e4db7b75ea4b44"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-200500/c6_sch.query_2.job.json",
-    "sha256": "bd9eb076de15b59991c51ad847310ef290391464b5b88d8bfeeaa8f3ba323c67"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-200500/c6_sch.query_3.job.json",
-    "sha256": "c7f12614b4370d0c67fcad2228c2f9e3fd72d0d70265cfdccb39eebb51c129d3"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-200500/c6_sch.query_4.job.json",
-    "sha256": "0e8698f1d5c53689279e84e39feeb94b8def48b50045c4e01a5eb7b44a851550"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-211124/c6_sch.query_2.job.json",
-    "sha256": "382037fd64e2a21499923cec8ce14a710eec5739db0d1ca1429e887702760e4d"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-211124/c6_sch.query_3.job.json",
-    "sha256": "6d8300d25f6b56156f4829f2b48559012f1dc9f8324bd4cdb1af5c922472ac1e"
-   },
-   {
-    "path": "cache:par2/upgrade/20261206-211124/c6_sch.query_4.job.json",
-    "sha256": "f13c408ca778c7d2b5a5a1d3b5c9123960bcb97f246956816fee079a8635ee1b"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-005309/c6_sch.query_2.job.json",
-    "sha256": "2274fc223f2b195b826441124bd5235d0202ce32d2da1a8a799be0aa0c82ebe6"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-005309/c6_sch.query_3.job.json",
-    "sha256": "1798e235be1fbf69fbd1e7ac49b4fd3ea0138d4081bd1709ea6311d9271aa478"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-005309/c6_sch.query_4.job.json",
-    "sha256": "6e65b73d0a20bc414e106385d2831d9b576845e9ad0afdba697c9f254894275d"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-005855/c6_sch.query_2.job.json",
-    "sha256": "d3baaa48795114dc04071e01c75fc9b69f055463956e365960c284f7ba8f9c00"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-005855/c6_sch.query_3.job.json",
-    "sha256": "83b184adcfc79261e8f7f75dec40b1c965447e45435c79d668af3a8d15dbfe61"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-005855/c6_sch.query_4.job.json",
-    "sha256": "aa7a4e5169ee96129af34643a9a4afe7261e2b859b3a2693cc16fca8f55bdc23"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-012657/c6_sch.query_2.job.json",
-    "sha256": "e7fbf125c6e132d483d51cb5c4467d4a8a276edf5a9b39b18479f5c3d7f13b75"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-012657/c6_sch.query_3.job.json",
-    "sha256": "39349864865d214a0abd1d4a185f5a4525c7eb3144fa020c755a826ce3fa7c0b"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-012657/c6_sch.query_4.job.json",
-    "sha256": "f7c5ddd47ffcbe18219591440f42bb0cd7b9f187921b9f28b3ee43c6af36778f"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-021010/c6_sch.query_2.job.json",
-    "sha256": "49244e9aefc9a26ea814a5ecdaa2289108f6794ff0b4ca96e321e9af693dddd4"
-   },
-   {
-    "path": "cache:par2/upgrade/20261207-021010/c6_sch.query_3.job.json",
-    "sha256": "ca773664324abb0eb387a02b35dda959527783383d0da389da9fb43bf2849ae4"
+    "path": "repo:sch.query.json",
+    "sha256": "07815d5d6373b00d45ec8bbe62d04c393e66cc961adde7a9eb10cc4df5e6a1d7"
    }
   ],
-  "replies": 109,
-  "sha256": "1bfcccd2ac5fe8773e6a9a7b94857a75acf03ad41f1e0bc9c7a4bfda1703449c"
+  "replies": 2,
+  "sha256": "930b818024c02698e9277c85c9af338eb6831d32a807429c45d11c98a776b05b"
  },
  "version": "1.0.0"
 }
