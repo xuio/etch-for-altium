@@ -1,0 +1,165 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DXP;
+using EDP;
+
+namespace Etch.Plugin;
+
+/// <summary>
+/// P13 system.script.run (architecture invariant 10 as amended): a DelphiScript/VBScript/JScript file runs only when
+/// its SHA-256 is on the host allowlist (instance root, script-allowlist.json; never the repo), under a sealed,
+/// single-use approval of the exact plan (effect destructive, user step in restricted mode). Receipt: script hash,
+/// entry, open-document pull before/after diff. Native route: process call ScriptingSystem:RunScript with parameters.
+/// </summary>
+internal static class SystemScriptActions
+{
+    internal const string AllowlistFile = "script-allowlist.json";
+    internal const string PlanKind = "etch.system.script.run.plan/v1";
+    private static readonly Dictionary<string, string> Languages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".pas"] = "DelphiScript", [".vbs"] = "VBScript", [".js"] = "JScript"
+    };
+
+    internal static object Plan(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "system.script.run_plan params", "script_path", "entry", "script_project_path", "plan_path");
+        var config = ServerConfig.Load();
+        var script = config.RequireAllowedPath(Required(parameters, "script_path"));
+        var entry = RequireEntry(Required(parameters, "entry"));
+        var project = parameters.TryGetProperty("script_project_path", out var p) && p.ValueKind == JsonValueKind.String ? config.RequireAllowedPath(p.GetString()!) : null;
+        var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
+        if (!File.Exists(script)) throw new ApiException(404, "SCRIPT_FILE_NOT_FOUND", script);
+        if (!Languages.TryGetValue(Path.GetExtension(script), out var language))
+            throw new ApiException(400, "SCRIPT_LANGUAGE_UNSUPPORTED", Path.GetExtension(script), new { supported = Languages.Keys.ToArray() });
+        var hash = Sha256(script);
+        RequireAllowlisted(hash);
+        var plan = new JsonObject
+        {
+            ["kind"] = PlanKind, ["action"] = "system.script.run", ["script_path"] = script, ["script_sha256"] = hash,
+            ["entry"] = entry, ["language"] = language, ["script_project_path"] = project,
+            ["script_project_sha256"] = project is null ? null : Sha256(project),
+            ["documents_before"] = Pull(client)
+        };
+        plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
+        File.WriteAllText(planPath, plan.ToJsonString(JsonOptions.Indented));
+        return new { plan_path = planPath, plan_hash = plan["content_hash"]!.GetValue<string>(), script_sha256 = hash, entry, language, approval = "required (destructive)" };
+    }
+
+    internal static object Run(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "system.script.run params", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path");
+        var config = ServerConfig.Load();
+        var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
+        var receiptPath = config.RequireAllowedPath(Required(parameters, "receipt_path"));
+        var expected = Required(parameters, "expected_plan_hash");
+        var plan = JsonNode.Parse(File.ReadAllText(planPath))?.AsObject() ?? throw new ApiException(400, "SCRIPT_PLAN_INVALID", planPath);
+        var saved = plan["content_hash"]?.GetValue<string>();
+        plan.Remove("content_hash");
+        if (saved != expected || ProviderDocuments.QualifiedHash(plan) != expected || plan["kind"]?.GetValue<string>() != PlanKind)
+            throw new ApiException(409, "SCRIPT_PLAN_STALE", "The saved plan is not the expected plan.", new { expected, saved });
+        plan["content_hash"] = saved;
+        var script = config.RequireAllowedPath(plan["script_path"]!.GetValue<string>());
+        var planned = plan["script_sha256"]!.GetValue<string>();
+        var actual = File.Exists(script) ? Sha256(script) : "missing";
+        if (actual != planned)
+            throw new ApiException(409, "SCRIPT_HASH_MISMATCH", "The script changed after planning; re-plan and re-approve.", new { planned, actual });
+        RequireAllowlisted(actual);   // re-read: a hash removed from the host allowlist after approval no longer runs
+        var project = plan["script_project_path"]?.GetValue<string>();
+        if (project is not null && Sha256(config.RequireAllowedPath(project)) != plan["script_project_sha256"]?.GetValue<string>())
+            throw new ApiException(409, "SCRIPT_PROJECT_HASH_MISMATCH", project);
+        var attribution = ApprovalAttributionActions.Require(parameters, plan);   // always: no canary shortcut for scripts
+        var before = Pull(client);
+        var entry = RequireEntry(plan["entry"]!.GetValue<string>());
+        var processParameters = (project is null ? "" : "ProjectName=" + project + "|") + "ProcName=" + script + ">" + entry;
+        string? error = null;
+        try { NativeProcessPolicy.Dispatch(client, "ScriptingSystem:RunScript", ref processParameters, null); }
+        catch (Exception e) when (e is not ApiException) { error = e.Message; }
+        var after = Pull(client);
+        var receipt = new JsonObject
+        {
+            ["kind"] = "etch.system.script.run.receipt/v1", ["plan_hash"] = expected, ["script_path"] = script,
+            ["script_sha256"] = actual, ["entry"] = entry, ["language"] = plan["language"]?.DeepClone(),
+            ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName); no UI input",
+            ["process_error"] = error, ["documents"] = Diff(before, after)
+        };
+        ApprovalAttributionActions.Attach(receipt, attribution);
+        receipt["content_hash"] = ProviderDocuments.QualifiedHash(receipt);
+        File.WriteAllText(receiptPath, receipt.ToJsonString(JsonOptions.Indented));
+        ApprovalAttributionActions.Commit(attribution, "system.script.run:" + receiptPath, receipt["content_hash"]!.GetValue<string>());
+        if (error is not null) throw new ApiException(422, "SCRIPT_PROCESS_FAILED", error, new { receipt_path = receiptPath });
+        return new { receipt_path = receiptPath, script_sha256 = actual, entry, documents = receipt["documents"] };
+    }
+
+    internal static IReadOnlySet<string> LoadAllowlist()
+    {
+        var path = Path.Combine(ServerConfig.Root, AllowlistFile);
+        if (!File.Exists(path))
+            throw new ApiException(403, "SCRIPT_ALLOWLIST_ABSENT", "No host script allowlist; system.script.run refuses every script.", new { expected_file = AllowlistFile });
+        var root = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile);
+        var hashes = (root["sha256"] as JsonArray ?? throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", AllowlistFile))
+            .Select(n => n?.GetValue<string>()?.ToLowerInvariant() ?? "").ToArray();
+        if (hashes.Any(h => h.Length != 64 || !h.All(Uri.IsHexDigit)))
+            throw new ApiException(403, "SCRIPT_ALLOWLIST_INVALID", "Entries must be 64-hex SHA-256 values.");
+        return hashes.ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static void RequireAllowlisted(string hash)
+    {
+        if (!LoadAllowlist().Contains(hash))
+            throw new ApiException(403, "SCRIPT_NOT_ALLOWLISTED", "The script hash is not on the host allowlist.", new { script_sha256 = hash });
+    }
+
+    private static string RequireEntry(string entry) =>
+        entry.Length is > 0 and <= 128 && (char.IsLetter(entry[0]) || entry[0] == _) && entry.All(c => char.IsLetterOrDigit(c) || c == _)
+            ? entry : throw new ApiException(400, "SCRIPT_ENTRY_INVALID", "entry must be a plain procedure identifier.");
+
+    private static JsonArray Pull(IClient client)
+    {
+        var rows = new JsonArray();
+        var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", ""));
+        for (var i = 0; i < workspace.DM_ProjectCount(); i++)
+        {
+            var project = workspace.DM_Projects(i);
+            for (var j = 0; j < project.DM_LogicalDocumentCount(); j++)
+            {
+                var path = project.DM_LogicalDocuments(j).DM_FullPath();
+                rows.Add(new JsonObject
+                {
+                    ["path"] = path, ["sha256"] = File.Exists(path) ? Sha256(path) : null,
+                    ["modified"] = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true
+                });
+            }
+        }
+        return rows;
+    }
+
+    internal static JsonObject Diff(JsonArray before, JsonArray after)
+    {
+        static Dictionary<string, JsonObject> Index(JsonArray rows) => rows.OfType<JsonObject>()
+            .GroupBy(r => r["path"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var b = Index(before); var a = Index(after);
+        var changed = a.Keys.Where(b.ContainsKey).Where(k => !JsonNode.DeepEquals(a[k], b[k])).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new JsonObject
+        {
+            ["before"] = before.Count, ["after"] = after.Count,
+            ["changed"] = new JsonArray(changed.Select(k => (JsonNode?)new JsonObject { ["path"] = k, ["before"] = b[k].DeepClone(), ["after"] = a[k].DeepClone() }).ToArray()),
+            ["opened"] = new JsonArray(a.Keys.Except(b.Keys, StringComparer.OrdinalIgnoreCase).Order().Select(k => (JsonNode?)k).ToArray()),
+            ["closed"] = new JsonArray(b.Keys.Except(a.Keys, StringComparer.OrdinalIgnoreCase).Order().Select(k => (JsonNode?)k).ToArray()),
+            ["unchanged"] = a.Keys.Count(k => b.ContainsKey(k)) - changed.Length
+        };
+    }
+
+    private static string Sha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
+    }
+
+    private static string Required(JsonElement parameters, string name) =>
+        parameters.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()) ? v.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
+}
