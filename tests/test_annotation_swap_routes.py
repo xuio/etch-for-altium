@@ -79,3 +79,7 @@ def test_pin_swap_option_receipt_is_compact_not_a_board_pin_pair_dump():
         assert key in state, key
     assert '{ "pin_pairs", pairs }' not in state
     assert "IncrementalHash.CreateHash(HashAlgorithmName.SHA256)" in state
+    # Live PINSWAP16 (U11, 14 touched of 1282 pairs): the touched rows with every track/via primitive were 66 KB;
+    # a touched row keeps the target component's pads plus a hash of its primitive list.
+    touched = state[state.index("touched.Add("):state.index("touched.Add(") + 400]
+    assert '"primitives_sha256"' in touched and '"pads"' in touched and '"primitives", primitives' not in touched

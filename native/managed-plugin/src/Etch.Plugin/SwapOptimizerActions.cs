@@ -513,7 +513,10 @@ internal static partial class SwapOptimizerActions
                 var row = new JsonObject { { "index", index }, { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitives", primitives } };
                 hash.AppendData(Encoding.UTF8.GetBytes(row.ToJsonString() + "\n"));
                 if (hit)
-                    touched.Add(row);
+                    // Tracks/vias of a routed pair made 14 touched rows 66 KB: keep the target pads and a hash of the list.
+                    touched.Add(new JsonObject { { "index", index }, { "name", row["name"]!.DeepClone() }, { "primitive_count", row["primitive_count"]!.DeepClone() },
+                        { "primitives_sha256", "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(primitives.ToJsonString()))).ToLowerInvariant() },
+                        { "pads", new JsonArray(primitives.OfType<JsonObject>().Where(value => touchedPads.Contains(value["unique_id"]?.GetValue<string>() ?? "")).Select(value => (JsonNode?)value.DeepClone()).ToArray()) } });
             }
             return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "state_id", manager.StateID() }, { "pin_pair_count", count }, { "pin_pairs_sha256", "sha256:" + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant() }, { "touched_pin_pair_count", touched.Count }, { "touched_pin_pairs", touched }, { "readback_error", null } };
         }
