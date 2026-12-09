@@ -109,7 +109,8 @@ def test_zero_config_run_reports_every_family_and_writes_a_selftest_record(tmp_p
     summary = etch_upgrade.check(bridge, tmp_path, lambda line: None)
     assert summary["status"] == "passed" and set(summary["families"]) == set(fam.families())
     statuses = {family: result["status"] for family, result in summary["families"].items()}
-    assert statuses["draftsman"] == "not-self-testable" and statuses["connectivity"] == "skipped"
+    assert statuses["draftsman"] == "skipped" and statuses["connectivity"] == "skipped"
+    assert "no RE overlay" in summary["families"]["draftsman"]["reason"]
     assert statuses["pcb"] == statuses["vcs"] == "passed"
     assert summary["extended"]["status"] == "skipped" and "accepted" not in summary
     assert "system.upgrade_gate.accept_canary" not in bridge.calls
@@ -542,10 +543,83 @@ def test_round_two_route_runners_send_the_plugin_shapes():
     assert run.sent[-2][1]["operations"] == [{"action": "delete", "name": fam.ROUTE_FOOTPRINT}]
 
 
-def test_the_draftsman_route_is_expected_blocked(tmp_path, monkeypatch):
-    route = next(r for r in fam.ROUTES if r.route == "draftsman")
-    results = etch_upgrade._run_routes(None, (route,), {}, {}, lambda line: None)
-    assert results["draftsman"]["status"] == "skipped" and "DRAFTSMAN-PROGRESS-DIALOG" in results["draftsman"]["reason"]
+class OverlayBridge(FakeBridge):
+    """The worker reports the private RE overlay present."""
+
+    def call(self, action, params):
+        if action == "system.native_bindings.status":
+            self.calls.append(action)
+            return {"result": {"re_overlay": {"present": True, "version": "1.0.0"}}}
+        return super().call(action, params)
+
+
+def test_draftsman_is_self_tested_only_when_the_overlay_is_present(tmp_path, monkeypatch, no_site_inputs, record_file):
+    _stub_cases(monkeypatch)
+    absent = etch_upgrade.check(FakeBridge(), tmp_path, lambda line: None, families=["draftsman"])
+    assert absent["families"]["draftsman"]["status"] == "skipped" and "draftsman" not in absent["routes"]
+    present = etch_upgrade.check(OverlayBridge(), tmp_path, lambda line: None, families=["draftsman"])
+    assert present["families"]["draftsman"]["status"] == "passed"
+    assert present["routes"]["draftsman"]["status"] == "passed"
+
+
+def _drawing_answers(exported=None):
+    plans = iter([_ok({"operations": [{"op": "create_document"}], "plan_hash": "p1"}), _ok({"operations": []})])
+    return {"design.draftsman.drawing.plan": lambda params: next(plans),
+            "design.draftsman.drawing.apply": _ok({"status": "converged", "second_plan_empty": True}),
+            "workspace.open_project": _ok({}), "workspace.close_project": _ok({}),
+            "design.draftsman.drawing.export": exported or _ok({"status": "exported", "pdf_bytes": 2048})}
+
+
+def test_the_draftsman_route_applies_a_board_view_and_exports_a_pdf():
+    run = ScriptedRun(_drawing_answers())
+    found = fam._route_draftsman(run)
+    assert set(found) == {"draftsman_drawing_apply", "draftsman_drawing_export"}
+    actions = [action for action, _ in run.sent]
+    assert actions == ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.plan",
+                       "workspace.open_project", "design.draftsman.drawing.export", "workspace.close_project"]
+    apply = run.sent[1][1]
+    assert apply["expected_plan_hash"] == "p1" and apply["path"].endswith(r"route-draftsman\NODEMCU_ESP12.PcbDwf")
+    assert apply["desired"]["pages"][0]["items"][0]["kind"] == "assembly-view"
+    assert "approval_path" not in apply            # candidate target: no approval
+
+
+def test_the_draftsman_route_closes_the_project_when_the_export_fails():
+    run = ScriptedRun(_drawing_answers({"status": "failed", "error": {"code": "DRAFTSMAN_PDF_NOT_WRITTEN"}}))
+    with pytest.raises(RuntimeError):
+        fam._route_draftsman(run)
+    assert run.sent[-1][0] == "workspace.close_project"
+
+
+def test_the_snippet_route_creates_its_snippet_folder_before_create_plan():
+    """Live SELFTEST-LIVE 2026-12-09: the plugin answers SNIPPET_FOLDER_NOT_FOUND for a folder that does not exist."""
+    class FolderRun(ScriptedRun):
+        def make_folder(self, relative):
+            self.sent.append(("make_folder", relative))
+            return rf"C:\Etch\canaries\upgrade-check-x\{relative}"
+    places = iter([_ok({"status": "planned"}), _ok({"status": "noop"})])
+    run = FolderRun({"design.snippet.create.plan": _ok({}),
+                     "design.snippet.create.apply": lambda params: (
+                         _ok({"status": "created", "snippet": "s.SchDoc", "source_sha256_after": "h0"})
+                         if not any(a == "design.snippet.create.apply" for a, _ in run.sent[:-1])
+                         else {"status": "failed", "error": {"code": "SNIPPET_EXISTS"}}),
+                     "design.snippet.place.plan": lambda params: next(places),
+                     "design.snippet.place.apply": _ok({"status": "applied", "snippet_unchanged": True})})
+    fam._route_snippet(run)
+    assert run.sent[0] == ("make_folder", r"route-snippet\snippets")
+    assert run.sent[1][1]["snippet_dir"] == r"C:\Etch\canaries\upgrade-check-x\route-snippet\snippets"
+
+
+def test_make_folder_stages_a_marker_inside_the_folder(tmp_path):
+    staged = []
+
+    class Bridge(FakeBridge):
+        def upload_artifact(self, source, native, overwrite=False):
+            staged.append(native)
+            return {}
+    run = etch_upgrade.Run(Bridge(), tmp_path, lambda line: None)
+    folder = run.make_folder(r"route-snippet\snippets")
+    assert folder == rf"{run.root}\route-snippet\snippets"
+    assert staged == [rf"{folder}\{etch_upgrade.FOLDER_MARKER}"]
 
 
 def _outjob_answers():

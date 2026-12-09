@@ -7,6 +7,7 @@ The built wheel itself is checked in test_etch_resources (its _data equals etch_
 """
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -120,3 +121,16 @@ def test_cli_rejects_an_unknown_family_before_connecting(installed, monkeypatch,
     monkeypatch.setattr(etch_cli, "_bridge", no_bridge)
     assert etch_cli.main(["upgrade", "check", "--family", "nope"]) != 0
     assert "UPGRADE_CHECK_UNKNOWN_FAMILY" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("flags, compact", [([], True), (["--json"], False)])
+def test_upgrade_check_prints_the_compact_summary_when_piped(installed, monkeypatch, capsys, flags, compact):
+    """Compact by default on ANY stdout (capsys is not a tty, like an agent or a pipe); --json gives the full JSON."""
+    summary = {"status": "passed", "families": {"vcs": {"status": "passed", "cases": ["vcs_case"]}}, "routes": {},
+               "passed": ["vcs"], "run": "20261209-000000"}
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: object())
+    monkeypatch.setattr(etch_upgrade, "check", lambda *args, **kwargs: summary)
+    monkeypatch.setattr(etch_upgrade, "format_summary", lambda value: "COMPACT " + value["status"])
+    assert etch_cli.main(["upgrade", "check", *flags]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("COMPACT passed") if compact else json.loads(out)["status"] == "passed"

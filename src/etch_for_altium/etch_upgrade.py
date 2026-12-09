@@ -101,6 +101,10 @@ def canary_root_preflight(run: "Run") -> None:
         return                                      # an unexpected hash match is no refusal
 
 
+#: Marker file :meth:`Run.make_folder` stages to create a host folder.
+FOLDER_MARKER = "etch-upgrade-folder.txt"
+
+
 class Run:
     """One canary run: staged candidates on the host, job records on the client."""
 
@@ -123,6 +127,14 @@ class Run:
     def folder(self, name: str) -> str:
         """The host folder of one family case (inside the throwaway work dir)."""
         return rf"{self.root}\{name}"
+
+    def make_folder(self, relative: str) -> str:
+        """Create the host folder ``<root>\\<relative>`` (with its parents) and return its path. The artifact channel
+        only writes files, so a small marker text file goes in; actions that list a folder by document kind ignore it."""
+        marker = self.local / FOLDER_MARKER
+        marker.write_text("etch upgrade check work folder\n", encoding="utf-8")
+        self.stage(marker, rf"{relative}\{FOLDER_MARKER}")
+        return rf"{self.root}\{relative}"
 
     def project(self, name: str) -> dict[str, str]:
         """Fresh throwaway copies of the bundled NodeMCU project under ``<root>\\<name>``."""
@@ -610,7 +622,9 @@ def native_bindings_refresh(bridge: ManagedBridge, log: Log) -> dict:
     if result.get("table_source") == "automatic":
         log(f"native bindings: Altium {result.get('altium_version')} is newer than this etch's table; "
             f"{len(result.get('off') or {})} build-specific operations off, {len(result.get('pending_validation') or [])} awaiting live validation")
-    return {"update": pushed, "table_source": result.get("table_source")}
+    overlay = result.get("re_overlay")
+    return {"update": pushed, "table_source": result.get("table_source"),
+            "re_overlay_present": bool(isinstance(overlay, dict) and overlay.get("present"))}
 
 
 def append_selftest_record(build: dict, families: list[str], evidence: dict, path: Path | None = None) -> dict:
@@ -716,6 +730,11 @@ def check(bridge: ManagedBridge, state_dir: Path, log: Log, *, pose: Callable[[R
         eta.step_done()   # counts this family as done for the PASS/FAIL line's [n/N, about ... left]
         writes = catalogue[family]["writes"]
         case = by_family.get(family)
+        if family in cases_module.OVERLAY_ONLY and not native.get("re_overlay_present"):
+            results[family] = {"status": "skipped", "reason": cases_module.OVERLAY_ONLY[family]
+                               + "; this worker has no RE overlay (etch doctor: re_overlay)"}
+            log(f"SKIP   {family:<18} {results[family]['reason']}")
+            continue
         if case is None:
             if family in cases_module.NOT_SELF_TESTABLE:
                 results[family] = {"status": "not-self-testable", "reason": cases_module.NOT_SELF_TESTABLE[family]}

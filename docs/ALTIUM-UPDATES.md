@@ -83,7 +83,7 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
    | `library-apply` | library | footprint created (`library.apply`), read back (`library.inspect`), deleted, absence read back |
    | `harness` | harness-multiboard | harness connector created (`harness.apply`), read back (`schematic.inspect`), deleted, absence read back |
    | `multiboard-system` | harness-multiboard | two child projects (`multiboard.project.create`), a system diagram plan with 2 module changes and no conflict, apply creates both modules, the re-plan must be empty |
-   | `draftsman` | draftsman | expected-blocked: Draftsman's "Updating Board Information" progress window fails the job host-side, so the route is skipped and the family stays hand-proven |
+   | `draftsman` | draftsman | a new drawing of the sample board with a board view and a note: plan, apply (save, reopen, empty second plan), empty re-plan, PDF export with the drawing bytes unchanged. Runs only when the worker has the RE overlay (`etch doctor`: re_overlay present); otherwise the family is `skipped` |
 
    This table must list exactly the routes of `etch_upgrade_families.ROUTES` (a test compares them). The self
    test never runs scripts: `system.script.apply` always needs a sealed approval, so it has no route; the `system`
@@ -99,7 +99,6 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
 
    | Family | Why it is not self-tested | Check by hand |
    |---|---|---|
-   | draftsman | its writers are only in the release build | `design.draftsman.drawing.plan`, `.apply` and `.export` of a single-sheet assembly and fabrication drawing of a sample board (limits below) |
    | project-state | writes need an approval; the self test never makes approvals | plan, approve and apply a small project-state change |
    | variant-bom | `design.variant.apply` needs an approval | apply a variant and an ActiveBOM change through approved plans |
    | state | needs an approved schema-migration plan on a stored IR | run one approved migration on a copy |
@@ -220,7 +219,7 @@ passed". Everything here runs on the Altium machine.
    is broken on this build: its family leaves the list, and the failure is a release finding. Routes without a
    runner are `skipped`, and their families are not in the receipt's passed set.
 5. Families with a route that has no runner yet (pcb-state: `design-pcb-apply`; routing: `stitching`) or an
-   expected-blocked route (draftsman) go on the list only through a `--manual` entry for the same build. Before you
+   a draftsman family the self test skipped (no RE overlay on the worker) go on the list only through a `--manual` entry for the same build. Before you
    add one, prove each such route by hand on scratch copies (`design.pcb.apply` of an approved plan, via stitching
    apply, the Draftsman drawing routes). Never list a family by hand without that proof.
    harness-multiboard, draftsman, connectivity, pcb-state and system are standing hand-proven families: after their hand check

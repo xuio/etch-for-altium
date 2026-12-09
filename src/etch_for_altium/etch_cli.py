@@ -1540,7 +1540,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     upgrade_p.add_argument("--reason", help="qualify --manual: why you trust this Altium build (required)")
     upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build whose families are all named by --family (or every one with --all); a dry run without --yes")
     upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: remove the listed records (without it, only list them)")
-    upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON")
+    upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON (default: the compact text summary, also when piped)")
     update_p = sub.add_parser("update", help="Updates of the Windows installer install: check, install (verified), "
                               "auto on|off|status (daily check), skip X.Y.Z, bindings FILE (offline signed binding update)")
     update_p.add_argument("update_action", choices=("check", "install", "auto", "skip", "bindings"))
@@ -2543,7 +2543,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.command == "upgrade":
                 result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir,
                                             lambda line: print(line, file=sys.stderr), families=args.family or None)
-                if args.json or not sys.stdout.isatty():
+                if args.json:      # compact by default on any stdout (tty, pipe or agent); full JSON only on request
                     _print(result)
                 else:
                     print(etch_upgrade.format_summary(result))

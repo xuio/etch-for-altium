@@ -39,6 +39,9 @@ class FakeRun:
     def folder(self, name):
         return rf"{self.root}\{name}"
 
+    def make_folder(self, relative):
+        return rf"{self.root}\{relative}"
+
     def project(self, name):
         staged = {key: rf"{self.root}\{name}\NODEMCU_ESP12.{suffix}"
                   for key, suffix in (("project", "PrjPCB"), ("pcb", "PcbDoc"), ("sch", "SchDoc"))}

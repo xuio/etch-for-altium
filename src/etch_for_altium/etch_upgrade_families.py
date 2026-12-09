@@ -29,11 +29,16 @@ SELFTEST_RULE = "ETCH_SELFTEST_WIDTH"
 #: Families with writes that one command on any machine cannot qualify: they need maintainer or manual
 #: qualification (`etch upgrade qualify --manual ...` or the maintainer list).
 NOT_SELF_TESTABLE = {
-    "draftsman": "overlay-only writers (Draftsman documents need the private overlay build)",
     "project-state": "approval-bound writer: the self test never mints plan approvals",
     "variant-bom": ("approval-bound writer (design.variant.apply); the direct variant/BOM writers are "
                     "canary-only seeds"),
     "state": "needs an approved schema-migration plan on a stored design IR; no bundled candidate",
+}
+
+#: Families whose writers need the private RE overlay build: self-tested (smoke case + routes) when the worker
+#: reports the overlay present, otherwise skipped with this reason (never qualified by a public build's self test).
+OVERLAY_ONLY = {
+    "draftsman": "overlay-only writers (Draftsman documents need the private overlay build)",
 }
 
 
@@ -357,6 +362,40 @@ def _multiboard(run: "Run") -> dict[str, dict]:
     return {"multiboard_project_create": {"status": "passed", "members": len(members), "evidence_sha256": evidence}}
 
 
+DRAFTING = ("design.draftsman.drawing.plan", "design.draftsman.drawing.apply")
+
+
+def _drawing_round_trip(run: "Run", name: str, items: list[dict]) -> tuple[str, dict[str, str], str]:
+    """A new Draftsman drawing of the staged NodeMCU board with ``items`` on one sheet: plan, hash-bound apply
+    (candidate target: no approval), then an empty re-plan after the apply's save/reopen. Returns (drawing, staged
+    project paths, apply evidence)."""
+    staged = run.project(name)
+    folder = run.folder(name)
+    drawing = rf"{folder}\NODEMCU_ESP12.PcbDwf"
+    spec = {"path": drawing, "project_path": staged["project"], "pcb_path": staged["pcb"],
+            "desired": {"schema": "org.etch.draftsman-drawing", "version": "1.0.0", "pages": [{"items": items}]}}
+    plan, _ = run.job(f"{name}_plan", DRAFTING[0], spec)
+    planned = plan.get("result") or {}
+    if not planned.get("operations") or not planned.get("plan_hash"):
+        raise RuntimeError(f"{DRAFTING[0]}: a new drawing planned no operations or no plan_hash")
+    applied, evidence = run.job(f"{name}_apply", DRAFTING[1], {
+        **spec, "expected_plan_hash": planned["plan_hash"], "journal_path": rf"{folder}\drawing\journal.json",
+        "receipt_path": rf"{folder}\drawing\receipt.json"}, write=True)
+    result = applied.get("result") or {}
+    if result.get("status") != "converged" or result.get("second_plan_empty") is not True:
+        raise RuntimeError(f"{DRAFTING[1]}: status {result.get('status')!r}, second_plan_empty {result.get('second_plan_empty')!r}")
+    replan, _ = run.job(f"{name}_replan", DRAFTING[0], spec)
+    if (replan.get("result") or {}).get("operations"):
+        raise RuntimeError(f"{DRAFTING[1]}: the applied drawing does not re-plan empty")
+    return drawing, staged, evidence
+
+
+def _draftsman(run: "Run") -> dict[str, dict]:
+    """Smoke case: a new drawing with one note (no board view), plan/apply/empty re-plan."""
+    _, _, evidence = _drawing_round_trip(run, "draftsman", [{"kind": "note", "lines": ["ETCH SELF TEST"]}])
+    return {"draftsman_drawing_note": {"status": "passed", "evidence_sha256": evidence}}
+
+
 @dataclass(frozen=True)
 class FamilyCase:
     family: str
@@ -389,6 +428,7 @@ CASES: tuple[FamilyCase, ...] = (
     FamilyCase("vcs", "local repository", ("vcs.initialize", "vcs.inspect"), _vcs),
     FamilyCase("harness-multiboard", "multi-board project from scratch (no template), import, readback",
                ("multiboard.project.create", "multiboard.inspect", "multiboard.assembly.inspect"), _multiboard),
+    FamilyCase("draftsman", "new drawing with a note: plan, apply, empty re-plan", DRAFTING, _draftsman),
     FamilyCase("design-state", "inspect, plan, apply, empty re-plan",
                ("design.state.inspect", "design.state.plan", "design.state.apply"), _design_state),
 )
@@ -655,7 +695,7 @@ def _route_snippet(run: "Run") -> dict[str, dict]:
     byte-unchanged; a second create refuses SNIPPET_EXISTS), then placed into the sheet with designators reset; the
     re-plan after save/reopen must be noop and the snippet file stays unchanged."""
     sheet = run.project("route-snippet")["sch"]
-    folder = rf"{run.folder('route-snippet')}\snippets"
+    folder = run.make_folder(r"route-snippet\snippets")     # the plugin requires an existing snippet folder
     create = {"path": sheet, "designators": ["C1"], "snippet_dir": folder, "name": ROUTE_SNIPPET}
     run.job("snippet_create_plan", "design.snippet.create.plan", create)
     made, created = run.job("snippet_create", "design.snippet.create.apply",
@@ -781,7 +821,24 @@ def _route_multiboard_system(run: "Run") -> dict[str, dict]:
 
 
 def _route_draftsman(run: "Run") -> dict[str, dict]:
-    raise CaseSkipped("expected-blocked")      # never reached: the route is marked blocked
+    """design.draftsman.drawing.plan/apply/export: a board view (Altium's 'Updating Board Information' progress
+    window runs) plus a note, empty re-plan, then a PDF export with the project open (drawing bytes unchanged)."""
+    drawing, staged, applied = _drawing_round_trip(run, "route-draftsman", [
+        {"kind": "assembly-view", "side": "top"}, {"kind": "note", "lines": ["ETCH SELF TEST"]}])
+    before = run.remote_sha256(drawing)
+    run.job("draftsman_open", "workspace.open_project", {"project_path": staged["project"], "compile": False})
+    try:
+        exported, evidence = run.job("draftsman_export", "design.draftsman.drawing.export",
+                                     {"path": drawing, "pdf_path": rf"{run.folder('route-draftsman')}\drawing.pdf"})
+    finally:
+        run.job("draftsman_close", "workspace.close_project", {"project_path": staged["project"]}, write=True)
+    result = exported.get("result") or {}
+    if result.get("status") != "exported" or not result.get("pdf_bytes"):
+        raise RuntimeError(f"design.draftsman.drawing.export: status {result.get('status')!r}, pdf_bytes {result.get('pdf_bytes')!r}")
+    if run.remote_sha256(drawing) != before:
+        raise RuntimeError("design.draftsman.drawing.export: the export changed the drawing")
+    return {"draftsman_drawing_apply": {"status": "passed", "evidence_sha256": applied},
+            "draftsman_drawing_export": {"status": "passed", "evidence_sha256": evidence}}
 
 
 _APPROVAL = "approval-bound writer: the self test never mints plan approvals"
@@ -814,8 +871,9 @@ ROUTES: tuple[RouteCase, ...] = (
     RouteCase("stitching", "routing", "via stitching apply", ("pcb.stitching.apply", "pcb.stitching.plan"), None,
               "works live since 1.8.2 (the host dialog policy acknowledges the Information box Altium's stitching "
               "fill raises on 26.12); no self-test runner yet"),
-    RouteCase("draftsman", "draftsman", "Draftsman plan apply", ("design.draftsman.apply",), _route_draftsman,
-              blocked="DRAFTSMAN-PROGRESS-DIALOG: Draftsman's 'Updating Board Information' progress window fails the job host-side"),
+    RouteCase("draftsman", "draftsman", "drawing with a board view: apply, empty re-plan, PDF export",
+              DRAFTING + ("design.draftsman.drawing.export", "workspace.open_project", "workspace.close_project"),
+              _route_draftsman),
     RouteCase("harness", "harness-multiboard", "harness connector create, readback, delete", ("harness.apply", "schematic.inspect"),
               _route_harness),
     RouteCase("multiboard-system", "harness-multiboard", "system diagram: two modules bound to child projects, readback, empty re-plan",

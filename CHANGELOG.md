@@ -5,6 +5,19 @@ which always share one version number.
 
 ## Unreleased
 
+### Changed
+
+- `etch upgrade check` prints the compact text summary on any stdout, also when piped or run by an agent; the full
+  JSON summary needs `--json` (before, a non-terminal stdout got the full JSON, about 3.5x the tokens).
+- `etch upgrade check`: the draftsman family is self-tested when the worker has the RE overlay (smoke case: a new
+  drawing with a note; route `draftsman`: a board view, empty re-plan and a PDF export); without the overlay it is
+  `skipped` with that reason. The route is no longer expected-blocked.
+
+### Fixed
+
+- `etch upgrade check`: the snippet route case creates its snippet folder before `design.snippet.create.plan`
+  (the plugin refuses a missing folder with `SNIPPET_FOLDER_NOT_FOUND`, which failed the project family).
+
 ### Added
 
 - Maintainer list: the `system` family has a hand-proof entry (`etch_upgrade_families.MAINTAINER_PROVEN`) for
