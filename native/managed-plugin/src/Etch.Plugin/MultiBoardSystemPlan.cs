@@ -180,12 +180,24 @@ internal static class MultiBoardSystemPlan
             }
             changes.Add(new Change("connection", "create", want.Key, new { from = want.From, to = want.To, kind = want.Kind }));
         }
+        // Altium accepts an entry in more than one connection (live: direct + wire on one entry, compile 0 violations);
+        // the plan names every entry the result would share, so a typo in an endpoint does not pass silently.
+        warnings.AddRange(SharedEntryWarnings(connections, changes.Where(c => c.Object == "connection").Select(c => c.Key)));
         var listedModules = desired.Modules.Select(m => m.Designator).ToHashSet(StringComparer.Ordinal);
         var listedConnections = desired.Connections.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
         var unmanaged = modules.Select(m => m.Designator).Where(d => !listedModules.Contains(d))
             .Concat(connections.Where(c => c.Key is null || !listedConnections.Contains(c.Key)).Select(c => c.Designator ?? c.Key ?? "?"))
             .ToArray();
         return new Result([.. changes], [.. conflicts], [.. kept], unmanaged, [.. warnings]);
+    }
+
+    /// <summary>Warnings for entries that the existing plus the created connections would use more than once.</summary>
+    internal static string[] SharedEntryWarnings(IEnumerable<ExistingConnection> existing, IEnumerable<string> createdKeys)
+    {
+        var ends = existing.Select(c => c.Endpoints).Concat(createdKeys.Select(key => key.Split("<>")))
+            .SelectMany(pair => pair.Distinct(StringComparer.Ordinal));
+        return ends.GroupBy(end => end, StringComparer.Ordinal).Where(g => g.Count() > 1).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .Select(g => $"Entry {g.Key} would be used by {g.Count()} connections (Altium allows it; check the endpoints).").ToArray();
     }
 
     /// <summary>The plan hash binds the MbsDoc bytes, the normalized request and the change list.</summary>
