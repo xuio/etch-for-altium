@@ -83,6 +83,8 @@ CODES: dict[str, Entry] = {
     "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
                                          "cannot delete one; keep every set in the desired root (an observe set "
                                          "is kept as is), delete it in Altium by hand"),
+    "PORT_WIDTH_IGNORED_BY_AUTO_SIZE": (False, None, "auto_size true lets Altium size the port and ignores "
+                                        "width_internal; set auto_size false to keep the width, or drop width_internal"),
     "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
                                      "union or another etch feature); leave it observed, or remove it from that union "
                                      "in Altium first (details.address, details.union_index)"),
