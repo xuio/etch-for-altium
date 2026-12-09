@@ -56,7 +56,25 @@ def main(argv=None):
     release_apply.add_argument("--url",default="http://127.0.0.1:8766");release_apply.add_argument("--token-file")
     state_commit=commands.add_parser("commit-library-state")
     state_commit.add_argument("--root",required=True);state_commit.add_argument("--expected-head");state_commit.add_argument("--message",required=True);state_commit.add_argument("paths",nargs="+")
+    copper_plan = commands.add_parser("plan-copper", help="Three-way copper plan (preview, output only): desired/actual/last applied")
+    copper_plan.add_argument("--desired", required=True); copper_plan.add_argument("--actual", required=True)
+    copper_plan.add_argument("--prior-state", help="Last applied copper resources"); copper_plan.add_argument("--output")
+    copper_plan.add_argument("--resolve", action="append", default=[], metavar='ADDRESS=adopt|revert',
+                             help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
+    copper_plan.add_argument("--full", action="store_true", help="Print member lists, not only counts")
     args = parser.parse_args(argv)
+    if args.command == "plan-copper":
+        from . import copper_ir
+        resolutions = {}
+        for item in args.resolve:
+            key, _, value = item.rpartition("=")
+            resolutions[key] = value
+        load = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+        result = copper_ir.plan(load(args.desired), load(args.actual), load(args.prior_state) if args.prior_state else None,
+                                resolutions)
+        if args.output:
+            Path(args.output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        _print(result if args.full else copper_ir.compact_plan(result)); raise SystemExit(0 if result["applicable"] else 1)
     document = ecad_ir.load(args.path) if hasattr(args, "path") else None
     module = _module(document) if document is not None else ecad_ir
     if args.command == "plan-library":

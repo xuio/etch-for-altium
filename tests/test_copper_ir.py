@@ -242,3 +242,19 @@ def test_scoped_pull_mcp_and_cli_twins_send_select_and_return_compact_copper(cap
     assert code == 0 and cli_bridge.calls[0][1]["select"] == ['pcb.copper.net["GND"]']
     out = capsys.readouterr().out
     assert 'pcb.copper.net[\\"GND\\"]' in out and "members" not in out
+
+
+def test_altium_ir_plan_copper_cli(tmp_path, capsys):
+    import json as _json
+    from etch_for_altium import ir_cli
+    for name, rows in (("d", [A]), ("a", {"resources": [A_MOVED]}), ("l", [A])):
+        (tmp_path / f"{name}.json").write_text(_json.dumps(rows))
+    base = ["plan-copper", "--desired", str(tmp_path / "d.json"), "--actual", str(tmp_path / "a.json"),
+            "--prior-state", str(tmp_path / "l.json")]
+    with pytest.raises(SystemExit) as code:
+        ir_cli.main(base)
+    assert code.value.code == 1 and _json.loads(capsys.readouterr().out)["ops"][0]["revert"] == {"add": 1, "remove": 1}
+    with pytest.raises(SystemExit) as code:
+        ir_cli.main(base + ["--resolve", address("A") + "=revert", "--output", str(tmp_path / "p.json")])
+    assert code.value.code == 0
+    assert _json.loads((tmp_path / "p.json").read_text())["ops"][0]["resolution"] == "revert"
