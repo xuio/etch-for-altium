@@ -793,7 +793,7 @@
     },
     {
       "action": "design.snippet.place.plan",
-      "description": "Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, components and positions, net matches, designator clashes; noop when already placed.",
+      "description": "Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed.",
       "effect": "read",
       "family": "project",
       "maturity": "available-experimental",

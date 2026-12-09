@@ -492,7 +492,7 @@ internal static class SnippetActions
                 target.AddPCBObject(copy);
                 foreach (var item in WithChildren(copy))
                 {
-                    var name = (item.Internal_GetState_Net() as PCB.IPCB_Net)?.GetState_Name();
+                    var name = AltiumCast.Pcb<PCB.IPCB_Net>(item.Internal_GetState_Net(), "eNetObject")?.GetState_Name();
                     if (name is null)
                         continue;
                     item.SetState_Net(nets.TryGetValue(name, out var net) ? net : null);
@@ -544,7 +544,7 @@ internal static class SnippetActions
     }
 
     static IEnumerable<string> NetNames(PCB.IPCB_Primitive value) =>
-        WithChildren(value).Select(item => (item.Internal_GetState_Net() as PCB.IPCB_Net)?.GetState_Name()).Where(name => !string.IsNullOrEmpty(name)).Select(name => name!);
+        WithChildren(value).Select(item => AltiumCast.Pcb<PCB.IPCB_Net>(item.Internal_GetState_Net(), "eNetObject")?.GetState_Name()).Where(name => !string.IsNullOrEmpty(name)).Select(name => name!);
 
     static string? Kind(string path) =>
         path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) ? "sch" : path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) ? "pcb" : null;
