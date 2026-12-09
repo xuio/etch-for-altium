@@ -141,7 +141,8 @@ def test_f8_unknown_field_lists_valid_fields_and_required_reports_all():
     schema = (POC / "LibrarySchemaActions.cs").read_text()
     assert "throw JsonFields.UnknownFields(context, unknown, names);" in schema
     state = (POC / "DesignStateActions.cs").read_text()
-    assert 'JsonFields.Require(parameters, "project_path", "desired_state_path", "expected_plan_hash");' in state
+    # SCHIR2: desired_state_path is optional when a change_set is given (change-set-only plan); checked in Plan.
+    assert 'JsonFields.Require(parameters, "project_path", "expected_plan_hash");' in state
     assert 'JsonFields.Require(parameters, "before_path", "after_path");' in state
     assert "throw JsonFields.Missing(n);" in state
     assert 'JsonFields.Require(parameters, "path", "expected_sha256", "operation");' in ADVANCED

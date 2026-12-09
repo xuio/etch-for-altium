@@ -57,4 +57,6 @@ def test_multiboard_inspect_closes_what_it_opened_also_on_failure():
 def test_schematic_fingerprint_reads_ports_by_name_and_notes_as_text_frames():
     text = (PLUGIN / "ReadOnlyJobFlags.cs").read_text(encoding="utf-8")
     assert 'AltiumCast.Sch<SCH.ISch_Port>(value, "ePort")' in text and "port.GetState_Name()" in text
-    assert '"eTextFrame", "eNote"' in text and '"ePort", "ePowerObject"' not in text
+    kinds = (PLUGIN / "SchTextIdentity.cs").read_text(encoding="utf-8")
+    assert "AltiumCast.Sch<SCH.ISch_TextFrame>(value, SchTextIdentity.FrameKinds)" in text
+    assert 'FrameKinds = ["eTextFrame", "eNote"]' in kinds and '"ePort", "ePowerObject"' not in text

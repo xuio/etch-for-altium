@@ -1205,6 +1205,7 @@ ACTIONS: dict[str, dict] = {
         "template_path": "design-doc",
     }),
     'schematic.sheet_book.plan': _d('read', {
+        "emit_change_set": "value",
         "library_hashes_path": "input-path", "library_key": "handle", "library_path": "design-doc",
         "plan_artifact_path": "output-path", "plan_path": "input-path", "project_path": "design-doc",
         "schlib_bundle_path": "output-path", "state_path": "input-path", "target_path": "design-doc",
@@ -1219,6 +1220,7 @@ ACTIONS: dict[str, dict] = {
         "state_path": "output-path", "target_path": "design-doc", "template_path": "design-doc",
     }),
     'schematic.sheet_plan.plan': _d('read', {
+        "emit_change_set": "value",
         "artifact_path": "output-path", "library_hashes_path": "input-path", "library_key": "handle",
         "library_path": "design-doc", "plan_artifact_path": "output-path", "plan_path": "input-path",
         "project_path": "design-doc", "schlib_bundle_path": "output-path", "state_path": "input-path",
@@ -1609,6 +1611,7 @@ VERBS: dict[str, dict] = {
         "no_restamp": "value",
         "options": "options", "options_file": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path",
         "release": "value",
+        "scope": "value", "observed": "input-path", "last_applied": "input-path", "on_drift": "value", "out": "output-path",
     }),
     'release review': _d('write-design', {
         "desired": "input-path", "options": "options", "options_file": "options", "output": "output-path",
@@ -1867,7 +1870,9 @@ TOOLS: dict[str, dict] = {
     }, forwards='library.import'),
     # A library plan refreshes the observed state: the plugin writes <lib>.assets\.provider-cache (and STEP exports)
     # beside the library on the host, so read-only access refuses it (PcbDoc/OutJob plans are refused with it).
-    'etch_plan': _d('read', {"strict": "value", "desired_bundle_path": "input-path", "options": "options", "path": "input-path"},
+    'etch_plan': _d('read', {"strict": "value", "desired_bundle_path": "input-path", "options": "options", "path": "input-path",
+                             "scope": "value", "observed": "input-path", "last_applied": "input-path", "on_drift": "value",
+                             "out": "output-path"},
                     reaches=[["library.state.plan", "writes"]]),
     'etch_review': _d('read', {
         "desired_bundle_path": "input-path", "options": "options", "output_directory": "output-path",

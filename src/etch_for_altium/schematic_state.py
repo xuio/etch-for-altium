@@ -91,6 +91,9 @@ def plan_observe(desired: dict[str, Any], observed: dict[str, Any] | None = None
                 action, reason = "blocked", f"ownership mode {ownership} requires an existing native resource"
         elif ownership in {"observe", "imported"}:
             action, reason = "preserve", f"ownership mode {ownership}"
+        elif content_hash(want.get("spec")) == content_hash(have.get("spec")):
+            # Same rule as SchematicStateActions.Plan (C#): an unchanged managed object is a no-op.
+            action, reason = "no-op", "desired matches observed"
         else:
             action, reason = "update", "managed spec differs"
         row = {"address": address, "name": (want or have)["name"], "action": action, "reason": reason}
