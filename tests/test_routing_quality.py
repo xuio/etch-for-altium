@@ -143,7 +143,9 @@ class _ApplyBridge:
         self.calls.append((action, params))
         if action == self.fail:
             raise RuntimeError("host down")
-        return {"result": {"output_sha256": "cd" * 32, "backup": "B", "changes": [{"op": "create"}], "violations": [], "nets": {"rows": []}}}
+        repour = {"mode": params.get("repour"), "repoured_count": 1, "skipped": []} if params.get("repour") not in (None, "none") else None
+        return {"result": {"output_sha256": "cd" * 32, "backup": "B", "changes": [{"op": "create"}], "violations": [], "nets": {"rows": []},
+                           "repour": repour}}
 
 
 def _plan(**extra):
@@ -172,8 +174,41 @@ def test_apply_repours_by_default_and_reads_rules_for_quality(same_hash):
     bridge = _ApplyBridge()
     out = rp.host_apply(bridge, _plan())
     actions = [a for a, _ in bridge.calls]
-    assert actions == ["pcb.drc", "pcb.routing.topology.apply", "pcb.maintenance.run", "pcb.drc", "pcb.routing.quality"]
-    assert bridge.calls[-1][1]["include_rules"] is True and out["repoured"] is True
+    # repour + DRC gate run inside the one native write (rollback on a regression); no whole-board repour-all
+    assert actions == ["pcb.routing.topology.apply", "pcb.routing.quality"]
+    write = bridge.calls[0][1]
+    assert (write["repour"], write["drc"], write["drc_allowed_new"]) == ("touched", True, 0)
+    assert bridge.calls[-1][1]["include_rules"] is True and out["repour"]["repoured_count"] == 1 and out["repoured"] is True
+
+
+def test_apply_repour_modes_and_declared_violations(same_hash):
+    for repour, mode in ((False, "none"), ("all", "all"), (True, "touched")):
+        bridge = _ApplyBridge()
+        rp.host_apply(bridge, _plan(include_pours=True), repour=repour)
+        assert bridge.calls[0][1]["repour"] == mode
+    with pytest.raises(rp.RouteError, match="touched, all or none"):
+        rp.host_apply(_ApplyBridge(), _plan(), repour="some")
+    bridge = _ApplyBridge()
+    rp.host_apply(bridge, _plan(violation_count=2), allow_violations=True)
+    assert bridge.calls[0][1]["drc_allowed_new"] == 2
+    bridge = _ApplyBridge()
+    rp.host_apply(bridge, _plan(), drc=False)
+    assert bridge.calls[0][1]["drc"] is False
+
+
+def test_apply_refusal_from_the_native_gate_propagates(same_hash):
+    bridge = _ApplyBridge(fail="pcb.routing.topology.apply")
+    with pytest.raises(RuntimeError):
+        rp.host_apply(bridge, _plan())
+    assert [a for a, _ in bridge.calls] == ["pcb.routing.topology.apply"]
+
+
+def test_native_route_write_gates_drc_and_scopes_repour():
+    source = (PLUGIN / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    assert '"repour", "drc", "drc_allowed_new"' in source and 'JsonFields.String(parameters, "repour", "none")' in source
+    assert 'if (RouteApplyGuard.Refuses(delta, allowedNew))' in source and '"ROUTING_DRC_REGRESSION"' in source
+    assert 'catch (Exception error) { Rollback(client, context.Path, backup, error, "PCB_ROUTING_TOPOLOGY_ROLLED_BACK"); throw; }' in source
+    assert "RouteApplyGuard.PoursToRepour(" in source and "RepourPolygons(list)" in source
 
 
 def test_apply_refuses_no_repour_with_no_drc_for_a_plan_checked_without_pours(same_hash):
@@ -190,11 +225,11 @@ def test_apply_warns_about_crossed_polygons_that_do_not_repour(same_hash):
     assert any(line.startswith("warning: polygon GND_TOP") for line in rp.apply_lines(out))
 
 
-@pytest.mark.parametrize("step", ["pcb.maintenance.run", "pcb.routing.quality"])
+@pytest.mark.parametrize("step", ["pcb.routing.quality"])
 def test_a_failure_after_the_write_keeps_backup_and_hash(same_hash, step):
     out = rp.host_apply(_ApplyBridge(fail=step), _plan())
     assert out["status"] == "applied" and out["backup"] == "B" and out["output_sha256"] == "cd" * 32
-    assert out["post_write_errors"][0]["step"] in ("repour", "quality")
+    assert out["post_write_errors"][0]["step"] == "quality"
     assert any("error after the write" in line for line in rp.apply_lines(out))
 
 

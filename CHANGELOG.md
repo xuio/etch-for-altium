@@ -180,6 +180,21 @@ which always share one version number.
   the plain address, later ones add the member kind and then a counter.
 - `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
   own numbering); priorities are checked after all room writes instead of after each one.
+- `etch pcb route apply` saved a write whose DRC got worse (5 -> 182 rows on a 4-layer board) and only reported the delta;
+  it also repoured every polygon on the board, so stale inner-plane pours the plan never touched were refreshed and saved.
+  The repour and a DRC gate now run inside the one `pcb.routing.topology.apply` write (new optional params `repour`
+  none/touched/all, `drc`, `drc_allowed_new`; direct callers keep the old behaviour by default): only the pours the
+  written copper overlaps are repoured (receipt `repour` lists repoured/skipped pours, or says nothing was touched),
+  `--repour-all` keeps the whole-board repour as an opt-in, and new DRC rows the plan did not declare restore the
+  original file byte-exactly and fail with `ROUTING_DRC_REGRESSION` (inside `PCB_ROUTING_TOPOLOGY_ROLLED_BACK`).
+- `pcb.routing.context` (and so `etch pcb route plan`) failed with `PCB_LAYER_NOT_FOUND "Top Layer"` on boards whose copper
+  layers are renamed: the routing-via rule probe used the default "Top Layer"/"Bottom Layer" span and the stack lookup matched
+  names only. One shared stack-layer lookup now serves via and test-point spans, via-span matching, drill pairs, plane-layer
+  edits, the routing-context probes and the via-fence through-via test: the board's own layer name first, then the V6 names
+  (Top Layer, Bottom Layer, Mid-Layer n, Internal Plane n) by layer id. `PCB_LAYER_NOT_FOUND` now lists the board's copper layer names.
+- `pcb.drill_pairs.apply` on boards with renamed outer layers: the kept top-to-bottom platform pair is found by layer id,
+  and a pair spec naming "Top Layer"/"Bottom Layer" matches the board's own layer names on readback. Stack layer kinds
+  (signal/plane/other) now come from the layer id instead of an interface type test that always answers yes.
 
 ### Changed
 

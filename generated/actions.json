@@ -3699,10 +3699,13 @@
       "maturity": "available",
       "mutating": true,
       "params": {
+        "drc": "value",
+        "drc_allowed_new": "value",
         "expected_sha256": "handle",
         "managed_prefix": "value",
         "path": "design-doc",
         "reconnect": "value",
+        "repour": "value",
         "routes": "value"
       }
     },

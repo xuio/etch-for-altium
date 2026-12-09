@@ -84,10 +84,10 @@ internal static class PcbDrillActions
         foreach (var spec in specs)
         {
             ValidateSpec(spec);
-            if (!requestedKeys.Add(Key(spec)))
+            if (!requestedKeys.Add(Key(spec, context.Board)))
                 throw new ApiException(400, "DUPLICATE_DRILL_PAIR", Key(spec));
         }
-        var initialPlatformKeys = Pairs(context.Board).Where(PlatformRequired).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var initialPlatformKeys = Pairs(context.Board).Where(pair => PlatformRequired(context.Board, pair)).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var backup = Backup(context.Path);
         var changes = new List<object>();
         try
@@ -103,7 +103,7 @@ internal static class PcbDrillActions
                     for (var index = existing.Length - 1; index >= 0; index--)
                     {
                         var old = (RT_PCB.IPCB_DrillLayerPair)(object)existing[index];
-                        if (PlatformRequired(existing[index]))
+                        if (PlatformRequired(context.Board, existing[index]))
                         {
                             changes.Add(new
                             {
@@ -127,7 +127,7 @@ internal static class PcbDrillActions
                 }
                 foreach (var spec in specs)
                 {
-                    var key = Key(spec);
+                    var key = Key(spec, context.Board);
                     var matches = Pairs(context.Board).Where(pair => Key(pair).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
                     if (matches.Length > 1)
                         throw new ApiException(409, "DRILL_PAIR_AMBIGUOUS", key);
@@ -169,7 +169,7 @@ internal static class PcbDrillActions
             var differences = new List<object>();
             foreach (var spec in specs)
             {
-                var key = Key(spec);
+                var key = Key(spec, reopened);
                 var matches = Pairs(reopened).Where(pair => Key(pair).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (matches.Length != 1 || !Matches(matches[0], spec))
                     differences.Add(new
@@ -263,10 +263,14 @@ internal static class PcbDrillActions
         return $"{LayerName(raw.GetState_StartLayer())}|{LayerName(raw.GetState_StopLayer())}|{Kind(raw.GetState_DrillLayerPairType())}|{string.Join(",", Enumerable.Range(0, raw.Stacks_Count()).Select(raw.Stacks_Item).Order(StringComparer.Ordinal))}";
     }
     private static string Key(JsonElement spec) => $"{Required(spec, "start_layer")}|{Required(spec, "stop_layer")}|{Required(spec, "kind").ToLowerInvariant()}|{string.Join(",", Strings(spec, "substack_ids").Order(StringComparer.Ordinal))}";
-    private static bool PlatformRequired(PCB.IPCB_DrillLayerPair pair)
+    /// <summary>The board's spec key: layer names resolved through the stack (board name, then V6 name by layer id), so
+    /// "Top Layer" on a user-renamed stack keys like the board's own top-layer name.</summary>
+    private static string Key(JsonElement spec, PCB.IPCB_Board board) => $"{RoomActions.StackLayerName(board, Required(spec, "start_layer"))}|{RoomActions.StackLayerName(board, Required(spec, "stop_layer"))}|{Key(spec).Split('|', 3)[2]}";
+    /// <summary>The platform top-to-bottom pair, found by layer id (the board may rename its outer layers).</summary>
+    private static bool PlatformRequired(PCB.IPCB_Board board, PCB.IPCB_DrillLayerPair pair)
     {
         var raw = (RT_PCB.IPCB_DrillLayerPair)(object)pair;
-        return raw.GetState_DrillLayerPairType() == AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular") && LayerName(raw.GetState_StartLayer()).Equals("Top Layer", StringComparison.OrdinalIgnoreCase) && LayerName(raw.GetState_StopLayer()).Equals("Bottom Layer", StringComparison.OrdinalIgnoreCase);
+        return raw.GetState_DrillLayerPairType() == AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular") && LayerName(raw.GetState_StartLayer()).Equals(RoomActions.StackLayerName(board, "Top Layer"), StringComparison.OrdinalIgnoreCase) && LayerName(raw.GetState_StopLayer()).Equals(RoomActions.StackLayerName(board, "Bottom Layer"), StringComparison.OrdinalIgnoreCase);
     }
     private static void ValidateSpec(JsonElement spec)
     {
@@ -279,14 +283,7 @@ internal static class PcbDrillActions
     }
     private static RT_PCB.TDrillLayerPairType Type(string value) => value.ToLowerInvariant() switch { "regular" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular"), "microvia" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("MicroViaDrill"), "backdrill" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Backdrill"), "counterhole" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("CounterHole"), _ => throw new ApiException(400, "DRILL_PAIR_KIND_INVALID", value) };
     private static string Kind(RT_PCB.TDrillLayerPairType value) => AltiumEnum.NameOf(value) switch { "Regular" => "regular", "MicroViaDrill" => "microvia", "Backdrill" => "backdrill", "CounterHole" => "counterhole", _ => $"unknown-{(int)value}" };
-    internal static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested)
-    {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);
-        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_LayerObject value && value.GetState_LayerName()?.Equals(requested, StringComparison.OrdinalIgnoreCase) == true)
-                return PCB.IPCB_LayerObjectHelper.V7_LayerID(value);
-        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", requested);
-    }
+    internal static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested) => RoomActions.StackLayer(board, requested).Layer;
     private static Basic.TV7_Layer RawLayer(PCB.V7_LayerBase value) => new() { ID = unchecked((uint)(int)value.GetID()) };
     private static string LayerName(RT_PCB.IPCB_LayerObject? value) => value?.GetState_LayerName() ?? "";
     private static int LayerId(RT_PCB.IPCB_LayerObject? value) => value is PCB.IPCB_LayerObject layer ? unchecked((int)PCB.IPCB_LayerObjectHelper.V7_LayerID(layer).GetID()) : -1;

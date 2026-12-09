@@ -192,7 +192,10 @@ def pcb_routing_topology_apply(
     expected_sha256: str,
     managed_prefix: str,
     path: str,
+    drc: bool = False,
+    drc_allowed_new: int = 0,
     reconnect: list[Any] = ...,
+    repour: str = "none",
     routes: list[Any] = ...,
 ) -> dict[str, Any]:
     """Hash-bound desired-state route create/update/delete and native primitive net reconnect while preserving unowned copper."""
