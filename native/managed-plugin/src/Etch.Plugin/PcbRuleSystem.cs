@@ -208,7 +208,7 @@ internal static class PcbRuleSystem
             foreach (var view in views)
                 opened.Add(new { kind = view.GetKind(), file_name = view.GetFileName(), modified = view.GetModified() });
             phase = "probe";
-            probe = SchematicManagerProbe(project, views, policy);
+            probe = SchematicManagerProbe(client, project, views, policy);
             phase = "read";
             readback = ProjectReadback(project);
             phase = "close";
@@ -254,7 +254,7 @@ internal static class PcbRuleSystem
     /// view (its IServerDocument, its views, and the workspace IDocument for the view's file name) for the manager, and
     /// (c) reports which public interop interfaces each of those objects answers to (QueryInterface by managed cast;
     /// reported as data only, never used to pick a kind: whether ISchConstraintsManager answers is in the lists).</summary>
-    internal static object SchematicManagerProbe(IProject project, IReadOnlyList<IServerDocument> views, ActionDialogPolicy.Driver policy)
+    internal static object SchematicManagerProbe(IClient client, IProject project, IReadOnlyList<IServerDocument> views, ActionDialogPolicy.Driver policy)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
         long? firstNonNullMs = null;
@@ -321,8 +321,55 @@ internal static class PcbRuleSystem
         {
             poll,
             views = viewReports,
+            flattened = FlattenedManager(client, project),
             interface_candidates = ProbeInterfaces.Value.Length,
             authority = "IDocument.DM_GetSchConstraintsManager polled; IServerDocument/IServerDocumentHelper.GetView/IWorkspace.DM_GetDocumentFromPath; managed casts to public interop interfaces (QueryInterface), read-only"
+        };
+    }
+
+    /// <summary>CSTRSCH4 (read-only): the host's schematic constraint exporter takes ISchConstraintsManager from the
+    /// project's FLATTENED document (IProject.DM_DocumentFlattened), which exists only after a compile; the logical
+    /// documents never carry it. Compiles the project (leased, as bom.inspect does), then reads the flattened document's
+    /// manager and its constraint sets. Nothing is written; the caller hashes the project folder before and after.</summary>
+    internal static object FlattenedManager(IClient client, IProject project)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        bool? compiled = null;
+        string? compileError = null;
+        try { compiled = WorkspaceActions.CompileLeased(project, client); }
+        catch (ApiException ex) { compileError = ex.Code; }
+        catch (Exception ex) { compileError = ex.GetType().Name; }
+        var compileMs = watch.ElapsedMilliseconds;
+        IDocument? flattened = null;
+        string? flattenedError = null;
+        try { flattened = IProjectHelper.DM_DocumentFlattened(project); }
+        catch (Exception ex) { flattenedError = ex.GetType().Name; }
+        RT_Workspace.IDocument? native = flattened is not null ? (RT_Workspace.IDocument)(object)flattened : null;
+        var read = native is not null ? TryManager(() => native.DM_GetSchConstraintsManager()) : (null, null);
+        var manager = read.Manager;
+        object? constraints = null;
+        string? constraintsError = null;
+        if (manager is not null)
+        {
+            try { constraints = Manager(manager, "flattened"); }
+            catch (Exception ex) { constraintsError = ex.GetType().Name; }
+        }
+        return new
+        {
+            compiled,
+            compile_error = compileError,
+            compile_ms = compileMs,
+            violation_count = SafeCount(project.DM_ViolationCount),
+            flattened_present = flattened is not null,
+            flattened_error = flattenedError,
+            kind = flattened is not null ? SafeString(flattened.DM_DocumentKind) : null,
+            constraint_manager_data_count = native is not null ? SafeCount(native.DM_ConstraintManagerDatasCount) : null,
+            has_constraints_manager = manager is not null,
+            manager_error = read.Error,
+            manager_interfaces = InterfaceNames(manager),
+            constraints,
+            constraints_error = constraintsError,
+            authority = "WorkspaceActions.CompileLeased then IProject.DM_DocumentFlattened().DM_GetSchConstraintsManager(); read-only"
         };
     }
 

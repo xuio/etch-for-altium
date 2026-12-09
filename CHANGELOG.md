@@ -83,6 +83,10 @@ which always share one version number.
   a 10 s poll of `IDocument.DM_GetSchConstraintsManager` on every logical document while the CstrSCH view is open
   (`polled_ms`, `first_non_null_ms`), and for each opened view the manager lookup through its server document, its
   views and the workspace document for its file name, with the public interop interfaces each object answers to.
+  `manager_probe.flattened` compiles the project and reads the manager from the flattened document
+  (`IProject.DM_DocumentFlattened`), where Altium's own schematic constraint export takes it: `compiled`,
+  `flattened_present`, `has_constraints_manager`, `constraint_manager_data_count` and the constraint sets (read-only,
+  folder hashed before and after).
 - Bundles: sparse design bundle uploads and downloads move objects in batches through the new `POST /v1/artifacts/batch/hashes`, `/v1/artifacts/batch/read` and `/v1/artifacts/batch/write` routes (one signed request per batch of up to 512 objects, 8 MiB read limit, SHA-256 checked per object on host and client, a write batch is checked in full before any object is written). A pull + plan + pull of a ~1250-object board now stays far below the host's 4096-requests-per-60-s replay cap. Older workers without the routes keep working through the single-object routes.
 - Code mode: a cut-off reply (`truncated`) now also says how many bytes were cut, how many etch calls ran and what
   to do next (filter in code / print a summary); `CODE_TIMEOUT` gives the same, with `calls`. A plan call inside
