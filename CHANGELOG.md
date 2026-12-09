@@ -169,6 +169,11 @@ which always share one version number.
 - `pcb.via_fence.apply`: the result field `drc_delta` is replaced by the `drc` receipt (before/after counts, added rows by
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
+### Fixed
+
+- `etch model apply`: a repeat apply that the host reports as `unchanged` (every body already holds its previewed transform) no longer downloads the library again; the local file keeps its bytes, the result now carries `status` (`applied` or `unchanged`), and an `unchanged` reply whose library hash moved is refused with a pull hint.
+- `etch model preview` on a named instance writes its renders under that instance's work root (`<work>\canaries\model-preview`); the fixed shared folder was outside the instance's allowed roots and every preview failed with `PATH_NOT_ALLOWED`. The default instance keeps `C:\Etch\canaries\model-preview`.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
