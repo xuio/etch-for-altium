@@ -214,6 +214,7 @@ def test_import_keeps_repo_demo_boards_and_drops_other_projects(tmp_path):
     import import_action_replies as imp
     allow = imp.allowlist()
     assert {"etchdemousbldo", "mixsig4l"} <= allow.anchors and "power" in allow.sheets
+    assert "etchaudio4" in allow.stems and set(imp.TEST_BOARDS) == {"etchaudio4"}, "test boards are named one by one"
     logs = tmp_path / "logs"
     logs.mkdir()
     (logs / "demo.json").write_text(json.dumps({"jobs": [
