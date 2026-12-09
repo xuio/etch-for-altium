@@ -13,14 +13,6 @@ which always share one version number.
   pad refuses with `PCB_PAD_SWAP_PAD_NOT_FOUND` (also `_PAD_AMBIGUOUS`, `_IDS_INVALID`) before any write; after save
   the pads are read back (`PCB_PAD_SWAP_READBACK_FAILED`) and the receipt lists `pad_swap_changes`.
 
-### Fixed
-
-- `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
-  now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
-  with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
-  the configuration modal is declared Cancel-then-fail (`SWAP_OPTIMIZER_CONFIGURATION_DIALOG`) as a safety net.
-
-### Added
 
 - Action dialog policy: Altium's control-less heads-up info overlay (`TForm_HeadsUpInfoTranslucent`, zero
   child windows and UI Automation elements) is recorded as a passive window (grant H88-B14C) instead of failing
@@ -113,6 +105,8 @@ which always share one version number.
   now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
   with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
   the configuration modal is declared Cancel-then-fail (`SWAP_OPTIMIZER_CONFIGURATION_DIALOG`) as a safety net.
+
+
 - examples/audio4 system driver: reopens both board projects after every multi-board create and reuses an existing wiring diagram; `multiboard.inspect` leases the document it opens (no UNEXPECTED_DOCUMENT_OPENED on a PrjMbd).
 - examples/audio4 system driver: creates the wiring diagram before the multi-board project (after a PrjMbd create, Altium reported the new SupplyCable.WirDoc twice).
 
