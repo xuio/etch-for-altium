@@ -2638,7 +2638,7 @@
     },
     {
       "action": "pcb.constraints.inspect",
-      "description": "Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
+      "description": "Rule-system readback: whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -2681,6 +2681,20 @@
         "project_path": "design-doc",
         "rule_name": "value",
         "values": "value"
+      }
+    },
+    {
+      "action": "pcb.constraints.schematic_probe.apply",
+      "description": "Schematic write probe: add_width adds one Width constraint to the flattened document, remove deletes it; hash-checked, folder backup and restore on failure.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_sha256": "handle",
+        "mode": "value",
+        "path": "design-doc",
+        "project_path": "design-doc"
       }
     },
     {

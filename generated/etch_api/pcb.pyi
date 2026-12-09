@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb (53 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb (54 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -148,7 +148,7 @@ def pcb_constraints_inspect(
     open_schematic_manager: bool = False,
     project_path: str = ...,
 ) -> dict[str, Any]:
-    """Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's..."""
+    """Rule-system readback: whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint..."""
 
 
 # pcb.constraints.rule.apply  effect=write-design
@@ -178,6 +178,17 @@ def pcb_constraints_rule_plan(
     **extra: Any,
 ) -> dict[str, Any]:
     """Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing..."""
+
+
+# pcb.constraints.schematic_probe.apply  effect=write-design
+def pcb_constraints_schematic_probe_apply(
+    *,
+    expected_sha256: str,
+    path: str,
+    project_path: str,
+    mode: str = ...,
+) -> dict[str, Any]:
+    """Schematic write probe: add_width adds one Width constraint to the flattened document, remove deletes it..."""
 
 
 # pcb.construction.apply  effect=write-design

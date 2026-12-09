@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `pcb.constraints.schematic_probe.apply` (mutating write probe for schematic constraints, scratch copies): mode
+  `add_width` adds one Width constraint to the flattened document's schematic constraint manager in the host
+  exporter's order and saves it, mode `remove` deletes the constraints the probe added; needs a matching project
+  `expected_sha256`, backs up the project folder and restores it byte-exact on failure. `pcb.constraints.inspect`
+  stays read-only (the CSTRSCH5 `schematic_write_probe` parameter is gone).
 - `design.pin_swap_option.set` sets native PCB pad swap IDs per pad (PADSWAP-SET): `pad_swap_ids` =
   `[{designator, pad, swap_id_pad?, swap_id_part?}]` through `IPCB_Pad.SetState_SwapID_Pad/SwapID_Part` in the same
   native transaction as `EnablePinSwapping`; `plan_only` returns the per-pad from/to plan with no write; a missing

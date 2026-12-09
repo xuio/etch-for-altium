@@ -189,7 +189,7 @@ def test_inspect_can_open_the_schematic_constraint_manager_opt_in():
     assert "NativeProcessPolicy.Dispatch(client, SchematicManagerOpenProcess" in opener
     # No dialog is admitted: a session needs one exact declaration, so the 'Advanced' key error's is passed DISARMED
     # (out of scope -> closed unpressed, action failed); inspect never arms it (no H88 grant for inspect).
-    start = opener.index("ActionDialogPolicy.Start(InspectAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly,")
+    start = opener.index("ActionDialogPolicy.Start(action ?? InspectAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly,")
     assert opener.index("PcbBoardConstraintMigration.DisarmAdvancedKeyError();") < start
     assert "ArmAdvancedKeyError(" not in opener.replace("DisarmAdvancedKeyError(", "")
     assert '"PROJECT_NOT_CONSTRAINT_MANAGER"' in opener
@@ -251,10 +251,9 @@ def test_schematic_write_probe_follows_host_exporter_order():
     # (SchRuleExporterService): rule from IPCB_Board4.CreateRuleObject, ExportToParameters, 24 non-required names
     # removed, AsWideString; StartTransaction -> AddOrUpdateConstraint -> BeforeConstraintsXmlSave ->
     # FinishTransaction -> SaveConstraintsXml.
+    # CSTRSCH6 (main ruling 00:39): a write never rides on the read action; inspect carries no write parameter.
     inspect = _between(SOURCE, "internal static object Inspect(", "internal const string SchematicManagerOpenProcess")
-    assert '"schematic_write_probe"' in inspect
-    assert 'JsonFields.String(parameters, "schematic_write_probe")' in inspect
-    assert "SCHEMATIC_WRITE_PROBE_NEEDS_MANAGER" in inspect
+    assert "schematic_write_probe" not in inspect and "writeProbe" not in inspect
     write = _between(SOURCE, "internal static object SchematicConstraintWriteProbe(", "internal static object Migrate(")
     assert "CreateRuleObject(" in write and "SetState_Board(" in write
     assert "((RT_PCB.IPCB_PrimitiveSerialize)(object)rule).ExportToParameters(list)" in write
@@ -271,4 +270,25 @@ def test_schematic_write_probe_follows_host_exporter_order():
     # The read-only opener and FlattenedManager stay write-free; the probe is only called when requested.
     opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "internal const int SchematicManagerPollMilliseconds")
     assert "SchematicConstraintWriteProbe(" in opener and "writeProbe is not null" in opener
-    assert ACTIONS["pcb.constraints.inspect"]["params"]["schematic_write_probe"] == "value"
+    assert "schematic_write_probe" not in ACTIONS["pcb.constraints.inspect"]["params"]
+
+
+def test_schematic_probe_apply_is_its_own_mutating_action():
+    # CSTRSCH6: the write probe is pcb.constraints.schematic_probe.apply, declared mutating (journal + rollback like
+    # other applies): hash-checked project, folder backup, restore on failure, its own dialog-policy action name.
+    assert 'internal const string SchematicProbeApplyAction = "pcb.constraints.schematic_probe.apply";' in SOURCE
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    assert 'JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project_path", "mode", "expected_sha256")' in apply
+    assert "WriteProbeModes.Contains(mode)" in apply and "NATIVE_STATE_STALE" in apply
+    assert "EtchSidecars.Backups" in apply and "Restore(client, folder, backup, filesBefore, pcbs)" in apply
+    assert "SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction)" in apply
+    assert "SCHEMATIC_PROBE_ROLLED_BACK" in apply
+    opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "internal const int SchematicManagerPollMilliseconds")
+    assert "ActionDialogPolicy.Start(action ?? InspectAction," in opener
+    managed = (PLUGIN / "ManagedActions.cs").read_text()
+    assert '"pcb.constraints.schematic_probe.apply" => PcbRuleSystem.SchematicProbeApply(client, parameters),' in managed
+    catalog = (PLUGIN / "CapabilityCatalog.cs").read_text()
+    assert 'new("pcb.constraints.schematic_probe.apply", "pcb", "available", true,' in catalog
+    action = ACTIONS["pcb.constraints.schematic_probe.apply"]
+    assert action["effect"] == "write-design"
+    assert set(action["params"]) == {"path", "project_path", "mode", "expected_sha256"}

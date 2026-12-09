@@ -173,6 +173,7 @@
  "pcb.constraints.clearance.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","project_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb","rule_name":"<rule_name>"},
  "pcb.constraints.clearance.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","project_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb","rule_name":"<rule_name>"},
  "pcb.constraints.inspect":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},
+ "pcb.constraints.schematic_probe.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","mode":"add_width","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","project_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb"},
  "pcb.constraints.rule.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","project_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb","rule_name":"<rule_name>","values":{}},
  "pcb.constraints.rule.plan":{"path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc","project_path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PrjPcb","rule_name":"<rule_name>","values":{}},
  "pcb.construction.apply":{"expected_sha256":"0000000000000000000000000000000000000000000000000000000000000000","path":"C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc"},

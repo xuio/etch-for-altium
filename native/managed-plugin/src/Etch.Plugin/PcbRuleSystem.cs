@@ -20,6 +20,7 @@ internal static class PcbRuleSystem
     internal const string RefusalCode = "PCB_RULE_SYSTEM_CONSTRAINT_MANAGER";
     internal const string InspectAction = "pcb.constraints.inspect";
     internal const string MigrateAction = "project.constraint_manager.migrate";
+    internal const string SchematicProbeApplyAction = "pcb.constraints.schematic_probe.apply";
     private const int MaxDataChars = 1_000_000;
 
     internal static bool UsesConstraintManager(PCB.IPCB_Board board) =>
@@ -68,7 +69,7 @@ internal static class PcbRuleSystem
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data", "open_schematic_manager", "schematic_write_probe");
+        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data", "open_schematic_manager");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", InspectAction + " requires params.path (a PcbDoc)."));
@@ -78,11 +79,6 @@ internal static class PcbRuleSystem
         var openSchematic = JsonFields.Bool(parameters, "open_schematic_manager", false);
         if (openSchematic && string.IsNullOrWhiteSpace(JsonFields.String(parameters, "project_path")))
             throw new ApiException(400, "SCHEMATIC_MANAGER_NEEDS_PROJECT", InspectAction + " open_schematic_manager requires params.project_path (a Constraint Manager project).");
-        // CSTRSCH5 write probe (opt-in, scratch copies only): "add_width" adds one Width constraint through the host
-        // exporter's sequence, "remove" removes the constraints carrying the probe comment.
-        var writeProbe = JsonFields.String(parameters, "schematic_write_probe");
-        if (writeProbe is not null && (!openSchematic || !WriteProbeModes.Contains(writeProbe)))
-            throw new ApiException(400, "SCHEMATIC_WRITE_PROBE_NEEDS_MANAGER", InspectAction + " schematic_write_probe needs open_schematic_manager=true and is one of add_width|remove.");
         AutomationModule.LeaseDocumentPaths([path]);
         var sha = Sha256(path);
         var document = IClientHelper.GetDocumentByPath(client, path);
@@ -103,7 +99,7 @@ internal static class PcbRuleSystem
             projectSystem = ProjectRuleSystem(loaded);
             project = ProjectReadback(loaded);
             if (openSchematic)
-                schematicManager = SchematicManagerOpen(client, loaded, projectPath, writeProbe, board);
+                schematicManager = SchematicManagerOpen(client, loaded, projectPath);
         }
         var after = IClientHelper.GetDocumentByPath(client, path);
         if (Sha256(path) != sha)
@@ -176,7 +172,7 @@ internal static class PcbRuleSystem
     /// opens it with Altium's own registered command on the project's first sheet, reads every logical document's
     /// manager again, closes the views it opened and checks that no file in the project folder changed. No dialog is
     /// admitted: any dialog fails the action and is closed without pressing anything.</summary>
-    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null)
+    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null, string? action = null)
     {
         if (ProjectRuleSystem(project) != ConstraintManager)
             throw new ApiException(409, "PROJECT_NOT_CONSTRAINT_MANAGER",
@@ -205,7 +201,7 @@ internal static class PcbRuleSystem
             // A dialog session needs one exact declaration: the board Constraint Manager's 'Advanced' key error is passed
             // disarmed, so it (like any other dialog) fails the action as out of scope and is closed unpressed.
             PcbBoardConstraintMigration.DisarmAdvancedKeyError();
-            using var policy = ActionDialogPolicy.Start(InspectAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly, TimeSpan.FromSeconds(120));
+            using var policy = ActionDialogPolicy.Start(action ?? InspectAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly, TimeSpan.FromSeconds(120));
             ForegroundLease.ShowDocument(client, sheetDocument);
             var openParameters = "";
             NativeProcessPolicy.Dispatch(client, SchematicManagerOpenProcess, ref openParameters, IClientHelper.GetCurrentView(client));
@@ -515,7 +511,7 @@ internal static class PcbRuleSystem
         "ClassNames", "PcbType", "UnionIndex", "Unit"
     ];
 
-    /// <summary>CSTRSCH5 write probe (opt-in, scratch copies only, never on the read-only path): mode add_width adds ONE
+    /// <summary>CSTRSCH5 write probe (opt-in, scratch copies only, only from pcb.constraints.schematic_probe.apply): mode add_width adds ONE
     /// default Width constraint to the flattened document's ISchConstraintsManager the way the host's exporter does
     /// (rule from IPCB_Board4.CreateRuleObject + ExportToParameters, non-required names removed, AsWideString; then
     /// StartTransaction, ISchConstraintObject.AddOrUpdateConstraint, BeforeConstraintsXmlSave, FinishTransaction,
@@ -610,6 +606,75 @@ internal static class PcbRuleSystem
             attributes_length = attributesLength,
             removed,
             authority = "SchRuleExporterService order: CreateRuleObject/ExportToParameters/AsWideString, StartTransaction, ISchConstraintObject.AddOrUpdateConstraint or RemoveConstraint, BeforeConstraintsXmlSave, FinishTransaction, SaveConstraintsXml (flattened document)"
+        };
+    }
+
+    /// <summary>pcb.constraints.schematic_probe.apply (mutating; scratch copies): runs the schematic constraint write
+    /// probe (mode add_width or remove) on the flattened document of a Constraint Manager project. Needs a matching
+    /// project expected_sha256; backs up the project folder first and restores it byte-exact on any failure. The
+    /// Constraint Manager view is opened with Altium's own command and no dialog is admitted.</summary>
+    internal static object SchematicProbeApply(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, SchematicProbeApplyAction + " params", "path", "project_path", "mode", "expected_sha256");
+        var config = ServerConfig.Load();
+        var mode = JsonFields.String(parameters, "mode") ?? "";
+        if (!WriteProbeModes.Contains(mode))
+            throw new ApiException(400, "MODE_INVALID", "mode must be add_width or remove.", new { mode });
+        var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
+            ?? throw new ApiException(400, "PATH_REQUIRED", SchematicProbeApplyAction + " requires params.path (a PcbDoc of the project)."));
+        var projectPath = config.RequireAllowedPath(JsonFields.String(parameters, "project_path")
+            ?? throw new ApiException(400, "PROJECT_PATH_REQUIRED", SchematicProbeApplyAction + " requires params.project_path."));
+        var expected = JsonFields.String(parameters, "expected_sha256")
+            ?? throw new ApiException(400, "FIELD_REQUIRED", "expected_sha256");
+        if (!File.Exists(path))
+            throw new ApiException(404, "FILE_NOT_FOUND", path);
+        if (!File.Exists(projectPath))
+            throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", projectPath);
+        var actual = Sha256(projectPath);
+        if (!string.Equals(actual, expected.Replace("sha256:", ""), StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new { expected, actual });
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        var pcbs = PcbPaths(project);
+        AutomationModule.LeaseDocumentPaths([projectPath, path, .. pcbs]);
+        foreach (var pcb in pcbs)
+            if (IClientHelper.GetDocumentByPath(client, pcb) is { } open && open.GetModified())
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcb);
+        if (IClientHelper.GetDocumentByPath(client, path) is null && IClientHelper.OpenDocument(client, "PCB", path) is null)
+            throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
+            ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        var folder = Path.GetDirectoryName(projectPath)!;
+        var filesBefore = Files(folder);
+        var backup = Path.Combine(folder, EtchSidecars.Backups, "schematic-probe-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
+        Directory.CreateDirectory(backup);
+        foreach (var file in filesBefore.Keys)
+            File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
+        object result;
+        try
+        {
+            result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction);
+        }
+        catch (Exception error)
+        {
+            Restore(client, folder, backup, filesBefore, pcbs);
+            var api = error as ApiException;
+            throw new ApiException(422, "SCHEMATIC_PROBE_ROLLED_BACK", "The schematic constraint write probe failed; the project folder was restored.",
+                new { error = error.Message, code = api?.Code, details = api?.Details });
+        }
+        var filesAfter = Files(folder);
+        return new
+        {
+            schema = "org.etch.pcb-constraints-schematic-probe-apply",
+            version = "1.0.0",
+            mode,
+            path,
+            project_path = projectPath,
+            project_sha256_before = actual,
+            schematic_manager = result,
+            files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+            files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
+            backup,
+            authority = "ConstraintsManager2:OpenSchConstraintsManager, flattened IDocument.DM_GetSchConstraintsManager, host exporter order (SchRuleExporterService); folder backup and byte-exact restore on failure"
         };
     }
 
