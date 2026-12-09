@@ -280,7 +280,7 @@ internal static class SelectionActions
 
     internal sealed record Resolved(Verdict verdict, object? native);
 
-    internal static readonly string[] Identities = ["unique_id", "guid", "dimension_parent", "fingerprint_only"];
+    internal static readonly string[] Identities = ["unique_id", "fingerprint", "guid", "dimension_parent", "fingerprint_only"];
 
     internal static Target[] SnapshotTargets(string snapshotId) => Find(snapshotId).objects.Select(record => new Target(record.kind, record.locator, record)).ToArray();
 
@@ -399,6 +399,8 @@ internal static class SelectionActions
         private List<PCB.IPCB_Primitive> Objects => _objects ??= ObjectRecords.PcbObjects(_board);
         private Dictionary<string, List<PCB.IPCB_Primitive>> ByUniqueId => _byUniqueId ??= Index(primitive => primitive.GetState_UniqueId());
         private Dictionary<string, List<PCB.IPCB_Primitive>> ByGuid => _byGuid ??= Index(Guid);
+        private Dictionary<string, List<PCB.IPCB_Primitive>>? _byFingerprint;
+        private Dictionary<string, List<PCB.IPCB_Primitive>> ByFingerprint => _byFingerprint ??= Index(primitive => ObjectRecords.Pcb(_board, primitive, "", "").locator.fingerprint_sha256);
 
         private Dictionary<string, List<PCB.IPCB_Primitive>> Index(Func<PCB.IPCB_Primitive, string?> key)
         {
@@ -441,7 +443,12 @@ internal static class SelectionActions
                     return new(Judge(target, index, sha, "matched", same.record), same.primitive);
                 return new(Judge(target, index, sha, children.Length == 0 ? "missing" : "changed", null), null);
             }
-            var candidates = (locator.identity == "unique_id" ? ByUniqueId.GetValueOrDefault(locator.unique_id!) : ByGuid.GetValueOrDefault(locator.guid!)) ?? [];
+            var candidates = (locator.identity switch
+            {
+                "unique_id" => ByUniqueId.GetValueOrDefault(locator.unique_id!),
+                "fingerprint" => ByFingerprint.GetValueOrDefault(locator.fingerprint_sha256),
+                _ => ByGuid.GetValueOrDefault(locator.guid!)
+            }) ?? [];
             var matches = candidates.Select(primitive => (primitive, record: ObjectRecords.Pcb(_board, primitive, path, sha)))
                 .Where(item => target.kind is null || item.record.kind == target.kind).ToArray();
             if (matches.Length != 1)

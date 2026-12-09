@@ -154,6 +154,8 @@
     "pcb.constraints.clearance.plan",
     "pcb.constraints.inspect",
     "pcb.construction.apply",
+    "pcb.convert.apply",
+    "pcb.convert.plan",
     "pcb.copper.inspect",
     "pcb.cutouts.apply",
     "pcb.dfm_fix.apply",

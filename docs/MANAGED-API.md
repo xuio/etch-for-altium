@@ -3623,12 +3623,14 @@ never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
 fingerprint_sha256}` says how a later action finds the object again: `unique_id` for all
 schematic kinds and for PCB components, pads and rooms (they survive save/reopen),
-`guid` (public `IPCB_Primitive2.GetGUID`) for other PCB objects (durable across
-save/reopen only for documents Altium has saved: a legacy file that stores no GUIDs gets new
-ones on every load, so its locators then report `missing`, never a
-wrong object), `dimension_parent` for
-generated dimension tracks/text (their own GUIDs regenerate; resolve through the
-owning dimension), `fingerprint_only` when no usable id exists. The fingerprint hashes
+`fingerprint` for every other PCB object (vias, tracks, arcs, fills, regions, polygons,
+texts, generated dimension tracks/text): they have no persisted id, and their public
+`IPCB_Primitive2.GetGUID` regenerates on every load of a file that never stored GUIDs (live:
+AD26 example board, new GUID per open for every free kind), so they resolve by
+`fingerprint_sha256` and match only while the object is unchanged; `guid` and
+`dimension_guid` stay in the locator as handles valid for the current open only.
+Locators labelled `guid` or `dimension_parent` by older releases still resolve.
+`fingerprint_only` when no usable id exists. The fingerprint hashes
 kind, ids, owner, net, layer, native bounds and typed geometry; a mutating follow-up
 re-validates it and refuses when it changed.
 
@@ -3643,7 +3645,8 @@ row, optional `fallback_bounds_mm`); schematic `schematic-pin` (`unique_id`, or
 `designator`/`owner_unique_id` + `pad`) and `schematic-component` (`unique_id` or
 `designator`; every placed part of a multipart designator); and `locator` (an object
 record's `locator`, or the whole `record`). A locator resolves by its `identity`:
-`unique_id`, `guid` (`IPCB_Primitive2.GetGUID`) or `dimension_parent` (selects the owning
+`unique_id`, `fingerprint` (the PCB object whose current record has that
+`fingerprint_sha256`), legacy `guid` (`IPCB_Primitive2.GetGUID`) or legacy `dimension_parent` (selects the owning
 dimension, strategy `owner`); `fingerprint_only` is never selected, only its bounds are
 framed (PCB). A changed `document_sha256` is not a refusal: the object is resolved again
 and `fingerprint_matches` reports whether it changed. The document is shown without
@@ -3711,8 +3714,8 @@ Snapshots are immutable and kept in memory (16, least recently used evicted, no 
 eviction or a Worker reload a `snapshot_id` is `404 SNAPSHOT_MISSING`. A fresh call is "use what
 is selected now". `altium.selection.validate` takes `snapshot_id` or `objects` (records or bare
 locators) and re-finds each object in its already-open document (never opens one,
-`409 DOCUMENT_NOT_OPEN`): `unique_id`/`guid` must match exactly one object (else `missing` or
-`ambiguous`), a `dimension_parent` child is found through its dimension's GUID,
+`409 DOCUMENT_NOT_OPEN`): `unique_id`/`fingerprint`/`guid` must match exactly one object (else `missing` or
+`ambiguous`; a changed free primitive is `missing` under `fingerprint`), a legacy `dimension_parent` child is found through its dimension's GUID,
 `fingerprint_only` is `unverifiable`; a matched object is `unchanged` or `changed` by fingerprint
 (with `changed_fields` and the current record). A document SHA change alone is not stale. Any
 object that is not `unchanged` fails `409 SELECTION_STALE` with the per-object diff; mutating

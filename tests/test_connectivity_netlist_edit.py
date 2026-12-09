@@ -171,8 +171,27 @@ def test_convert_names_its_source_by_unique_id_or_guid_everywhere() -> None:
 
 def test_convert_readback_and_replan_converge() -> None:
     # removed objects are checked by their key (uid: or guid:), created ones by unique id or geometry
-    assert 'removed.GetProperty("key")' in CONVERT and "PresentByGeometry(afterBoard, after, c)" in CONVERT
-    assert CONVERT.count("already_applied = true") == 2 and 'effect.TryGetProperty("already_applied", out _)' in CONVERT
+    assert 'removed.GetProperty("key")' in CONVERT and "FindByGeometry(afterBoard, after, c)" in CONVERT
+    assert CONVERT.count("already_applied = true") == 3 and 'effect.TryGetProperty("already_applied", out _)' in CONVERT
+    # receipt carries the created geometry key; a re-plan passes it back as applied_geometry (pad-to-via / via-to-pad)
+    assert 'created_geometry = createdGeometry' in CONVERT and 'geometry_key = "geo:" + GeoKey(hit)' in CONVERT
+    assert CONVERT.count('"fingerprint", "applied_geometry")') == 2 and "NetEditRulesCore.ConvertReplanDecision(" in CONVERT
+
+
+def test_convert_replan_by_receipt_geometry_converges_and_refuses_ambiguity(tmp_path: Path) -> None:
+    def decide(key, matches, object_id=3):
+        doc = {"op": "convert-replan", "replacement_object_id": object_id, "matches": matches}
+        if key is not None:
+            doc["applied_geometry"] = key
+        return rules(tmp_path, doc).get("decision") or rules(tmp_path, doc)["error"]
+    via = "geo:3:74:1000,2000,3000,4000"
+    assert decide(via, 1) == "AlreadyApplied"
+    assert decide(via, 2) == "Ambiguous"
+    assert decide(via, 0) == "NotFound"
+    assert decide(None, 1) == "NotFound"  # no receipt key: fail closed as before
+    assert decide(via, 1, object_id=2) == "NotFound"  # key of another object type
+    for bad in ["", "3:74:1,2,3,4", "geo:3:74:1,2,3", "geo:x:74:1,2,3,4"]:
+        assert decide(bad, 1) == "CONVERT_APPLIED_GEOMETRY_INVALID", bad
 
 
 def test_merge_replan_uses_the_receipt_members_and_apply_skips_merged_nets() -> None:

@@ -52,6 +52,25 @@ public static class NetEditRulesCore
     /// <summary>Geometry key: object type id, layer id and bounding rectangle in native coordinates.</summary>
     public static string GeometryKey(int objectId, int layer, int x1, int y1, int x2, int y2) => $"{objectId}:{layer}:{x1},{y1},{x2},{y2}";
 
+    public enum ConvertReplan { NotFound, AlreadyApplied, Ambiguous }
+
+    /// <summary>Re-plan decision for a pad-to-via / via-to-pad op whose source is gone and whose replacement lost the derived
+    /// unique id on save (free vias): <paramref name="appliedGeometry"/> is the apply receipt's created geometry key
+    /// ("geo:" + GeometryKey), <paramref name="matches"/> the number of objects on the board with exactly that key.
+    /// No key, a key of another object type or no match fails closed (NotFound); 2+ matches refuse (Ambiguous).</summary>
+    public static ConvertReplan ConvertReplanDecision(string? appliedGeometry, int replacementObjectId, int matches)
+    {
+        if (appliedGeometry is null)
+            return ConvertReplan.NotFound;
+        var parts = appliedGeometry.StartsWith("geo:", StringComparison.Ordinal) ? appliedGeometry[4..].Split(':') : [];
+        if (parts.Length != 3 || !int.TryParse(parts[0], out var objectId) || !int.TryParse(parts[1], out _)
+            || parts[2].Split(',') is not { Length: 4 } box || !box.All(v => int.TryParse(v, out _)))
+            throw new RuleException("CONVERT_APPLIED_GEOMETRY_INVALID", "applied_geometry must be a geometry key from the apply receipt (geo:<type>:<layer>:<x1>,<y1>,<x2>,<y2>).");
+        if (objectId != replacementObjectId || matches == 0)
+            return ConvertReplan.NotFound;
+        return matches == 1 ? ConvertReplan.AlreadyApplied : ConvertReplan.Ambiguous;
+    }
+
     public enum MergeReplan { Plan, AlreadyMerged, NetNotFound }
 
     /// <summary>Merge re-plan decision for one source net. <paramref name="memberNet"/> gives the current net of a member key

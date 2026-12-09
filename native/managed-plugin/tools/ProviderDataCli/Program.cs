@@ -1117,6 +1117,7 @@ static int Run(string[] args)
             {
                 // NetEditRulesCore (pure); input {"op": "source", "unique_id"?, "guid"?} | {"op": "member-key", ...}
                 //   | {"op": "replan", "from_present", "into", "former_members"?, "nets": {key: net}}
+                //   | {"op": "convert-replan", "applied_geometry"?, "replacement_object_id", "matches"}
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 string? S(string k)=>raw[k]?.GetValue<string>();
                 JsonObject output;
@@ -1127,6 +1128,7 @@ static int Run(string[] args)
                         "source"=>NetEditRulesCore.Source(S("unique_id"),S("guid"),S("fingerprint")) is var s?new JsonObject{{"field",s.Field},{"value",s.Value},{"key",s.Key}}:new JsonObject(),
                         "member-key"=>new JsonObject{{"key",NetEditRulesCore.MemberKey(S("unique_id"),S("geometry_key"))}},
                         "replan"=>new JsonObject{{"decision",NetEditRulesCore.Replan(raw["from_present"]!.GetValue<bool>(),S("into")!,raw["former_members"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray(),k=>raw["nets"]?[k]?.GetValue<string>()).ToString()}},
+                        "convert-replan"=>new JsonObject{{"decision",NetEditRulesCore.ConvertReplanDecision(S("applied_geometry"),raw["replacement_object_id"]!.GetValue<int>(),raw["matches"]!.GetValue<int>()).ToString()}},
                         var op=>throw new ArgumentException("unknown op "+op)
                     };
                 }

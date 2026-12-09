@@ -100,7 +100,7 @@ def test_drc_stale_fallback_compares_the_rectangle_pcb_drc_stored():
 
 def test_locator_targets_follow_object_record_identities():
     pcb = _section("private static Plan PcbLocatorPlan(", "private static void EnsurePcb2D(")
-    for identity in ('case "unique_id":', 'case "guid":', 'case "dimension_parent":', 'case "fingerprint_only":'):
+    for identity in ('case "unique_id":', 'case "fingerprint":', 'case "guid":', 'case "dimension_parent":', 'case "fingerprint_only":'):
         assert identity in pcb
     assert "eDimensionObject" in pcb and 'strategy = "owner";' in pcb
     assert '"SHOW_LOCATOR_FINGERPRINT_ONLY"' in pcb and 'new Plan("bounds-only"' in pcb
