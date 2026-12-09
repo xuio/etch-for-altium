@@ -6,18 +6,16 @@ delete its line)."""
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
 
 import cli_mcp_parity_map as surface
-from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as catalog, mcp_server
+from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as catalog, etch_mcp_cli_schema as cli_schema, mcp_server
 
 _SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
 _ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
-_SEARCH = "`etch actions` covers native actions only: no verbs, raw tools, kind or limit (needs `etch search`)"
-_DESCRIBE = "`etch describe` takes one action positional and always prints the notes (needs --verbose, verbs, tools)"
-_RELEASE = "`etch release plan/review` take --desired/--out spellings of the library IR flow"
 _POLICY = "reached through `etch call system.process_policy.inspect --params` (the params object)"
 
 KNOWN_GAPS: dict[tuple[str, str], str] = {
@@ -29,32 +27,24 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_check", "report_path"): _ROUTE, ("etch_check", "verify"): _ROUTE, ("etch_check", "verify_bundles"): _ROUTE,
     ("etch_check", "verify_native"): _ROUTE,
     ("etch_clean", "older_than_days"): _SPELLING,
-    ("etch_describe", "name"): _DESCRIBE, ("etch_describe", "verbose"): _DESCRIBE,
     ("etch_design_review_queue", "render_result_paths"): _SPELLING,
     ("etch_dialog", "action"): _SPELLING,
     ("etch_eco", "deny_kinds"): _SPELLING,
-    ("etch_import", "desired_bundle_path"): _RELEASE,
     ("etch_open", "compile"): "CLI has the inverse flag --no-compile",
-    ("etch_plan", "desired_bundle_path"): _RELEASE,
-    ("etch_review", "desired_bundle_path"): _RELEASE, ("etch_review", "output_directory"): _RELEASE,
     ("etch_process_policy_inspect", "artifact_path"): _POLICY, ("etch_process_policy_inspect", "probe_action"): _POLICY,
     ("etch_process_policy_inspect", "probe_process"): _POLICY,
     ("etch_project_complete", "board"): _SPELLING,
     ("etch_render", "library"): "CLI takes the library or document as one positional",
-    ("etch_search", "kind"): _SEARCH, ("etch_search", "limit"): _SEARCH, ("etch_search", "query"): _SEARCH,
     ("etch_selection", "objects"): _SPELLING, ("etch_selection", "snapshot_id"): _SPELLING,
     ("etch_sheets", "apply"): _SPELLING, ("etch_sheets", "book"): _SPELLING, ("etch_sheets", "mode"): _SPELLING,
     ("etch_sheets", "pages"): _SPELLING,
     ("etch_spatial", "query"): _SPELLING, ("etch_spatial", "snapshot"): _SPELLING, ("etch_spatial", "verbose"): _SPELLING,
     ("etch_spice", "ports"): _SPELLING, ("etch_spice", "sheets"): _SPELLING,
-    ("etch_status", "cached_only"): "offline drift report only: `etch drift --cached-only`", ("etch_status", "input_path"): "the offline drift report is `etch drift`",
-    ("etch_status", "output_path"): "the offline drift report is `etch drift`",
     ("etch_trace", "nets"): _SPELLING, ("etch_trace", "parts"): _SPELLING,
     ("etch_view", "project"): _SPELLING, ("etch_view", "target"): _SPELLING,
 }
 
 _ADMIN = "installer / host administration run by the person, never an MCP route"
-_MCP_GAP = "MCP gap: not in the catalogue VERBS yet (INTERFACE-MAP sec 7)"
 #: CLI commands that are not catalogue verbs (MCP reaches them otherwise, or a reason why not).
 CLI_ONLY: dict[str, str] = {
     "setup": _ADMIN, "uninstall": _ADMIN, "plugin package": _ADMIN, "mcp config": _ADMIN, "mcp install": _ADMIN,
@@ -62,9 +52,9 @@ CLI_ONLY: dict[str, str] = {
     "completion": _ADMIN, "dev": _ADMIN, "update": _ADMIN,
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
-    "ibis-check": _MCP_GAP, "cam compare": _MCP_GAP, "reuse capture": _MCP_GAP, "reuse plan": _MCP_GAP,
-    "reuse apply": _MCP_GAP, "lint": _MCP_GAP, "adopt": _MCP_GAP, "evidence plan": _MCP_GAP,
-    "evidence build": _MCP_GAP, "evidence lock": _MCP_GAP, "evidence replay": _MCP_GAP, "evidence budget": _MCP_GAP,
+    "adopt": "alias of `etch import` (twin of etch_import)",
+    "evidence replay": "operator step (ruling 2026-12-09): --execute runs a candidate's recorded commands on this "
+                       "machine; never an MCP route",
 }
 
 
@@ -122,3 +112,229 @@ def test_etch_call_read_only_refuses_a_writing_action_before_the_host(monkeypatc
                   if (catalog.declaration("action", name) or {}).get("effect") == "write-design")
     assert etch_cli.main(["call", writer, "--read-only", "--params", "{}"]) == 2
     assert json.loads(capsys.readouterr().out)["exit_code"] == 2
+
+
+def _mcp_text(tool: str, arguments: dict) -> str:
+    reply = mcp_server.McpServer(Mock(), profile="all")._call_tool({"name": tool, "arguments": arguments})
+    return reply["content"][0]["text"]
+
+
+def _cli_text(argv: list[str], capsys) -> str:
+    assert etch_cli.main(argv) == 0, argv
+    return capsys.readouterr().out.rstrip("\n")
+
+
+@pytest.mark.parametrize("query, kind, read_only, limit", [
+    ("drc", None, None, 12), ("pour stitch", "action", None, 5), (None, "tool", True, 40), ("bom", "verb", False, 3)])
+def test_search_json_is_the_etch_search_reply_byte_for_byte(query, kind, read_only, limit, capsys):
+    argv = ["search", *(query or "").split(), "--limit", str(limit), "--json"] + (["--kind", kind] if kind else []) \
+        + ({True: ["--read-only"], False: ["--writes"], None: []}[read_only])
+    assert _cli_text(argv, capsys) == _mcp_text("etch_search", {"query": query, "kind": kind, "read_only": read_only,
+                                                                 "limit": limit})
+
+
+def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeypatch, tmp_path):
+    """(d)+(e): one implementation behind both surfaces, every verb, action, raw tool and direct tool."""
+    monkeypatch.setenv("HOME", str(tmp_path))          # MCP spills of big verbose replies land here
+    rows = mcp_server.search_reply({"limit": 100000})["results"]
+    names = [row["name"] for row in rows] + ["etch_open", "etch_check"]
+    assert len(rows) > 200
+    for name in names:
+        for verbose in (False, True):
+            cli = _cli_text(["describe", name, "--json"] + (["--verbose"] if verbose else []), capsys)
+            mcp = _mcp_text("etch_describe", {"name": name, "verbose": verbose})
+            if '"result_inline":false' in mcp:      # the MCP inline cap spilled it; the CLI prints it whole (OUTCAP unit)
+                spilled = json.loads(mcp)["result_file"]["local_path"]
+                assert json.loads(cli) == json.loads(Path(spilled).read_text(encoding="utf-8")), name
+                continue
+            assert cli == mcp, name
+
+
+def test_search_and_describe_take_effect_and_read_only_from_the_catalogue_declaration():
+    """One source: a search row's read_only and its describe entry's effect + read_only all come from the declared
+    effect (pcb.drc is write-host; its native mutating=false flag no longer contradicts it)."""
+    for row in mcp_server.search_reply({"limit": 100000})["results"]:
+        effect = (catalog.declaration(row["kind"], row["name"]) or {}).get("effect")
+        described = catalog.describe(row["name"], mcp_server.PROFILES["all"])
+        assert effect and row["read_only"] == (effect == "read"), row["name"]
+        assert (described["effect"], described["read_only"]) == (effect, row["read_only"]), row["name"]
+        assert "mutating" not in described, row["name"]
+    drc = catalog.describe("pcb.drc", mcp_server.PROFILES["all"])
+    assert (drc["effect"], drc["read_only"]) == ("write-host", False)
+
+
+def test_reuse_apply_is_an_mcp_write_design_verb_refused_read_only_and_restricted(tmp_path, monkeypatch):
+    """Ruling 2026-12-09: reuse apply reaches MCP as a write-design verb; read-only and restricted mode refuse it
+    (restricted: the user's step, with the CLI command to run); full mode allows it."""
+    monkeypatch.chdir(tmp_path)
+    for name in ("p.json", "b.json"):
+        (tmp_path / name).write_text("{}", encoding="utf-8")
+    params = {"plan": "p.json", "book": "b.json", "pcb": "C:\\W\\T.PcbDoc", "project": "C:\\W\\T.PrjPcb"}
+    assert catalog.declaration("verb", "reuse apply")["effect"] == "write-design"
+    assert not catalog.VERBS["reuse apply"]
+    assert isinstance(catalog.authorize(catalog.Call("verb", "reuse apply", params), "full"), catalog.Allowed)
+    for mode in ("read-only", "restricted"):
+        refusal = catalog.authorize(catalog.Call("verb", "reuse apply", params), mode)
+        assert isinstance(refusal, catalog.Refusal), mode
+    assert "etch reuse apply" in catalog.HUMAN_ONLY["reuse apply"]
+    etch_cli.build_parser().parse_args(["reuse", "apply", "p.json", "--pcb", "T.PcbDoc", "--project", "T.PrjPcb",
+                                        "--book", "b.json"])
+
+
+def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(monkeypatch, tmp_path, capsys):
+    from etch_for_altium import dotnet_core
+    seen = {}
+    monkeypatch.setattr(dotnet_core, "project_status",
+                        lambda source, output, cached_only=False: seen.update(src=source, cached=cached_only) or {"status": "clean"})
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: pytest.fail("offline status must not reach the host"))
+    source = tmp_path / "in.json"
+    source.write_text("{}", encoding="utf-8")
+    assert etch_cli.main(["status", "--input", str(source), "--cached-only"]) == 0
+    assert seen["cached"] is True and json.loads(capsys.readouterr().out) == {"status": "clean"}
+    assert etch_cli.main(["status", "--cached-only"]) == 2          # offline flags need --input
+
+
+#: CLI flags with no MCP param on the direct tool, one reason each (PARITY2, 2026-12-09). A new CLI flag must reach the
+#: MCP schema or be added here with a reason; delete entries as they close.
+_VERB_ROUTE = "declared on the twin verb or its sub-verb: reachable with this name through etch_exec; the direct tool keeps the common subset"
+_METAVAR = "the metavar of a CLI flag whose value is an MCP param (or a twin verb param) under another name"
+_SPELLING_R = "same value under another spelling (positional selector of the tool's action/mode param)"
+_SUBVERB = "the CLI sub-verb selector; the MCP tool is that sub-verb itself"
+_TEST_ONLY = "fault injection for tests (hidden flag); refused on every MCP route"
+REVERSE_BASELINE: dict[str, dict[str, str]] = {
+    'etch_board': {'overwrite_host': _VERB_ROUTE},
+    'etch_clean': {'older_than': _VERB_ROUTE},
+    'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},
+    'etch_design_review_queue': {'render_result': _VERB_ROUTE},
+    'etch_dialog': {'dialog_action': _SPELLING_R},
+    'etch_diff': {'against': _VERB_ROUTE, 'limit': _VERB_ROUTE, 'review': _VERB_ROUTE, 'review_size': _VERB_ROUTE},
+    'etch_eco': {'deny_kind': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE},
+    'etch_export': {'no_cache': _VERB_ROUTE},
+    'etch_ipc': {'pad_shape': _VERB_ROUTE},
+    'etch_job': {'cancel': _VERB_ROUTE, 'wait': _VERB_ROUTE},
+    'etch_mcad': {'no_step': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'vias': _VERB_ROUTE},
+    'etch_open': {'no_compile': _VERB_ROUTE},
+    'etch_outputs': {'strict_outputs': _VERB_ROUTE},
+    'etch_plan': {'assets': _VERB_ROUTE, 'desired_positional': _VERB_ROUTE, 'no_restamp': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'release': _VERB_ROUTE},
+    'etch_project_complete': {'overwrite_host': _VERB_ROUTE, 'overwrite_local': _VERB_ROUTE, 'project': _VERB_ROUTE, 'project_mode': _SUBVERB},
+    'etch_project_pull': {'outjob_template': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'pcb_template': _VERB_ROUTE, 'project_mode': _SUBVERB},
+    'etch_query': {'mirror_join': _VERB_ROUTE},
+    'etch_render': {'camera_distance': _VERB_ROUTE, 'camera_fov': _VERB_ROUTE, 'release': _VERB_ROUTE},
+    'etch_selection': {'selection_id': _VERB_ROUTE},
+    'etch_sheets': {'allow_warning': _VERB_ROUTE, 'items': _VERB_ROUTE, 'overwrite_host': _VERB_ROUTE, 'sheets_mode': _SPELLING_R},
+    'etch_show': {'drc_result': _VERB_ROUTE, 'index': _VERB_ROUTE},
+    'etch_spatial': {'allow_violations': _VERB_ROUTE, 'angles': _VERB_ROUTE, 'area': _VERB_ROUTE, 'component': _VERB_ROUTE, 'count': _VERB_ROUTE, 'dry_run': _VERB_ROUTE, 'end': _VERB_ROUTE, 'include': _VERB_ROUTE, 'include_pours': _VERB_ROUTE, 'input': _VERB_ROUTE, 'layer': _VERB_ROUTE, 'max_bands': _VERB_ROUTE, 'max_escape': _VERB_ROUTE, 'max_rows': _VERB_ROUTE, 'net_class': _VERB_ROUTE, 'no_drc': _VERB_ROUTE, 'no_quality': _VERB_ROUTE, 'no_repour': _VERB_ROUTE, 'out': _VERB_ROUTE, 'pad': _VERB_ROUTE, 'pads': _VERB_ROUTE, 'pairs': _VERB_ROUTE, 'paths': _VERB_ROUTE, 'pcb': _VERB_ROUTE, 'plan': _VERB_ROUTE, 'prefix': _VERB_ROUTE, 'project': _VERB_ROUTE, 'replace': _VERB_ROUTE, 'route_mode': _VERB_ROUTE, 'search': _VERB_ROUTE, 'spec': _VERB_ROUTE, 'start': _VERB_ROUTE, 'step': _VERB_ROUTE, 'stitch_mode': _VERB_ROUTE, 'tented': _VERB_ROUTE, 'via': _VERB_ROUTE, 'width': _VERB_ROUTE},
+    'etch_spice': {'out': _VERB_ROUTE, 'port': _VERB_ROUTE, 'sheet': _VERB_ROUTE},
+    'etch_summary': {'no_erc': _VERB_ROUTE},
+    'etch_trace': {'net': _VERB_ROUTE, 'part': _VERB_ROUTE},
+    'etch_view': {'no_cache': _VERB_ROUTE, 'operands': _VERB_ROUTE},
+}
+
+
+def test_every_cli_flag_of_a_twin_is_an_mcp_param_or_listed():
+    found = {tool: set(names) for tool, names in surface.reverse_gaps().items()}
+    new = {tool: sorted(names - set(REVERSE_BASELINE.get(tool, {}))) for tool, names in found.items()}
+    stale = {tool: sorted(set(names) - found.get(tool, set())) for tool, names in REVERSE_BASELINE.items()}
+    assert not {k: v for k, v in new.items() if v}, "CLI flags without an MCP param (add it or list it)"
+    assert not {k: v for k, v in stale.items() if v}, "closed reverse gaps still listed (delete them)"
+
+
+def test_a_cli_param_matches_by_dest_long_flag_or_positional_metavar_never_by_an_option_metavar():
+    """One param is one argparse action: `--older-than DAYS` is the param older_than, not a param `days` (PARITY3)."""
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("inputs", metavar="CSV", nargs="+")
+    parser.add_argument("--older-than", type=int, metavar="DAYS")
+    parser.add_argument("--budget-bytes", dest="budget", metavar="KEY[,KEY]")
+    assert dict(surface.params(parser)[1:]) == {"inputs": {"inputs", "csv"}, "older_than": {"older_than"},
+                                                 "budget": {"budget", "budget_bytes"}}
+    assert surface.norm("PROJECT|TARGET") == "project_target" and surface.norm("X1,Y1,X2,Y2") == "x1_y1_x2_y2"
+
+
+def test_every_verb_route_reason_is_true():
+    """A _VERB_ROUTE entry names a flag the twin verb (or one of its sub-verbs) really declares."""
+    for tool, flags in REVERSE_BASELINE.items():
+        verb = surface.twin(tool)
+        for flag in (flag for flag, reason in flags.items() if reason == _VERB_ROUTE):
+            assert any((name == verb or name.startswith(verb + " ")) and flag in decl.get("params", {})
+                       for name, decl in catalog.caps.VERBS.items()), (tool, flag)
+
+
+def test_mcp_apply_takes_the_cli_release_no_restamp_and_full_flags(monkeypatch):
+    from etch_for_altium import etch_ops
+    seen = {}
+    monkeypatch.setattr(etch_ops, "apply_library", lambda *a, **k: seen.update(k) or ({"status": "clean"}, [], 0))
+    mcp_server._daily_apply(Mock(), {"library": "a.PcbLib", "desired": "d.json", "release": True, "no_restamp": True,
+                                     "full": True, "options": {"x": 1}}, lambda line: None)
+    assert (seen["release"], seen["no_restamp"], seen["full"], seen["options"]) == (True, True, True, {"x": 1})
+
+
+def _literal_properties():
+    """(tool, param, literal value node) of every daily/hybrid tool literal in mcp_server's source."""
+    import ast
+    import inspect
+    tree, seen = ast.parse(inspect.getsource(mcp_server)), set()
+    for stmt in tree.body:
+        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.List) and \
+                stmt.targets[0].id in ("DAILY_TOOLS", "HYBRID_TOOLS") and stmt.targets[0].id not in seen:
+            seen.add(stmt.targets[0].id)
+            for tool in stmt.value.elts:
+                fields = dict(zip([key.value for key in tool.keys], tool.values))
+                call = fields.get("inputSchema")
+                if isinstance(call, ast.Call) and call.args and isinstance(call.args[0], ast.Dict):
+                    for key, value in zip(call.args[0].keys, call.args[0].values):
+                        yield fields["name"].value, key.value, value
+    assert seen == {"DAILY_TOOLS", "HYBRID_TOOLS"}
+
+
+def _cli_action(tool: str, param: str):
+    path = surface.twin(tool)
+    if path is None or param in cli_schema.MCP_SHAPE.get(tool, {}):
+        return None
+    return next((a for a in cli_schema.actions(surface.node(path)) if cli_schema.matches(param, cli_schema.spellings(a))), None)
+
+
+def test_daily_and_hybrid_param_types_have_one_source_the_cli_argparse():
+    """A CLI-backed param of a direct tool carries no hand type (type/items/enum come from argparse); a hand type
+    there would be dead and drift from the CLI (PARITY3)."""
+    import ast
+    typed = []
+    for tool, param, value in _literal_properties():
+        if _cli_action(tool, param) is None:
+            continue
+        keys = set(getattr(mcp_server, value.id)) if isinstance(value, ast.Name) else \
+            {k.value for k in value.keys if isinstance(k, ast.Constant)} if isinstance(value, ast.Dict) else {"type"}
+        if keys & set(cli_schema._TYPE_KEYS):
+            typed.append((tool, param))
+    assert not typed, "hand-typed CLI-backed params (drop the type; argparse is the source)"
+    for profile in (mcp_server.HYBRID_TOOLS, mcp_server.DAILY_TOOLS):
+        for tool in profile:
+            for param, spec in tool["inputSchema"].get("properties", {}).items():
+                action = _cli_action(tool["name"], param)
+                if action is not None:
+                    assert {k: v for k, v in spec.items() if k in cli_schema._TYPE_KEYS} == cli_schema.derive(action)
+
+
+def test_every_mcp_shape_exception_is_real():
+    """An MCP_SHAPE entry names a CLI-backed direct-tool param whose MCP shape really differs from the CLI value."""
+    served = {(tool["name"], param): spec for profile in (mcp_server.HYBRID_TOOLS, mcp_server.DAILY_TOOLS)
+              for tool in profile for param, spec in tool["inputSchema"].get("properties", {}).items()}
+    for tool, listed in cli_schema.MCP_SHAPE.items():
+        for param in listed:
+            spec = served[(tool, param)]
+            action = next(a for a in cli_schema.actions(surface.node(surface.twin(tool)))
+                          if cli_schema.matches(param, cli_schema.spellings(a)))
+            assert {k: v for k, v in spec.items() if k in cli_schema._TYPE_KEYS} != cli_schema.derive(action), (tool, param)
+
+
+def test_derive_maps_argparse_actions_to_json_schema_types():
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--limit", type=int)
+    parser.add_argument("--only", action="append", choices=("a", "b"))
+    parser.add_argument("inputs", nargs="+")
+    parser.add_argument("--mode", choices=("x", "y"))
+    assert [cli_schema.derive(a) for a in cli_schema.actions(parser)[1:]] == [
+        {"type": "boolean"}, {"type": "integer"}, {"type": "array", "items": {"enum": ["a", "b"]}},
+        {"type": "array", "items": {"type": "string"}}, {"enum": ["x", "y"]}]

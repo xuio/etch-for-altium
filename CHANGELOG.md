@@ -29,6 +29,16 @@ which always share one version number.
   does not save) and `linear-dimension` with `DRAFTSMAN_ITEM_KIND_UNSUPPORTED` (between free sheet points Altium
   cannot render or export it; it needs view snap points, which this route does not offer). Existing items of these
   kinds are still read back.
+- `etch search` (words, `--kind`, `--limit`, `--read-only`/`--writes`) returns the MCP `etch_search` rows.
+- `etch describe` takes any verb, action, raw host tool or direct tool name and `--verbose`.
+- `etch status --input/--output/--cached-only` gives the offline drift report, like MCP `etch_status input_path`.
+- `release plan/review` and `import`/`adopt` accept `--desired-bundle-path`; `release review` accepts `--output-directory`.
+- MCP `etch_apply` takes `release`, `no_restamp`, `full` and `options` (as `etch apply`).
+- `lint`, `ibis-check`, `cam compare`, `reuse capture/plan` and `evidence plan/build/lock/budget` can be run through
+  `etch_exec` / `etch_exec_read` (catalogue verbs with declared path roles).
+- The CLI/MCP parity test checks both directions and compares `search`/`describe --json` with the MCP reply byte for byte.
+- `reuse apply` can be run through `etch_exec` (a design write: read-only mode refuses it, restricted mode makes it
+  the user's step with the command to run). `evidence replay` stays CLI-only.
 
 ### Fixed
 
@@ -44,6 +54,16 @@ which always share one version number.
   `DRAFTSMAN_BOARD_PROJECT_NOT_OPEN`. A drawing with a linear dimension between free sheet points is refused before
   anything is written (422 `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION`, with the item ids); any other failure is 422
   `DRAFTSMAN_EXPORT_FAILED` with the phase and the top of the stack, and no PDF is kept.
+- The direct MCP tools' param types (type, items, enum) come from the matching `etch` verb's argparse: one source,
+  a test fails when a hand-written type returns. Params whose MCP shape differs on purpose (inline object, JSON
+  array, switch) are listed with a reason. `etch_mcad` `only` now lists the accepted sections, as the CLI does.
+- The CLI/MCP parity test matches one CLI param by its name, long flag or positional placeholder, never by an
+  option's value placeholder (`--older-than DAYS` is not a param `days`); the 30 unclassified entries closed.
+- `etch_search` rows and `etch_describe` take `read_only` from the declared capability effect (one source); describe
+  shows that `effect` and drops the native `mutating` flag that contradicted it for 18 actions (for example `pcb.drc`,
+  which writes host state). `etch actions` uses the same effect for its r/w flag and `--read-only` filter.
+- `etch describe <action> --json` prints the `etch_describe` reply: `name`, `kind` and `read_only` replace `action`, and
+  the error codes and source notes need `--verbose` (the text output is unchanged).
 
 ## 1.8.6 - 2026-12-09
 

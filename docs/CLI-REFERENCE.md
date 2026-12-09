@@ -158,6 +158,7 @@ etch project complete boards/main/board.json     # after the first book: add Pcb
 etch reuse capture 'C:\...\Src.PcbDoc' --book Src.book.json --page SENSOR --anchor U2 --out sensor.block.json   # block: page + parts + own copper
 etch reuse plan 'C:\...\Dst.PcbDoc' --block sensor.block.json --book Dst.book.json --placements place.json --out reuse.plan.json
 etch reuse apply reuse.plan.json --pcb 'C:\...\Dst.PcbDoc' --project 'C:\...\Dst.PrjPcb' --book Dst.book.json --target Top.SchDoc --library L.SchLib --library-hashes H.json --template T.SchDoc
+# over MCP: etch_exec name='reuse apply' (a design write: refused in read-only mode, the user's step in restricted mode)
 etch sheets restore DIGITAL --project boards/main/Main.PrjPcb   # PLAN_STALE: discard a hand edit
 etch sheets keep DIGITAL --project boards/main/Main.PrjPcb      # PLAN_STALE: accept a hand edit (pull it first)
 etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor: open a project as you would and keep it open
@@ -551,8 +552,18 @@ session-0 launches are rejected.
 
 ## API and CLI
 
-`etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary);
-`etch describe <action>` shows its params, errors and an example `etch call` (MCP: `etch_search`, `etch_describe`).
+`etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary).
+`etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes]` finds verbs, native actions and raw
+host tools: the same rows as MCP `etch_search`. `etch describe <name> [--verbose]` takes any of those names or a direct
+tool (`etch_open`); with `--json` it prints exactly the `etch_describe` reply (`--verbose` adds the error codes and
+source notes). Both share one implementation with the MCP tools, and `tests/test_cli_mcp_parity.py` checks that every
+MCP tool, catalogue action and raw host tool has a CLI twin with the same parameter names (both directions; known
+differences are listed there with a reason). The direct MCP tools take their param types from the same
+argparse definitions (`etch_mcp_cli_schema`), so a CLI flag's type and choices are what MCP advertises.
+
+Offline drift: `etch status --input <file> [--output F] [--cached-only]` is `etch drift` (MCP `etch_status` with
+`input_path`). The library IR verbs also accept the MCP spellings: `release plan/review` and `import`
+`--desired-bundle-path`, `release review --output-directory`.
 How to explore an existing design step by step: the etch-review skill ([SKILL.md](../src/etch_for_altium/skills/etch-review/SKILL.md)).
 
 - `GET /v1/health` — in-process plugin liveness

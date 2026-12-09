@@ -14,7 +14,7 @@ import sys
 from typing import Any, Callable
 
 from . import __version__, etch_actions, etch_board, etch_circuit, etch_daily, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_snapshot, etch_spatial, etch_views, etch_warnings
-from . import etch_mcp_catalog, etch_platform
+from . import etch_mcp_catalog, etch_mcp_cli_schema, etch_platform
 from .managed_bridge import LEGACY_WAIT, JobWaitTimeout, ManagedBridge, ManagedBridgeError
 
 PROTOCOL_VERSION = "2025-11-25"
@@ -32,7 +32,7 @@ def _schema(properties: dict[str, Any] | None = None, required: list[str] | None
 
 _SNAPSHOT_READ = (" snapshot (or ETCH_SNAPSHOT in the server environment) reads a stored `etch snapshot` handle "
                   "instead: no host contact at all, snapshot warnings in warnings, exit_code 1 when its export is empty.")
-_SNAPSHOT_ARG = {"type": "string", "description": "`etch snapshot` handle (hex prefix); read offline, never the host"}
+_SNAPSHOT_ARG = {"description": "`etch snapshot` handle (hex prefix); read offline, never the host"}
 _LOCAL_PATHS = (" Local paths are staged to their stable host slot; relative paths resolve against the MCP "
                 "server's working directory, so prefer absolute paths.")
 _STRINGS = {"type": "array", "items": {"type": "string"}}
@@ -51,14 +51,14 @@ DAILY_TOOLS = [
         "RELEASE (path + desired_bundle_path + plan_path + approval_path + attribution_ledger_path): apply an exact "
         "approved library or PcbDoc plan transactionally, then re-export and prove convergence." + _LOCAL_PATHS),
      "inputSchema": _schema({
-         "library": {"type": "string", "description": "Daily: working-copy .PcbLib/.SchLib (local file or host path)"},
-         "desired": {"type": "string", "description": "Daily: desired library bundle JSON (local file or host path)"},
-         "dry_run": {"type": "boolean", "description": "Daily: plan and report only, never converge"},
-         "require_risk_approval": {"type": "boolean", "description": "Daily: always on over MCP (risk rows block, exit_code 3)"},
-         "assets": {"type": "string", "description": "Daily: local directory holding the desired bundle's model assets"},
-         "overwrite_host": {"type": "boolean", "description": "Daily: replace a host slot copy that changed since this machine last synced it"},
+         "library": {"description": "Daily: working-copy .PcbLib/.SchLib (local file or host path)"},
+         "desired": {"description": "Daily: desired library bundle JSON (local file or host path)"},
+         "dry_run": {"description": "Daily: plan and report only, never converge"},
+         "require_risk_approval": {"description": "Daily: always on over MCP (risk rows block, exit_code 3)"},
+         "assets": {"description": "Daily: local directory holding the desired bundle's model assets"},
+         "overwrite_host": {"description": "Daily: replace a host slot copy that changed since this machine last synced it"},
          "options": {"type": "object"},
-         "path": {"type": "string"}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"},
+         "path": {}, "desired_bundle_path": {"type": "string"}, "plan_path": {"type": "string"},
          "approval_path": {"type": "string"}, "attribution_ledger_path": {"type": "string"}})},
     {"name": "etch_pull", "description": (
         "DAILY (library), like `etch pull <local lib>`: observe a local working-copy library on the host and download the "
@@ -67,15 +67,15 @@ DAILY_TOOLS = [
         "native state with a fail-closed loss report; background submits and returns the job id, recycle is scheduled "
         "after idle unless no_recycle." + _LOCAL_PATHS),
      "inputSchema": _schema({
-         "library": {"type": "string", "description": "Daily: local .PcbLib/.SchLib working copy"},
-         "bundle": {"type": "string", "description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
-         "overwrite_host": {"type": "boolean"},
-         "path": {"type": "string"}, "bundle_path": {"type": "string"}, "options": {"type": "object"},
-         "background": {"type": "boolean"}, "no_recycle": {"type": "boolean"}})},
+         "library": {"description": "Daily: local .PcbLib/.SchLib working copy"},
+         "bundle": {"description": "Daily: local bundle path (default <stem>.observed.json beside the library)"},
+         "overwrite_host": {},
+         "path": {}, "bundle_path": {}, "options": {"type": "object"},
+         "background": {}, "no_recycle": {}})},
     {"name": "etch_fetch", "description": (
         "Like `etch fetch`: download the host slot's working copy of a local library over the local file (after an "
         "interrupted apply). Refuses a local file changed since the last sync unless overwrite_local." + _LOCAL_PATHS),
-     "inputSchema": _schema({"library": {"type": "string"}, "overwrite_local": {"type": "boolean"}}, ["library"])},
+     "inputSchema": _schema({"library": {}, "overwrite_local": {}}, ["library"])},
     {"name": "etch_sheets", "description": (
         "Like `etch sheets plan|apply`: plan (apply=false) or apply an sch-layout sheet book into a project (a local "
         "project folder is staged). Returns per-page operations and blockers; PLAN_STALE means a sheet was edited by "
@@ -83,11 +83,11 @@ DAILY_TOOLS = [
         "project folder." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "book": {"type": "string", "description": "sch-layout book plan JSON"},
-         "project": {"type": "string", "description": ".PrjPcb (local file or host path)"},
-         "target": {"type": "string", "description": "Top sheet name or host path (default Top.SchDoc)"},
-         "library": {"type": "string", "description": "Published SchLib the book binds to"},
-         "library_hashes": {"type": "string", "description": "Library publication record the book binds to"},
-         "template": {"type": "string", "description": "Trusted SchDoc template for new sheets"},
+         "project": {"description": ".PrjPcb (local file or host path)"},
+         "target": {"description": "Top sheet name or host path (default Top.SchDoc)"},
+         "library": {"description": "Published SchLib the book binds to"},
+         "library_hashes": {"description": "Library publication record the book binds to"},
+         "template": {"description": "Trusted SchDoc template for new sheets"},
          "apply": {"type": "boolean"},
          "mode": {"type": "string", "enum": ["plan", "apply", "keep", "restore"],
                   "description": "keep: accept hand edits on `pages` as the new baseline; restore: put the last applied version back (book/library/template not needed)"},
@@ -96,21 +96,21 @@ DAILY_TOOLS = [
         "Like `etch project pull`: download changed and newly generated project documents from the host slot into the "
         "local project folder (git is the review gate). Local files edited since their last sync are reported as "
         "conflicts and kept unless overwrite_local." + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string"}, "overwrite_local": {"type": "boolean"}}, ["project"])},
+     "inputSchema": _schema({"project": {}, "overwrite_local": {}}, ["project"])},
     {"name": "etch_project_complete", "description": (
         "Like `etch project complete`: add the PcbDoc (initialized from a trusted template and the board.json outline), "
         "OutJob (when a template exists) and project parameters that a sheet-book-created board project lacks, then "
         "pull the changed files back. Reads altium/<board>/board.json; steps already done are skipped." + _LOCAL_PATHS),
      "inputSchema": _schema({"board": {"type": "string", "description": "altium/<board>/board.json"},
-                             "pcb_template": {"type": "string"}, "outjob_template": {"type": "string"}}, ["board"])},
+                             "pcb_template": {}, "outjob_template": {}}, ["board"])},
     {"name": "etch_sync", "description": (
         "Like `etch sync`: the daily project round trip for a local .PrjPcb: pull host-side changes (local edits kept), "
         "compile/ERC (drc adds native DRC), schematic -> PCB ECO preview (apply_eco applies it), optional outputs package "
         "(fab|assembly|manufacturing|docs|all; allow_project_changes lets it make/bind OutJobs in the local project, default false). "
         "One summary; exit_code 3 when something needs attention." + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string"}, "drc": {"type": "boolean"}, "apply_eco": {"type": "boolean"},
-                             "outputs": {"enum": ["fab", "assembly", "manufacturing", "docs", "all"]}, "out": {"type": "string"},
-                             "allow_project_changes": {"type": "boolean", "default": False}}, ["project"])},
+     "inputSchema": _schema({"project": {}, "drc": {}, "apply_eco": {},
+                             "outputs": {}, "out": {},
+                             "allow_project_changes": {"default": False}}, ["project"])},
     {"name": "etch_doctor", "description": (
         "Like `etch doctor`: config files, network, TLS certificate, worker/reload budget, clock skew, Altium readiness and "
         "dialog latch, token + request signing, host work-root size. checks[] with status ok|warn|fail and a fix hint; "
@@ -120,16 +120,16 @@ DAILY_TOOLS = [
         "Like `etch clean`: list host work-root slots untouched for older_than_days (default 14) that are safe to remove; "
         "yes=true removes them. Slots with documents open in Altium, or (unless force) design files that differ from what "
         "this machine last synced, are kept with a reason."),
-     "inputSchema": _schema({"older_than_days": {"type": "number", "minimum": 0}, "yes": {"type": "boolean"},
-                             "force": {"type": "boolean"}})},
+     "inputSchema": _schema({"older_than_days": {"type": "number", "minimum": 0}, "yes": {},
+                             "force": {}})},
     {"name": "etch_board", "description": (
         "Like `etch board pull|apply`: a PcbDoc's board setup (stackup materials, design rules, net/component classes, "
         "impedance profiles, drill pairs) as <PcbDoc stem>.board-setup.json beside the PcbDoc. mode=pull writes the file; "
         "mode=apply compares it with the board and writes only changed sections through the typed writers (rules missing "
         "from the file are removed; classes/profiles are only upserted), then pulls the PcbDoc back. dry_run lists the "
         "changes." + _LOCAL_PATHS),
-     "inputSchema": _schema({"mode": {"enum": ["pull", "apply"]}, "project": {"type": "string", "description": "Local .PrjPcb"},
-                             "pcb": {"type": "string"}, "file": {"type": "string"}, "dry_run": {"type": "boolean"}},
+     "inputSchema": _schema({"mode": {"enum": ["pull", "apply"]}, "project": {"description": "Local .PrjPcb"},
+                             "pcb": {}, "file": {}, "dry_run": {}},
                             ["mode", "project"])},
     {"name": "etch_mcad", "description": (
         "Like `etch mcad export|import`: the Altium side of the enclosure loop through a neutral exchange file "
@@ -138,9 +138,9 @@ DAILY_TOOLS = [
         "(holes included) to out (default ./etch-outputs/<stem>/MCAD). mode=import applies outline, cutouts, free-pad "
         "mounting holes and keepout regions from exchange; each section present replaces only mcad-owned objects; only "
         "limits sections; dry_run lists changes." + _LOCAL_PATHS),
-     "inputSchema": _schema({"mode": {"enum": ["export", "import"]}, "project": {"type": "string", "description": "Local .PrjPcb"},
-                             "pcb": {"type": "string"}, "out": {"type": "string"}, "step": {"type": "boolean"},
-                             "exchange": {"type": "string"}, "only": _STRINGS, "dry_run": {"type": "boolean"}},
+     "inputSchema": _schema({"mode": {"enum": ["export", "import"]}, "project": {"description": "Local .PrjPcb"},
+                             "pcb": {}, "out": {}, "step": {"type": "boolean"},
+                             "exchange": {}, "only": {}, "dry_run": {}},
                             ["mode", "project"])},
     {"name": "etch_export", "description": (
         "Like `etch export`: the design as structured JSON (org.etch.design-export): components with comment, footprint, "
@@ -148,20 +148,20 @@ DAILY_TOOLS = [
         "rules, classes, diff pairs. One host read, cached by the project's file content. sections limits the reply to "
         "some top-level keys (components, nets, bom, board, classes, project); partial + failed_scopes are always kept "
         "when a design scope could not be read." + _SNAPSHOT_READ + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local file or host path); omit with snapshot"},
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local file or host path); omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
-                             "sections": _STRINGS, "out": {"type": "string", "description": "Also write the full JSON here"}},
+                             "sections": {}, "out": {"description": "Also write the full JSON here"}},
                             [])},
     {"name": "etch_view", "description": (
         "Like `etch view`: one compact view of the design export (netlist, parts, placement, stackup, part/net/near "
         "TARGET) as text, tsv or json. project is a .PrjPcb (one export, cached) or a saved export .json (no host)."
         + _SNAPSHOT_READ + _LOCAL_PATHS),
-     "inputSchema": _schema({"kind": {"enum": list(etch_views.KINDS)},
+     "inputSchema": _schema({"kind": {},
                              "project": {"type": "string", "description": ".PrjPcb or saved export .json; omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG, "target": {"type": "string", "description": "part/net/near target"},
-                             "within": {"type": "number"}, "sheet": {"type": "string"}, "net": {"type": "string"},
-                             "part": {"type": "string"}, "fitted_only": {"type": "boolean"},
-                             "format": {"enum": list(etch_views.FORMATS)}},
+                             "within": {}, "sheet": {}, "net": {},
+                             "part": {}, "fitted_only": {},
+                             "format": {}},
                             ["kind"])},
     {"name": "etch_islands", "description": (
         "Like `etch islands`: galvanic islands over the design export. Groups nets joined by DC paths (resistors below "
@@ -171,15 +171,15 @@ DAILY_TOOLS = [
         "rules (designator/glob/lib:/comment:/description:/mpn: -> kind or merge|bridge|connector|open) and the part "
         "parameter ETCH_ISOLATION override the classification. A saved export .json needs no host." + _SNAPSHOT_READ
         + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
-                             "r_bridge": {"type": "string", "description": "Resistor bridge threshold, default 1M"},
+                             "r_bridge": {"description": "Resistor bridge threshold, default 1M"},
                              "rules": {"type": "object", "description": "pattern -> kind or role (wins over rules_path)"},
-                             "rules_path": {"type": "string", "description": "JSON/YAML rules file"},
-                             "main": {"type": "string", "description": "Reference net (default GND)"},
-                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"},
-                             "sections": _STRINGS},
+                             "rules_path": {"description": "JSON/YAML rules file"},
+                             "main": {"description": "Reference net (default GND)"},
+                             "no_cache": {"description": "Re-read the design even when an export is cached"},
+                             "sections": {}},
                             [])},
     {"name": "etch_ask", "description": (
         "Like `etch ask`: a declarative read-only question over the compiled design (nets, pins, parts, classes, "
@@ -191,46 +191,46 @@ DAILY_TOOLS = [
         "alternates. group_by returns one row per value (a part inventory). Results stop at limit (default 50) with a "
         "refine hint. Run etch_summary first to learn the sheets, rails, classes and parameter names." + _SNAPSHOT_READ
         + _LOCAL_PATHS),
-     "inputSchema": _schema({"source": {"type": "string", "description": "nets|pins|parts|classes|diff_pairs|sheets|variants or a preset"},
-                             "project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+     "inputSchema": _schema({"source": {"description": "nets|pins|parts|classes|diff_pairs|sheets|variants or a preset"},
+                             "project": {"description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
-                             "snapshot": _SNAPSHOT_ARG, "where": _STRINGS, "select": _STRINGS,
-                             "group_by": {"type": "string"}, "sort": {"type": "string", "description": "field, -field = descending"},
-                             "variant": {"type": "string"}, "limit": {"type": "integer", "description": "default 50, 0 = all"},
-                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                             "snapshot": _SNAPSHOT_ARG, "where": {}, "select": _STRINGS,
+                             "group_by": {}, "sort": {"description": "field, -field = descending"},
+                             "variant": {}, "limit": {"description": "default 50, 0 = all"},
+                             "no_cache": {"description": "Re-read the design even when an export is cached"}},
                             ["source"])},
     {"name": "etch_summary", "description": (
         "Like `etch summary`: one-call orientation - sheet hierarchy, component/net/pin counts, a part-kind histogram "
         "with the reasons, power rails, net/component classes, diff pairs, variants, parameter names, compile state "
         "(stale = Altium reported the project needs a compile) and, for a live project, the ERC configuration counts. "
         "Call it first, then ask (etch_ask; hybrid: etch_exec_read name=ask)." + _SNAPSHOT_READ + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
                              "erc": {"type": "boolean", "description": "Read the ERC configuration (default: true for a .PrjPcb)"},
-                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                             "no_cache": {"description": "Re-read the design even when an export is cached"}},
                             [])},
     {"name": "etch_erc_config", "description": (
         "Like `etch erc-config`: the project's ERC configuration read natively from the project options (no compile, "
         "nothing written): every violation type with its level (fatal/error/warning/no_report), the disabled ones, and "
         "the connection matrix (pin/port/sheet-entry type pairs) with the cells that report. A saved project-options "
         ".json needs no host." + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or saved project-options .json"},
-                             "all": {"type": "boolean", "description": "Every violation row (default: errors and fatals plus counts)"}},
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local or host path) or saved project-options .json"},
+                             "all": {"description": "Every violation row (default: errors and fatals plus counts)"}},
                             ["project"])},
     {"name": "etch_trace", "description": (
         "Like `etch trace`: the parts and nets within `depth` part-hops of start nets/parts over the design export, "
         "stopping at supply/ground-like nets (name-classified; every stop is listed with its reason). through/stop "
         "override the stops, stop_kinds (default ic, connector; ['none'] walks through) includes those parts without walking past them. A saved "
         "export .json needs no host." + _SNAPSHOT_READ + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
                              "nets": _STRINGS, "parts": _STRINGS,
-                             "depth": {"type": "integer", "description": "Part hops, default 2"},
-                             "through": _STRINGS, "stop": _STRINGS, "stop_kinds": _STRINGS,
-                             "max_fanout": {"type": "integer", "description": "Stop at nets with more pins (0 = no limit)"},
-                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                             "depth": {"description": "Part hops, default 2"},
+                             "through": {}, "stop": {}, "stop_kinds": {},
+                             "max_fanout": {"description": "Stop at nets with more pins (0 = no limit)"},
+                             "no_cache": {"description": "Re-read the design even when an export is cached"}},
                             [])},
     {"name": "etch_spatial", "description": (
         "Like `etch pcb geometry|under|gaps|net|clearance|distance|pair|reference`: spatial questions over the board's "
@@ -245,27 +245,27 @@ DAILY_TOOLS = [
         ".json) or snapshot. A long warning already returned for this geometry comes back as a short code (verbose=true: "
         "in full)." + _LOCAL_PATHS),
      "inputSchema": _schema({"query": {"enum": list(etch_spatial.QUERIES)},
-                             "source": {"type": "string", "description": ".PcbDoc (host or local) or saved pcb.copper.inspect .json"},
+                             "source": {"description": ".PcbDoc (host or local) or saved pcb.copper.inspect .json"},
                              "part": _STRINGS, "layers": _STRINGS,
-                             "margin": {"type": "number", "description": "under: mm around each part box (default 0)"},
-                             "net": {"type": "string"},
-                             "within": {"type": "number", "description": "near: mm edge to edge"},
-                             "plan_view": {"type": "boolean", "description": "near: also copper on other layers, projected"},
+                             "margin": {"description": "under: mm around each part box (default 0)"},
+                             "net": {},
+                             "within": {"description": "near: mm edge to edge"},
+                             "plan_view": {"description": "near: also copper on other layers, projected"},
                              "kinds": {"type": "array", "items": {"enum": sorted(etch_spatial.NEAR_KINDS)},
                                        "description": "near: only these neighbour kinds"},
                              "source_nets": _STRINGS, "target_nets": _STRINGS,
-                             "from_pad": {"type": "string", "description": "distance: DESIGNATOR-PIN"},
-                             "to_pad": {"type": "string", "description": "distance: DESIGNATOR-PIN"},
+                             "from_pad": {"description": "distance: DESIGNATOR-PIN"},
+                             "to_pad": {"description": "distance: DESIGNATOR-PIN"},
                              "nets": _STRINGS,
-                             "coupled_within": {"type": "number", "description": "pair: mm edge gap counted as coupled"},
+                             "coupled_within": {"description": "pair: mm edge gap counted as coupled"},
                              "reference_nets": _STRINGS,
-                             "design": {"type": "string", "description": "clearance: saved export .json for island:/class: selectors"},
-                             "r_bridge": {"type": "string", "description": "island: selectors: resistor bridge threshold (default 1M)"},
+                             "design": {"description": "clearance: saved export .json for island:/class: selectors"},
+                             "r_bridge": {"description": "island: selectors: resistor bridge threshold (default 1M)"},
                              "rules": {"type": "object", "description": "island: selectors: pattern -> kind or role (as etch_islands)"},
-                             "rules_path": {"type": "string", "description": "island: selectors: JSON/YAML rules file"},
-                             "snapshot": _SNAPSHOT_ARG,
+                             "rules_path": {"description": "island: selectors: JSON/YAML rules file"},
+                             "snapshot": {"type": "string", **_SNAPSHOT_ARG},
                              "verbose": {"type": "boolean", "description": "Every long warning in full"},
-                             "no_cache": {"type": "boolean", "description": "Refetch the geometry even when cached"}},
+                             "no_cache": {"description": "Refetch the geometry even when cached"}},
                             ["query", "source"])},
     {"name": "etch_spice", "description": (
         "Like `etch spice`: a SPICE sub-circuit (.subckt with the cut nets as ports) of parts / nets+depth / sheets. "
@@ -274,26 +274,26 @@ DAILY_TOOLS = [
         "stubs with pins p<number>; the plain ground net maps to node 0. dialect: ltspice (default; fastspice alias), "
         "ngspice, spice3, xyce. Deterministic text, returned in `netlist` (read-only: nothing is written)." + _SNAPSHOT_READ
         + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local or host path) or a saved export .json; "
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local or host path) or a saved export .json; "
                                                                           "omit with snapshot"},
                              "snapshot": _SNAPSHOT_ARG,
-                             "parts": _STRINGS, "nets": _STRINGS, "sheets": _STRINGS, "ground": _STRINGS, "ports": _STRINGS, "close": _STRINGS,
-                             "leak": {"type": "number", "description": "Resistor (ohm, e.g. 1e12) from every node to 0"},
-                             "depth": {"type": "integer", "description": "Part hops for nets, default 1"},
-                             "through": _STRINGS, "stop": _STRINGS, "stop_kinds": _STRINGS,
-                             "max_fanout": {"type": "integer", "description": "Stop at nets with more pins (0 = no limit)"},
-                             "name": {"type": "string", "description": "Wrapper .subckt name"},
+                             "parts": {}, "nets": {}, "sheets": _STRINGS, "ground": {}, "ports": _STRINGS, "close": {},
+                             "leak": {"description": "Resistor (ohm, e.g. 1e12) from every node to 0"},
+                             "depth": {"description": "Part hops for nets, default 1"},
+                             "through": {}, "stop": {}, "stop_kinds": {},
+                             "max_fanout": {"description": "Stop at nets with more pins (0 = no limit)"},
+                             "name": {"description": "Wrapper .subckt name"},
                              "dialect": {"type": "string", "enum": ["ltspice", "fastspice", "ngspice", "spice3", "xyce"]},
-                             "allow_incomplete": {"type": "boolean"},
-                             "no_cache": {"type": "boolean", "description": "Re-read the design even when an export is cached"}},
+                             "allow_incomplete": {},
+                             "no_cache": {"description": "Re-read the design even when an export is cached"}},
                             [])},
     {"name": "etch_diff", "description": (
         "Like `etch diff`: semantic design diff of a local .PrjPcb between two git revisions (from default HEAD, to "
         "default the working tree): components added/removed/changed, moved parts, net pin changes, BOM lines, board "
         "sections changed. Git LFS content is resolved; each revision is exported once and cached. A partial export on "
         "either side is refused (EXPORT_PARTIAL) unless allow_partial=true, which adds partial + failed_scopes." + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"},
-                             "allow_partial": {"type": "boolean", "default": False}},
+     "inputSchema": _schema({"project": {}, "from": {}, "to": {},
+                             "allow_partial": {"default": False}},
                             ["project"])},
     {"name": "etch_eco", "description": (
         "DAILY, like `etch eco`: compare a project's schematics with its PcbDoc through Altium's native comparator and "
@@ -301,11 +301,11 @@ DAILY_TOOLS = [
         "(PcbDoc must be in the daily work root, i.e. a staged local project) and pulls the changed PCB back; only lists "
         "difference ids or 12-char prefixes to apply, deny_kinds leaves kinds unapplied. exit_code 0, 3 blocked/not applied."
         + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string", "description": ".PrjPcb (local file or host path)"},
-                             "pcb": {"type": "string", "description": "PcbDoc name when the project has several"},
-                             "apply": {"type": "boolean"}, "only": _STRINGS, "deny_kinds": _STRINGS,
-                             "to": {"enum": ["pcb", "schematic"], "description": "schematic = back-annotate PCB changes"},
-                             "limit": {"type": "integer", "minimum": 1, "description": "Operations returned (default 60)"}},
+     "inputSchema": _schema({"project": {"description": ".PrjPcb (local file or host path)"},
+                             "pcb": {"description": "PcbDoc name when the project has several"},
+                             "apply": {}, "only": {}, "deny_kinds": _STRINGS,
+                             "to": {"description": "schematic = back-annotate PCB changes"},
+                             "limit": {"minimum": 1, "description": "Operations returned (default 60)"}},
                             ["project"])},
     {"name": "etch_check", "description": (
         "DAILY (project), like `etch check`: compile a .PrjPcb (a local project folder is staged) and return ERC "
@@ -314,12 +314,12 @@ DAILY_TOOLS = [
         "REPORT (report_path ...): hash-bound schematic ERC or project/ECO/PCB-DRC design check; verify is host-only."
         + _LOCAL_PATHS),
      "inputSchema": _schema({
-         "project": {"type": "string", "description": "Daily: .PrjPcb (local file or host path)"},
-         "drc": {"type": "boolean"}, "pcb": _STRINGS,
-         "limit": {"type": "integer", "minimum": 1, "description": "Daily: messages and DRC rows per PcbDoc returned "
+         "project": {"description": "Daily: .PrjPcb (local file or host path)"},
+         "drc": {}, "pcb": {},
+         "limit": {"minimum": 1, "description": "Daily: messages and DRC rows per PcbDoc returned "
                                                                    "(default 40 messages, 20 rows)"},
-         "full": {"type": "boolean", "description": "Daily: every message and DRC row"},
-         "path": {"type": "string"}, "index_path": {"type": "string"}, "report_path": {"type": "string"},
+         "full": {"description": "Daily: every message and DRC row"},
+         "path": {}, "index_path": {"type": "string"}, "report_path": {"type": "string"},
          "contract_path": {"type": "string"}, "verify": {"type": "boolean"}, "verify_native": {"type": "boolean"},
          "verify_bundles": {"type": "boolean"}, "design": {"type": "boolean"}, "options": {"type": "object"},
          "previous_report_path": {"type": "string"}})},
@@ -333,28 +333,26 @@ DAILY_TOOLS = [
         "RAW (path + output_directory): native batch render with options, full result." + _LOCAL_PATHS),
      "inputSchema": _schema({
          "library": {"type": "string", "description": "Daily: .PcbLib/.SchLib (local file or host path)"},
-         "document": {"type": "string", "description": "Daily: .SchDoc/.PcbDoc/.PrjPcb (local or host path) instead of library"},
-         "only": _STRINGS, "strict": {"type": "boolean"}, "overwrite_host": {"type": "boolean"},
-         "part": _STRINGS, "net": {"type": "string"}, "region": {"type": "string"}, "region_absolute": {"type": "boolean"},
-         "layers": _STRINGS, "size": {"type": "string"}, "all_sheets": {"type": "boolean"}, "pdf": {"type": "boolean"},
-         "force": {"type": "boolean"}, "margin": {"type": "number"},
-         "drc": {"type": "boolean", "description": "PcbDoc: run Altium's DRC and show its own violation markers"},
-         "violation": {"type": "integer", "description": "PcbDoc: frame DRC violation N (1-based, etch check --drc order); implies drc"},
-         "projection": {"type": "string", "enum": ["orthographic", "perspective"], "description": "3D views: Altium's own projection (default orthographic)"},
-         "highlight_part": _STRINGS, "net_class": _STRINGS, "component_class": _STRINGS,
-         "query": {"type": "string", "description": "Highlight what this Altium query matches (SchDoc: schematic query)"},
-         "highlight_mode": {"type": "string", "enum": ["dim", "filter", "dim-thicken", "graph-thicken"],
-                            "description": "Altium's highlight method for the focus (default dim; SchDoc: filter)"},
-         "views": {"type": "array", "items": {"type": "string"},
-                   "description": "PcbLib/PcbDoc: Altium's own cameras (2d, top, bottom, front, back, left, right, isometric); "
+         "document": {"description": "Daily: .SchDoc/.PcbDoc/.PrjPcb (local or host path) instead of library"},
+         "only": {}, "strict": {}, "overwrite_host": {},
+         "part": {}, "net": {}, "region": {}, "region_absolute": {},
+         "layers": {}, "size": {}, "all_sheets": {}, "pdf": {},
+         "force": {}, "margin": {},
+         "drc": {"description": "PcbDoc: run Altium's DRC and show its own violation markers"},
+         "violation": {"description": "PcbDoc: frame DRC violation N (1-based, etch check --drc order); implies drc"},
+         "projection": {"description": "3D views: Altium's own projection (default orthographic)"},
+         "highlight_part": {}, "net_class": {}, "component_class": {},
+         "query": {"description": "Highlight what this Altium query matches (SchDoc: schematic query)"},
+         "highlight_mode": {"description": "Altium's highlight method for the focus (default dim; SchDoc: filter)"},
+         "views": {"description": "PcbLib/PcbDoc: Altium's own cameras (2d, top, bottom, front, back, left, right, isometric); "
                                   "default one 2d capture"},
-         "output_directory": {"type": "string"}, "options": {"type": "object"}, "path": {"type": "string"}})},
+         "output_directory": {}, "options": {"type": "object"}, "path": {}})},
     {"name": "etch_ipc", "description": (
         "Like `etch ipc`: run Altium's IPC footprint batch generator on CSV/XLSX inputs (local files are staged) and "
         "download the generated PcbLib(s) to out (default ./etch-ipc/<first input stem>). per_footprint = one PcbLib "
         "per footprint; no_3d skips native 3D bodies; probe only opens and closes the batch dialog." + _LOCAL_PATHS),
-     "inputSchema": _schema({"inputs": _STRINGS, "out": {"type": "string"}, "per_footprint": {"type": "boolean"},
-                             "no_3d": {"type": "boolean"}, "probe": {"type": "boolean"}}, ["inputs"])},
+     "inputSchema": _schema({"inputs": {}, "out": {}, "per_footprint": {},
+                             "no_3d": {}, "probe": {}}, ["inputs"])},
     {"name": "etch_outputs", "description": (
         "Like `etch outputs`: package fab|assembly|manufacturing|docs|all runs the standard fabrication (Gerber, NC drill, ODB++, IPC-2581; "
         "copper_check compares copper Gerbers with the board's copper layers, exit_code 3 if any are missing), assembly "
@@ -365,11 +363,11 @@ DAILY_TOOLS = [
         "it changes the local OutJob/.PrjPcb); or run one OutJob container (outjob, a bare name = the project's own; medium; kind "
         "folder|pdf). Local project folders are staged; files are downloaded to out (default ./etch-outputs/<project stem>)."
         + _LOCAL_PATHS),
-     "inputSchema": _schema({"project": {"type": "string"}, "package": {"enum": ["fab", "assembly", "manufacturing", "docs", "all"]},
-                             "outjob": {"type": "string"}, "medium": {"type": "string"},
-                             "kind": {"enum": ["folder", "pdf"]}, "out": {"type": "string"},
-                             "templates": {"type": "string", "description": "Folder of OutJob templates for package"},
-                             "allow_project_changes": {"type": "boolean", "default": False}}, ["project"])},
+     "inputSchema": _schema({"project": {}, "package": {},
+                             "outjob": {}, "medium": {},
+                             "kind": {}, "out": {},
+                             "templates": {"description": "Folder of OutJob templates for package"},
+                             "allow_project_changes": {"default": False}}, ["project"])},
     {"name": "etch_selftest", "description": (
         "Like `etch selftest` (~8 s): host health/readiness, dialog latch, action-catalog parity with generated/actions.json, "
         "then a disposable fixture stage/refresh/no-op converge/render. passed, per-step results, exit_code (1 on failure)."),
@@ -383,44 +381,48 @@ DAILY_TOOLS = [
         "LIVE (no input_path), like `etch status`: the host's library sync registry (documents, sync state, running job "
         "ids). OFFLINE (input_path), like `etch drift`: compose the shared .NET project-wide drift report from "
         "cached/native-file evidence without touching the Altium object model."),
-     "inputSchema": _schema({"input_path": {"type": "string"}, "output_path": {"type": "string"}, "cached_only": {"type": "boolean"}})},
+     "inputSchema": _schema({"input_path": {}, "output_path": {}, "cached_only": {}})},
     {"name": "etch_find", "description": (
         "LIVE, like `etch find`: find objects in a host .PcbDoc/.SchDoc with Altium's own query language (pcb.query: "
         "e.g. \"InNet('GND') and IsPad\"; sch.query: e.g. IsSchComponent). Read-only; returns object records "
         "(kind, designator, pad, net, layer, bounds_mm, locator) usable by etch_show and etch_selection validate."),
-     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc (a local file is staged into its host slot)"},
-                             "expression": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 5000}},
+     "inputSchema": _schema({"document": {"description": "host path of the .PcbDoc or .SchDoc (a local file is staged into its host slot)"},
+                             "expression": {}, "limit": {"minimum": 1, "maximum": 5000}},
                             ["document", "expression"])},
     {"name": "etch_show", "description": (
         "LIVE, like `etch show`: select and frame one object in the operator's Altium editor so they can see it. "
         "Exactly one of net, designator (+pad: PCB pad / SCH pin), pin (U1.5), uid (+kind), violation (a pcb.drc "
         "violations[] row) or record (an object record/locator from etch_find or etch_selection). keep_open opens a "
         "document that is not open and keeps it open. Changes only the view and selection, never the document."),
-     "inputSchema": _schema({"document": {"type": "string", "description": "host path of the .PcbDoc or .SchDoc (a local file is staged into its host slot)"},
-                             "net": {"type": "string"}, "designator": {"type": "string"}, "pad": {"type": "string"},
-                             "pin": {"type": "string"}, "uid": {"type": "string"},
-                             "kind": {"enum": ["net", "pad", "component", "primitive", "schematic-pin", "schematic-component"]},
-                             "violation": {"type": "object"}, "record": {"type": "object"}, "keep_open": {"type": "boolean"}},
+     "inputSchema": _schema({"document": {"description": "host path of the .PcbDoc or .SchDoc (a local file is staged into its host slot)"},
+                             "net": {}, "designator": {}, "pad": {},
+                             "pin": {}, "uid": {},
+                             "kind": {},
+                             "violation": {"type": "object"}, "record": {"type": "object"}, "keep_open": {}},
                             ["document"])},
     {"name": "etch_selection", "description": (
         "LIVE, like `etch selection`: what the operator has selected in Altium's current view (PcbDoc or SchDoc), as "
         "object records with a snapshot_id; schematic components map to their PCB footprints when the project is open "
         "(etch_open). validate=true re-checks a snapshot_id or objects (records/locators) against the open documents "
         "and fails SELECTION_STALE when anything changed; use it before acting on an older selection."),
-     "inputSchema": _schema({"snapshot_id": {"type": "string"}, "page": {"type": "integer", "minimum": 1},
-                             "page_size": {"type": "integer", "minimum": 1}, "validate": {"type": "boolean"},
+     "inputSchema": _schema({"snapshot_id": {"type": "string"}, "page": {"minimum": 1},
+                             "page_size": {"minimum": 1}, "validate": {"type": "boolean"},
                              "objects": {"type": "array", "items": {"type": "object"}}})},
     {"name": "etch_open", "description": (
         "LIVE, like `etch open`: open a host .PrjPcb as an operator would (shown in Projects, schematic and PCB loaded, "
         "compiled unless compile=false) and keep it open after the job; close=true closes it instead."),
-     "inputSchema": _schema({"project": {"type": "string", "description": "host path of the .PrjPcb (a local project is staged into its host slot)"},
-                             "compile": {"type": "boolean"}, "close": {"type": "boolean"}}, ["project"])},
-    {"name": "etch_call", "description": "Like `etch call`: submit any promoted native action through the daily host client and wait for its durable terminal receipt; returns the full job (a result file over 16 MiB comes back as result_file.local_path, not inline). An idempotency key is generated when none is given; pass one to make a mutation retry-safe.", "inputSchema": _schema({"action": {"type": "string"}, "params": {"type": "object"}, "idempotency_key": {"type": "string"}}, ["action"])},
+     "inputSchema": _schema({"project": {"description": "host path of the .PrjPcb (a local project is staged into its host slot)"},
+                             "compile": {"type": "boolean"}, "close": {}}, ["project"])},
+    {"name": "etch_call", "description": "Like `etch call`: submit any promoted native action through the daily host client and wait for its durable terminal receipt; returns the full job (a result file over 16 MiB comes back as result_file.local_path, not inline). An idempotency key is generated when none is given; pass one to make a mutation retry-safe.", "inputSchema": _schema({"action": {}, "params": {"type": "object"}, "idempotency_key": {}}, ["action"])},
     {"name": "etch_describe_warning", "description": (
         "Full text of a long warning that came back as a short code (e.g. SNAP-LIBS-3f2a1c): long warnings are "
         "returned in full once per server session, then abbreviated."),
-     "inputSchema": _schema({"code": {"type": "string"}}, ["code"])},
+     "inputSchema": _schema({"code": {}}, ["code"])},
 ]
+
+#: Param types of the daily tools come from their `etch` verbs' argparse (etch_mcp_cli_schema, single source).
+DAILY_TOOLS = [etch_mcp_cli_schema.generated(tool, etch_mcp_catalog._parser(), etch_mcp_catalog.VERBS)
+               for tool in DAILY_TOOLS]
 
 TOOLS = [
     *DAILY_TOOLS,
@@ -487,38 +489,44 @@ HYBRID_TOOLS = [
     {"name": "etch_status", "description": "Host library sync registry: documents, sync state, running jobs (`etch status`). "
                                            "Start here; setup problems: etch_exec_read name=doctor. input_path: the "
                                            "offline project drift report instead (`etch drift`, no Altium).",
-     "inputSchema": _schema({"input_path": _PATH, "cached_only": _BOOL})},
+     "inputSchema": _schema({"input_path": {}, "cached_only": {}})},
     {"name": "etch_pull", "description": "Observe a local PcbLib/SchLib on the host; write <stem>.observed.json + assets "
                                          "beside it, ready to edit as desired for etch_apply (`etch pull`).",
-     "inputSchema": _schema({"library": _PATH, "bundle": _PATH, "overwrite_host": _BOOL}, ["library"])},
+     "inputSchema": _schema({"library": {}, "bundle": {}, "overwrite_host": {}}, ["library"])},
     {"name": "etch_apply", "description": "Converge a local PcbLib/SchLib to a desired bundle and write it back (`etch apply`). "
                                           "dry_run plans only; exit_code 3 = blocked. Release paths are refused.",
-     "inputSchema": _schema({"library": _PATH, "desired": _PATH, "dry_run": _BOOL, "require_risk_approval": _BOOL,
-                             "assets": _PATH, "overwrite_host": _BOOL}, ["library", "desired"])},
+     "inputSchema": _schema({"library": {}, "desired": {}, "dry_run": {}, "require_risk_approval": {},
+                             "assets": {}, "overwrite_host": {}, "options": {"type": "object"},
+                             "release": {"description": "release strictness: no restamp, risks block"},
+                             "no_restamp": {}, "full": {"description": "full plan + converge result"}},
+                            ["library", "desired"])},
     {"name": "etch_check", "description": "Compile/ERC a .PrjPcb (drc: + native DRC); counts, DRC by rule and the first "
                                           "rows (limit; full = all), exit_code 3 = failed (`etch check`).",
-     "inputSchema": _schema({"project": _PATH, "drc": _BOOL, "pcb": _STRINGS, "limit": {"type": "integer"},
-                             "full": _BOOL}, ["project"])},
+     "inputSchema": _schema({"project": {}, "drc": {}, "pcb": {}, "limit": {},
+                             "full": {}}, ["project"])},
     {"name": "etch_render", "description": "Render a library (only = names) or a document (SchDoc/PcbDoc/PrjPcb; "
                                            "part/net/region mm/layers/size WxH) to local PNGs (`etch render`).",
-     "inputSchema": _schema({"library": _PATH, "document": _PATH, "output_directory": _PATH, "only": _STRINGS,
-                             "strict": _BOOL, "part": _STRINGS, "net": _PATH, "region": _PATH, "layers": _STRINGS,
-                             "size": _PATH, "all_sheets": _BOOL, "pdf": _BOOL})},
+     "inputSchema": _schema({"library": _PATH, "document": {}, "output_directory": {}, "only": {},
+                             "strict": {}, "part": {}, "net": {}, "region": {}, "layers": {},
+                             "size": {}, "all_sheets": {}, "pdf": {}})},
     {"name": "etch_find", "description": "Query a host PcbDoc/SchDoc with Altium's query language, e.g. "
                                          "\"InNet('GND') and IsPad\"; object records for etch_show (`etch find`).",
-     "inputSchema": _schema({"document": _PATH, "expression": _PATH, "limit": {"type": "integer"}}, ["document", "expression"])},
+     "inputSchema": _schema({"document": {}, "expression": {}, "limit": {}}, ["document", "expression"])},
     {"name": "etch_show", "description": "Select and frame one object in the operator's editor: net, designator(+pad), "
                                          "pin U1.5, uid or record from etch_find. View only (`etch show`).",
-     "inputSchema": _schema({"document": _PATH, "net": _PATH, "designator": _PATH, "pad": _PATH, "pin": _PATH,
-                             "uid": _PATH, "record": {"type": "object"}, "keep_open": _BOOL}, ["document"])},
+     "inputSchema": _schema({"document": {}, "net": {}, "designator": {}, "pad": {}, "pin": {},
+                             "uid": {}, "record": {"type": "object"}, "keep_open": {}}, ["document"])},
     {"name": "etch_plan", "description": "Hash-bound plan of a library or PcbDoc against a desired bundle; no change (`etch release plan`).",
-     "inputSchema": _schema({"path": _PATH, "desired_bundle_path": _PATH, "options": {"type": "object"}},
+     "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "options": {"type": "object"}},
                             ["path", "desired_bundle_path"])},
     {"name": "etch_review", "description": "Stale-check a saved library plan and render only affected resources (`etch release review`).",
-     "inputSchema": _schema({"path": _PATH, "desired_bundle_path": _PATH, "plan_path": _PATH, "review_path": _PATH,
-                             "output_directory": _PATH}, ["path", "desired_bundle_path", "plan_path", "review_path",
+     "inputSchema": _schema({"path": {}, "desired_bundle_path": {}, "plan_path": {}, "review_path": {},
+                             "output_directory": {}}, ["path", "desired_bundle_path", "plan_path", "review_path",
                                                           "output_directory"])},
 ]
+
+HYBRID_TOOLS = [etch_mcp_cli_schema.generated(tool, etch_mcp_catalog._parser(), etch_mcp_catalog.VERBS)
+                for tool in HYBRID_TOOLS]
 
 # Compiled-design orientation is the one direct read beyond the daily verbs (about 0.3k tokens); ask (about 0.6k)
 # and erc-config stay in the catalog (etch_exec_read name=ask / erc-config) to keep the default surface small.
@@ -797,7 +805,8 @@ def _daily_apply(bridge: Any, arguments: dict[str, Any], log: Log) -> dict[str, 
         bridge, arguments["library"], arguments["desired"], options=arguments.get("options"),
         dry_run=bool(arguments.get("dry_run")), require_risk_approval=not arguments.get("dry_run"),   # dry run never converges
         overwrite_host=bool(arguments.get("overwrite_host")), assets=_local(arguments.get("assets")), log=log,
-        on_plan=lambda summary, strict: seen.update(summary=summary, strict=strict))
+        release=bool(arguments.get("release")), no_restamp=bool(arguments.get("no_restamp")),
+        full=bool(arguments.get("full")), on_plan=lambda summary, strict: seen.update(summary=summary, strict=strict))
     summary = seen.get("summary")
     if summary is not None:
         value["changes"] = [{key: operation[key] for key in ("action", "address", "from_address") if operation.get(key)}
@@ -1503,6 +1512,29 @@ def capped_reply(value: Any) -> tuple[str, bool]:
     return text, failed
 
 
+def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
+    """etch_search and `etch search` (one implementation, the same rows)."""
+    return etch_mcp_catalog.search(PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
+                                   kind=arguments.get("kind"),
+                                   limit=int(12 if arguments.get("limit") is None else arguments["limit"]))
+
+
+def describe_reply(arguments: dict[str, Any], listed: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """etch_describe and `etch describe` (one implementation): a direct tool of the listed profile gives its schema,
+    every other name (verb, action, raw tool) its catalogue description; verbose adds errors and source notes."""
+    target = arguments.get("name") or arguments.get("action")
+    if not target:
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
+    direct = next((tool for tool in (PROFILES["all"] if listed is None else listed) if tool["name"] == target), None)
+    if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
+            and etch_mcp_catalog.kind_of(str(target)) in (None, "tool"):
+        schema = direct.get("inputSchema") or {}
+        return {"name": target, "kind": "direct-tool", "description": direct.get("description"),
+                "params": schema.get("properties") or {}, "required": schema.get("required", []),
+                "call": f"call {target} directly (not through etch_exec)"}
+    return etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=bool(arguments.get("verbose")))
+
+
 def _text_result(value: Any, *, failed: bool = False, images: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """One copy of the result: compact JSON text (rendered by every client; no duplicate structuredContent).
 
@@ -1825,21 +1857,8 @@ class McpServer:
                 if name in ("etch_exec_read", "etch_exec"):
                     return self._exec(arguments, read_only=name == "etch_exec_read")
                 if name == "etch_search":
-                    return _text_result(etch_mcp_catalog.search(
-                        PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
-                        kind=arguments.get("kind"), limit=int(12 if arguments.get("limit") is None else arguments["limit"])))
-                target = arguments.get("name") or arguments.get("action")
-                if not target:
-                    raise etch_daily.InputError("ARGUMENT_REQUIRED", "etch_describe needs name")
-                direct = next((tool for tool in self.listed_tools() if tool["name"] == target), None)
-                if direct is not None and str(target) not in etch_mcp_catalog.RAW_TOOLS \
-                        and etch_mcp_catalog.kind_of(str(target)) in (None, "tool"):
-                    schema = direct.get("inputSchema") or {}
-                    return _text_result({"name": target, "kind": "direct-tool", "description": direct.get("description"),
-                                         "params": schema.get("properties") or {}, "required": schema.get("required", []),
-                                         "call": f"call {target} directly (not through etch_exec)"})
-                return _text_result(etch_mcp_catalog.describe(str(target), PROFILES["all"],
-                                                              verbose=bool(arguments.get("verbose"))))
+                    return _text_result(search_reply(arguments))
+                return _text_result(describe_reply(arguments, self.listed_tools()))
             except etch_mcp_catalog.PolicyRefusal as exc:
                 return _refused(exc)
             except (KeyError, TypeError, ValueError) as exc:

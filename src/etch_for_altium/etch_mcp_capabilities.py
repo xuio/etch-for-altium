@@ -1254,7 +1254,7 @@ _UPGRADE_FLAGS = {"all": "value", "family": "value", "manual": "value", "reason"
                   "yes": "value"}
 
 VERBS: dict[str, dict] = {
-    'status': _d('read', {}),
+    'status': _d('read', {"cached_only": "value", "input": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output": "output-path"}),
     'log': _d('read', {"limit": "value", "since": "value"}),
     'drift': _d('read', {"cached_only": "value", "input": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output": "output-path"}),
     'doctor': _d('read', {}),
@@ -1489,7 +1489,8 @@ VERBS: dict[str, dict] = {
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
     'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
-    'describe': _d('read', {"action": "value"}),
+    'search': _d('read', {"kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'describe': _d('read', {"name": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),
     'release plan': _d('write-design', {
         "assets": "input-path", "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_positional": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
@@ -1517,6 +1518,25 @@ VERBS: dict[str, dict] = {
     }),
     'release verify': _d('read', {"bundle": "input-path"}),
     'evidence sync-verify': _d('read', {"artifact": "input-path"}),
+    'lint': _d('write-design', {"drawing_profile": "input-path", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"},
+                                "path": "input-path", "svg": "input-path"}),
+    'ibis-check': _d('read', {"component": "value", "file": "input-path", "pins": "value"}),
+    'cam compare': _d('read', {"fab": "input-path", "ipc356": "input-path", "no_cache": "value", "resolution": "value",
+                               "source": "input-path"}),
+    'reuse capture': _d('read', {"anchor": "value", "block_id": "value", "book": "input-path", "margin_mm": "value",
+                                 "out": "output-path", "page": "value", "pcb": "input-path"}),
+    'reuse plan': _d('read', {"block": "input-path", "book": "input-path", "out": "output-path", "pcb": "input-path",
+                              "placements": "input-path"}),
+    'reuse apply': _d('write-design', {
+        "allow_locked": "value", "book": "input-path", "library": "input-path", "library_hashes": "input-path",
+        "pcb": "value", "plan": "input-path", "project": "value", "target": "value", "template": "input-path",
+    }, restricted='reuse apply'),
+    'evidence plan': _d('read', {"baseline": "input-path", "control_count": "value", "output": "output-path",
+                                 "pcblib_state": "input-path", "schlib_state": "input-path"}),
+    'evidence build': _d('read', {"output": "output-path", "request": "input-path"}),
+    'evidence lock': _d('read', {"output": "output-path", "repo_root": "input-path", "request": "input-path"}),
+    'evidence budget': _d('read', {"candidate_directory": "input-path", "maximum_bytes": "value", "maximum_files": "value",
+                                   "output": "output-path"}),
     'evidence sync-replay': _d('read', {"artifact": "input-path", "output": "output-path"}),
     'cross-probe': _d('write-design', {
         "artifact": "output-path", "capture_directory": "output-path", "difference_id": "handle", "height": "value",
@@ -1550,7 +1570,7 @@ TOOLS: dict[str, dict] = {
         "desired": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]}, "desired_bundle_path": {"role": "input-path", "pointers": [["/assets/*/path", "param:assets", "no-design"]]},
         "dry_run": "value", "library": "input-path",
         "options": "options", "overwrite_host": {"role": "restricted-flag", "step": "host-overwrite"}, "path": "input-path", "plan_path": "input-path",
-        "require_risk_approval": "value",
+        "release": "value", "no_restamp": "value", "full": "value", "require_risk_approval": "value",
     }, risk_rows=True),
     'etch_pull': _d('write-design', {
         "background": "value", "bundle": "output-path", "bundle_path": "output-path", "library": "input-path",

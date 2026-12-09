@@ -105,12 +105,14 @@ HUMAN_STEP_COMMAND = {
     "model apply": "etch model apply <library> --receipt=<preview-receipt.json> --id=<id>",
     "apply": "etch apply <library.PcbLib> <desired.json>",
     "clean": "etch clean --yes",
+    "reuse apply": "etch reuse apply <reuse.plan.json> --pcb=<target.PcbDoc> --project=<target.PrjPcb> --book=<book.json>",
 }
 _STEP_TEXT = {"approve": "Approving a plan", "reject": "Rejecting a plan",
               "convergence apply": "Applying an approved project convergence plan",
               "release apply": "Publishing a multi-library release",
               "apply": "Converging a library with its electrical-risk rows approved",
-              "clean": "Removing host work slots (folders that hold design files)"}
+              "clean": "Removing host work slots (folders that hold design files)",
+              "reuse apply": "Applying a block reuse plan (sheets, ECO, placement and copper on the target board)"}
 #: User steps a declaration can name in ``restricted``: step -> the refusal text.
 STEPS: dict[str, str] = {
     **{step: _MODEL_APPLY if step == "model apply" else _DECISION.format(what=_STEP_TEXT[step], command=command)
@@ -815,26 +817,29 @@ def _placeholder(row: dict[str, Any]) -> Any:
 
 def _raw_tool_rows(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_name = {tool["name"]: tool for tool in tools}
-    return [{"name": name, "kind": "tool", "read_only": caps.TOOLS[name]["effect"] == "read",
-             "summary": etch_actions.summary(by_name[name]["description"])} for name in RAW_TOOLS]
+    return [{**_entry("tool", name), "summary": etch_actions.summary(by_name[name]["description"])} for name in RAW_TOOLS]
+
+
+def _entry(kind: str, name: str, *, effect: bool = False) -> dict[str, Any]:
+    """name, kind and read_only (effect == read) of one catalogued name from its capability declaration: the one
+    source behind etch_search rows and etch_describe. effect=True adds the declared effect (describe only; search
+    rows stay compact)."""
+    declared = (declaration(kind, name) or {}).get("effect")
+    return {"name": name, "kind": kind, "read_only": declared == "read", **({"effect": declared} if effect else {})}
 
 
 def entries(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every catalogued name: native actions, client verbs and raw host tools."""
     rows = []
-    for name, read_only in VERBS.items():
+    for name in VERBS:
         summary = verb_parser(name)[1] + (f": {name.split()[-1]}" if verb_parser(name)[2] else "")
         if name in HUMAN_ONLY:
             summary = "user step, not run over MCP: " + summary
-        rows.append({"name": name, "kind": "verb", "read_only": read_only, "summary": etch_actions.summary(summary)})
-    actions = [{"name": row["action"], "kind": "action", "read_only": _action_read_only(row),
+        rows.append({**_entry("verb", name), "summary": etch_actions.summary(summary)})
+    actions = [{**_entry("action", row["action"]),
                 "summary": etch_actions.summary(("user step, not run over MCP: " if row["action"] in HUMAN_ONLY else "")
                                                 + row["description"])} for row in etch_actions.catalogue()]
     return rows + _raw_tool_rows(tools) + actions
-
-
-def _action_read_only(row: dict[str, Any]) -> bool:
-    return row.get("effect") == "read"
 
 
 def classify(name: str, params: dict[str, Any] | None, tools: list[dict[str, Any]]) -> dict[str, Any]:
@@ -847,12 +852,11 @@ def classify(name: str, params: dict[str, Any] | None, tools: list[dict[str, Any
 
 def lookup(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
     if name in VERBS:
-        return {"name": name, "kind": "verb", "read_only": VERBS[name]}
+        return _entry("verb", name, effect=True)
     if name in RAW_TOOLS:
-        return next(row for row in _raw_tool_rows(tools) if row["name"] == name)
-    row = next((row for row in etch_actions.catalogue() if row["action"] == name), None)
-    if row is not None:
-        return {"name": name, "kind": "action", "read_only": _action_read_only(row)}
+        return {**next(row for row in _raw_tool_rows(tools) if row["name"] == name), **_entry("tool", name, effect=True)}
+    if name in _catalogue_rows():
+        return _entry("action", name, effect=True)
     import difflib
     names = [entry["name"] for entry in entries(tools)]
     close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
@@ -974,8 +978,9 @@ def _example_tool(name: str, kind: str, read_only: bool, example: dict[str, Any]
 def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -> dict[str, Any]:
     entry = lookup(name, tools)
     if entry["kind"] == "action":
-        value = {**etch_actions.describe(name), "name": name, "kind": "action", "read_only": entry["read_only"]}
+        value = {**etch_actions.describe(name), **entry}
         value.pop("action", None)                       # the same as name
+        value.pop("mutating", None)                     # native "design bytes change" flag; effect is the one source
         if not verbose:
             stripped = [key for key in _DESCRIBE_VERBOSE_KEYS if value.pop(key, None) is not None]
             if stripped:

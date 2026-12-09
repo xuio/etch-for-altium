@@ -3,22 +3,8 @@ from __future__ import annotations
 
 import argparse
 
-from etch_for_altium import etch_mcp_catalog as catalog, mcp_server
-
-#: MCP tools whose CLI twin is not the same-named verb (`etch_<verb>` -> `etch <verb>` is found automatically).
-TWINS = {
-    "etch_apply_release": "release batch apply", "etch_release": "release batch compile",
-    "etch_approve": "release approve", "etch_reject": "release reject", "etch_attribution": "release attribution",
-    "etch_review_plan": "release review-plan", "etch_plan": "release plan", "etch_review": "release review",
-    "etch_board": "board", "etch_dialog": "dialog", "etch_sheets": "sheets", "etch_mcad": "mcad", "etch_spatial": "pcb",
-    "etch_design_review_queue": "review-queue", "etch_call": "call", "etch_exec": "call", "etch_exec_read": "call",
-    "etch_process_policy_inspect": "call", "etch_search": "actions",
-}
-#: MCP param -> CLI flag where the spelling differs by design.
-NAME_MAP = {
-    "etch_exec": {"name": "action", "verbose": "compact"}, "etch_exec_read": {"name": "action", "verbose": "compact"},
-    "etch_call": {"verbose": "compact"},
-}
+from etch_for_altium import etch_mcp_catalog as catalog, etch_mcp_cli_schema as schema, mcp_server
+from etch_for_altium.etch_mcp_cli_schema import NAME_MAP, TWINS, norm, spellings  # noqa: F401 (re-exported)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -26,28 +12,17 @@ def parser() -> argparse.ArgumentParser:
 
 
 def node(path: str) -> argparse.ArgumentParser:
-    current = parser()
-    for word in path.split():
-        sub = catalog._subparsers(current)
-        if sub is None or word not in sub.choices:
-            break                   # a positional choice (`dialog status`): the rest are values, not commands
-        current = sub.choices[word]
-    return current
+    return schema.node(parser(), path)
+
+
+def params(current: argparse.ArgumentParser) -> list[tuple[str, set[str]]]:
+    """(dest, spellings) of every param on this command and all its subcommands, one pair per argparse action."""
+    return [(action.dest, spellings(action)) for action in schema.actions(current)]
 
 
 def names(current: argparse.ArgumentParser) -> set[str]:
-    """Every spelling a param can take on this command and all its subcommands (dest, long flag, metavar)."""
-    out: set[str] = set()
-    for action in current._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for sub in action.choices.values():
-                out |= names(sub)
-            continue
-        out.add(action.dest)
-        if action.metavar:
-            out.add(str(action.metavar).lower().replace("-", "_"))
-        out |= {flag[2:].replace("-", "_") for flag in action.option_strings if flag.startswith("--")}
-    return out
+    """Every spelling a param can take on this command and all its subcommands."""
+    return set().union(*(spelled for _, spelled in params(current)))
 
 
 def commands(current: argparse.ArgumentParser | None = None, prefix: str = "") -> list[str]:
@@ -59,12 +34,7 @@ def commands(current: argparse.ArgumentParser | None = None, prefix: str = "") -
 
 
 def twin(tool: str) -> str | None:
-    if tool in catalog.RAW_TOOLS:
-        return "host " + tool.removeprefix("etch_").replace("_", "-")
-    if tool in TWINS:
-        return TWINS[tool]
-    base = tool.removeprefix("etch_")
-    return next((verb for verb in (base.replace("_", " "), base.replace("_", "-")) if verb in catalog.VERBS), None)
+    return schema.twin(tool, catalog.VERBS, catalog.RAW_TOOLS)
 
 
 def tools() -> dict[str, set[str]]:
@@ -93,3 +63,29 @@ def gaps() -> dict[tuple[str, str], str]:
             if not {cli, cli + "_path", cli.removesuffix("_path")} & spelled:
                 found[(tool, param)] = path
     return found
+
+
+#: CLI flags every client verb may carry that are client transport, not tool params (MCP has its own transport).
+CLI_TRANSPORT = {"help", "json", "color", "detach", "instance", "json_errors", "profile", "profile_trace", "wait_timeout",
+                 "command", "options_file", "snapshot_handle"}
+
+
+def reverse_gaps() -> dict[str, list[str]]:
+    """Twinned tool -> dests of CLI params with no MCP param (the other direction of gaps()); a param matches when any
+    of its spellings (dest, long flag, positional metavar) is an MCP param of the tool."""
+    out: dict[str, list[str]] = {}
+    for tool, mcp in sorted(tools().items()):
+        path = twin(tool)
+        if not path or path.startswith("host ") or path == "call":
+            continue
+        back = {cli: param for param, cli in NAME_MAP.get(tool, {}).items()}
+        missing = set()
+        for dest, spelled in params(node(path)):
+            if spelled & CLI_TRANSPORT:
+                continue
+            if not any({back.get(n, n), back.get(n, n) + "_path", back.get(n, n).removesuffix("_path")} & mcp
+                       for n in spelled):
+                missing.add(dest)
+        if missing:
+            out[tool] = sorted(missing)
+    return out

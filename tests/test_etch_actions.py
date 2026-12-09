@@ -165,7 +165,7 @@ def test_cli_actions_and_describe(capsys):
     out = capsys.readouterr().out
     assert "pcb.query [r]" in out and "etch describe" in out
     assert etch_main(["describe", "pcb.query", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["action"] == "pcb.query"
+    assert json.loads(capsys.readouterr().out)["name"] == "pcb.query"   # the etch_describe reply shape
     assert etch_main(["describe", "no.such.action"]) == 2
     assert "UNKNOWN_ACTION" in capsys.readouterr().err
 
