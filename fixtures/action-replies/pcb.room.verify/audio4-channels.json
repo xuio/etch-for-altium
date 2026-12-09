@@ -1,0 +1,147 @@
+{
+ "_recording": {
+  "action": "pcb.room.verify",
+  "args": {
+   "path": "audio4\\EtchAudio4.PcbDoc",
+   "plan": {
+    "plan_hash": "sha256:46db82bf3ac50f76efeab3ac032efce9cd35245a64277770b7f7f17265e167e1",
+    "applicable": true,
+    "conflicts": [],
+    "bind_instance_classes": false,
+    "operations": [
+     {
+      "action": "create",
+      "family": "component-placement",
+      "address": "replicate/ch2/component/c5b",
+      "instance_id": "CH2",
+      "properties": {
+       "designator": "C5B",
+       "source_hierarchical_path": "Top\\CH2",
+       "at_nm": [
+        17600000,
+        15000001
+       ],
+       "rotation_udeg": 90000000,
+       "side": "top",
+       "locked": true
+      }
+     },
+     {
+      "action": "create",
+      "family": "component-placement",
+      "address": "replicate/ch3/component/u1c",
+      "instance_id": "CH3",
+      "properties": {
+       "designator": "U1C",
+       "source_hierarchical_path": "Top\\CH3",
+       "at_nm": [
+        14000000,
+        23000002
+       ],
+       "rotation_udeg": 0,
+       "side": "top",
+       "locked": true
+      }
+     },
+     {
+      "action": "create",
+      "family": "room-shape",
+      "address": "replicate/ch3/room",
+      "instance_id": "CH3",
+      "properties": {
+       "room": "CH3",
+       "points_nm": [
+        [
+         499999,
+         18450001
+        ],
+        [
+         32500001,
+         18450001
+        ],
+        [
+         32500001,
+         27450001
+        ],
+        [
+         499999,
+         27450001
+        ]
+       ]
+      }
+     },
+     {
+      "action": "create",
+      "family": "component-placement",
+      "address": "replicate/ch4/component/r4d",
+      "instance_id": "CH4",
+      "properties": {
+       "designator": "R4D",
+       "source_hierarchical_path": "Top\\CH4",
+       "at_nm": [
+        10000000,
+        30800002
+       ],
+       "rotation_udeg": 90000000,
+       "side": "top",
+       "locked": true
+      }
+     }
+    ]
+   }
+  },
+  "fixture": "etch/audio4 (etch-built 4-channel test board EtchAudio4, rooms CH1-CH4, no owner data; channels scrambled first, so pcb.room.apply of the plan needs allow_locked_components=true: the scramble locks the moved parts)",
+  "etch_version": "etch 1.8.10",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "process_id": 27224,
+  "id": "11ef1950059f4260a078473849165998",
+  "action": "pcb.room.verify",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:44:29.0543063+00:00",
+  "completedUtc": "2026-12-09T18:44:33.6388014+00:00",
+  "result": {
+   "passed": true,
+   "checked_operation_count": 4,
+   "difference_count": 0,
+   "differences": [],
+   "plan_hash": "sha256:46db82bf3ac50f76efeab3ac032efce9cd35245a64277770b7f7f17265e167e1",
+   "native_state_hash": "5a20d9321ad1289331bcbeb7516d82cb611668eb16305981d585662605a231fa",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 281,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "pcb.room.verify is an old name, removed in the next minor release: use pcb.room.check",
+    "replacement": "pcb.room.check",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=pcb.room.check",
+     "cli": "etch call pcb.room.check"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 433.143,
+   "lifecycle_initial_census": 2.273,
+   "queue_wait": 71.064,
+   "dispatch_preflight": 18.324,
+   "native_action": 4117.101,
+   "main_thread_total": 4580.487,
+   "messages_after_and_diff": 0.578,
+   "lifecycle_finish_receipt": 2.481,
+   "lifecycle_finish": 443.498,
+   "lifecycle_finish_census_before_close": 7.791,
+   "messages_before": 0.426,
+   "action_total": 4580.487
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
