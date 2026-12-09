@@ -24,6 +24,11 @@ which always share one version number.
   option default changes (`ETCH_URL`, `ETCH_TOKEN_FILE`, `ETCH_SERVER_CONFIG`, `ETCH_TIMEOUT`, `ETCH_VERBOSE`,
   `ETCH_SNAPSHOT`). Help, errors and replies are unchanged.
 
+### Fixed
+
+- `etch model apply`: a repeat apply that the host reports as `unchanged` (every body already holds its previewed transform) no longer downloads the library again; the local file keeps its bytes, the result now carries `status` (`applied` or `unchanged`), and an `unchanged` reply whose library hash moved is refused with a pull hint.
+- `etch model preview` on a named instance writes its renders under that instance's work root (`<work>\canaries\model-preview`); the fixed shared folder was outside the instance's allowed roots and every preview failed with `PATH_NOT_ALLOWED`. The default instance keeps `C:\Etch\canaries\model-preview`.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
@@ -115,8 +120,6 @@ which always share one version number.
 
 ### Fixed
 
-- `etch model apply`: a repeat apply that the host reports as `unchanged` (every body already holds its previewed transform) no longer downloads the library again; the local file keeps its bytes, the result now carries `status` (`applied` or `unchanged`), and an `unchanged` reply whose library hash moved is refused with a pull hint.
-- `etch model preview` on a named instance writes its renders under that instance's work root (`<work>\canaries\model-preview`); the fixed shared folder was outside the instance's allowed roots and every preview failed with `PATH_NOT_ALLOWED`. The default instance keeps `C:\Etch\canaries\model-preview`.
 - docs/ALTIUM-UPDATES.md: the self-test route table listed `eco`, `schematic-apply`, `library-apply` and `harness`
   as "none yet" although they have runners, and missed `silkscreen`, `unions`, `stitching` and `multiboard-system`.
   It now matches `etch_upgrade_families.ROUTES`, and a test keeps the two in step.
