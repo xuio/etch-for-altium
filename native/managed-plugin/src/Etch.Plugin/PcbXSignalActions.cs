@@ -226,10 +226,6 @@ internal static class PcbXSignalActions
             }
             else
             {
-                var taken = want.Pins.Where(pin => existing.Any(e => e.Pins.Contains(pin, StringComparer.OrdinalIgnoreCase)
-                    && !desired.Any(d => !d.Present && string.Equals(d.Name, e.Name, StringComparison.OrdinalIgnoreCase)))).ToArray();
-                if (taken.Length > 0)
-                    blockers.Add(new { code = "XSIGNAL_PIN_IN_OTHER_XSIGNAL", name = want.Name, pins = taken, detail = "Altium keeps a pin in one pin pair; remove or rename the other xSignal first." });
                 changes.Add(new Change("create", want.Name, null, want.Pins, want.Source));
             }
         }
