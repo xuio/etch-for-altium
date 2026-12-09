@@ -4204,10 +4204,12 @@
       "mutating": true,
       "params": {
         "drc": "value",
+        "drc_allowed_new": "value",
         "expected_sha256": "handle",
         "generators": "value",
         "managed_prefix": "value",
         "path": "design-doc",
+        "repour": "value",
         "strict": "value"
       }
     },

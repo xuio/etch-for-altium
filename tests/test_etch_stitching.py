@@ -228,24 +228,56 @@ def test_relief_connected_vias_are_flagged():
     assert st.plan(geometry(), spec(), board_setup=relief)["warnings"] and not st.plan(geometry(), spec(), board_setup=direct)["warnings"]
 
 
-def test_host_apply_runs_the_grid_then_the_fence_then_one_repour(monkeypatch):
+def _guarded_bridge(calls, *, fence_error=None):
+    class Bridge:
+        def call(self, action, params):
+            calls.append((action, params.get("expected_sha256"), params.get("repour"), params.get("drc")))
+            if action == "pcb.via_fence.apply" and fence_error:
+                raise RuntimeError(fence_error)
+            touched = {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": [{"name": "GND_L01_P027", "net": "GND"}], "skipped": []}
+            drc = {"before": 5, "after": 5, "added_count": 0, "removed_count": 0, "allowed_new": 0, "added": []}
+            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "changes": [{"op": "create"}], "repour": touched, "drc": drc},
+                    "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}], "repour": touched, "drc": drc}}[action]
+    return Bridge()
+
+
+def test_host_apply_guards_the_grid_and_the_fence_without_a_board_repour(monkeypatch):
     shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
     fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
     value = st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
     calls = []
-
-    class Bridge:
-        def call(self, action, params):
-            calls.append((action, params.get("expected_sha256")))
-            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "changes": [{"op": "create"}]},
-                    "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}]},
-                    "pcb.maintenance.run": {"after_sha256": "dd"}}[action]
-
-    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa" if not calls else "dd")
-    out = st.host_apply(Bridge(), value)
-    assert calls == [("pcb.routing.topology.apply", "aa"), ("pcb.via_fence.apply", "bb"), ("pcb.maintenance.run", "cc")]
-    assert out["fence"]["changes"]["create"] == 1 and out["output_sha256"] == "dd"
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa" if not calls else "cc")
+    out = st.host_apply(_guarded_bridge(calls), value)
+    # default: each native write repours only the touched pours and is DRC-gated; no pcb.maintenance.run repour-all
+    assert calls == [("pcb.routing.topology.apply", "aa", "touched", True), ("pcb.via_fence.apply", "bb", "touched", True)]
+    assert out["repour"] == {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": ["GND_L01_P027"]}
+    assert out["drc"]["added_count"] == 0 and out["fence"]["repour"]["repoured_count"] == 1 and out["output_sha256"] == "cc"
     calls.clear()
     fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
-    st.host_apply(Bridge(), fence_only, repour=False)
-    assert calls == [("pcb.via_fence.apply", "aa")]
+    st.host_apply(_guarded_bridge(calls), fence_only, repour=False, drc=False)
+    assert calls == [("pcb.via_fence.apply", "aa", "none", False)]
+    calls.clear()
+    st.host_apply(_guarded_bridge(calls), fence_only, repour="all")
+    assert calls == [("pcb.via_fence.apply", "aa", "all", True)]
+    with pytest.raises(st.StitchError, match="repour must be one of"):
+        st.host_apply(_guarded_bridge(calls), fence_only, repour="board")
+
+
+def test_host_apply_reports_a_partial_apply_when_the_fence_is_refused(monkeypatch):
+    shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
+    fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
+    value = st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    calls = []
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    with pytest.raises(st.StitchError, match="partial apply.*VIA_FENCE_DRC_REGRESSION"):
+        st.host_apply(_guarded_bridge(calls, fence_error="VIA_FENCE_DRC_REGRESSION"), value)
+    fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
+    with pytest.raises(RuntimeError, match="VIA_FENCE_DRC_REGRESSION"):  # nothing applied before: the native refusal as is
+        st.host_apply(_guarded_bridge([], fence_error="VIA_FENCE_DRC_REGRESSION"), fence_only)
+
+
+def test_cli_repour_flags_map_to_modes():
+    import argparse
+    assert st._cli_repour(argparse.Namespace()) == "touched"
+    assert st._cli_repour(argparse.Namespace(no_repour=True, repour_all=False)) == "none"
+    assert st._cli_repour(argparse.Namespace(no_repour=False, repour_all=True)) == "all"

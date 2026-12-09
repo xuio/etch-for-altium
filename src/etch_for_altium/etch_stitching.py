@@ -18,7 +18,8 @@ change only adds or removes the difference, and a plan of the applied board is e
 
 The apply goes through ``pcb.routing.topology.apply`` (hash-bound, backup, rollback, save/reopen readback): the routes
 are the whole desired set under the plan's managed prefix, so vias the plan no longer wants are deleted, kept vias are
-noops, and an empty desired set removes the group. Pours are repoured afterwards (``pcb.maintenance.run``).
+noops, and an empty desired set removes the group. Each write repours only the pours its vias touch and is DRC-gated
+(repour/drc guard of the native write; refused writes are restored byte-exactly).
 """
 from __future__ import annotations
 
@@ -576,7 +577,40 @@ def host_plan(bridge: Any, path: str, spec: dict[str, Any]) -> dict[str, Any]:
     return plan(geometry, spec, owned=owned.get("routes") or [], board_setup=setup, mcad=mcad, source={"path": path, "sha256": sha}, fence=fence)
 
 
-def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) -> dict[str, Any]:
+REPOUR_MODES = ("none", "touched", "all")
+
+
+def _repour_mode(repour: str | bool) -> str:
+    mode = ("touched" if repour else "none") if isinstance(repour, bool) else repour
+    if mode not in REPOUR_MODES:
+        raise StitchError(f"repour must be one of {', '.join(REPOUR_MODES)} (got {repour!r})")
+    return mode
+
+
+def _guard_receipt(step: dict[str, Any]) -> dict[str, Any]:
+    """Compact repour + DRC receipt of one guarded native write (pcb.routing.topology.apply / pcb.via_fence.apply)."""
+    out: dict[str, Any] = {}
+    r = step.get("repour")
+    if r is not None:
+        out["repour"] = {k: r.get(k) for k in ("mode", "repoured_count", "untouched_count") if r.get(k) is not None}
+        if r.get("repoured"):
+            out["repour"]["repoured"] = [row.get("name") for row in r["repoured"]]
+        if r.get("skipped"):
+            out["repour"]["skipped"] = r["skipped"]
+    d = step.get("drc")
+    if d is not None:
+        out["drc"] = {k: d.get(k) for k in ("before", "after", "added_count", "removed_count", "allowed_new") if k in d}
+    return out
+
+
+def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: str | bool = "touched", drc: bool = True) -> dict[str, Any]:
+    """Apply a stitch plan through the guarded native writes. repour: touched (default; only the pours the added or
+    removed vias overlap, on every layer for a through via), none, or all (whole board, the old behaviour). drc: the
+    native DRC runs before and after each write; a write that adds DRC rows is rolled back byte-exactly and refused
+    (ROUTING_DRC_REGRESSION / VIA_FENCE_DRC_REGRESSION). The grid and the fence are two writes: if the fence is
+    refused after the grid went in, the grid stays (it passed its own gate) and the apply fails as partial."""
+    mode = _repour_mode(repour)
+    guard = {"repour": mode, "drc": bool(drc)}
     if plan_value.get("schema") != PLAN_SCHEMA or plan_hash(plan_value) != plan_value.get("plan_sha256"):
         raise StitchError("not an unmodified stitch plan (plan_sha256 does not match its content)")
     path, sha = plan_value["source"]["path"], plan_value["source"]["sha256"]
@@ -585,23 +619,31 @@ def host_apply(bridge: Any, plan_value: dict[str, Any], *, repour: bool = True) 
         raise StitchError(f"the PcbDoc changed since the plan (plan {sha[:12]}, now {current[:12]}): plan again")
     if plan_value["empty"]:
         return {"status": "noop", "path": path, "plan_sha256": plan_value["plan_sha256"], "output_sha256": current}
-    out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"]}
+    out: dict[str, Any] = {"status": "applied", "path": path, "plan_sha256": plan_value["plan_sha256"], "counts": plan_value["counts"],
+                           "guard": guard}
+    routed = False
     if plan_value["changes"]["create"] or plan_value["changes"]["delete"]:
         applied = _result(bridge.call("pcb.routing.topology.apply", {"path": path, "expected_sha256": sha, "managed_prefix": plan_value["managed_prefix"],
-                                                                     "routes": plan_value["routes"], "reconnect": []}))
+                                                                     "routes": plan_value["routes"], "reconnect": [], **guard}))
         out.update({"backup": applied.get("backup"), "routing_sha256": applied.get("output_sha256"),
-                    "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}})
+                    "changes": {op: sum(1 for c in applied.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
+                    **_guard_receipt(applied)})
         sha = applied.get("output_sha256") or _hash_of(bridge, path)
+        routed = True
     fence = plan_value.get("fence") or {}
     if any(row.get("op") != "noop" for row in fence.get("changes") or []):
-        fenced = _result(bridge.call("pcb.via_fence.apply", {"path": path, "expected_sha256": sha, "managed_prefix": fence["managed_prefix"],
-                                                             "generators": fence["generators"]}))
+        try:
+            fenced = _result(bridge.call("pcb.via_fence.apply", {"path": path, "expected_sha256": sha, "managed_prefix": fence["managed_prefix"],
+                                                                 "generators": fence["generators"], **guard}))
+        except Exception as exc:
+            if not routed:
+                raise
+            raise StitchError(f"partial apply: the grid ({plan_value['managed_prefix']}) is applied and passed its DRC gate "
+                              f"(backup {out.get('backup')}), the fence write was refused and rolled back to the grid state: {exc}. "
+                              f"Fix the fence spec and apply a new plan, or remove the grid (etch pcb stitch remove)") from exc
         out["fence"] = {"status": fenced.get("status"), "backup": fenced.get("backup"),
-                        "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")}}
-        sha = fenced.get("output_sha256") or _hash_of(bridge, path)
-    if repour:
-        poured = _result(bridge.call("pcb.maintenance.run", {"path": path, "expected_sha256": sha, "operation": "repour-all"}))
-        out["repour_sha256"] = poured.get("after_sha256")
+                        "changes": {op: sum(1 for c in fenced.get("changes") or [] if c.get("op") == op) for op in ("create", "replace", "delete", "noop")},
+                        **_guard_receipt(fenced)}
     out["output_sha256"] = _hash_of(bridge, path)
     return out
 
@@ -635,6 +677,10 @@ def summary_lines(value: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _cli_repour(args: argparse.Namespace) -> str:
+    return "none" if getattr(args, "no_repour", False) else "all" if getattr(args, "repour_all", False) else "touched"
+
+
 def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
     """etch pcb stitch plan|apply|remove."""
     if args.stitch_mode == "plan":
@@ -645,11 +691,12 @@ def run(args: argparse.Namespace, bridge_factory: Callable[[], Any]) -> int:
         if not args.pcb or not args.net:
             raise StitchError("etch pcb stitch remove needs the PcbDoc host path and --net (and --prefix unless it is stitch-<net>)")
         value = host_plan(bridge_factory(), args.pcb, removal_spec(args.net, args.prefix or f"stitch-{args.net.lower()}"))
-        value = host_apply(bridge_factory(), value, repour=not args.no_repour) if not args.dry_run else value
+        value = host_apply(bridge_factory(), value, repour=_cli_repour(args), drc=not getattr(args, "no_drc", False)) if not args.dry_run else value
     else:
         if not args.plan:
             raise StitchError("etch pcb stitch apply needs --plan (the file etch pcb stitch plan wrote)")
-        value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")), repour=not args.no_repour)
+        value = host_apply(bridge_factory(), json.loads(Path(args.plan).expanduser().read_text(encoding="utf-8")), repour=_cli_repour(args),
+                           drc=not getattr(args, "no_drc", False))
     if getattr(args, "out", None):
         Path(args.out).expanduser().write_text(json.dumps(value, indent=1) + "\n", encoding="utf-8")
     if args.json or value.get("schema") != PLAN_SCHEMA:

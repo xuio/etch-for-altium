@@ -426,5 +426,11 @@ Check("stack_kind_by_layer_id", Kind(Top) == "signal" && Kind(Bottom) == "signal
     var via = new RouteApplyGuard.Copper[] { new("GND", "Multi-Layer", [400, 400, 600, 600]) };
     Check("guard_repour_via_all_layers", RouteApplyGuard.PoursToRepour(pours, via, 0, Same).SequenceEqual(new[] { 0, 2 }));
     Check("guard_repour_nothing_touched_empty", RouteApplyGuard.PoursToRepour(pours, [new("GND", "L4", [0, 0, 1000, 1000])], 0, Same).Length == 0);
+    // Stitching / via fence: a grid of through vias in one region repours the pours there on every layer, never the
+    // far pour; a removed via (re-plan delete) touches its pours too, so the void it leaves is refilled.
+    var stitchGrid = Enumerable.Range(0, 4).Select(i => new RouteApplyGuard.Copper("GND", "Multi-Layer", [100 + i * 200, 100, 200 + i * 200, 200])).ToArray();
+    Check("guard_repour_stitch_grid_region_only", RouteApplyGuard.PoursToRepour(pours, stitchGrid, 0, Same).SequenceEqual(new[] { 0, 2 })
+        && RouteApplyGuard.PoursToRepour(pours, stitchGrid, 400, Same).SequenceEqual(new[] { 0, 2, 3 }));
+    Check("guard_repour_removed_via_counts", RouteApplyGuard.PoursToRepour(pours, [new("GND", "Multi-Layer", [5400, 5400, 5600, 5600])], 0, Same).SequenceEqual(new[] { 1 }));
 }
 Console.WriteLine(JsonSerializer.Serialize(new { passed }));

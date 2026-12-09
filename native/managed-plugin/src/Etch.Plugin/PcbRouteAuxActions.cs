@@ -631,7 +631,15 @@ internal static partial class PcbRoutingPathActions
 
     internal static object ViaFenceApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.via_fence.apply params", "path", "expected_sha256", "managed_prefix", "generators", "strict", "drc");
+        JsonFields.Only(parameters, "pcb.via_fence.apply params", "path", "expected_sha256", "managed_prefix", "generators", "strict", "drc", "repour", "drc_allowed_new");
+        // Same guard as pcb.routing.topology.apply: repour none (default) | touched (pours the added/removed vias
+        // overlap) | all; drc = native DRC before/after, more new rows than drc_allowed_new restores the backup.
+        var repourMode = JsonFields.String(parameters, "repour", "none")!;
+        if (repourMode is not ("none" or "touched" or "all"))
+            throw new ApiException(400, "FENCE_REPOUR_INVALID", repourMode);
+        var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
+        if (allowedNew < 0)
+            throw new ApiException(400, "FENCE_DRC_ALLOWED_INVALID", allowedNew.ToString());
         var context = PcbTopologyActions.Open(client, parameters, true);
         var input = PcbTopologyActions.Required(parameters, "expected_sha256");
         PcbTopologyActions.GuardHash(context.Path, input);
@@ -649,7 +657,13 @@ internal static partial class PcbRoutingPathActions
             throw new ApiException(422, "FENCE_SITES_SKIPPED", "strict: some generator sites fail the clearance/outline check.", new { changes = rows });
         if (plans.All(plan => plan.Op == "noop") && stale.Count == 0)
             return new { status = "noop", path = context.Path, output_sha256 = PcbTopologyActions.Hash(context.Path), changes = rows };
+        var drc = JsonFields.Bool(parameters, "drc", false);
+        var drcBefore = drc ? PcbTopologyActions.DrcRows(client, context.Path, "before") : null;
         var backup = PcbTopologyActions.Backup(context.Path);
+        var written = new List<RouteApplyGuard.Copper>();
+        void Touch(PCB.IPCB_Primitive value) => written.Add(new(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), Box(value)));
+        JsonObject? repourReceipt = null;
+        JsonObject? drcReceipt = null;
         try
         {
             context.Server.PreProcess();
@@ -657,18 +671,27 @@ internal static partial class PcbRoutingPathActions
             {
                 foreach (var row in stale)
                     foreach (var primitive in row.Primitives)
+                    {
+                        Touch(primitive);
                         context.Board.RemovePCBObject(primitive);
+                    }
                 foreach (var plan in plans.Where(plan => plan.Op != "noop"))
                 {
                     foreach (var primitive in plan.Owned)
+                    {
+                        Touch(primitive);
                         context.Board.RemovePCBObject(primitive);
+                    }
                     foreach (var site in plan.Sites)
                     {
                         var via = RoomActions.CreateGeometry(context.Server, context.Board, "via", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), FenceViaProps(plan.Spec, site.X, site.Y), nets);
                         via.SetState_UnionIndex(plan.Ownership);
                         context.Board.AddPCBObject(via);
+                        Touch(via);
                     }
                 }
+                if (repourMode != "none")
+                    repourReceipt = PcbTopologyActions.RepourForRoutes(context, repourMode, written);
             }
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
@@ -678,6 +701,8 @@ internal static partial class PcbRoutingPathActions
             var after = PlanFences(context.Server, reopened, specs, prefix, PcbTopologyActions.Nets(reopened), afterStale);
             if (after.Any(plan => plan.Op != "noop") || afterStale.Count > 0)
                 throw new ApiException(422, "FENCE_READBACK_MISMATCH", "Re-plan after save/reopen is not a no-op.", new { residual = after.Select(FenceRow).Concat(afterStale.Select(StaleRow)).ToArray() });
+            if (drcBefore is not null)
+                drcReceipt = PcbTopologyActions.DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "VIA_FENCE_DRC_REGRESSION", "fenced board");
             return new
             {
                 status = "applied",
@@ -687,7 +712,8 @@ internal static partial class PcbRoutingPathActions
                 output_sha256 = PcbTopologyActions.Hash(context.Path),
                 changes = rows,
                 readback = new { replan = "noop", vias = after.Sum(plan => plan.Owned.Length) },
-                drc_delta = DrcDeltaOf(drcBefore, drcAfter),
+                repour = repourReceipt,
+                drc = drcReceipt,
                 authority = "IPCB_Board.AddPCBObject of typed vias (one ownership index per generator); save/close/reopen, re-plan no-op"
             };
         }
