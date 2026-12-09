@@ -433,7 +433,8 @@ internal static class DraftsmanDrawingActions
                     Set(item, operation);
                     var unset = Unset(item);
                     if (item is BoardViewBase boardView)
-                        unset.Add($"frame: bounds {boardView.GetViewSideBounds()} scale {boardView.EffectiveScaleValue} size {item.Size}");
+                        // A projection view has no ProjectionInfo before UpdateBoard: never read its bounds directly here.
+                        unset.Add(Frame(boardView) is { } frame ? $"frame: {frame} size {item.Size}" : $"frame: set after UpdateBoard, size {item.Size}");
                     page.Items.Add(item);
                     var entry = operation.DeepClone().AsObject();
                     entry["unset_public_properties"] = unset;
