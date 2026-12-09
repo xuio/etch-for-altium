@@ -7,6 +7,7 @@ import math
 import pytest
 
 from etch_for_altium import etch_stitching as st
+from etch_for_altium.managed_bridge import ManagedBridgeError
 
 STACK = [{"name": "Top Layer", "kind": "signal"}, {"name": "Bottom Layer", "kind": "signal"}]
 ORIGIN = [10_000_000, 5_000_000]
@@ -228,10 +229,19 @@ def test_relief_connected_vias_are_flagged():
     assert st.plan(geometry(), spec(), board_setup=relief)["warnings"] and not st.plan(geometry(), spec(), board_setup=direct)["warnings"]
 
 
-def _guarded_bridge(calls, *, fence_error=None, undo_error=None, post=None, undo_drc_after=5):
-    """Fake host: grid/fence/undo writes with guard receipts; copper.inspect answers the pre-apply geometry (or `post`
-    once the undo ran). copper.inspect reads are not logged in `calls`."""
-    state = {"undone": False}
+def _job_error(code, native_code=None, native_details=None, message="Native PCB topology mutation failed; original restored."):
+    """A failed host job as ManagedBridgeError carries it (shape recorded from STITCH5 proof c, job 55452041...)."""
+    details = {"error": f"Etch.Plugin.ApiException: {native_code}", "native_code": native_code, "native_details": native_details or {}, "backup": None}
+    return ManagedBridgeError(409, {"status": "failed", "action": "pcb.routing.topology.apply",
+                                    "error": {"code": code, "message": message, "details": details, "retryable": False}})
+
+
+def _guarded_bridge(calls, *, fence_error=None, undo_error=None, post=None, undo_drc_after=5, reread=None):
+    """Fake host that behaves like AD26: the grid write reports the unique ids it set, but its save/reopen gives the
+    vias fresh ids (vias have no persisted UniqueId, D3); ownership (UnionIndex) persists. remove_unique_ids answers
+    the recorded ROUTE_REMOVE_ID_NOT_OWNED refusal for ids the board does not have; a desired-state write deletes the
+    owned indexes not desired. copper/topology inspect reads are not logged in `calls`; `reread` edits the re-read."""
+    state = {"undone": False, "owned": {}}
 
     class Bridge:
         removed = None
@@ -239,21 +249,34 @@ def _guarded_bridge(calls, *, fence_error=None, undo_error=None, post=None, undo
         def call(self, action, params):
             if action == "pcb.copper.inspect":
                 return post if state["undone"] and post is not None else geometry()
+            if action == "pcb.routing.topology.inspect":
+                routes = [{"family": "via", "ownership_index": i, "unique_id": u} for i, u in sorted(state["owned"].items())]
+                return {"routes": reread(routes) if reread else routes}
             calls.append((action, params.get("expected_sha256"), params.get("repour"), params.get("drc")))
             if action == "pcb.via_fence.apply" and fence_error:
-                raise RuntimeError(fence_error)
+                raise fence_error if isinstance(fence_error, Exception) else RuntimeError(fence_error)
             touched = {"mode": "touched", "repoured_count": 1, "untouched_count": 28, "repoured": [{"name": "GND_Top", "net": "GND"}], "skipped": []}
             drc = {"before": 5, "after": 5, "added_count": 0, "removed_count": 0, "allowed_new": 0, "added": []}
-            if action == "pcb.routing.topology.apply" and params.get("remove_unique_ids"):
+            prefix = params.get("managed_prefix")
+            if action == "pcb.routing.topology.apply" and state["owned"]:   # the second routing write: the compensation
                 if undo_error:
-                    raise RuntimeError(undo_error)
-                Bridge.removed = params["remove_unique_ids"]
-                assert params["routes"] == [] and params["reconnect"] == []
+                    raise undo_error if isinstance(undo_error, Exception) else RuntimeError(undo_error)
+                if params.get("remove_unique_ids") is not None:
+                    foreign = sorted(set(params["remove_unique_ids"]) - set(state["owned"].values()))
+                    if foreign:
+                        raise _job_error("PCB_ROUTING_TOPOLOGY_ROLLED_BACK", "ROUTE_REMOVE_ID_NOT_OWNED", {"unique_ids": foreign})
+                desired = {st.ownership_index(prefix, r["id"]) for r in params["routes"]}
+                gone = sorted(i for i in state["owned"] if i not in desired)
+                Bridge.removed = gone
                 state["undone"] = True
-                return {"output_sha256": "dd", "changes": [{"op": "delete", "native_id": i} for i in params["remove_unique_ids"]], "repour": touched,
-                        "drc": {**drc, "before": 7, "after": undo_drc_after}}
-            creates = [{"op": "create", "id": r["id"], "unique_id": f"U{n:07d}"} for n, r in enumerate(params.get("routes") or [])]
-            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "backup": "b1", "changes": creates or [{"op": "create", "unique_id": "U0"}], "repour": touched, "drc": drc},
+                return {"output_sha256": "dd", "changes": [{"op": "delete", "native_id": None, "ownership_index": i} for i in gone] +
+                        [{"op": "noop", "id": r["id"], "ownership_index": st.ownership_index(prefix, r["id"])} for r in params["routes"]],
+                        "repour": touched, "drc": {**drc, "before": 7, "after": undo_drc_after}}
+            routes = params.get("routes") or []
+            creates = [{"op": "create", "id": r["id"], "unique_id": f"U{n:07d}", "ownership_index": st.ownership_index(prefix, r["id"])} for n, r in enumerate(routes)]
+            if action == "pcb.routing.topology.apply":
+                state["owned"] = {row["ownership_index"]: f"R{n:07d}" for n, row in enumerate(creates)}   # fresh ids after save/reopen
+            return {"pcb.routing.topology.apply": {"output_sha256": "bb", "backup": "b1", "changes": creates, "repour": touched, "drc": drc},
                     "pcb.via_fence.apply": {"status": "applied", "output_sha256": "cc", "changes": [{"op": "create"}], "repour": touched, "drc": drc}}[action]
     return Bridge()
 
@@ -280,28 +303,47 @@ def test_host_apply_guards_the_grid_and_the_fence_without_a_board_repour(monkeyp
         st.host_apply(_guarded_bridge(calls), fence_only, repour="board")
 
 
-def _shield_plan():
-    shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}])
+def _shield_plan(pitch_mm=2.0):
+    shield = spec(shield=[{"net": "SIG", "pitch_mm": 1.0, "offset_mm": 1.0}], stitch={"region": "pour", "pitch_mm": pitch_mm})
     fence = fence_plan(st.fence_generators(st.normalize_spec(shield), geometry()))
     return shield, fence, st.plan(geometry(), shield, fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
 
 
-def test_a_fence_refused_after_the_grid_undoes_the_grid_by_unique_id(monkeypatch):
+def _created(value):
+    return sorted(st.ownership_index(value["managed_prefix"], r["id"]) for r in value["routes"])
+
+
+def test_a_fence_refused_after_the_grid_undoes_the_grid_by_ownership_index(monkeypatch):
     shield, fence, value = _shield_plan()
     calls = []
     monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
     bridge = _guarded_bridge(calls, fence_error="VIA_FENCE_DRC_REGRESSION")
     with pytest.raises(st.StitchError, match="refused .*VIA_FENCE_DRC_REGRESSION.*grid write was undone.*DRC count 5 is not higher") as caught:
         st.host_apply(bridge, value)
-    # the removal is bound to the grid state the fence rollback left (bb), carries the same guard, and names exactly the created ids
+    # the removal is bound to the grid state the fence rollback left (bb), carries the same guard, and deletes exactly the created indexes
     assert calls[-1] == ("pcb.routing.topology.apply", "bb", "touched", True)
-    assert bridge.removed == [f"U{n:07d}" for n in range(len(value["routes"]))]
+    assert bridge.removed == _created(value)
     detail = caught.value.detail
     assert detail["status"] == "undone" and detail["scope_layers"] == ["Top Layer"] and detail["drc"] == {"pre_apply": 5, "after_undo": 5}
-    assert detail["scope_sha256"]["pre_apply"] == detail["scope_sha256"]["after_undo"]
+    assert detail["scope_sha256"]["pre_apply"] == detail["scope_sha256"]["after_undo"] and detail["removed_ownership_indexes"] == _created(value)
+    assert detail["reread"] == {"owned": len(value["routes"]), "created": len(value["routes"]), "missing": 0, "ambiguous": 0, "unexpected": 0}
     fence_only = st.plan(applied(geometry(), value), shield, owned=owned_from(value), fence=fence, source={"path": "C:/w/b.PcbDoc", "sha256": "aa"})
     with pytest.raises(RuntimeError, match="VIA_FENCE_DRC_REGRESSION"):  # nothing applied before: the native refusal as is
         st.host_apply(_guarded_bridge([], fence_error="VIA_FENCE_DRC_REGRESSION"), fence_only)
+
+
+def test_a_large_grid_is_undone_although_its_unique_ids_did_not_survive_the_save(monkeypatch):
+    """STITCH5 proof c: 311 grid vias, the create rows' unique ids were not on the reopened board, removal by id was
+    refused ROUTE_REMOVE_ID_NOT_OWNED -> PARTIAL_APPLY. The re-read by ownership index undoes the grid at any size."""
+    _, _, value = _shield_plan(pitch_mm=0.5)
+    assert len(value["routes"]) > 100
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    refusal = _job_error("VIA_FENCE_ROLLED_BACK", "VIA_FENCE_DRC_REGRESSION", message="Via fence write failed; original restored.")
+    bridge = _guarded_bridge([], fence_error=refusal)
+    with pytest.raises(st.StitchError, match=f"VIA_FENCE_DRC_REGRESSION / VIA_FENCE_ROLLED_BACK.*grid write was undone \\({len(value['routes'])} vias") as caught:
+        st.host_apply(bridge, value)
+    assert bridge.removed == _created(value) and caught.value.detail["status"] == "undone"
+    assert caught.value.detail["fence_refusal"]["native_code"] == "VIA_FENCE_DRC_REGRESSION"
 
 
 def test_a_failed_undo_reports_partial_apply_with_the_remove_hint(monkeypatch):
@@ -317,8 +359,32 @@ def test_a_failed_undo_reports_partial_apply_with_the_remove_hint(monkeypatch):
         st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=6), value)
     with pytest.raises(st.StitchError, match="grid write was undone.*DRC count 4 is not higher"):  # fewer violations: still undone
         st.host_apply(_guarded_bridge([], fence_error="refused", undo_drc_after=4), value)
-    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*removal write was refused: ROUTING_DRC_REGRESSION"):
+    with pytest.raises(st.StitchError, match="PARTIAL_APPLY.*removal write was refused \\(ROUTING_DRC_REGRESSION\\)"):
         st.host_apply(_guarded_bridge([], fence_error="refused", undo_error="ROUTING_DRC_REGRESSION"), value)
+
+
+def test_partial_apply_names_the_native_code_not_the_wrapper_message(monkeypatch):
+    _, _, value = _shield_plan()
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    undo = _job_error("PCB_ROUTING_TOPOLOGY_ROLLED_BACK", "ROUTING_DRC_REGRESSION", {"added": [1, 2]})
+    with pytest.raises(st.StitchError, match="removal write was refused \\(ROUTING_DRC_REGRESSION / PCB_ROUTING_TOPOLOGY_ROLLED_BACK: Native") as caught:
+        st.host_apply(_guarded_bridge([], fence_error="refused", undo_error=undo), value)
+    assert caught.value.detail["removal_error"]["native_code"] == "ROUTING_DRC_REGRESSION"
+
+
+@pytest.mark.parametrize("edit, reason", [
+    (lambda routes: routes[1:], "1 of .* created vias missing"),
+    (lambda routes: routes + [dict(routes[0])], "1 ownership indexes ambiguous"),
+    (lambda routes: routes + [{"family": "via", "ownership_index": 12345, "unique_id": None}], "1 unexpected owned under stitch-gnd"),
+])
+def test_a_reread_that_does_not_match_the_grid_write_removes_nothing(monkeypatch, edit, reason):
+    _, _, value = _shield_plan()
+    monkeypatch.setattr(st, "_hash_of", lambda bridge, path: "aa")
+    calls = []
+    bridge = _guarded_bridge(calls, fence_error="refused", reread=edit)
+    with pytest.raises(st.StitchError, match=f"PARTIAL_APPLY.*re-read before the removal does not match.*{reason}"):
+        st.host_apply(bridge, value)
+    assert bridge.removed is None and [c[0] for c in calls] == ["pcb.routing.topology.apply", "pcb.via_fence.apply"]
 
 
 def test_scope_hash_ignores_unique_ids_and_rows_off_the_touched_layers():
