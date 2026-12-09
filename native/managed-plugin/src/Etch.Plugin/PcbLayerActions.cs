@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using DXP;
 namespace Etch.Plugin;
 
@@ -54,7 +55,8 @@ internal static class PcbLayerActions
         var context = PcbTopologyActions.Open(client, parameters, !dryRun);
         var inputSha = PcbTopologyActions.Required(parameters, "expected_sha256");
         PcbTopologyActions.GuardHash(context.Path, inputSha);
-        var layers = Layers(context.Board);
+        var requested = Requested(layerSpecs, pairSpecs, removeSpecs);
+        var layers = Layers(context.Board, requested);
         var changes = Plan(context.Board, layers, layerSpecs, pairSpecs, removeSpecs);
         var summary = changes.GroupBy(c => (string)c["action"]!).ToDictionary(g => g.Key, g => g.Count());
         if (dryRun || changes.Count == 0)
@@ -67,7 +69,7 @@ internal static class PcbLayerActions
             finally { context.Server.PostProcess(); }
             PcbTopologyActions.SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
-            var again = Plan(reopened, Layers(reopened), layerSpecs, pairSpecs, removeSpecs);
+            var again = Plan(reopened, Layers(reopened, requested), layerSpecs, pairSpecs, removeSpecs);
             if (again.Count > 0)
                 throw new ApiException(422, "MECHANICAL_LAYERS_READBACK_MISMATCH", "After save/reopen the board still differs from the desired layer state.", new { remaining = again.Take(20).ToArray(), count = again.Count });
             return new
@@ -180,6 +182,33 @@ internal static class PcbLayerActions
             var mechanical = (PCB.IPCB_MechanicalLayer)layer;
             var v7 = PCB.IPCB_LayerObjectHelper.V7_LayerID(layer);
             rows.Add(new Layer(mechanical, v7.ID, Identity(v7.ID, v7.N), layer.GetState_LayerName() ?? "",
+                AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "mlUndefined", mechanical.GetState_MechLayerEnabled()));
+        }
+        return [.. rows];
+    }
+
+    static string[] Requested(LayerSpec[] layers, PairSpec[] pairs, PairSpec[] removes) =>
+        [.. layers.Select(l => l.Layer).Concat(pairs.Concat(removes).SelectMany(p => new[] { p.Top, p.Bottom }))];
+
+    /// <summary>The mechanical iterator lists enabled layers only; a requested "Mechanical n" (1..1024) that is not listed is
+    /// resolved through IPCB_LayerStack_V7.LayerObject_V7(0x0102nnnn) so it can be enabled, named and paired.</summary>
+    static Layer[] Layers(PCB.IPCB_Board board, string[] requested)
+    {
+        var rows = Layers(board).ToList();
+        PCB.IPCB_LayerStack_V7? stack = null;
+        foreach (var text in requested)
+        {
+            var match = Regex.Match(text.Trim(), @"^Mechanical\s*(\d{1,4})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!match.Success || !uint.TryParse(match.Groups[1].Value, out var n) || n is < 1 or > 1024)
+                continue;
+            var id = 0x01020000u | n;
+            if (rows.Any(r => r.Id == id) || rows.Any(r => r.Name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase)))
+                continue;
+            stack ??= PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", text);
+            if (PCB.IPCB_LayerStack_V7Helper.GetState_LayerObject_V7(stack, Base(id)) is not PCB.IPCB_MechanicalLayer mechanical)
+                throw new ApiException(409, "MECHANICAL_LAYER_NOT_FOUND", text, new { hint = "the layer stack returned no mechanical layer object for this id" });
+            var layer = (PCB.IPCB_LayerObject)mechanical;
+            rows.Add(new Layer(mechanical, id, "Mechanical " + n, layer.GetState_LayerName() ?? "",
                 AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "mlUndefined", mechanical.GetState_MechLayerEnabled()));
         }
         return [.. rows];
