@@ -8,10 +8,10 @@ from typing import Any, Literal
 # bom.activebom.apply  effect=write-design
 def bom_activebom_apply(
     *,
+    bom_path: str,
+    desired: dict[str, Any],
     expected_bom_sha256: str,
     expected_plan_hash: str,
-    bom_path: str = ...,
-    desired: dict[str, Any] = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Apply an ActiveBOM plan through the typed SDK BOM manager with backup, save, reopen readback and rollback."""
@@ -25,9 +25,9 @@ def bom_activebom_inspect(*, bom_path: str, export_csv_path: str = ..., project_
 # bom.activebom.plan  effect=read
 def bom_activebom_plan(
     *,
+    bom_path: str,
+    desired: dict[str, Any],
     expected_bom_sha256: str,
-    bom_path: str = ...,
-    desired: dict[str, Any] = ...,
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Plan hash-bound ActiveBOM custom columns, per-line custom column values and line numbers from a desired state."""
@@ -115,10 +115,10 @@ def bom_validate(
 def design_variant_apply(
     *,
     approval_ledger_path: str,
+    attribution_ledger_path: str,
     approval_path: str = ...,
     approval_request_path: str = ...,
     artifact_path: str = ...,
-    attribution_ledger_path: str = ...,
     desired_bundle_path: str = ...,
     expected_plan_hash: str = ...,
     journal_path: str = ...,
@@ -136,15 +136,15 @@ def design_variant_apply(
 def design_variant_delete(
     *,
     approval_ledger_path: str,
+    approval_path: str,
     approval_request_path: str,
+    attribution_ledger_path: str,
     expected_plan_hash: str,
     expected_project_sha256: str,
     plan_path: str,
     project_path: str,
     variant_uid: str,
-    approval_path: str = ...,
     artifact_path: str = ...,
-    attribution_ledger_path: str = ...,
     navigation_right_keys: int = ...,
 ) -> dict[str, Any]:
     """Delete one project variant by explicit native UID; only under an approved design.variant.delete_plan that still..."""

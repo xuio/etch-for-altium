@@ -108,6 +108,16 @@ which always share one version number.
 
 ### Fixed
 
+- PCB plans: a component declared `managed` with no other change is converged again (no op, no blocker). The
+  ADOPT-NOOP rule planned it as an `adopt` and blocked it with `ADOPT_NOT_STORABLE`, so every board script that
+  places components (e.g. `scripts/build_demo_board.py`) failed its second plan and rolled back. A component's
+  ownership is declared by the desired state, never stored (the pull reads every component as `observe`); both
+  planner twins agree. Other families that cannot store ownership still plan the blocker.
+- PCB plans: polygons and the polygon manager declared `managed` with no other change are converged too
+  (POLYGON-ADOPT-NOT-STORABLE). `scripts/build_demo_board.py` marks its ground pours and the polygon manager
+  `managed`; the pull reads them back as `observe`, so the second plan blocked on three `ADOPT_NOT_STORABLE`
+  ownership flips and the supply apply rolled back. Their ownership is declared like a component's; both planner
+  twins agree. A real polygon edit is still an `update`.
 - `design.swap_optimizer.run` never opens Altium's pin-swap configuration dialog (SWAPOPT-MODAL): `discovery_only`
   now runs the leased compile and a native swap-information readback with no PinSwapper command; a real run refuses
   with `SWAP_OPTIMIZER_NO_SWAP_INFO` (no native call) when no component has pin swapping enabled and pad swap IDs;
@@ -119,6 +129,18 @@ which always share one version number.
 - Errors: the `wait` next-call hint names `etch host wait-idle` (was `wait_idle`, which the CLI refuses); REPLAY_CACHE_FULL no longer points at wait-idle (the signed-request replay cache only empties as its 60 s window passes; retry after it). A test parses every CLI hint against the CLI. Bundle downloads stop at the first failed object instead of sending one request per remaining object.
 
 
+- Install: the config tree checks no longer fail when another instance's runtime file (instances\<id>\document-locks\*.json) vanishes mid-walk (INSTALL-LOCKS-RACE: `dev install --previous` stopped with "Cannot find path ..." after the instance had already been stopped). Only "not found" is skipped; access denied and every other error stay fatal. The server.json ACL check walks the tree without `-Recurse` (which follows junctions in PowerShell 5.1).
+- Generated action schemas now express either-of params: when a handler refuses a call that gives none of two or
+  more params (`if (a.Length == 0 && b is null) throw ...`), each of them is required unless another is given
+  (`pcb.diff_pairs.plan/apply` patterns/pairs, `pcb.rules.apply` and `pcb.routing.constraints.apply`
+  rules/remove/batch_check, `pcb.routing.corridors` net/width_mm, `schematic.block.plan` instances/delete_stable_ids).
+  Old param names that still work with a PARAM_DEPRECATED warning (the param rename table) are marked
+  `"deprecated": true` with the new name in the description (for example `project.snapshot` project_path).
+- Generated action schemas (`etch describe`, action-schemas.json) now mark fields required that the handler always
+  requires through a helper two or more unconditional calls deep (`design.snippet.create.plan/apply` snippet_dir), in an
+  initializer argument of a base-level statement (`project.compile.explain` project_path, previous_snapshot_path), or
+  through a getter that hands its field name to a throwing read (`project.options.plan/apply/pull` paths). 66 marks
+  in 41 actions (`required`, a few `required_unless`); generic generator rules, no per-action cases. 35 examples updated.
 - `etch dialog dismiss` (`system.dialog.dismiss`) can close a latched WPF dialog: the class check rejected every WPF host class (`HwndWrapper[<app-domain>;;<guid>]`) with `DIALOG_RECOVERY_CLASS_INVALID`. It now accepts exactly that shape (an 8-4-4-4-12 GUID, app-domain of letters, digits, `_ . -`) next to plain Win32 class names, and no longer accepts a class with a trailing newline. Main-window and account/license targets stay denied.
 - Model staging re-uploads models whose host folder was deleted. The client's slot manifest used to skip every
   model it had staged before without asking the host, so after a scratch folder was removed nothing was sent and

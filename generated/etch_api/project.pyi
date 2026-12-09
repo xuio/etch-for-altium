@@ -11,9 +11,9 @@ def design_snippet_create_apply(
     expected_sha256: str,
     name: str,
     path: str,
+    snippet_dir: str,
     designators: list[Any] = ...,
     include_copper: bool = ...,
-    snippet_dir: str = ...,
 ) -> dict[str, Any]:
     """Create a schematic snippet: a local snippet file from named SchDoc components through Altium's native snippet writer..."""
 
@@ -23,9 +23,9 @@ def design_snippet_create_plan(
     *,
     name: str,
     path: str,
+    snippet_dir: str,
     designators: list[Any] = ...,
     include_copper: bool = ...,
-    snippet_dir: str = ...,
 ) -> dict[str, Any]:
     """Plan a local snippet: read-only; resolves named components of a SchDoc (PcbDoc: planned with a warning, Altium..."""
 
@@ -72,9 +72,9 @@ def project_compile(
 # project.compile.explain  effect=read
 def project_compile_explain(
     *,
+    previous_snapshot_path: str,
+    project_path: str,
     artifact_path: str = ...,
-    previous_snapshot_path: str = ...,
-    project_path: str = ...,
     verify_full: bool = True,
 ) -> dict[str, Any]:
     """Explain native incremental/full compile selection from source hashes, project graph and Altium compile state"""

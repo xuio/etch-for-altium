@@ -31,7 +31,7 @@ def bulk_execute(*, continue_on_error: bool = False, operations: list[Any] = ...
 
 
 # change_set.apply  effect=write-design
-def change_set_apply(*, expected_plan_hash: str, change_set: dict[str, Any] = ...) -> dict[str, Any]:
+def change_set_apply(*, change_set: dict[str, Any], expected_plan_hash: str) -> dict[str, Any]:
     """Execute promoted SDK actions with all-resource backup, rollback and close/reopen verification."""
 
 

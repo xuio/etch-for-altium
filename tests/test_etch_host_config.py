@@ -92,7 +92,9 @@ def test_install_script_restricts_the_plugin_config_tree():
     assert "@($Root,'/setowner','*S-1-5-32-544','/Q')" in script and "-not $_.owner_ok" in script
     assert "@((Join-Path $Root '*'),'/setowner','*S-1-5-32-544','/T','/L','/Q')" in script
     assert "'/C'" not in script and "Failed processing [1-9]" in script            # no skipped files
-    assert "-Filter server.json -File -ErrorAction Stop" in script and "-Force -ErrorAction SilentlyContinue)" not in script
+    # Every server.json in the tree, through the link-refusing walk (no -Recurse); only "not found" is skipped there.
+    assert "(Get-EtchTreeEntries $Root)|Where-Object{-not $_.PSIsContainer -and $_.Name -eq 'server.json'}" in script
+    assert "-Force -ErrorAction SilentlyContinue)" not in script
     listener = (Path(__file__).resolve().parents[1] / "windows/configure-managed-http-listener.ps1").read_text()
     assert listener.index("netsh http add urlacl url=$item") < listener.index("netsh http delete urlacl url=$item")
     assert "netsh http update sslcert" in listener and "delete sslcert ipport=\"${ListenAddress}" not in listener
