@@ -546,7 +546,7 @@ META_TOOLS = [
                              "include_hidden": _BOOL, "include_legacy": _BOOL})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
                                              "etch_search name or direct tool (names: several); verbose adds errors "
-                                             "and notes; sections keeps only those keys.",
+                                             "and notes; sections keeps only those keys (stub: typed Python stub).",
      "inputSchema": _schema({"name": _PATH, "names": _STRINGS, "sections": _STRINGS, "verbose": _BOOL})},
     {"name": "etch_exec_read", "description": "Run one read-only catalog name with params; mutating names are refused. "
                                               "fields keeps only these result keys; verbose returns the full job.",
@@ -1586,9 +1586,20 @@ def _describe_one(arguments: dict[str, Any], listed: list[dict[str, Any]] | None
     members = [] if etch_mcp_catalog.kind_of(str(target)) else etch_mcp_catalog.triad_members(str(target), PROFILES["all"])
     if members:            # a search row standing for a pull/plan/apply set: describe every member
         return {"name": target, "members": members,
-                "results": [_sections(etch_mcp_catalog.describe(name, PROFILES["all"], verbose=verbose), sections, verbose)
+                "results": [_sections(_with_stub(etch_mcp_catalog.describe(name, PROFILES["all"], verbose=verbose),
+                                                 sections), sections, verbose)
                             for name in members]}
-    return _sections(etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=verbose), sections, verbose)
+    return _sections(_with_stub(etch_mcp_catalog.describe(str(target), PROFILES["all"], verbose=verbose), sections),
+                     sections, verbose)
+
+
+def _with_stub(value: dict[str, Any], sections: list[str]) -> dict[str, Any]:
+    """sections=["stub"]: an action entry gains its typed Python stub (etch_stubs; legacy aliases have none)."""
+    if "stub" not in sections or value.get("kind") != "action":
+        return value
+    from . import etch_stubs
+    text = etch_stubs.stub(str(value.get("name")))
+    return value if text is None else {**value, "stub": text}
 
 
 #: Longest description, summary or param help in search rows and the short describe (the full text is verbose).

@@ -976,7 +976,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_p.add_argument("--sections", nargs="+", metavar="KEY",
                             help="keep only these keys of each entry (e.g. params example errors)")
     describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
+    describe_p.add_argument("--stub", action="store_true",
+                            help="the typed Python stub of each action (preview; same as --sections stub)")
     describe_p.add_argument("--json", action="store_true")
+    api_p = sub.add_parser("api", help="Typed Python stubs of the action catalogue (preview); no host")
+    api_sub = api_p.add_subparsers(dest="api_command", required=True)
+    api_stubs = api_sub.add_parser("stubs", help="Write etch_api/<family>.pyi (one function per action) under --out")
+    api_stubs.add_argument("--out", required=True, metavar="DIR", help="folder that gets the etch_api/ package")
+    api_stubs.add_argument("--json", action="store_true")
     ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
                                               "pin-map mismatches against a symbol's pins; no host")
     ibis_p.add_argument("file", help="the .ibs file")
@@ -2161,6 +2168,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = etch_actions.listing(args.filter, family=args.family, read_only=args.read_only)
             etch_actions.emit(value, etch_actions.listing_lines(value), args.json)
             return 0
+        if args.command == "api":
+            from . import etch_stubs
+            value = etch_stubs.write(args.out)
+            etch_actions.emit(value, [f"wrote {value['files']} stub files ({value['functions']} functions, "
+                                      f"{value['families']} families) to {value['out_dir']}"], args.json)
+            return 0
         if args.command == "describe-warning":
             return _describe_warning(args)
         if args.command in ("search", "describe"):
@@ -2183,9 +2196,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                               + "--include-hidden)"] if hidden else []
                 else:
                     one = {"name": args.name[0]} if len(args.name) == 1 else {"names": args.name}
-                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": args.sections})
+                    sections = list(args.sections or []) + (["stub"] if args.stub and "stub" not in (args.sections or []) else [])
+                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": sections or None})
+                    entries = [entry for row in value.get("results", [value]) for entry in row.get("results", [row])]
                     lines = (etch_actions.describe_lines(etch_actions.describe(args.name[0]))
-                             if value.get("kind") == "action" and not args.sections
+                             if value.get("kind") == "action" and not sections
+                             else [entry.get("stub") or f"# {entry.get('name')}: no stub (not a canonical action)"
+                                   for entry in entries] if args.stub and not args.sections
                              else [json.dumps(value, indent=1, ensure_ascii=False)])
             except (KeyError, ValueError, etch_daily.InputError) as exc:
                 ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})

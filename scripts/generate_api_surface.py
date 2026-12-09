@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
-"""Generate the portable action manifest, OpenAPI contract, and Python client."""
+"""Generate the portable action manifest, OpenAPI contract, param hints and typed stubs (generated/etch_api)."""
 
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 try:
     from action_params import params_manifest
 except ImportError:  # loaded by path from the tests
-    import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from action_params import params_manifest
 
@@ -94,6 +94,16 @@ def openapi(rows: list[dict[str, object]]) -> str:
     return json.dumps(document, indent=2, sort_keys=True) + "\n"
 
 
+def stub_files(actions_text: str, params_text: str) -> dict[str, str]:
+    """generated/etch_api/*.pyi (typed stubs, preview) from the manifest and param hints written in this run."""
+    src = Path(__file__).resolve().parents[1] / "src"
+    if str(src) not in sys.path:
+        sys.path.insert(0, str(src))
+    from etch_for_altium import etch_stubs
+    return etch_stubs.render(json.loads(actions_text)["actions"], json.loads(params_text)["actions"],
+                             etch_stubs.legacy_names())
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser()
@@ -106,6 +116,14 @@ def main() -> None:
         root / "generated/action-params.json": params_manifest(
             root / "native/managed-plugin/src/Etch.Plugin", rows),
     }
+    stubs_dir = root / "generated/etch_api"
+    stubs = stub_files(outputs[root / "generated/actions.json"], outputs[root / "generated/action-params.json"])
+    outputs.update({stubs_dir / name: text for name, text in stubs.items()})
+    extra = sorted(path for path in stubs_dir.glob("*.pyi") if path.name not in stubs) if stubs_dir.is_dir() else []
+    if extra and args.check:
+        raise SystemExit(f"generated API artifact is stale: {extra[0]} (no such family)")
+    for path in extra:
+        path.unlink()
     for path, content in outputs.items():
         if args.check:
             if not path.exists() or path.read_text(encoding="utf-8") != content:

@@ -1,0 +1,113 @@
+"""etch API stubs, family workspace (14 actions). Generated from the action catalogue; do not edit.
+Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
+from __future__ import annotations
+
+from typing import Any, Literal
+
+
+# altium.selection.get  effect=read
+def altium_selection_get(*, page: int = 0, page_size: int = 200, snapshot_id: str = ...) -> dict[str, Any]:
+    """Passive immutable snapshot of the operator's current selection in the current view's PcbDoc/SchDoc as paged object..."""
+
+
+# altium.selection.validate  effect=read
+def altium_selection_validate(*, objects: str = ..., snapshot_id: str = ...) -> dict[str, Any]:
+    """Re-validate selection snapshot or object-record locators against open documents; 409 SELECTION_STALE with a..."""
+
+
+# design.show  effect=write-host
+def design_show(
+    *,
+    document_path: str = ...,
+    retain_document_path: str = ...,
+    selection: str = ...,
+    target: dict[str, Any] = ...,
+) -> dict[str, Any]:
+    """Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding..."""
+
+
+# design.workspace.apply  effect=write-design
+def design_workspace_apply(
+    *,
+    desired_bundle_path: str,
+    expected_plan_hash: str,
+    journal_path: str,
+    observed_bundle_path: str,
+    path: str,
+    plan_path: str,
+    receipt_path: str,
+    approval_path: str = ...,
+    artifact_path: str = ...,
+    attribution_ledger_path: str = ...,
+) -> dict[str, Any]:
+    """Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state..."""
+
+
+# design.workspace.plan  effect=read
+def design_workspace_plan(
+    *,
+    desired_bundle_path: str,
+    observed_bundle_path: str,
+    path: str,
+    plan_path: str,
+    artifact_path: str = ...,
+) -> dict[str, Any]:
+    """Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards."""
+
+
+# design.workspace.pull  effect=read
+def design_workspace_pull(
+    *,
+    output_directory: str,
+    path: str,
+    force_refresh: bool = False,
+    policy_hash: str = ...,
+    snapshot_path: str = ...,
+) -> dict[str, Any]:
+    """Mirror a saved DsnWrk into strict IR-v2 with ordered member identity, file-backed settings, explicit loss and..."""
+
+
+# design.workspace.query  effect=read
+def design_workspace_query(*, manifest_path: str, objects_path: str, artifact_path: str = ...) -> dict[str, Any]:
+    """Return ordered workspace members plus project and project-document hashes from a verified bundle without consulting..."""
+
+
+# workspace.close_document  effect=write-host
+def workspace_close_document(*, path: str = ...) -> dict[str, Any]:
+    """Close one allowlisted document and verify it is evicted from the Altium client cache."""
+
+
+# workspace.close_documents  effect=write-host
+def workspace_close_documents(
+    *,
+    force_modified: bool = False,
+    include_focused_document: bool = ...,
+    include_loaded_project_documents: bool = ...,
+    paths: list[Any] = ...,
+) -> dict[str, Any]:
+    """Close allowlisted stale or loaded project documents in one native call while preserving modified documents by default."""
+
+
+# workspace.close_project  effect=write-host
+def workspace_close_project(*, project_path: str) -> dict[str, Any]:
+    """Close an explicit project through the native workspace and verify it is no longer loaded."""
+
+
+# workspace.inspect  effect=read
+def workspace_inspect() -> dict[str, Any]:
+    """Focused project and document inventory."""
+
+
+# workspace.open_project  effect=write-host
+def workspace_open_project(*, project_path: str, compile: bool = True) -> dict[str, Any]:
+    """Open a project the way an operator does (shown, schematic and PCB documents loaded, optionally compiled) and keep it..."""
+
+
+# workspace.save_manually_edited_sheet  effect=write-design
+def workspace_save_manually_edited_sheet(*, expected_disk_sha256: str = ..., path: str = ...) -> dict[str, Any]:
+    """One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and..."""
+
+
+# workspace.show_document  effect=write-host
+def workspace_show_document(*, path: str, kind: str = ...) -> dict[str, Any]:
+    """Explicitly show and focus one allowlisted document for operator visibility; never a state-critical precondition."""
