@@ -263,9 +263,12 @@ internal static partial class MultiBoardActions
         var unlisted = modules.Where(m => !listed.Contains(m.Designator)).ToArray();
         if (unlisted.Length > 0 && result.Changes.Any(c => c.Object == "module"))
         {
-            var rects = ReOverlay.Current?.MultiBoard?.SystemRoute is { } route ? RectList(route.ModuleRects(client, mbsPath)) : null;
+            // The overlap check is advisory: a missing or failing ModuleRects route leaves it "not checked", never fails the plan.
+            string? routeFailure = null;
+            var rects = ReOverlay.Current?.MultiBoard?.SystemRoute is { } route ? TryModuleRects(() => route.ModuleRects(client, mbsPath), out routeFailure) : null;
             if (rects is null)
-                warnings.Add($"New modules are not checked for overlap with modules not listed in the request ({string.Join(", ", unlisted.Select(m => m.Designator))}).");
+                warnings.Add($"New modules are not checked for overlap with modules not listed in the request ({string.Join(", ", unlisted.Select(m => m.Designator))})"
+                    + (routeFailure is null ? "." : $": the module-outline read failed ({routeFailure})."));
             else
                 warnings.AddRange(OverlapWarnings(desired, result, rects.Where(r => !listed.Contains(r.Designator))));
         }
@@ -273,6 +276,18 @@ internal static partial class MultiBoardActions
         var pendingIds = pending.Select(d => d.GetProperty("difference_id").GetString() ?? "").ToArray();
         return new SystemStateData(project, projectPath, mbsPath, sha, desired, modules, connections, connectors, FullPath, result,
             MultiBoardSystemPlan.Hash(sha, desired, result, FullPath, connectors, pendingIds), children, pending);
+    }
+
+    /// <summary>ModuleRects for the plan's advisory overlap check: null (with the reason) when the route throws.</summary>
+    internal static List<(string Designator, double[] Rect)>? TryModuleRects(Func<object> read, out string? failure)
+    {
+        failure = null;
+        try { return RectList(read()); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            failure = ex is ApiException api ? $"{api.Code}: {api.Message}" : ex.GetType().Name + ": " + ex.Message;
+            return null;
+        }
     }
 
     /// <summary>The overlay's module rectangles as (designator, x, y, width, height); null when the shape is not readable.</summary>

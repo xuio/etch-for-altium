@@ -109,12 +109,13 @@ review and matching; it is not part of the hash. Keep it when you copy or edit a
 Fields every footprint primitive shares, with their defaults: `keepout` false, `locked` false, `enabled` true,
 `union_index` 0, `tenting_top`/`tenting_bottom` false, `testpoint_top`/`testpoint_bottom` false,
 `assembly_testpoint_top`/`assembly_testpoint_bottom` false, `paste_mask_expansion` and
-`solder_mask_expansion` 0. Non-pad primitives default to `paste_mask_enabled` false and both mask modes
+`solder_mask_expansion` 0, `paste_mask_percent` (not set; when set, paste is sized by that percent and Altium derives
+`paste_mask_expansion`, which is then not compared). Non-pad primitives default to `paste_mask_enabled` false and both mask modes
 `none`; pads default to `paste_mask_enabled` true and both mask modes `rule`.
 
 | Kind | Fields (default) |
 |---|---|
-| `pad` | `designator`; `x`, `y`; `shape`, `x_size`, `y_size`; `corner_radius` (0); `rotation_deg` ("0"); `plated` (true); `pad_mode` (`Simple`); `hole_size`, `hole_width` (0), `hole_type` (`Round`), `hole_rotation_deg` ("0"), `drill_type` (0), `hole_positive_tolerance`, `hole_negative_tolerance` (not set); `jumper_id` (0); `solder_mask_expansion_from_hole_edge` (false) |
+| `pad` | `designator`; `x`, `y`; `shape`, `x_size`, `y_size`; `corner_radius` (0); `rotation_deg` ("0"); `plated` (true); `pad_mode` (`Simple`); `hole_size`, `hole_width` (0), `hole_type` (`Round`), `hole_rotation_deg` ("0"), `drill_type` (0), `hole_positive_tolerance`, `hole_negative_tolerance` (not set); `jumper_id` (0); `solder_mask_expansion_from_hole_edge` (false); `solder_mask_bottom_expansion` (not set; when set, top and bottom solder mask expansions are separate and `solder_mask_expansion` is the top one) |
 | `track` | `x1`, `y1`, `x2`, `y2`, `width` |
 | `arc` | `center_x`, `center_y`, `radius`, `width`, `start_deg`, `end_deg` |
 | `fill` | `location_x`, `location_y`, `width`, `length`, `rotation_deg` ("0") |

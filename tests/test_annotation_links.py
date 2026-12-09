@@ -53,3 +53,29 @@ def test_unannotated_multipart_keeps_each_side_exactly():
     assert verify([MULTI, SINGLE], [MULTI, "R7UID=R9,R9"], ["R7UID=R7,R9"])["status"] == "match"
     body = verify([MULTI], ["G3FPGA01=U1A,U1A"])
     assert body["status"] == "mismatch" and (body["expected"], body["expected_pcb"]) == ("U1A", "U1")
+
+
+def keys(pcb, schematic):
+    args = ["dotnet", str(CLI), "annotation-link-keys"]
+    for flag, rows in (("--pcb", pcb), ("--schematic", schematic)):
+        for row in rows:
+            args += [flag, row]
+    result = subprocess.run(args, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["keys"]
+
+
+def test_hierarchical_pcb_uid_links_by_its_leaf():
+    # Live census (PINSWAP15): a 3-level board stores "CMNQHMEI\BDQPYOIJ\FWFXDAGW"; the schematic part is "FWFXDAGW".
+    got = keys(["CMNQHMEI\\BDQPYOIJ\\FWFXDAGW", "\\R7UID", "XFLAT1"], ["FWFXDAGW", "R7UID", "XFLAT1"])
+    assert got == {"CMNQHMEI\\BDQPYOIJ\\FWFXDAGW": "FWFXDAGW", "R7UID": "R7UID", "XFLAT1": "XFLAT1"}
+
+
+def test_repeated_channel_leaf_stays_unlinked():
+    got = keys(["CHA\\X1", "CHB\\X1"], ["X1"])
+    assert got == {"CHA\\X1": "CHA\\X1", "CHB\\X1": "CHB\\X1"}
+
+
+def test_exact_pcb_uid_wins_over_a_path_sharing_its_leaf():
+    got = keys(["X1", "SHEET\\X1", "SHEET\\NOPE"], ["X1"])
+    assert got == {"SHEET\\NOPE": "SHEET\\NOPE", "SHEET\\X1": "SHEET\\X1", "X1": "X1"}

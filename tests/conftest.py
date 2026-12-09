@@ -1,11 +1,25 @@
 """Shared pytest setup."""
 
+import os
 import shutil
+import sys
 from pathlib import Path
 
 import pytest
 
 DOTNET = shutil.which("dotnet")
+
+# Tests always run this checkout's code, never an installed etch: src (then tests) go first on sys.path and on
+# PYTHONPATH, which child Pythons started by CLI subprocess tests inherit (pytest's ini pythonpath reaches only
+# this process). Entries already on PYTHONPATH (the gate's overlay helpers) stay after them.
+_ROOT = Path(__file__).resolve().parents[1]
+_FIRST = [str(_ROOT / "src"), str(_ROOT / "tests")]
+sys.path[:] = _FIRST + [entry for entry in sys.path if entry not in _FIRST]
+os.environ["PYTHONPATH"] = os.pathsep.join(
+    _FIRST + [entry for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep) if entry and entry not in _FIRST])
+_loaded = sys.modules.get("etch_for_altium")
+if _loaded is not None and not Path(_loaded.__file__ or "").resolve().is_relative_to(_ROOT / "src"):
+    raise pytest.UsageError(f"etch_for_altium was imported from {_loaded.__file__} before the checkout src")
 
 
 def pytest_configure(config):

@@ -71,12 +71,23 @@ Use a test Windows machine with the new Altium, not a machine with real designs 
    | `board-step` | import-export | the self test makes an OutJob with a STEP output (`outjob.outputs.apply`), then board STEP through it (`pcb.mcad.export_step`), file read back as STEP |
    | `rules-import` | pcb | `pcb.rules.import` (add-replace) of the site `.RUL` file (route input `rules`) or, without one, of the staged board's own rules exported by `pcb.rules.export` (Altium's Rules Editor export); the rule names must read back unchanged |
    | `routing-topology` | routing | managed track created, read back, deleted, absence read back |
-   | `eco` | pcb | none yet: approval-bound (the self test never mints approvals) |
-   | `design-pcb-apply` | pcb-state | none yet: approval-bound |
-   | `schematic-apply` | schematic | none yet |
-   | `library-apply` | library | none yet |
-   | `harness` | harness-multiboard | none yet |
-   | `draftsman` | draftsman | none yet (overlay-only writers) |
+   | `xsignals` | routing | xSignals C1 -> U1 (`pcb.xsignals.apply`, `between_components`) planned, applied, re-plan after save/reopen must be `noop`, then deleted again (`present: false`) with an empty re-plan |
+   | `fanout` | routing | `pcb.routing.fanout.apply` must refuse with `FANOUT_APPLY_NO_COPPER` and leave the board byte-unchanged (the apply is disabled until it makes copper live); the route fails once the apply is enabled |
+   | `snippet` | project | a snippet of C1 made from the staged sheet (`design.snippet.create.apply`, source byte-unchanged, a second create must refuse `SNIPPET_EXISTS`), then placed into the sheet with `designators: reset` (`design.snippet.place.apply`); re-plan after save/reopen must be `noop` |
+   | `silkscreen` | routing | designators auto-positioned (`pcb.silkscreen.apply`); the re-plan after save/reopen (`pcb.silkscreen.plan`) must read the new positions back |
+   | `unions` | routing | a native simple union of two free tracks (`pcb.unions.create`); the union must read back as persisted |
+   | `stitching` | routing | none yet: via stitching works live since 1.8.2 (the host dialog policy acknowledges the Information box of Altium's stitching fill on 26.12), but there is no self-test runner |
+   | `eco` | pcb | ECO schematic -> PCB on the staged copy (`pcb.eco_from_schematic`, self-test canary exemption) must converge; a second `pcb.eco.plan` must select 0 changes |
+   | `design-pcb-apply` | pcb-state | none yet: needs an IR-v2 desired-bundle edit (pull, change one resource, re-hash the manifest); the self-test canary exemption is in place, the family is hand-proven |
+   | `schematic-apply` | schematic | net label created (`schematic.apply`), read back (`schematic.inspect`), deleted, absence read back |
+   | `library-apply` | library | footprint created (`library.apply`), read back (`library.inspect`), deleted, absence read back |
+   | `harness` | harness-multiboard | harness connector created (`harness.apply`), read back (`schematic.inspect`), deleted, absence read back |
+   | `multiboard-system` | harness-multiboard | two child projects (`multiboard.project.create`), a system diagram plan with 2 module changes and no conflict, apply creates both modules, the re-plan must be empty |
+   | `draftsman` | draftsman | expected-blocked: Draftsman's "Updating Board Information" progress window fails the job host-side, so the route is skipped and the family stays hand-proven |
+
+   This table must list exactly the routes of `etch_upgrade_families.ROUTES` (a test compares them). The self
+   test never runs scripts: `system.script.apply` always needs a sealed approval, so it has no route; the `system`
+   family's script route is hand-proven (step 5 of the list section below).
 
    The OutJob routes need no site file. The rules-import route takes `ETCH_CANARY_RULES` (or `upgrade_canary.rules`
    in the etch config) when set; otherwise it exports the staged board's rules. A named instance stages under `C:\Etch\canaries\instances\<id>`. When the
@@ -208,12 +219,11 @@ passed". Everything here runs on the Altium machine.
 4. Read `routes` in the receipt. Every route with a runner must be `passed`. A `failed` route means the route
    is broken on this build: its family leaves the list, and the failure is a release finding. Routes without a
    runner are `skipped`, and their families are not in the receipt's passed set.
-5. Families whose routes have no runner yet (pcb, pcb-state, schematic, library, harness-multiboard; draftsman
-   is overlay-only) go on the list only through a `--manual` entry for the same build. Before you add one, prove
-   each missing route by hand on scratch copies (ECO plan + apply, `design.pcb.apply` of an approved plan,
-   `schematic.plan`/`apply`, `library.plan`/`apply`, `harness.apply`). Never list a family by hand without
-   that proof.
-   harness-multiboard, draftsman, connectivity and pcb-state are standing hand-proven families: after their hand check
+5. Families with a route that has no runner yet (pcb-state: `design-pcb-apply`; routing: `stitching`) or an
+   expected-blocked route (draftsman) go on the list only through a `--manual` entry for the same build. Before you
+   add one, prove each such route by hand on scratch copies (`design.pcb.apply` of an approved plan, via stitching
+   apply, the Draftsman drawing routes). Never list a family by hand without that proof.
+   harness-multiboard, draftsman, connectivity, pcb-state and system are standing hand-proven families: after their hand check
    on the release build, pass `--proven` with the proven ones (for example `--proven harness-multiboard,draftsman`) to `make_altium_compat_list.py` (step 6). The entry then records the
    proven routes and the documented limits under `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman
    limits: a new fabrication view draws only the board outline; Altium prints the drill table's Plated column with
@@ -221,6 +231,10 @@ passed". Everything here runs on the Altium machine.
    `sheet_template`. harness-multiboard: the self test covers it only when multi-board writes are on.
    connectivity has no write action (proof: a live `pcb.eco.describe` on a board copy); pcb-state has no self-test
    runner for `design.pcb.apply` (proof: a live pull, plan and apply on a scratch board copy).
+   system: the self test covers its smoke write but never runs scripts. `system.script.apply` always needs a sealed
+   approval and an allowlisted script, so the proof is a live `system.script.plan`, approval and apply on the
+   release build. Record that job id in `MAINTAINER_PROVEN["system"]["proof_job"]`; `--proven system` is refused
+   while the field is empty, and the entry carries the id under `hand_proven.system.proof_job`.
 6. `python scripts/make_altium_compat_list.py --etch-version <v> --surface-manifest <worker manifest>
    --receipt selftest-receipt.json --previous <last list> --out etch-altium-compat.json`. Check that the new entry
    has `"basis": "routes"`, then sign and ship it as above.

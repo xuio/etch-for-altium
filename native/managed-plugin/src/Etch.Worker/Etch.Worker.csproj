@@ -132,6 +132,7 @@
     <Compile Include="..\Etch.Plugin\NativeUnits.cs" Link="NativeUnits.cs" />
     <Compile Include="..\Etch.Plugin\ObjectRecords.cs" Link="ObjectRecords.cs" />
     <Compile Include="..\Etch.Plugin\ShowActions.cs" Link="ShowActions.cs" />
+    <Compile Include="..\Etch.Plugin\SnippetActions.cs" Link="SnippetActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionActions.cs" Link="SelectionActions.cs" />
     <Compile Include="..\Etch.Plugin\SelectionMapping.cs" Link="SelectionMapping.cs" />
     <Compile Include="..\Etch.Plugin\QueryActions.cs" Link="QueryActions.cs" />
@@ -274,6 +275,7 @@
     <Compile Include="..\Etch.Plugin\VariantActions.cs" Link="VariantActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantMirrorActions.cs" Link="VariantMirrorActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantStateActions.cs" Link="VariantStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\SystemScriptActions.cs" Link="SystemScriptActions.cs" />
     <Compile Include="..\Etch.Plugin\VariantDeleteActions.cs" Link="VariantDeleteActions.cs" />
     <Compile Include="..\Etch.Plugin\VisualInspectionActions.cs" Link="VisualInspectionActions.cs" />
     <Compile Include="..\Etch.Plugin\WorkspaceActions.cs" Link="WorkspaceActions.cs" />

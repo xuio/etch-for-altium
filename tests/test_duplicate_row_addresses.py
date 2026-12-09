@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from etch_for_altium.design_merkle import build_bundle, qualified_hash, read_collections
-from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, project
+from etch_for_altium.design_merkle import build_bundle, canonical_bytes, qualified_hash, read_collections, verify_bundle
+from etch_for_altium.pcb_mirror import SNAPSHOT_SCHEMA, VERSION, _canonical_seed, project
 from providerdata_cli import LAZY_CLI
 
 FAMILIES = ("guides", "polygons", "dimensions", "keepouts")
@@ -110,3 +110,131 @@ def _reviewed(bundle_input: dict) -> list[dict]:
                 walk(value)
     walk(bundle_input)
     return found
+
+
+# Seed escaping (SEEDESC): both twins must mint the same address for rows with non-ASCII or HTML-sensitive text.
+# Non-BMP text (emoji) rides along: both content stores escape it as an uppercase surrogate pair (SEEDESC3 F1).
+TEXTS = ("Lötstopp Äußen", "禁止区域 铜", "<GND&\"+3V3'>`", "tab\there\\x", "plain ascii", "emoji 😀 \U0010FFFF\u2028\u00a0\x7f")
+_PLAIN = "".join(chr(code) for code in range(0x20, 0x7F) if chr(code) not in "\"&'+<>\\`")
+
+
+def _text_rows() -> dict[str, list[dict]]:
+    rows: dict[str, list[dict]] = {family: [] for family in FAMILIES}
+    for index, text in enumerate(TEXTS):
+        x_nm = (index + 1) * 10_000_000
+        polygon = {key: value for key, value in _polygon(x_nm).items() if key != "semantic_key"}
+        for _ in range(2):  # a duplicate pair per text exercises the occurrence mint too
+            rows["guides"].append({**_guide(x_nm), "layer_name": text})
+            rows["polygons"].append({**polygon, "net_name": text})
+            rows["dimensions"].append({**_dimension(x_nm), "layer_name": text})
+            rows["keepouts"].append({**_keepout(x_nm), "layer_name": text})
+    return rows
+
+
+def test_twins_agree_on_non_ascii_and_html_sensitive_text(tmp_path: Path):
+    python = _addresses(_pull("python", tmp_path, "py", _text_rows()))
+    assert all(len(set(python[family])) == 2 * len(TEXTS) for family in FAMILIES), python
+    assert python == _addresses(_pull("csharp", tmp_path, "cs", _text_rows()))
+
+
+def test_seed_escapes_like_system_text_json_default_encoder():
+    assert _canonical_seed({"a": "ä中\U0001F600"}) == '{"a":"\\u00E4\\u4E2D\\uD83D\\uDE00"}'
+    assert _canonical_seed(["\"&'+<>`\\/", "\n\r\t\b\f\x01\x7f"]) == \
+        '["\\u0022\\u0026\\u0027\\u002B\\u003C\\u003E\\u0060\\\\/","\\n\\r\\t\\b\\f\\u0001\\u007F"]'
+
+
+def test_seed_unchanged_for_plain_ascii_rows():
+    """Plain printable-ASCII rows keep the pre-SEEDESC seed, so their minted addresses do not move."""
+    corpus = [row for rows in (_rows(), _text_rows()) for family in rows.values() for row in family
+              if set(json.dumps(row, ensure_ascii=False)) <= set(_PLAIN + '"')]
+    corpus += [{"name": _PLAIN[i:] + _PLAIN[:i], "n": [i, i / 7 + 0.5, True, None], "nested": {"k": _PLAIN[::-1]}}
+               for i in range(0, len(_PLAIN), 5)]
+    assert len(corpus) > 30
+    for row in corpus:
+        assert _canonical_seed(row) == json.dumps(row, ensure_ascii=False, separators=(",", ":"))
+
+
+# SEEDESC2 F2/F3: rule mint and empty polygon semantic_key follow the plugin (reference twin).
+def _rule(name: str, native_kind) -> dict:
+    row = {"name": name, "rule_kind": "eRule_Clearance", "priority": 1, "enabled": True, "scope1": "All", "scope2": "All",
+           "constraints": {}, "native_storage": {}}
+    return row if native_kind is None else {**row, "native_kind": native_kind}
+
+
+def test_twins_agree_on_rule_and_empty_semantic_key_addresses(tmp_path: Path) -> None:
+    rows: dict = {family: [] for family in FAMILIES}
+    rows["polygons"] = [{**_polygon(0), "semantic_key": ""}, {**_polygon(4_000_000), "semantic_key": ""}]
+    rows["rules"] = [_rule("INT KIND", 0), _rule("STR KIND", "eRule_Clearance"), _rule("NO KIND", None)]
+    py_root, cs_root = _pull("python", tmp_path, "py", rows), _pull("dotnet", tmp_path, "cs", rows)
+    assert _addresses(py_root) == _addresses(cs_root)
+    py_rules, cs_rules = _rule_addresses(py_root), _rule_addresses(cs_root)
+    assert len(cs_rules) == 3 and py_rules == cs_rules
+
+
+def _rule_addresses(root: Path) -> list[str]:
+    collections = read_collections(root / "manifest.json", root)
+    return sorted(row["address"] for rows in collections.values() for row in rows
+                  if isinstance(row, dict) and str(row.get("address", "")).startswith("pcb/rule/"))
+
+
+# SEEDESC3 F4: snapshot numbers in json.dumps text (1e-05, 2.0, 1e+16) seed like a live .NET double in both twins.
+# No twin pull with floats: both content stores reject floating-point numbers (IR v2), so F4 cannot move a stored
+# row; the unit pin below holds the .NET text (PcbMirrorCodec.WriteSeed is its C# side).
+
+
+def test_float_seed_is_dotnet_double_text_and_plain_rows_keep_their_seed() -> None:
+    expected = {1e-05: "1E-05", 2.5e-07: "2.5E-07", 1e15: "1000000000000000", 1e16: "10000000000000000", 1.2345e17: "1.2345E+17",
+                1e300: "1E+300", 90.0: "90", 0.0001: "0.0001", -0.0: "-0", 123456789012345.67: "123456789012345.67", 0.5: "0.5",
+                5e-324: "5E-324", 1.7976931348623157e308: "1.7976931348623157E+308", 12345678901234568.0: "12345678901234568",
+                -0.00012: "-0.00012", -1.5e-7: "-1.5E-07"}  # values from a .NET 10 probe (JsonValue.Create(double).ToJsonString)
+    assert {value: _canonical_seed(value) for value in expected} == expected
+    row = {**_keepout(1_000_000), "probe": 0.5}  # floats whose repr already equals the .NET text keep the old seed
+    assert _canonical_seed(row) == json.dumps(row, separators=(",", ":"))
+
+
+# SEEDESC3 F1: the Python content store writes the same bytes as the C# store (UnsafeRelaxedJsonEscaping).
+MERKLE_TEXT = ("R \x01\x1f\x7f\x85\u00a0\u00ad\u200b\u2028\u2029\ufeff\ue000\u0378\u3000 \U0001F600\U0010FFFF"
+               " é中 \" \\ & < + ` ' \n\t\b\f\r")
+
+
+def test_twins_write_identical_merkle_objects_for_escaped_text(tmp_path: Path) -> None:
+    rows: dict = {family: [] for family in FAMILIES}
+    rows["rules"] = [_rule(MERKLE_TEXT, 0)]
+    rows["guides"] = [{**_guide(1_000_000), "layer_name": MERKLE_TEXT}]
+    py_root, cs_root = _pull("python", tmp_path, "py", rows), _pull("dotnet", tmp_path, "cs", rows)
+
+    def objects(root: Path) -> set[str]:
+        return {path.name for path in (root / "objects").rglob("*") if path.is_file()}
+
+    assert objects(py_root) == objects(cs_root)
+    assert verify_bundle(cs_root / "manifest.json", cs_root)["status"] == "verified"
+    collections = read_collections(cs_root / "manifest.json", cs_root)
+    assert chr(0x1F600) in json.dumps(collections, ensure_ascii=False)  # Python reads the C#-written emoji object
+    assert canonical_bytes({"k": MERKLE_TEXT}) == ('{"k":"R \\u0001\\u001F\\u007F\\u0085\\u00A0\u00ad\u200b\\u2028\\u2029\\uFEFF\\uE000'
+                                                   '\\u0378\\u3000 \\uD83D\\uDE00\\uDBFF\\uDFFF é中 \\" \\\\ & < + ` \' '
+                                                   '\\n\\t\\b\\f\\r"}').encode()
+
+# MACFIX item 3: the C# store's NFC step (Normalize(FormC)) throws "invalid Unicode code points" on U+FFFE but
+# accepts U+FFFF (measured, .NET 10 ICU). The Python store refuses exactly U+FFFE with a coded error and accepts U+FFFF.
+@pytest.mark.parametrize("char,refused", [("\ufffe", True), ("\uffff", False)])
+def test_twins_agree_on_noncharacters_fffe_ffff(tmp_path: Path, char: str, refused: bool) -> None:
+    from etch_for_altium import design_merkle
+    rows: dict = {family: [] for family in FAMILIES}
+    rows["guides"] = [{**_guide(1_000_000), "layer_name": "G " + char + " x"}]
+    if refused:
+        with pytest.raises(ValueError, match="INVALID_UNICODE_CODE_POINTS"):
+            _pull("python", tmp_path, "py", rows)
+        with pytest.raises(ValueError, match="INVALID_UNICODE_CODE_POINTS"):
+            design_merkle.canonical_bytes({"k" + char: 1})  # keys too
+    else:
+        _pull("python", tmp_path, "py", rows)
+        design_merkle.canonical_bytes({"k" + char: 1})
+    snapshot = tmp_path / "cs-snapshot.json"
+    rows["guides"] = [{**_guide(1_000_000), "layer_name": "G @BAD@ x"}]  # spliced: the Python snapshot hash refuses U+FFFE
+    snapshot.write_text(json.dumps(_snapshot(rows)).replace("@BAD@", json.dumps(char)[1:-1]))
+    result = subprocess.run(["dotnet", str(LAZY_CLI), "project-pcb-snapshot", "--snapshot", str(snapshot),
+                             "--output", str(tmp_path / "cs")], capture_output=True, text=True)
+    if refused:
+        assert result.returncode != 0 and "invalid Unicode code points" in result.stdout + result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr

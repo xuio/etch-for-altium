@@ -29,6 +29,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait_idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
@@ -40,6 +41,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
+| `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
+| `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |

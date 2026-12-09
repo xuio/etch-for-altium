@@ -346,7 +346,7 @@ internal static class PcbBoardConstraintMigration
         return (names.Where(name => !string.IsNullOrEmpty(name)).Select(name => name!).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(), read);
     }
 
-    private static void Pump(int milliseconds, ActionDialogPolicy.Driver policy)
+    internal static void Pump(int milliseconds, ActionDialogPolicy.Driver policy)
     {
         var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
         while (DateTime.UtcNow < until && policy.Failure is null) { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(20); }

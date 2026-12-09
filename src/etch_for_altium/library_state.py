@@ -90,6 +90,10 @@ def _normalize(value: Any, key: str | None = None) -> Any:
         # desired/observed identity.
         if isinstance(source.get("font_spec"), dict):
             source.pop("font_id", None)
+        # Paste sized by percent: Altium derives the paste expansion from the
+        # percent, so the expansion is not part of the primitive's identity.
+        if "paste_mask_percent" in source:
+            source.pop("paste_mask_expansion_internal", None)
         if source.get("kind") == "track" and all(key in source for key in ("x1_internal", "y1_internal", "x2_internal", "y2_internal")):
             first = (source["x1_internal"], source["y1_internal"])
             second = (source["x2_internal"], source["y2_internal"])

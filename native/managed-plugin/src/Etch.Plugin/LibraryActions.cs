@@ -528,6 +528,8 @@ internal static class LibraryActions
                     paste_mask_expansion_mode = (int)PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2),
                     paste_mask_expansion_mode_name = ((PCB.TMaskExpansionMode)PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2)).ToString(),
                     paste_mask_enabled = primitive2.GetState_PasteMaskEnabled(),
+                    paste_mask_use_percent = primitive2.GetState_PasteMaskUsePercent(),
+                    paste_mask_percent = primitive2.GetState_PasteMaskPercent(),
                     solder_mask_expansion_internal = value.GetState_SolderMaskExpansion(),
                     solder_mask_expansion_mm = NativeUnits.CoordToMillimeters(value.GetState_SolderMaskExpansion()),
                     solder_mask_expansion_mode = (int)PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2),
@@ -612,6 +614,8 @@ internal static class LibraryActions
         hole_negative_tolerance_internal = pad.GetState_HoleNegativeTolerance(),
         jumper_id = pad.GetState_JumperID(),
         solder_mask_expansion_from_hole_edge = pad.GetState_SolderMaskExpansionFromHoleEdge(),
+        solder_mask_separate_expansions = PCB.IPCB_PadHelper.GetState_Cache(pad).UseSeparateExpansions,
+        solder_mask_bottom_expansion_internal = PCB.IPCB_PadHelper.GetState_Cache(pad).SolderMaskBottomExpansion,
         custom_shapes = PadCustomShapes(pad)
     };
     private static object Via(PCB.IPCB_Via via) => new
@@ -1517,7 +1521,7 @@ internal static class LibraryActions
         var solder = value.GetState_SolderMaskExpansion();
         var pasteMode = PCB.IPCB_Primitive2Helper.GetState_PasteMaskExpansionMode(primitive2);
         var solderMode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
-        return new JsonObject
+        var row = new JsonObject
         {
             ["unique_id"] = value.GetState_UniqueId(),
             ["layer_name"] = ((PCB.TV6_Layer)layer).ToString(),
@@ -1537,6 +1541,10 @@ internal static class LibraryActions
             ["assembly_testpoint_top"] = value.GetState_IsAssyTestPoint_Top(),
             ["assembly_testpoint_bottom"] = value.GetState_IsAssyTestPoint_Bottom()
         };
+        // Paste sized by percent instead of by expansion: emitted only when on (existing hashes unchanged).
+        if (primitive2.GetState_PasteMaskUsePercent())
+            row["paste_mask_percent"] = AsDouble(primitive2.GetState_PasteMaskPercent());
+        return row;
     }
 
     private static JsonObject CodecSpecific(PCB.IPCB_Primitive value)
@@ -1614,7 +1622,7 @@ internal static class LibraryActions
         var topX = pad.GetState_TopXSize();
         var topY = pad.GetState_TopYSize();
         var v7 = pad.Internal_GetState_V7Layer();
-        var codec = new JsonObject
+        var row = new JsonObject
         {
             ["kind"] = "pad",
             ["name"] = pad.GetState_Name(),
@@ -1644,8 +1652,61 @@ internal static class LibraryActions
             ["solder_mask_expansion_from_hole_edge"] = pad.GetState_SolderMaskExpansionFromHoleEdge()
         };
         if (PadCustomShapes(pad) is { } customShapes)
-            codec["custom_shapes"] = customShapes;
-        return codec;
+            row["custom_shapes"] = customShapes;
+        CodecPadStack(pad, row);
+        CodecPadMasks(pad, row);
+        return row;
+    }
+
+    /// <summary>Pad mask detail beyond the shared expansion, emitted only when not default so existing
+    /// observations keep their hashes: the bottom solder mask expansion when top and bottom are separate.
+    /// Altium keeps it in the pad cache (V7_PadCache), not on the pad primitive.</summary>
+    private static void CodecPadMasks(PCB.IPCB_Pad pad, JsonObject row)
+    {
+        var cache = PCB.IPCB_PadHelper.GetState_Cache(pad);
+        if (cache.UseSeparateExpansions)
+            row["solder_mask_bottom_expansion_internal"] = cache.SolderMaskBottomExpansion;
+    }
+
+    /// <summary>Pad-stack detail beyond the top/mid/bottom summary, emitted only when not default so
+    /// existing observations keep their hashes: offsets from the hole (mid/bottom only where they differ
+    /// from top) and, for full-stack pads (mode 2), every inner layer's size, shape and offset.</summary>
+    private static void CodecPadStack(PCB.IPCB_Pad pad, JsonObject row)
+    {
+        var top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+        var mid1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1");
+        var mid30 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30");
+        var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        (int X, int Y) Offset(int id) => (pad.GetState_XPadOffsetOnLayer(id), pad.GetState_YPadOffsetOnLayer(id));
+        var t = Offset(top);
+        var m = Offset(mid1);
+        var b = Offset(bottom);
+        if (t != (0, 0) || m != (0, 0) || b != (0, 0))
+        {
+            row["offset_x_internal"] = t.X;
+            row["offset_y_internal"] = t.Y;
+            if (m != t) { row["mid_offset_x_internal"] = m.X; row["mid_offset_y_internal"] = m.Y; }
+            if (b != t) { row["bottom_offset_x_internal"] = b.X; row["bottom_offset_y_internal"] = b.Y; }
+        }
+        if ((int)pad.Internal_GetState_Mode() != 2)
+            return;
+        var raw = (RT_PCB.IPCB_Pad2)pad;
+        var layers = new JsonArray();
+        for (var id = mid1; id <= mid30; id++)
+        {
+            var layer = new Basic.TV7_Layer { ID = unchecked((uint)id) };
+            var o = Offset(id);
+            layers.Add(new JsonObject
+            {
+                ["layer_name"] = ((PCB.TV6_Layer)id).ToString(),
+                ["x_internal"] = raw.GetState_XStackSizeOnLayer(layer),
+                ["y_internal"] = raw.GetState_YStackSizeOnLayer(layer),
+                ["shape_name"] = ((PCB.TShape)(int)raw.GetState_StackShapeOnLayer(layer)).ToString(),
+                ["offset_x_internal"] = o.X,
+                ["offset_y_internal"] = o.Y
+            });
+        }
+        row["stack_layers"] = layers;
     }
 
     private static JsonObject CodecVia(PCB.IPCB_Via via) => new()

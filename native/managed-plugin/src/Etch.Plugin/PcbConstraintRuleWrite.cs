@@ -22,14 +22,28 @@ internal static class PcbConstraintRuleWrite
     internal const string RuleApplyAction = "pcb.constraints.rule.apply";
 
     /// <summary>One writable value of a rule kind: its millimetre key, whether it is set per signal layer, and its
-    /// public getter and setter (Altium coordinates).</summary>
-    private sealed record Field(string Key, bool PerLayer, Func<PCB.IPCB_Rule, PCB.IV7_Layer?, int> Get, Action<PCB.IPCB_Rule, PCB.IV7_Layer?, int> Set);
-    private sealed record Kind(string Name, Func<PCB.TRuleKind> Native, string Route, Field[] Fields);
+    /// public getter and setter (Altium coordinates). Signed fields (mask expansions) also take zero and negative values.</summary>
+    private sealed record Field(string Key, bool PerLayer, Func<PCB.IPCB_Rule, PCB.IV7_Layer?, int> Get, Action<PCB.IPCB_Rule, PCB.IV7_Layer?, int> Set, bool Signed = false);
+    /// <summary>One writable rule kind. Refuse names a rule state the route does not write (null = writable).</summary>
+    private sealed record Kind(string Name, Func<PCB.TRuleKind> Native, string Route, Field[] Fields, Func<PCB.IPCB_Rule, string?>? Refuse = null);
 
     private static PCB.IPCB_ClearanceConstraint C(PCB.IPCB_Rule rule) => (PCB.IPCB_ClearanceConstraint)rule;
     private static PCB.IPCB_MaxMinWidthConstraint W(PCB.IPCB_Rule rule) => (PCB.IPCB_MaxMinWidthConstraint)rule;
     private static PCB.IPCB_RoutingViaStyleRule V(PCB.IPCB_Rule rule) => (PCB.IPCB_RoutingViaStyleRule)rule;
     private static PCB.IPCB_DifferentialPairsRoutingRule D(PCB.IPCB_Rule rule) => (PCB.IPCB_DifferentialPairsRoutingRule)rule;
+    private static PCB.IPCB_MaxMinHoleSizeConstraint H(PCB.IPCB_Rule rule) => (PCB.IPCB_MaxMinHoleSizeConstraint)rule;
+    private static PCB.IPCB_PowerPlaneConnectStyleRule PC(PCB.IPCB_Rule rule) => (PCB.IPCB_PowerPlaneConnectStyleRule)rule;
+    private static PCB.IPCB_PowerPlaneClearanceRule PL(PCB.IPCB_Rule rule) => (PCB.IPCB_PowerPlaneClearanceRule)rule;
+    private static PCB.IPCB_PolygonConnectStyleRule PG(PCB.IPCB_Rule rule) => (PCB.IPCB_PolygonConnectStyleRule)rule;
+    private static PCB.IPCB_SolderMaskExpansionRule SM(PCB.IPCB_Rule rule) => (PCB.IPCB_SolderMaskExpansionRule)rule;
+    private static PCB.IPCB_PasteMaskExpansionRule PM(PCB.IPCB_Rule rule) => (PCB.IPCB_PasteMaskExpansionRule)rule;
+    private static PCB.IPCB_MaxMinLengthConstraint L(PCB.IPCB_Rule rule) => (PCB.IPCB_MaxMinLengthConstraint)rule;
+    private static PCB.IPCB_MatchedNetLengthsConstraint ML(PCB.IPCB_Rule rule) => (PCB.IPCB_MatchedNetLengthsConstraint)rule;
+    private static PCB.IPCB_HoleToHoleClearanceRule HH(PCB.IPCB_Rule rule) => (PCB.IPCB_HoleToHoleClearanceRule)rule;
+    private static PCB.IPCB_MinimumAnnularRing AR(PCB.IPCB_Rule rule) => (PCB.IPCB_MinimumAnnularRing)rule;
+    private static PCB.IPCB_MinimumSolderMaskSliverRule SV(PCB.IPCB_Rule rule) => (PCB.IPCB_MinimumSolderMaskSliverRule)rule;
+    private static PCB.IPCB_SilkToSolderMaskClearanceRule SS(PCB.IPCB_Rule rule) => (PCB.IPCB_SilkToSolderMaskClearanceRule)rule;
+    private static PCB.IPCB_SilkToSilkClearanceRule SK(PCB.IPCB_Rule rule) => (PCB.IPCB_SilkToSilkClearanceRule)rule;
 
     private static readonly Kind[] Kinds =
     [
@@ -54,14 +68,46 @@ internal static class PcbConstraintRuleWrite
              new("min_gap_mm", true, (r, l) => D(r).GetState_MinGap(l!), (r, l, v) => D(r).SetState_MinGap(l!, v)),
              new("preferred_gap_mm", true, (r, l) => D(r).GetState_PreferedGap(l!), (r, l, v) => D(r).SetState_PreferedGap(l!, v)),
              new("max_gap_mm", true, (r, l) => D(r).GetState_MaxGap(l!), (r, l, v) => D(r).SetState_MaxGap(l!, v)),
-             new("max_uncoupled_mm", false, (r, _) => D(r).GetState_MaxUncoupledLength(), (r, _, v) => D(r).SetState_MaxUncoupledLength(v))])
+             new("max_uncoupled_mm", false, (r, _) => D(r).GetState_MaxUncoupledLength(), (r, _, v) => D(r).SetState_MaxUncoupledLength(v))]),
+        new("hole-size", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinHoleSize"), "IPCB_MaxMinHoleSizeConstraint.SetState_MinLimit/MaxLimit (absolute values only)",
+            [new("min_mm", false, (r, _) => H(r).GetState_MinLimit(), (r, _, v) => H(r).SetState_MinLimit(v)),
+             new("max_mm", false, (r, _) => H(r).GetState_MaxLimit(), (r, _, v) => H(r).SetState_MaxLimit(v))],
+            r => H(r).GetState_AbsoluteValues() ? null : "The hole-size rule is in percent mode; only absolute limits are written."),
+        new("plane-connect", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneConnectStyle"), "IPCB_PowerPlaneConnectStyleRule.SetState_ReliefExpansion/ReliefConductorWidth/ReliefAirGap",
+            [new("expansion_mm", false, (r, _) => PC(r).GetState_ReliefExpansion(), (r, _, v) => PC(r).SetState_ReliefExpansion(v)),
+             new("relief_width_mm", false, (r, _) => PC(r).GetState_ReliefConductorWidth(), (r, _, v) => PC(r).SetState_ReliefConductorWidth(v)),
+             new("air_gap_mm", false, (r, _) => PC(r).GetState_ReliefAirGap(), (r, _, v) => PC(r).SetState_ReliefAirGap(v))]),
+        new("plane-clearance", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneClearance"), "IPCB_PowerPlaneClearanceRule.SetState_Clearance",
+            [new("clearance_mm", false, (r, _) => PL(r).GetState_Clearance(), (r, _, v) => PL(r).SetState_Clearance(v))]),
+        new("polygon-connect", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_PolygonConnectStyle"), "IPCB_PolygonConnectStyleRule.SetState_ReliefConductorWidth/ReliefAirGap",
+            [new("relief_width_mm", false, (r, _) => PG(r).GetState_ReliefConductorWidth(), (r, _, v) => PG(r).SetState_ReliefConductorWidth(v)),
+             new("air_gap_mm", false, (r, _) => PG(r).GetState_ReliefAirGap(), (r, _, v) => PG(r).SetState_ReliefAirGap(v))]),
+        new("solder-mask-expansion", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_SolderMaskExpansion"), "IPCB_SolderMaskExpansionRule.SetState_Expansion",
+            [new("expansion_mm", false, (r, _) => SM(r).GetState_Expansion(), (r, _, v) => SM(r).SetState_Expansion(v), Signed: true)]),
+        new("paste-mask-expansion", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_PasteMaskExpansion"), "IPCB_PasteMaskExpansionRule.SetState_Expansion",
+            [new("expansion_mm", false, (r, _) => PM(r).GetState_Expansion(), (r, _, v) => PM(r).SetState_Expansion(v), Signed: true)]),
+        new("max-min-length", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinLength"), "IPCB_MaxMinLengthConstraint.SetState_MinLimit/MaxLimit",
+            [new("min_mm", false, (r, _) => L(r).GetState_MinLimit(), (r, _, v) => L(r).SetState_MinLimit(v)),
+             new("max_mm", false, (r, _) => L(r).GetState_MaxLimit(), (r, _, v) => L(r).SetState_MaxLimit(v))]),
+        new("matched-lengths", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_MatchedLengths"), "IPCB_MatchedNetLengthsConstraint.SetState_Tolerance",
+            [new("tolerance_mm", false, (r, _) => ML(r).GetState_Tolerance(), (r, _, v) => ML(r).SetState_Tolerance(v))]),
+        new("hole-to-hole-clearance", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance"), "IPCB_HoleToHoleClearanceRule.SetState_Gap",
+            [new("gap_mm", false, (r, _) => HH(r).GetState_Gap(), (r, _, v) => HH(r).SetState_Gap(v))]),
+        new("minimum-annular-ring", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumAnnularRing"), "IPCB_MinimumAnnularRing.SetState_Minimum",
+            [new("minimum_mm", false, (r, _) => AR(r).GetState_Minimum(), (r, _, v) => AR(r).SetState_Minimum(v))]),
+        new("minimum-solder-mask-sliver", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver"), "IPCB_MinimumSolderMaskSliverRule.SetState_MinSolderMaskSliver",
+            [new("sliver_mm", false, (r, _) => SV(r).GetState_MinSolderMaskSliver(), (r, _, v) => SV(r).SetState_MinSolderMaskSliver(v))]),
+        new("silk-to-solder-mask-clearance", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSolderMaskClearance"), "IPCB_SilkToSolderMaskClearanceRule.SetState_SilkToMaskGap",
+            [new("gap_mm", false, (r, _) => SS(r).GetState_SilkToMaskGap(), (r, _, v) => SS(r).SetState_SilkToMaskGap(v))]),
+        new("silk-to-silk-clearance", () => AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSilkClearance"), "IPCB_SilkToSilkClearanceRule.SetState_SilkToSilkClearance",
+            [new("gap_mm", false, (r, _) => SK(r).GetState_SilkToSilkClearance(), (r, _, v) => SK(r).SetState_SilkToSilkClearance(v))])
     ];
 
     internal static object KindFields() => Kinds.ToDictionary(kind => kind.Name, kind => kind.Fields.Select(field => field.Key).ToArray(), StringComparer.Ordinal);
 
     /// <summary>Generic = pcb.constraints.rule.* (params.values, any supported kind); otherwise the clearance pair
     /// (params.minimum_mm on a clearance rule, its original output shape).</summary>
-    private sealed record Request(string Path, string ProjectPath, string RuleName, string? ExpectKind, IReadOnlyDictionary<string, long> Values, bool Generic)
+    private sealed record Request(string Path, string ProjectPath, string RuleName, string? ExpectKind, IReadOnlyDictionary<string, long> Values, bool Generic, bool Create = false)
     {
         internal string ApplyName => Generic ? RuleApplyAction : ApplyAction;
     }
@@ -77,17 +123,22 @@ internal static class PcbConstraintRuleWrite
 
     private static Request ReadRule(JsonElement parameters, string action, params string[] extra)
     {
-        JsonFields.Only(parameters, action + " params", ["path", "project_path", "rule_name", "kind", "values", .. extra]);
+        JsonFields.Only(parameters, action + " params", ["path", "project_path", "rule_name", "kind", "values", "op", .. extra]);
+        var op = JsonFields.String(parameters, "op") ?? "edit";
+        if (op is not ("edit" or "create"))
+            throw new ApiException(400, "CONSTRAINT_OP_INVALID", "params.op must be edit (default: set values of an existing rule) or create (add a missing rule).", new { op });
         var (path, projectPath, name) = ReadTarget(parameters, action);
         if (!parameters.TryGetProperty("values", out var given) || given.ValueKind != JsonValueKind.Object || !given.EnumerateObject().Any())
             throw new ApiException(400, "CONSTRAINT_VALUES_REQUIRED", action + " requires params.values: millimetre values keyed by the rule kind's fields; unnamed fields stay as they are.", new { fields = KindFields() });
         var values = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var property in given.EnumerateObject())
-            values[property.Name] = Millimetres(property.Value, "params.values." + property.Name, "CONSTRAINT_VALUE_INVALID");
+            values[property.Name] = Millimetres(property.Value, "params.values." + property.Name, "CONSTRAINT_VALUE_INVALID", signed: true);
         var kind = JsonFields.String(parameters, "kind");
         if (kind is not null && Kinds.All(value => value.Name != kind))
             throw new ApiException(400, "CONSTRAINT_KIND_INVALID", "params.kind must be one of the supported rule kinds.", new { kinds = Kinds.Select(value => value.Name).ToArray() });
-        return new(path, projectPath, name, kind, values, true);
+        if (op == "create" && kind is null)
+            throw new ApiException(400, "CONSTRAINT_KIND_REQUIRED", "op create requires params.kind (the kind of the rule to add).", new { kinds = Kinds.Select(value => value.Name).ToArray() });
+        return new(path, projectPath, name, kind, values, true, op == "create");
     }
 
     private static (string Path, string ProjectPath, string RuleName) ReadTarget(JsonElement parameters, string action)
@@ -101,15 +152,16 @@ internal static class PcbConstraintRuleWrite
         return (path, projectPath, name!);
     }
 
-    private static long Millimetres(JsonElement value, string label, string code)
+    private static long Millimetres(JsonElement value, string label, string code, bool signed = false)
     {
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var mm) || !(mm > 0) || mm > 100)
-            throw new ApiException(400, code, label + " must be a number above 0 and at most 100 (millimetres).");
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var mm) || (signed ? mm < -100 : !(mm > 0)) || mm > 100)
+            throw new ApiException(400, code, label + (signed ? " must be a number from -100 to 100 (millimetres)." : " must be a number above 0 and at most 100 (millimetres)."));
         return (long)Math.Round(mm * 1_000_000);
     }
 
-    /// <summary>Validates project, board and rule; returns the open board, its rule and the rule's kind.</summary>
-    private static (IProject Project, PCB.IPCB_Board Board, PCB.IPCB_Rule Rule, Kind Kind) Resolve(IClient client, Request request)
+    /// <summary>Validates project, board and rule; returns the open board, its rule and the rule's kind. For op create a
+    /// missing rule gives Rule = null (the kind comes from params.kind); an existing one is resolved like an edit.</summary>
+    private static (IProject Project, PCB.IPCB_Board Board, PCB.IPCB_Rule? Rule, Kind Kind) Resolve(IClient client, Request request)
     {
         if (!File.Exists(request.Path))
             throw new ApiException(404, "FILE_NOT_FOUND", request.Path);
@@ -123,8 +175,27 @@ internal static class PcbConstraintRuleWrite
         if (!PcbRuleSystem.UsesConstraintManager(board))
             throw new ApiException(409, "BOARD_NOT_CONSTRAINT_MANAGER",
                 "The project uses the Constraint Manager but this board still has classic rules (board migration pending: project.constraint_manager.migrate scope=board).", new { path = request.Path });
+        if (request.Create && !PcbRuleActions.Rules(board).Any(value => string.Equals(value.GetState_Name(), request.RuleName, StringComparison.OrdinalIgnoreCase)))
+        {
+            var newKind = Kinds.First(value => value.Name == request.ExpectKind);
+            CheckValues(newKind, request);
+            return (project, board, null, newKind);
+        }
         var (rule, kind) = FindRule(board, request);
         return (project, board, rule, kind);
+    }
+
+    /// <summary>A free (not yet added) rule object of the kind from Altium's public rule factory, named and scoped to All
+    /// like a rule added in the Constraint Manager; the board takes it only inside the apply's PreProcess.</summary>
+    private static PCB.IPCB_Rule NewRule(Kind kind, string name)
+    {
+        var rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", ""), kind.Native())
+            ?? throw new ApiException(422, "RULE_CREATE_FAILED", kind.Name);
+        rule.SetState_Name(name);
+        rule.SetState_Scope1Expression("All");
+        rule.SetState_Scope2Expression("All");
+        rule.SetState_DRCEnabled(true);
+        return rule;
     }
 
     private static (PCB.IPCB_Rule Rule, Kind Kind) FindRule(PCB.IPCB_Board board, Request request)
@@ -140,10 +211,29 @@ internal static class PcbConstraintRuleWrite
         if (kind is null)
             throw new ApiException(409, "CONSTRAINT_RULE_KIND_UNSUPPORTED", "The named rule's kind has no Constraint Manager write; supported kinds are listed.",
                 new { rule_name = request.RuleName, supported = Kinds.Select(value => value.Name).ToArray() });
+        CheckValues(kind, request);
+        if (kind.Refuse?.Invoke(rule) is { } refusal)
+            throw new ApiException(409, "CONSTRAINT_RULE_MODE_UNSUPPORTED", refusal, new { rule_name = request.RuleName, kind = kind.Name });
+        return (rule, kind);
+    }
+
+    private static void CheckValues(Kind kind, Request request)
+    {
         var unknown = request.Values.Keys.Where(key => kind.Fields.All(field => field.Key != key)).ToArray();
         if (unknown.Length != 0)
             throw new ApiException(400, "CONSTRAINT_VALUE_UNKNOWN", $"A {kind.Name} rule takes only its listed fields.", new { unknown, fields = kind.Fields.Select(field => field.Key).ToArray() });
-        return (rule, kind);
+        var unsigned = kind.Fields.Where(field => !field.Signed && request.Values.TryGetValue(field.Key, out var value) && value <= 0).Select(field => field.Key).ToArray();
+        if (unsigned.Length != 0)
+            throw new ApiException(400, "CONSTRAINT_VALUE_INVALID", "These fields must be above 0 (only mask expansions take zero or negative values).", new { fields = unsigned });
+    }
+
+    /// <summary>op create on a rule that already exists: unchanged when every requested value holds, else refused (an
+    /// existing rule is edited with op edit, never replaced).</summary>
+    private static void RefuseExisting(Request request, bool creating, Dictionary<string, long[]> state)
+    {
+        if (request.Create && !creating && !Holds(state, request.Values))
+            throw new ApiException(409, "CONSTRAINT_RULE_EXISTS", "A rule of this name already exists with other values; use op edit to change it.",
+                new { rule_name = request.RuleName, current = Show(state), planned = ShowWanted(request.Values) });
     }
 
     /// <summary>Every field's current value in nanometres: one per signal layer for layer-scoped fields.</summary>
@@ -169,14 +259,15 @@ internal static class PcbConstraintRuleWrite
     {
         foreach (var min in kind.Fields.Where(field => field.Key.StartsWith("min_", StringComparison.Ordinal)))
         {
-            var keys = new[] { min.Key, "preferred_" + min.Key[4..], "max_" + min.Key[4..] };
-            if (!keys.All(state.ContainsKey) || !keys.Any(wanted.ContainsKey))
+            // min <= preferred <= max, or min <= max for kinds without a preferred value.
+            var keys = new[] { min.Key, "preferred_" + min.Key[4..], "max_" + min.Key[4..] }.Where(state.ContainsKey).ToArray();
+            if (keys.Length < 2 || !keys.Any(wanted.ContainsKey))
                 continue;
             for (var index = 0; index < state[min.Key].Length; index++)
             {
                 var values = keys.Select(key => wanted.TryGetValue(key, out var value) ? value : state[key][index]).ToArray();
-                if (values[0] > values[1] || values[1] > values[2])
-                    throw new ApiException(400, "CONSTRAINT_VALUES_ORDER", $"{keys[0]} <= {keys[1]} <= {keys[2]} must hold after the write.", new { fields = keys, nanometers = values });
+                if (values.Zip(values.Skip(1)).Any(pair => pair.First > pair.Second))
+                    throw new ApiException(400, "CONSTRAINT_VALUES_ORDER", string.Join(" <= ", keys) + " must hold after the write.", new { fields = keys, nanometers = values });
             }
         }
     }
@@ -201,14 +292,17 @@ internal static class PcbConstraintRuleWrite
     {
         var wasOpen = IClientHelper.GetDocumentByPath(client, request.Path) is not null;
         var sha = PcbRuleSystem.Sha256(request.Path);
-        var (_, board, rule, kind) = Resolve(client, request);
+        var (_, board, found, kind) = Resolve(client, request);
+        var creating = found is null;
+        var rule = found ?? NewRule(kind, request.RuleName);
         var current = ReadValues(board, rule, kind);
+        RefuseExisting(request, creating, current);
         CheckOrder(kind, current, request.Values);
         var modified = IClientHelper.GetDocumentByPath(client, request.Path)?.GetModified() == true;
         if (PcbRuleSystem.Sha256(request.Path) != sha)
             throw new ApiException(500, "PCB_CONSTRAINTS_PLAN_MUTATED_FILE", request.Path);
-        var status = Holds(current, request.Values) ? "unchanged" : "planned";
-        var isMatrix = IsMatrix(rule, kind);
+        var status = !creating && Holds(current, request.Values) ? "unchanged" : "planned";
+        var isMatrix = !creating && IsMatrix(rule, kind);
         if (!request.Generic)
             return new
             {
@@ -220,8 +314,9 @@ internal static class PcbConstraintRuleWrite
             };
         return new
         {
-            status, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, rule_system = PcbRuleSystem.Of(board),
-            current = Show(current), planned = ShowWanted(request.Values), fields = kind.Fields.Select(field => field.Key).ToArray(),
+            status, operation = request.Create ? "create" : "edit", rule_exists = !creating,
+            path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, rule_system = PcbRuleSystem.Of(board),
+            current = creating ? null : Show(current), factory_defaults = creating ? Show(current) : null, planned = ShowWanted(request.Values), fields = kind.Fields.Select(field => field.Key).ToArray(),
             layer_scope = kind.Fields.Any(field => field.PerLayer) ? "every signal layer" : null, is_matrix = isMatrix,
             expected_sha256 = "sha256:" + sha, board_was_open = wasOpen, unsaved_changes = modified,
             apply = RuleApplyAction + " with the same params and expected_sha256",
@@ -248,17 +343,20 @@ internal static class PcbConstraintRuleWrite
         AutomationModule.LeaseDocumentPaths([request.ProjectPath, request.Path]);
         if (IClientHelper.GetDocumentByPath(client, request.Path) is { } dirty && dirty.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.Path);
-        var (project, board, rule, kind) = Resolve(client, request);
+        var (project, board, found, kind) = Resolve(client, request);
         if (IProjectHelper.DM_ServerDocument(project) is { } projectDocument && projectDocument.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", request.ProjectPath);
+        var creating = found is null;
+        var rule = found ?? NewRule(kind, request.RuleName);
         var before = ReadValues(board, rule, kind);
+        RefuseExisting(request, creating, before);
         var beforeData = ((RT_PCB.IPCB_BoardEx)(object)board).GetState_ConstraintManagerData() ?? "";
-        if (IsMatrix(rule, kind))
+        if (!creating && IsMatrix(rule, kind))
             throw new ApiException(409, "CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED", "The clearance constraint uses the per-object-type matrix; the apply writes the single minimum only.");
         CheckOrder(kind, before, request.Values);
-        if (Holds(before, request.Values))
+        if (!creating && Holds(before, request.Values))
             return request.Generic
-                ? new { status = "unchanged", changed = false, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, values = Show(before), files_changed = Array.Empty<string>(), sha256 = actual }
+                ? new { status = "unchanged", changed = false, operation = request.Create ? "create" : "edit", path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name, values = Show(before), files_changed = Array.Empty<string>(), sha256 = actual }
                 : new { status = "unchanged", changed = false, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, minimum_nm = before["gap_mm"][0], files_changed = Array.Empty<string>(), sha256 = actual };
 
         var folder = Path.GetDirectoryName(request.ProjectPath)!;
@@ -283,13 +381,13 @@ internal static class PcbConstraintRuleWrite
             _policy = policy;
             // Route (live-proven 2026-12-09 on a CM board): the public rule object takes the new values; the board save
             // keeps them, and the Constraint Manager's open + Save below syncs them into the board's constraint data.
-            phase = "edit-object";
+            phase = creating ? "create-object" : "edit-object";
             var layers = kind.Fields.Any(field => field.PerLayer) ? PcbRuleActions.SignalLayers(board) : [];
             var pcbServer = PCB.GlobalVars.PCBServer!;
             pcbServer.PreProcess();
             try
             {
-                rule.BeginModify();
+                if (!creating) rule.BeginModify();
                 try
                 {
                     foreach (var field in kind.Fields.Where(field => request.Values.ContainsKey(field.Key)))
@@ -299,7 +397,11 @@ internal static class PcbConstraintRuleWrite
                         else foreach (var layer in layers) field.Set(rule, layer, coord);
                     }
                 }
-                finally { rule.EndModify(); }
+                finally { if (!creating) rule.EndModify(); }
+                // op create: the configured factory object joins the board only now, inside PreProcess (same pattern as
+                // pcb.rules.apply on classic boards); the save + Constraint Manager sync below then carry it like an edit.
+                if (creating)
+                    board.AddPCBObject(rule);
             }
             finally { pcbServer.PostProcess(); }
             IClientHelper.GetDocumentByPath(client, request.Path)?.SetModified(true);
@@ -409,8 +511,9 @@ internal static class PcbConstraintRuleWrite
             };
         return new
         {
-            status = "applied", dialogs, changed = true, path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name,
-            before = Show(before), after = Show(after), model, constraint_data_length = afterData.Length,
+            status = "applied", dialogs, changed = true, operation = request.Create ? "create" : "edit", created = creating,
+            path = request.Path, project_path = request.ProjectPath, rule_name = request.RuleName, kind = kind.Name,
+            before = creating ? null : Show(before), factory_defaults = creating ? Show(before) : null, after = Show(after), model, constraint_data_length = afterData.Length,
             files_changed = changedFiles, backup, sha256 = PcbRuleSystem.Sha256(request.Path), authority
         };
     }

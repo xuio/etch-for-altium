@@ -199,16 +199,37 @@ def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterabl
     return result
 
 
-def revoke_manual(build: Mapping[str, Any], *, by: str | None = None, path: Path | None = None) -> list[dict]:
-    """Remove the manual records of ``by`` (this OS user) for the running build; returns the removed records."""
+def revoke_split(records: Iterable[Mapping[str, Any]], families: Iterable[str] | None) -> tuple[list[dict], list[dict]]:
+    """Split manual records into (removed, kept) for a revoke scoped to ``families`` (None = every family). A record
+    goes only when ALL its families are named; a wildcard record or one that also covers other families stays."""
+    scope = None if families is None else {f for f in families}
+    removed: list[dict] = []
+    kept: list[dict] = []
+    for record in records:
+        covered = set(record.get("families") or [])
+        (removed if scope is None or (covered and "*" not in covered and covered <= scope) else kept).append(dict(record))
+    return removed, kept
+
+
+def revoke_manual(build: Mapping[str, Any], *, by: str | None = None, path: Path | None = None,
+                  families: Iterable[str] | None = None) -> list[dict]:
+    """Remove the manual records of ``by`` (this OS user) for the running build, only those whose families are all in
+    ``families`` when given (None = every family); returns the removed records."""
     version, modules = _build(build)
     by = by or user_name()
     path = _resolve(path)
     records = load_records(path)
-    removed = [r for r in records if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
+    mine = [r for r in records if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
+    scope = None if families is None else list(families)
+    gone = {id(r) for r in mine if revoke_split([r], scope)[0]}
+    removed = [r for r in mine if id(r) in gone]
     if removed:
-        _save([r for r in records if not any(r is gone for gone in removed)], path)
+        _save([r for r in records if id(r) not in gone], path)
     return removed
+
+
+def _brief(record: Mapping[str, Any]) -> dict:
+    return {key: record.get(key) for key in ("families", "at", "reason", "etch_version")}
 
 
 # --------------------------------------------------------------------------- the running Altium (plugin probe summary)
@@ -634,22 +655,33 @@ def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
 
 
 def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str | None, revoke: bool,
-            confirm: Any = None, path: Path | None = None) -> dict:
-    """``etch upgrade qualify --manual``: record (or with ``revoke`` remove) the user's manual qualification."""
+            yes: bool = False, path: Path | None = None) -> dict:
+    """``etch upgrade qualify --manual``: record (or with ``revoke`` remove) the user's manual qualification. A revoke
+    names its scope (``families`` or ``all_families``) and without ``yes`` only reports what it would remove."""
     summary = probe(bridge)
     build = {"altium_version": summary.get("altium_version"), "modules_sha256": summary.get("modules_sha256")}
     if revoke:
+        if all_families and families:
+            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "use --family or --all, not both")
+        if not (all_families or families):
+            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name what to revoke: --family <family> (repeatable) or --all",
+                              "records live on this machine and are shared by every client of this OS user")
+        scope = None if all_families else sorted(set(families))
         version, modules = _build(build)
         mine = [r for r in records_for(version, modules, path=path) if r.get("kind") == "manual" and r.get("by") == user_name()]
-        if not mine:
-            return {"revoked": 0, "altium_version": version}
-        if confirm is not None and not confirm(f"Remove your {len(mine)} manual qualification record(s) for Altium "
-                                               f"{version}? Writes in those families wait for a check again. [y/N] "):
-            raise CompatError("ALTIUM_QUALIFICATION_KEPT", "nothing was removed")
-        removed = revoke_manual(build, path=path)
+        doomed, kept = revoke_split(mine, scope)
+        result: dict[str, Any] = {"altium_version": version, "families": scope or ["*"],
+                                  "remove": [_brief(r) for r in doomed], "keep": [_brief(r) for r in kept]}
+        if not yes or not doomed:
+            return {"dry_run": not yes, "revoked": 0, **result,
+                    **({"next": "add --yes to remove the records under remove"} if doomed and not yes else {})}
+        removed = revoke_manual(build, path=path, families=scope)
         if plugin_holds_records(path):
-            push_record(bridge, {"by": user_name()}, op="revoke-manual")
-        return {"revoked": len(removed), "altium_version": version}
+            if scope is None:
+                push_record(bridge, {"by": user_name()}, op="revoke-manual")
+            else:
+                push_record(bridge, {"by": user_name(), "families": scope}, op="revoke-manual-families")
+        return {"revoked": len(removed), **result}
     known = sorted(summary.get("families") or {})
     if all_families:
         if families:
@@ -664,18 +696,17 @@ def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str
     return {"recorded": record, "records_file": str(_resolve(path)), **({"plugin": reply} if reply else {})}
 
 
-def run_cli(args: Any, bridge: Any, *, emit: Any, ask: Any) -> int:
-    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] --reason ... [--revoke]``."""
+def run_cli(args: Any, bridge: Any, *, emit: Any) -> int:
+    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] (--reason ... | --revoke [--yes])``."""
     if args.upgrade_action == "status":
         emit(status(bridge))
         return 0
     if not args.manual:
         raise CompatError("ALTIUM_QUALIFICATION_KIND", "etch upgrade qualify records your own override: add --manual",
                           "the self test is `etch upgrade check`; the maintainer list arrives with `etch update check`")
-    if not args.revoke and not (args.family or args.all):
+    if not (args.family or args.all):
         raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name the families: --family <family> (repeatable) or --all",
                           "`etch upgrade status` lists them")
-    confirm = None if getattr(args, "yes", False) else (lambda text: ask(text).strip().lower() in ("y", "yes"))
     emit(qualify(bridge, families=list(args.family), all_families=args.all, reason=args.reason, revoke=args.revoke,
-                 confirm=confirm))
+                 yes=bool(getattr(args, "yes", False))))
     return 0

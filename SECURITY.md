@@ -143,6 +143,9 @@ the plugin itself made with `etch release approve` (action `plan.approve`):
 - Each approval works once. The plugin records it in its own ledger (`approval-ledger\` in the plugin
   folder); the `attribution_ledger_path` a caller names is only a copy for the caller's records.
 - Approvals made by an earlier version carry no seal: re-approve the plan with this version.
+- Scripts: `system.script.apply` runs a script only when its SHA-256 is on the host's
+  `script-allowlist.json` (instance root, never in the repository; absent = every script refused). The hash is
+  checked again at apply, and every run needs a sealed approval (no candidate-folder exception).
 - Variant changes and production sheet plans follow the same rule. `design.variant.apply` and
   `design.variant.delete` need a sealed approval of the plan's approval subject; the variant approval
   ledger only rebuilds the approved plan and is no approval on its own. `schematic.sheet_plan.apply` on a

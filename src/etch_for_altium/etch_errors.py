@@ -50,6 +50,8 @@ CODES: dict[str, Entry] = {
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
     "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
     "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION": (False, None, _STATE),
+    "DRAFTSMAN_ANCHOR_NOT_FOUND": (False, None, "move start_mm/end_mm onto a board-view point (outline vertex, pad or "
+                                   "hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet"),
     "MBA_EXPORT_FORMAT_DIALOG_BOUND": (False, None, "Altium writes this format only through its save dialog; use format step or parasolid"),
     "ETCH_PAUSED": (True, "wait", ""),
     "HOST_SLOT_OCCUPIED": (True, "wait", ""),
@@ -69,6 +71,11 @@ CODES: dict[str, Entry] = {
     "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
                       "(fewer, larger calls) or raise max_calls"),
     "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
+    "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
+                               "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
+                               "offset_x_internal/offset_y_internal"),
+    "PAD_STACK_MID_LAYER1_IS_SUMMARY": (False, None, "in a full stack MidLayer1 is the mid summary: set "
+                                        "mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

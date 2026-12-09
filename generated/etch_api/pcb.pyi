@@ -140,7 +140,13 @@ def pcb_constraints_clearance_plan(
 
 
 # pcb.constraints.inspect  effect=read
-def pcb_constraints_inspect(*, path: str, include_data: bool = False, project_path: str = ...) -> dict[str, Any]:
+def pcb_constraints_inspect(
+    *,
+    path: str,
+    include_data: bool = False,
+    open_schematic_manager: bool = False,
+    project_path: str = ...,
+) -> dict[str, Any]:
     """Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's..."""
 
 
@@ -149,26 +155,28 @@ def pcb_constraints_rule_apply(
     *,
     expected_sha256: str,
     kind: str = ...,
+    op: str = ...,
     path: str = ...,
     project_path: str = ...,
     rule_name: str = ...,
     values: dict[str, Any] = ...,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Set millimetre values of one named clearance, width, routing via style or differential pairs routing rule of a..."""
+    """Set millimetre values of one named rule of a Constraint Manager board (clearance, width, routing via style..."""
 
 
 # pcb.constraints.rule.plan  effect=read
 def pcb_constraints_rule_plan(
     *,
     kind: str = ...,
+    op: str = ...,
     path: str = ...,
     project_path: str = ...,
     rule_name: str = ...,
     values: dict[str, Any] = ...,
     **extra: Any,
 ) -> dict[str, Any]:
-    """Plan a Constraint Manager rule write: reads the named clearance, width, routing via style or differential pairs..."""
+    """Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing..."""
 
 
 # pcb.construction.apply  effect=write-design

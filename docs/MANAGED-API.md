@@ -716,6 +716,17 @@ widen what a request may do.
   (the Altium build has no custom pad shape API), `PAD_CUSTOM_SHAPE_NOT_APPLIED`
   (the pad did not keep the shape); a point mismatch after save rolls the apply
   back like any other readback mismatch.
+- Pad stacks: pull writes `pad_mode` (0 simple, 1 top-mid-bottom, 2 full stack) and, for a full stack,
+  `stack_layers` rows (`MidLayer2`..`MidLayer30`: size and shape) only where an inner layer differs from the mid
+  summary; `MidLayer1` is the mid summary itself (`PAD_STACK_MID_LAYER1_IS_SUMMARY` refuses a different row).
+  Offsets follow what Altium saves: ONE offset from the hole per pad in every pad mode (`offset_x_internal`,
+  `offset_y_internal`). A differing `mid_offset_*`/`bottom_offset_*` or a `stack_layers` row offset would reopen
+  as the last value written, so converge refuses it with `PAD_OFFSET_ONE_PER_PAD` and rolls back.
+- Pad masks: pull writes `solder_mask_bottom_expansion_internal` only when a pad keeps separate top and bottom
+  solder mask expansions, and `paste_mask_percent` only when paste is sized by percent (any primitive). Converge
+  treats an absent field as off, so a seeded copy never keeps a seed's value, and reads both back at once
+  (`PCBLIB_PROPERTY_WRITE_MISMATCH` rolls back). With a percent, Altium derives `paste_mask_expansion_internal`;
+  plan, drift and content hashes ignore that derived expansion.
 - For repeated multi-library work, submit ordered `library.converge` operations
   through one `bulk.execute` job (the Python convenience method is
   `converge_library_states`). Planning, mutation, save/reopen, re-export and the
@@ -1871,11 +1882,26 @@ widen what a request may do.
   so `size_mm` is refused. The planner refuses realistic-view and projection-view
   (`DRAFTSMAN_VIEW_KIND_UNSUPPORTED`: a placed realistic view makes Altium report
   an error after the save, a projection view's projection is not computed so the
-  drawing does not save) and linear-dimension (`DRAFTSMAN_ITEM_KIND_UNSUPPORTED`:
-  between free sheet points Altium cannot render or export it); existing items of
-  these kinds are still read back. Live on 26.12.2.9: plan, apply and an empty
-  second plan for assembly-view, component-view, note, center-mark,
-  datum-feature and surface-finish.
+  drawing does not save); existing items of these kinds are still read back.
+  A linear-dimension (`start_mm`, `end_mm`, optional `at_mm` for the text) is
+  snapped to board geometry: apply anchors each end to the closest point snap of a
+  board view on the same sheet (outline vertex, pad or hole centre) within 0.5 mm,
+  so Altium renders and exports it; with no such point apply fails with 422
+  `DRAFTSMAN_ANCHOR_NOT_FOUND` (details: `item`, `field`, `at_mm`, `nearest_mm`,
+  the closest point snap anywhere on the sheet). The plan compares the ends within
+  the same 0.5 mm, so a snapped dimension converges. `at_mm` is the sheet point the
+  dimension line passes through (the text sits on the line, centred on `at_mm`'s x for
+  a horizontal dimension); Altium stores it relative to the end anchor, so a plan that
+  moves an end also re-sends `at_mm`. An ordinate-dimension (`origin_mm`,
+  `points_mm` with 1-64 distinct points other than the origin, optional `at_mm`) is
+  snapped the same way (fields `origin_mm`, `points_mm[k]` in the 422 details); its
+  values are measured along the zero line, which runs from the origin towards `at_mm`
+  (a 0, 45 or 90 degree direction; default along +x); `at_mm` is read back as
+  origin + direction x zero-line length, and a plan that moves the origin re-sends it.
+  Live on 26.12.2.9: plan,
+  apply and an empty second plan for assembly-view, component-view, note,
+  center-mark, datum-feature, surface-finish, linear-dimension, ordinate-dimension and
+  radial-dimension (`target_mm` on an arc or circle edge, `at_mm`, `value` radius | diameter).
   Section, detail and region views, callouts, radial/diametral/angular
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,
@@ -2260,6 +2286,31 @@ widen what a request may do.
   Messages state, then report stable-ID changes to buses, entries, connectors,
   connector entries and signal harnesses independently from compiled net/pin
   impact. Ordering and timestamps cannot create false changes.
+- `design.snippet.inspect` / `design.snippet.create.plan|apply` /
+  `design.snippet.place.plan|apply`: local snippets. A local snippet is a
+  SchDoc or PcbDoc file in a snippet folder you name (`snippet_dir`, inside the
+  allowed roots); Workspace snippets are never used, and Altium's snippet
+  folder preferences are not read or changed. `list {folder}` returns name,
+  kind, bytes and SHA-256 per file without opening a document.
+  `create.plan {path, designators, folder, name, include_copper?}` resolves the
+  named components (blockers: missing designators, existing target file);
+  `create.apply` adds `expected_sha256` of the source, selects exactly those
+  components natively, calls `IServerDocumentHelper.CreateSnippetFile`
+  (selection mode, not context-sensitive), restores the selection, checks the
+  source hash is unchanged and reads the new snippet back natively.
+  Schematic only in practice: for a PcbDoc source Altium's writer refuses
+  (`CanCreateSnippet` false); the plan warns and the apply fails closed
+  (`SNIPPET_CREATE_UNSUPPORTED`, no file left). `place.plan {path, snippet,
+  at_mm: [x, y], designators: keep|reset}` reports components and their target
+  positions (the anchor is the lower-left of the snippet's component
+  locations), PCB net matches and designator clashes (blockers), and `noop`
+  when the snippet is already there; `place.apply` adds `expected_sha256` of
+  the target, copies the objects natively (SCH Replicate + register + move;
+  PCB Replicate + add + move, nets rebound by name), saves, reopens and
+  verifies, and restores the backup byte-exact on any failure
+  (`SNIPPET_PLACE_ROLLED_BACK`). Place is `available-experimental` until it is
+  proven on a live host. Native Place Snippet is cursor-interactive and is not
+  used. CLI twin: `etch call design.snippet.<verb> --params '{...}'`.
 - `project.documents.compare`: Altium's own document comparator between two
   documents of one kind (SchDoc vs SchDoc, PcbDoc vs PcbDoc), each in its own
   project (`first_project_path`, optional `second_project_path`, default the
@@ -3255,6 +3306,8 @@ the PCB pads. On a routed board the swap must declare `routed_copper: "unroute"`
 (default `refuse`, `PCB_SWAP_PAD_ROUTED`). The plan then reports
 `unroute_copper` per swapped net (tracks, arcs, vias, locked routing, fills,
 regions, polygons, polygon/component-owned copper), bound to the plan hash.
+The apply receipt and reply carry a top-level `unroute` block (`nets`,
+`removed` per object kind, `removed_total`) when the plan declared `unroute`.
 Locked routing blocks the plan (`PCB_SWAP_UNROUTE_LOCKED_ROUTING`), and so do
 fills, regions, polygons and polygon/component-owned copper
 (`TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED`). `unroute` on any other route
@@ -3334,7 +3387,9 @@ route and the installed `DM_CreateECO_SwapPin` stub remains excluded because it
 throws `NotImplementedException`. A swap operation picks one `execution_route`:
 
 - `native-normalize` (default): native pin-swap ECOs from the schematic side.
-- `typed-pad-net`: pin mode only. Exchanges the two pads' nets through
+- `typed-pad-net`: pin mode and pair mode (pair-to-pair: the two declared pin
+  pairs P<->P and N<->N of one part, under the pair contract above); part mode
+  stays on `native-normalize` (`TYPED_PAD_NET_MODE_UNSUPPORTED`). Exchanges each declared pad pair's nets through
   `IPCB_Primitive.SetState_Net` inside one PCB server transaction, then the
   transaction below runs the reverse Design Update. Exact only for unrouted
   pads: a net with tracks, arcs, vias, fills, regions or polygons stops with
@@ -3709,6 +3764,41 @@ the siblings unchanged and held on cold readback in separate jobs; replaying the
 consumed approved plan is refused with `NATIVE_STATE_STALE`.
 Contract tests: `tests/test_variant_delete_approval.py`.
 
+### Run an allowlisted script (`system.script.plan`, `system.script.apply`)
+
+etch runs a DelphiScript, VBScript or JScript procedure inside Altium only when
+the host allows that exact script file. The host keeps the allowlist in
+`script-allowlist.json` in the plugin instance root, as
+`{"sha256": ["<64 hex>", ...]}`. The repository never ships one. Without the
+file every script is refused (`SCRIPT_ALLOWLIST_ABSENT`, 403). An unreadable
+file gives `SCRIPT_ALLOWLIST_INVALID`, and a script whose SHA-256 is not listed
+gives `SCRIPT_NOT_ALLOWLISTED`.
+
+1. `system.script.plan` (read-only). Params: `script_path` (`.pas`, `.vbs` or
+   `.js`), `entry` (a plain procedure identifier, `SCRIPT_ENTRY_INVALID`
+   otherwise), `plan_path`, optional `script_project_path` (`.PrjScr`). It
+   hashes the script and checks the allowlist. Then it writes a hash-bound plan
+   with the script hash, the entry, the language, the optional script-project
+   hash and a pull of the open documents (`documents_before`).
+2. A person approves the plan with `etch release approve` (sealed, single-use).
+3. `system.script.apply` (destructive). Params: `plan_path`,
+   `expected_plan_hash`, `approval_path`, `attribution_ledger_path`,
+   `receipt_path`. It re-checks the plan hash (`SCRIPT_PLAN_STALE`), the script
+   hash (`SCRIPT_HASH_MISMATCH` after any edit: re-plan and re-approve), the
+   script-project hash and the allowlist (a hash removed after approval no
+   longer runs), then the sealed approval. Every target needs the approval; the
+   candidate-folder exception does not apply to scripts. Then it runs the entry
+   through Altium's scripting-system process (`ScriptingSystem:RunScript` with
+   `ProjectName` and `ProcName`), with no UI input. The receipt (`etch.system.script.apply.receipt/v1`)
+   carries the plan hash, script hash, entry, any process error and a diff of
+   the open documents before and after (`changed`, `opened`, `closed`,
+   `unchanged`), plus the approval attribution.
+
+Over MCP both actions are left out of a default `etch_search` (shown with
+`include_hidden=true`). Read-only access refuses `system.script.apply`;
+restricted access makes it the user's step. The CLI twin is
+`etch call system.script.plan` / `etch call system.script.apply`.
+
 ### Approval-input refusals (`APPROVAL_INPUT_INVALID`)
 
 Every caller-supplied approval input goes through one shared helper
@@ -3731,7 +3821,7 @@ The variant chain uses the same helper with its own code,
 
 | Channel | Actions | Inputs | `APPROVAL_INPUT_INVALID` when | Kept codes |
 | --- | --- | --- | --- | --- |
-| Generic `approval_path` | `design.annotation_swap.apply`, `project.options.apply`, `design.outjob.apply`, `design.workspace.apply`, `design.draftsman.apply`, `pcb.eco_from_schematic`, `project.convergence.apply`, `library.state.apply`, `design.pcb.apply` | `approval_path`, `attribution_ledger_path` | Either file is missing, unreadable, corrupt or non-object. An absent attribution ledger is still an empty ledger. | 422 `DOCUMENT_SCHEMA_INVALID`, 409 `DOCUMENT_HASH_STALE`, 422 `APPROVAL_DECISION_MISSING`, the decision-contract codes, 403 `APPROVAL_DECISION_UNSEALED` / `APPROVAL_DECISION_MAC_INVALID` / `APPROVAL_PRINCIPAL_MISMATCH` / `PRINCIPAL_TIER_NOT_ALLOWLISTED`, 422 `APPROVAL_LEDGER_INVALID`, 409 `PLAN_HASH_STALE` / `APPROVAL_SIDECAR_BINDING_STALE` / `APPROVAL_BINDING_STALE` / `APPROVAL_TIER_MISMATCH` / `APPROVAL_REPLAYED`, 403 `PRINCIPAL_ASSERTION_REVOKED` |
+| Generic `approval_path` | `design.annotation_swap.apply`, `project.options.apply`, `design.outjob.apply`, `design.workspace.apply`, `design.draftsman.apply`, `pcb.eco_from_schematic`, `project.convergence.apply`, `library.state.apply`, `design.pcb.apply`, `system.script.apply` | `approval_path`, `attribution_ledger_path` | Either file is missing, unreadable, corrupt or non-object. An absent attribution ledger is still an empty ledger. | 422 `DOCUMENT_SCHEMA_INVALID`, 409 `DOCUMENT_HASH_STALE`, 422 `APPROVAL_DECISION_MISSING`, the decision-contract codes, 403 `APPROVAL_DECISION_UNSEALED` / `APPROVAL_DECISION_MAC_INVALID` / `APPROVAL_PRINCIPAL_MISMATCH` / `PRINCIPAL_TIER_NOT_ALLOWLISTED`, 422 `APPROVAL_LEDGER_INVALID`, 409 `PLAN_HASH_STALE` / `APPROVAL_SIDECAR_BINDING_STALE` / `APPROVAL_BINDING_STALE` / `APPROVAL_TIER_MISMATCH` / `APPROVAL_REPLAYED`, 403 `PRINCIPAL_ASSERTION_REVOKED` |
 | design.pcb ledger | `design.pcb.plan`, `design.pcb.apply` | `approval_ledger_path` | The file is unreadable or corrupt, or the ledger contract fails | 404 `APPROVAL_LEDGER_NOT_FOUND` (missing file), 422 `JSON_DOCUMENT_INVALID` (parseable non-object) |
 | Plan lifecycle | `plan.review`, `plan.approve`, `plan.reject` | `plan_path`, `review_path`, `assertion_path` | Any of these files is missing, unreadable, corrupt or non-object | 422 `DOCUMENT_SCHEMA_INVALID`, 409 `DOCUMENT_HASH_STALE`, 422 `PLAN_SHAPE_INVALID`, 409 `PLAN_REVIEW_STALE`, the assertion-contract codes (403) |
 
@@ -4372,6 +4462,35 @@ Nothing here writes Altium yet; apply comes later.
   Altium (`pcb.copper.net["gnd"]` selects `GND`); replies carry the board's
   spelling. A name that matches two board nets differing only by case fails
   with `SELECT_AMBIGUOUS` (`net`, `matches`).
+- Sparse PcbDoc pull and patch plan: `etch pull Board.PcbDoc --bundle DIR
+  --select ADDR|NAME|GLOB [--select ...] [--only FILE]` (MCP `etch_pull`
+  `select`, `only`) lists just the selected dimensions (C03), keepouts, text,
+  fills and regions (C04), board-setup layers (B09) and rules, classes and
+  xsignals (B14), matched by resource address or `spec.name` (globs allowed).
+  In local mode `DIR` must be readable on the client (`PATCH_BASE_UNREADABLE`,
+  checked before the host pull). In remote mode the client mirrors the host
+  root over the artifact route into `<patch stem>.base/` beside the patch
+  (without `--only`: `<state dir>/pcb-roots/`); the manifest is fetched under
+  its host hash, objects under the hash their reference carries and only when
+  missing locally, unreachable objects are removed. Reply key `mirror:
+  {objects, downloaded}`: the first pull of a big board downloads every object,
+  later pulls only the changed ones. `--only` writes an `org.etch.design-patch` file bound to that
+  root (relative base path, manifest `content_hash`, native sha256). Set
+  `ownership: managed` on the rows you edit; `etch release plan Board.PcbDoc
+  FILE` / `etch_plan desired_bundle_path=FILE` (and apply) merge the patch onto
+  its base into `<patch stem>.desired/` (deterministic, so apply binds the same
+  root): resources it does not name keep their observed rows and plan as no-op,
+  never as delete. A changed base is `PATCH_BASE_STALE`, a missing one
+  `PATCH_BASE_NOT_FOUND`, a plan touching an unnamed address
+  `PATCH_SCOPE_VIOLATION`, other resource types `SELECT_FAMILY_UNSUPPORTED`.
+  A remote-mode patch also records `host_base` (the host `DIR`); plan/apply
+  then compare the host manifest hash with the mirrored one (`PATCH_BASE_STALE`
+  when it changed) and upload the merged root (objects first, manifest last,
+  files the host already has skipped) to `DIR.<patch stem>.<12 hex of the root
+  hash>.desired` on the host, which is what the host plans and applies; each
+  merge result gets its own folder, plan and apply reuse the same one.
+  `--select` on other pulls (local SchDoc, host MbaDoc/OutJob/...) is
+  `SELECT_UNSUPPORTED`.
 - Plan: `etch plan-copper --desired D.json --actual A.json
   [--prior-state L.json] [--resolve 'ADDRESS=adopt|revert' ...] [--full]
   [--output P.json]`, MCP `etch_plan_copper` (`desired`, `actual`,
@@ -4714,14 +4833,33 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
     `preferred_hole_mm`, `max_hole_mm`.
   - `differential-pairs-routing`: `min_width_mm`, `preferred_width_mm`, `max_width_mm`, `min_gap_mm`, `preferred_gap_mm`,
     `max_gap_mm` (written on every signal layer) and `max_uncoupled_mm`.
+  - `hole-size`: `min_mm`, `max_mm` (a rule in percent mode is refused with `CONSTRAINT_RULE_MODE_UNSUPPORTED`).
+  - `plane-connect`: `expansion_mm`, `relief_width_mm`, `air_gap_mm` (the connect style itself is not written).
+  - `plane-clearance`: `clearance_mm`.
+  - `polygon-connect`: `relief_width_mm`, `air_gap_mm` (the connect style itself is not written).
+  - `solder-mask-expansion`, `paste-mask-expansion`: `expansion_mm` (from -100 to 100; zero and negative values allowed).
+  - `max-min-length`: `min_mm`, `max_mm`. `matched-lengths`: `tolerance_mm`.
+  - `hole-to-hole-clearance`, `silk-to-solder-mask-clearance`, `silk-to-silk-clearance`: `gap_mm`.
+  - `minimum-annular-ring`: `minimum_mm`. `minimum-solder-mask-sliver`: `sliver_mm`.
   The plan reports the rule's kind, its current values in nm (per signal layer where they differ) and the writable
-  fields. min <= preferred <= max is checked after merging with the current values (`CONSTRAINT_VALUES_ORDER`). Other
+  fields. min <= preferred <= max (min <= max where a kind has no preferred value) is checked after merging with the
+  current values (`CONSTRAINT_VALUES_ORDER`). Values must be above 0 except for the mask expansions
+  (`CONSTRAINT_VALUE_INVALID`). Other
   refusals: `CONSTRAINT_VALUES_REQUIRED`, `CONSTRAINT_VALUE_UNKNOWN`, `CONSTRAINT_KIND_INVALID`,
   `CONSTRAINT_RULE_KIND_MISMATCH` (the given `kind` differs from the rule's), `CONSTRAINT_RULE_KIND_UNSUPPORTED`,
   `CONSTRAINT_RULE_NOT_FOUND`. Altium stores lengths on its internal coordinate grid, so a read-back value can differ
-  from the requested one by one grid unit (for example 0.3 mm reads back as 299999 nm). The "given key 'Advanced'" error
+  from the requested one by one grid unit (for example 0.3 mm reads back as 299999 nm); plan and apply treat a value
+  within one grid unit as equal, so a re-plan after the apply says `unchanged`. The "given key 'Advanced'" error
   box is admitted under the same registry policies as for `pcb.constraints.clearance.apply`. The clearance pair stays
   available with its own params.
+  Optional `op`: `edit` (default) changes an existing rule; `create` adds a missing rule of the given `kind`
+  (`CONSTRAINT_KIND_REQUIRED` without one) through Altium's public rule factory, named `rule_name`, scope All on both
+  sides, DRC enabled, fields not named keep the factory defaults (the plan lists them as `factory_defaults`). The rule
+  joins the board inside the same PreProcess/PostProcess, backup, save, Constraint Manager sync and fresh-open
+  readback as an edit; output says `operation` and `created`. A rule of that name that already holds the values
+  answers `unchanged` (so a repeated create is safe); with other values it is refused with `CONSTRAINT_RULE_EXISTS`
+  (use `op` `edit`), never replaced. There is no delete op for Constraint Manager boards; on classic boards
+  `pcb.rules.apply` creates and removes rules. Other `op` values: `CONSTRAINT_OP_INVALID`.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 

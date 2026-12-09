@@ -34,4 +34,37 @@ public static class AnnotationLinkCore
         }
         return null;
     }
+
+    /// <summary>PCB component source UID without surrounding blanks and the leading path separator.</summary>
+    public static string Stable(string? value) => (value ?? "").Trim().TrimStart('\\');
+
+    /// <summary>Last segment of a hierarchical PCB UID ("SHEET\SUB\COMP" -> "COMP").</summary>
+    public static string Leaf(string? value)
+    {
+        var uid = Stable(value);
+        var split = uid.LastIndexOf('\\');
+        return split < 0 ? uid : uid[(split + 1)..];
+    }
+
+    /// <summary>
+    /// Schematic UID each PCB component source UID links to. A hierarchical board stores the sheet-symbol path
+    /// ("SHEET\SUB\COMP") while the schematic part carries only its own UID ("COMP"). A PCB UID the schematic
+    /// carries exactly maps to itself; otherwise to its leaf when the schematic carries the leaf, no PCB UID equals
+    /// the leaf and no other PCB UID shares it (a repeated channel is ambiguous and stays unmapped, so the link
+    /// checks report it); otherwise to itself.
+    /// </summary>
+    public static Dictionary<string, string> SchematicKeys(IEnumerable<string> pcbUids, IEnumerable<string> schematicUids)
+    {
+        var schematic = schematicUids.Select(Stable).Where(uid => uid.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var pcb = pcbUids.Select(Stable).Where(uid => uid.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var exact = pcb.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var leafCount = pcb.GroupBy(uid => Leaf(uid), StringComparer.OrdinalIgnoreCase).ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+        return pcb.ToDictionary(uid => uid, uid =>
+        {
+            if (schematic.Contains(uid))
+                return uid;
+            var leaf = Leaf(uid);
+            return !leaf.Equals(uid, StringComparison.OrdinalIgnoreCase) && schematic.Contains(leaf) && !exact.Contains(leaf) && leafCount[leaf] == 1 ? leaf : uid;
+        }, StringComparer.OrdinalIgnoreCase);
+    }
 }
