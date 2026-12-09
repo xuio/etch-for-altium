@@ -55,7 +55,7 @@ internal static class PcbBoardConstraintMigration
     internal static string VerifyAdvancedKeyErrorSendVariant(nint window) =>
         VerifyAdmitted(window, AdvancedKeyErrorSendVariantPolicyId, AdvancedKeyErrorSendVariantAlias, "WM_CLOSE");
 
-    /// <summary>Shared with pcb.constraints.clearance.apply (main, H88, 2026-12-09): the same box is admitted only
+    /// <summary>Shared with pcb.constraints.clearance.apply (approved 2026-12-09): the same box is admitted only
     /// after the Constraint Manager document closes, with the same exact fingerprint check.</summary>
     internal static void ArmAdvancedKeyError(string phase) { _phase = phase; _admitAdvancedKeyError = true; }
     internal static void DisarmAdvancedKeyError() => _admitAdvancedKeyError = false;

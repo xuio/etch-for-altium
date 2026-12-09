@@ -2783,7 +2783,7 @@
         "daily_threshold": 20,
         "operator_approval": {
             "approved_date": "2026-12-07",
-            "ruling": "Operator ruling of 2026-12-07 [H67] (\"Admit, verify after\"): Altium's own error after a board's Constraint Manager document closes during project.constraint_manager.migrate scope=board is admitted on its exact class, title and full message text (this recorded fingerprint) and closed with its Close button only; the migration still succeeds only after the full fresh-reopen readback and the project save after reopen, otherwise the project folder is restored byte-exact from its backup. Extended 2026-12-09 by main under [H88] to pcb.constraints.clearance.apply, same scope and fingerprint only.",
+            "ruling": "Operator ruling of 2026-12-07 [H67] (\"Admit, verify after\"): Altium's own error after a board's Constraint Manager document closes during project.constraint_manager.migrate scope=board is admitted on its exact class, title and full message text (this recorded fingerprint) and closed with its Close button only; the migration still succeeds only after the full fresh-reopen readback and the project save after reopen, otherwise the project folder is restored byte-exact from its backup. Extended 2026-12-09 under [H88] to pcb.constraints.clearance.apply, same scope and fingerprint only.",
             "approved_by": "operator"
         },
         "safety": {
@@ -3000,7 +3000,7 @@
         "daily_threshold": 20,
         "operator_approval": {
             "approved_date": "2026-12-07",
-            "ruling": "Operator ruling of 2026-12-07 [H87] (owner approval): the crash-report form of Altium's own error after a board's Constraint Manager document closes during project.constraint_manager.migrate scope=board (the H67 dialog whose only button is \"Send and Close\") is admitted on its exact class, title and full message text (this recorded fingerprint) and closed with WM_CLOSE to the window only; its Send and Close button is never pressed, so no report is sent. The migration still succeeds only after the full fresh-reopen readback and the project save after reopen, otherwise the project folder is restored byte-exact from its backup. Idle and every other action stay fail-fast. Extended 2026-12-09 by main under [H88] to pcb.constraints.clearance.apply, same scope and fingerprint only.",
+            "ruling": "Operator ruling of 2026-12-07 [H87] (owner approval): the crash-report form of Altium's own error after a board's Constraint Manager document closes during project.constraint_manager.migrate scope=board (the H67 dialog whose only button is \"Send and Close\") is admitted on its exact class, title and full message text (this recorded fingerprint) and closed with WM_CLOSE to the window only; its Send and Close button is never pressed, so no report is sent. The migration still succeeds only after the full fresh-reopen readback and the project save after reopen, otherwise the project folder is restored byte-exact from its backup. Idle and every other action stay fail-fast. Extended 2026-12-09 under [H88] to pcb.constraints.clearance.apply, same scope and fingerprint only.",
             "approved_by": "operator"
         },
         "safety": {

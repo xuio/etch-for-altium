@@ -138,7 +138,7 @@ internal static class PcbConstraintRuleWrite
         try
         {
             // One dialog session covers every native step: only Altium's 'Advanced' key error box is declared
-            // (registry policy shared with the board migration, H88) and only after the Constraint Manager
+            // (registry policy shared with the board migration) and only after the Constraint Manager
             // document closes; any other window fails the action and the folder is restored.
             using var policy = ActionDialogPolicy.Start(ApplyAction, PcbBoardConstraintMigration.AdvancedKeyErrorOnly, TimeSpan.FromSeconds(300));
             _policy = policy;
