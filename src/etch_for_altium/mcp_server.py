@@ -537,7 +537,7 @@ META_TOOLS = [
                                            "native actions and raw host tools. Rows: name, kind, read_only, summary.",
      "inputSchema": _schema({"query": _PATH, "read_only": _BOOL, "kind": {"enum": ["verb", "action", "tool"]},
                              "limit": {"type": "integer", "description": "rows (default 12)"},
-                             "include_hidden": _BOOL})},
+                             "include_hidden": _BOOL, "include_legacy": _BOOL})},
     {"name": "etch_describe", "description": "Params (type, required, default, choices) and an example call for one "
                                              "etch_search name or direct tool (names: several); verbose adds errors "
                                              "and notes; sections keeps only those keys.",
@@ -582,8 +582,8 @@ INSTRUCTIONS = (
     "design questions, then etch_exec_read name=ask; pull/apply libraries, check, render, find/show, plan/review) and return compact JSON with exit_code. For everything else use etch_search, "
     "then etch_describe, then etch_exec_read (read-only, writes no file) or etch_exec (writes files or changes "
     "documents; keep idempotency keys). Search rows: sig = name(required params); a row with members is a "
-    "pull/plan/apply set (call <name>.<member>, verbs '<name> <member>'); rows not callable here are hidden "
-    "(include_hidden); 'user step:' rows are run by the user. etch_describe takes names=[...] and sections=[...]; "
+    "pull/plan/apply set (call <name>.<member>, verbs '<name> <member>'); rows not callable here and legacy aliases are hidden "
+    "(include_hidden, include_legacy); 'user step:' rows are run by the user. etch_describe takes names=[...] and sections=[...]; "
     "native action params are read from the handler source (hints, not a schema; unknown fields fail with "
     "UNKNOWN_FIELD). A USER_STEP refusal (restricted access) means the user runs that step: "
     "ask them to run the etch command the refusal names. A READ_ONLY refusal means the user set read-only access: "
@@ -1523,7 +1523,8 @@ def search_reply(arguments: dict[str, Any]) -> dict[str, Any]:
     return etch_mcp_catalog.search(PROFILES["all"], arguments.get("query"), read_only=arguments.get("read_only"),
                                    kind=arguments.get("kind"),
                                    limit=int(12 if arguments.get("limit") is None else arguments["limit"]),
-                                   include_hidden=bool(arguments.get("include_hidden")))
+                                   include_hidden=bool(arguments.get("include_hidden")),
+                                   include_legacy=bool(arguments.get("include_legacy")))
 
 
 #: A verbose describe entry above this many bytes drops its largest sections (named in omitted; sections= gets them).

@@ -2498,6 +2498,18 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
 
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
+    """:func:`_call_job_file_result`; a legacy alias (etch_mcp_catalog.LEGACY_ACTIONS) still runs and its reply carries
+    the ACTION_DEPRECATED warning first (MCP etch_exec and `etch call` share this path)."""
+    job = _call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key, inline=inline)
+    from . import etch_mcp_catalog
+    warning = etch_mcp_catalog.deprecation_warning(action)
+    if warning is not None and isinstance(job, dict):
+        job = {**job, "warnings": [warning, *[item for item in job.get("warnings") or [] if item != warning]]}
+    return job
+
+
+def _call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
+                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
     """``bridge.call_job``; for :data:`FILE_RESULT_ACTIONS` the result comes back as a file, never in the job reply.
 
     Without a caller ``artifact_path`` the plugin writes the result to

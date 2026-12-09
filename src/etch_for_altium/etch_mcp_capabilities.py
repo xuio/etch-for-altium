@@ -1485,7 +1485,7 @@ VERBS: dict[str, dict] = {
         "views": "value", "zoom": "value",
     }, restricted='model apply'),
     'actions': _d('read', {"family": "value", "filter": "value", "read_only": "value"}),
-    'search': _d('read', {"include_hidden": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'search': _d('read', {"include_hidden": "value", "include_legacy": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
     'describe': _d('read', {"name": "value", "sections": "value", "verbose": "value"}),
     'describe-warning': _d('read', {"code": "value"}),
     'release plan': _d('write-design', {
@@ -1773,7 +1773,7 @@ TOOLS: dict[str, dict] = {
     'etch_apply_release': _d('write-design', {
         "journal": "output-path", "manifest": "input-path",
     }, restricted='release apply'),
-    'etch_search': _d('read', {"include_hidden": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
+    'etch_search': _d('read', {"include_hidden": "value", "include_legacy": "value", "kind": "value", "limit": "value", "query": "value", "read_only": "value"}),
     'etch_exec_read': _d('read', {"fields": "value", "name": "value", "params": "value", "verbose": "value"}),
     'etch_exec': _d('write-design', {"fields": "value", "idempotency_key": "handle", "name": "value", "params": "value",
                                      "verbose": "value"}),
