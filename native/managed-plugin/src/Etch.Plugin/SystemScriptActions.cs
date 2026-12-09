@@ -54,6 +54,7 @@ internal static class SystemScriptActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "system.script.apply params", "plan_path", "expected_plan_hash", "approval_path", "attribution_ledger_path", "receipt_path");
+        ApprovalAttributionActions.Preflight(parameters);   // approval-input errors before any plan, hash or native step
         var config = ServerConfig.Load();
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         var receiptPath = config.RequireAllowedPath(Required(parameters, "receipt_path"));

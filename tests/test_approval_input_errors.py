@@ -156,6 +156,8 @@ PREFLIGHT_ORDER = [
      ["ProviderStateLock.Acquire(", "Build(input, candidateTarget:", "ApprovalAttributionActions.Require("]),
     ("SettingsUmbrella.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ReadDocument(parameters, \"plan\"", "ApprovalAttributionActions.Require("]),
+    ("SystemScriptActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
+     ["File.ReadAllText(planPath)", "RequireAllowlisted(actual)", "ApprovalAttributionActions.Require("]),
 ]
 
 
@@ -185,7 +187,7 @@ def test_managed_api_documents_the_code_on_every_affected_action():
     section = section[:section.index("\n### ", 4)]
     for action in ("design.annotation_swap.apply", "project.options.apply", "design.outjob.apply", "design.workspace.apply",
                    "design.draftsman.apply", "pcb.eco_from_schematic", "project.convergence.apply", "library.state.apply",
-                   "design.pcb.plan", "design.pcb.apply", "plan.review", "plan.approve", "plan.reject"):
+                   "design.pcb.plan", "design.pcb.apply", "system.script.apply", "plan.review", "plan.approve", "plan.reject"):
         assert f"`{action}`" in section, action
 
 
