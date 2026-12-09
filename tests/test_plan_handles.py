@@ -153,12 +153,30 @@ class PlanHandleWiringTests(unittest.TestCase):
         worker = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
         self.assertIn('Include="..\\Etch.Plugin\\PlanHandles.cs"', worker)
 
+    def test_resolved_apply_declares_its_documents(self):
+        # an apply by plan_id carries no document path in the job params; the resolved document must be leased to the
+        # job's lifecycle before the first inner call or the reopened board fails UNEXPECTED_DOCUMENT_OPENED (live 12-09)
+        text = (PLUGIN / "PlanHandles.cs").read_text(encoding="utf-8")
+        apply = text[text.index("static object Apply("):text.index("static object Rebase(")]
+        lease = apply.index("AutomationModule.LeaseDocumentPaths(LeasedPaths(family, resolved))")
+        self.assertLess(apply.index("PlanHandleCore.ResolveApply("), lease)
+        self.assertLess(lease, apply.index("inner(family.ApplyAction"))
+        paths = re.search(r"static string\[\] LeasedPaths\(.*?\) =>(.*?);", text, re.S)
+        self.assertIsNotNone(paths)
+        self.assertIn("family.PathKey", paths.group(1))
+        self.assertIn('"project_path"', paths.group(1))
+
     def test_rebase_only_on_native_stale_scope_binding(self):
         text = (PLUGIN / "PlanHandles.cs").read_text(encoding="utf-8")
         guard = re.search(r'catch \(ApiException error\) when \((.*?)\)\s*\{\s*return Rebase', text, re.S)
         self.assertIsNotNone(guard)
-        for part in ('error.Code == "NATIVE_STATE_STALE"', "!strict", "family.PullAction is not null", '== "scope"'):
+        for part in ("IsStaleRefusal(family, error.Code)", "!strict", "family.PullAction is not null", '== "scope"'):
             self.assertIn(part, guard.group(1))
+        # the board apply refuses a changed document DESIGN_PLAN_STALE; only that family may rebase on it
+        stale = re.search(r"static bool IsStaleRefusal\(.*?\) =>(.*?);", text, re.S)
+        self.assertIsNotNone(stale)
+        self.assertIn('code == "NATIVE_STATE_STALE"', stale.group(1))
+        self.assertIn('code == "DESIGN_PLAN_STALE" && family.Prefix == "pcb"', stale.group(1))
         rebase = text[text.index("static object Rebase"):text.index("static ApiException Stale")]
         # scope compared before re-planning; operations compared before applying; apply gets the fresh plan hash
         self.assertLess(rebase.index("freshScope != "), rebase.index("inner(family.PlanAction"))

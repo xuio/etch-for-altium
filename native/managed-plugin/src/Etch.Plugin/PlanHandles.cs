@@ -14,7 +14,7 @@ namespace Etch.Plugin;
 /// gains <c>plan_id</c> and <c>plan_summary</c>. <c>apply plan_id=</c> and <c>plan.review/approve/reject plan_id=</c>
 /// resolve paths and the plan hash from the handle and default every sidecar into its folder. Explicit plan_path /
 /// expected_plan_hash calls are untouched (old shape). Apply-time preconditions are the inner action's, unchanged:
-/// when it refuses NATIVE_STATE_STALE and the handle is scope-bound, the document is re-observed into the handle folder,
+/// when it refuses NATIVE_STATE_STALE (board: DESIGN_PLAN_STALE) and the handle is scope-bound, the document is re-observed into the handle folder,
 /// the scope hash compared, and the plan rebased (re-planned against the fresh observation, same operations) or refused
 /// PLAN_SCOPE_STALE with the fresh hash and the re-plan call as <c>next</c>.
 /// </summary>
@@ -110,16 +110,27 @@ internal static class PlanHandles
         var dir = HandleDir(id);
         var handle = LoadHandle(dir, id);
         var resolved = PlanHandleCore.ResolveApply(family, handle, given, dir, File.Exists);
+        // The job params carry only plan_id: declare the resolved document (and project) to the job's lifecycle as a
+        // plain apply with explicit paths does, or the board the apply closes and reopens counts as unexpected.
+        AutomationModule.LeaseDocumentPaths(LeasedPaths(family, resolved));
         try
         {
             return Stamp(Node(inner(family.ApplyAction, Element(resolved))), id, "as-planned", null);
         }
-        catch (ApiException error) when (error.Code == "NATIVE_STATE_STALE" && !strict && family.PullAction is not null
+        catch (ApiException error) when (IsStaleRefusal(family, error.Code) && !strict && family.PullAction is not null
                                           && Text(handle, "binding") == "scope" && Text(handle, "scope_hash") is not null)
         {
             return Rebase(family, handle, resolved, dir, id, inner);
         }
     }
+
+    // The board family's apply refuses a changed document with DESIGN_PLAN_STALE (it recomputes the plan from the live
+    // board); every other family refuses NATIVE_STATE_STALE. Both mean "re-observe and compare the scope".
+    static string[] LeasedPaths(PlanHandleCore.Family family, JsonObject resolved) =>
+        new[] { Text(resolved, family.PathKey), Text(resolved, "project_path") }.OfType<string>().ToArray();
+
+    static bool IsStaleRefusal(PlanHandleCore.Family family, string code) =>
+        code == "NATIVE_STATE_STALE" || (code == "DESIGN_PLAN_STALE" && family.Prefix == "pcb");
 
     static object Rebase(PlanHandleCore.Family family, JsonObject handle, JsonObject resolved, string dir, string id,
         Func<string, JsonElement, object> inner)
