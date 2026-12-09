@@ -95,7 +95,7 @@
       },
       {
         "action": "bom.plan",
-        "description": "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields.",
+        "description": "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields; bulk rules match by library reference, designator or sheet and set, remove or rename parameters across the project (changed rows only).",
         "family": "variant-bom",
         "maturity": "available",
         "mutating": false
@@ -858,7 +858,7 @@
       },
       {
         "action": "multiboard.assembly.export",
-        "description": "Write a STEP, Parasolid or 3D PDF file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid and 3D PDF through MultiBoardAssembly:ExportPart with the file name; the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
+        "description": "Write a STEP or Parasolid file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid through MultiBoardAssembly:ExportPart with the file name; format pdf3d is refused with MBA_EXPORT_FORMAT_DIALOG_BOUND (Altium writes 3D PDF only through its save dialog); the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": false
@@ -1165,6 +1165,20 @@
         "mutating": false
       },
       {
+        "action": "pcb.counterholes.apply",
+        "description": "Hash-bound apply of the pcb.counterholes.plan request on plated or non-plated pad holes, then save, reopen, re-plan to empty and restore otherwise. Via counterholes are read-only.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.counterholes.plan",
+        "description": "Plan pad counterholes: targets [{pad (designator-pad) or at_mm [x, y] (board mm from the board origin), counterholes [{type counterbore|countersink, side top|bottom, diameter_nm, depth_nm or angle_degrees}]}]; read-only.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.cutouts.apply",
         "description": "Create or replace ownership-tagged native board-cutout regions with exact typed readback.",
         "family": "pcb",
@@ -1340,6 +1354,13 @@
         "mutating": false
       },
       {
+        "action": "pcb.holes.inspect",
+        "description": "Inspect per-hole back drilling (stop layers, unused stubs, oversize), counterholes on pads and vias, and the back-drilling rules.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.impedance.apply",
         "description": "Define persistent master-layer-stack single-ended/differential impedance profiles and per-layer transmission lines.",
         "family": "pcb",
@@ -1399,6 +1420,20 @@
         "action": "pcb.mechanical.validate",
         "description": "Validate native model coverage plus Altium component-clearance and height DRC; require multi-view editor review for alignment and enclosure intent.; collision authority from the pcb.drc kind-24 pass only.",
         "family": "validation",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.pads.unused.apply",
+        "description": "Hash-bound remove/restore of unused pad shapes through the via/pad stack (IsPadRemoved per layer), save, reopen and re-plan to empty; optional DRC delta; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.pads.unused.plan",
+        "description": "Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads.",
+        "family": "routing",
         "maturity": "available",
         "mutating": false
       },
@@ -1718,6 +1753,55 @@
         "mutating": false
       },
       {
+        "action": "pcb.unroute.apply",
+        "description": "Hash-bound un-route: delete the scope's track/arc/via copper through the object API, save, reopen and re-select to empty; optional DRC delta; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.unroute.plan",
+        "description": "Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via copper with counts per kind and net and a selection hash; polygon, component and native smart-union copper is never selected unless asked.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.via_fence.apply",
+        "description": "Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available-experimental",
+        "mutating": true
+      },
+      {
+        "action": "pcb.via_fence.plan",
+        "description": "Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator.",
+        "family": "routing",
+        "maturity": "available-experimental",
+        "mutating": false
+      },
+      {
+        "action": "pcb.via_types.apply",
+        "description": "Hash-bound apply of the pcb.via_types.plan request: creates drill pairs and sets via low/high layers, then saves, reopens, re-plans to empty and restores the file otherwise.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.via_types.inspect",
+        "description": "Inspect the layer-stack via types (native drill pairs) with the vias that use each, the via spans that have no type yet, and the pad/via template links.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.via_types.plan",
+        "description": "Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at_mm [x, y], board millimetres from the board origin) to a span; read-only.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "plan.approve",
         "description": "Emit a shared-.NET exact plan/policy/provider-bound approval decision from a plugin-pinned channel principal assertion; exact required tier is enforced and top requires an operator directive reference.",
         "family": "operations",
@@ -1802,6 +1886,13 @@
         "mutating": true
       },
       {
+        "action": "project.documents.compare",
+        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc) through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. Project vs PCB is design.sync.check.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "project.import",
         "description": "Import another tool's design (EAGLE; KiCad, PADS and OrCAD are refused until proven) as a new Altium project through the ImporterManager controller: CreateImporterFile, Analyze and Import with the importer's default options and no wizard or options dialog; output only into a new or empty candidate folder; native save and close/reload readback of the produced documents.",
         "family": "project",
@@ -1817,7 +1908,7 @@
       },
       {
         "action": "project.options.apply",
-        "description": "Apply an exact approved project-options plan through typed Altium project interfaces on disposable candidates, save, re-pull, require an empty second plan, and byte-exactly roll back on failure.",
+        "description": "Apply an exact project-options plan through typed Altium project interfaces on disposable canary candidates (no sealed approval there unless approval_path is given), save, re-pull, require an empty second plan, and byte-exactly roll back on failure.",
         "family": "project-state",
         "maturity": "available",
         "mutating": true
@@ -2649,7 +2740,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:d91a3a46d26fbe9d3e2b8988becb3a872681a9be301c1519a0e67732e5bc0f8e",
+    "content_hash": "sha256:6b4ff97628a2499a0fac0f0f021cf6bcfeab3e84e451c1e6d0a6e5e8ce2a9be2",
     "host_sha256": "sha256:39bf94b2a7e8a18c24b1bee3c0a8c14eae39b0e3b6604ef654db820746208594",
     "native_modules": [
       {
@@ -2708,12 +2799,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:6926810b94b3a856435766b545023b65d8a19412da9acaad35179236b20076f1",
+    "provider_data_sha256": "sha256:e245f296785f6ef6192414e52d3c9d7383ff6619646e832bced763d3f9857344",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:e28040cea0e6a7f47e93dc4d50e24005f0bbd7a628754bd9f6b5751e6633d846"
+    "worker_sha256": "sha256:6387c982b74c48832b956eaf723008f680e2837b21dea9d7cad7776d71aac3f4"
   },
-  "provider_fingerprint": "sha256:d91a3a46d26fbe9d3e2b8988becb3a872681a9be301c1519a0e67732e5bc0f8e",
+  "provider_fingerprint": "sha256:6b4ff97628a2499a0fac0f0f021cf6bcfeab3e84e451c1e6d0a6e5e8ce2a9be2",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
