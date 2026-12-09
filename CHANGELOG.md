@@ -18,10 +18,10 @@ which always share one version number.
   one gate. Gates are joined by component designator (the gate suffix of the part id is stripped: U11A and U11B
   are U11, U1AA is part 27 of U1); the same key maps a gate without a PCB link to its PCB component.
 - `design.pin_swap_option.set` accepts the same candidate targets as `design.pcb.apply` (`IsCandidateOrDaily`):
-- `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
   the anchored canaries root or the instance's own work root, never a release root or a path through a reparse
   point. It used to accept only `<root>\canaries`, which a per-instance worker cannot reach, so PCB pin swapping
   could not be enabled on an instance copy (`PIN_SWAP_OPTION_CANDIDATE_ONLY`).
+- `design.annotation_swap` plans and applies on hierarchical projects: a PCB component whose source unique id carries the sheet-symbol path (`SHEET\SUB\COMP`) now links to its schematic part by the leaf id when exactly one PCB component carries that leaf; repeated channels stay blocked with a "no unique schematic link" detail instead of thousands of `COMPONENT_LINK_INCOMPLETE` blockers. CLI twin `annotation-link-keys` (ProviderDataCli) for the mapping.
 - `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
   `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
   (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
