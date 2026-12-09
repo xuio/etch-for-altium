@@ -29,7 +29,6 @@ NAME_MAP = {
 _INLINE = "MCP takes the object inline; the CLI flag takes a JSON file or string"
 _ARRAY = "MCP takes a JSON array; the CLI takes a comma list or a repeated flag"
 _SWITCH = "MCP switch; the CLI flag takes the value (project, saved file or snapshot) the switch defaults"
-_ENUM = "MCP lists the accepted values; the CLI validates the free string at run time"
 #: Params whose MCP shape differs from the CLI value on purpose (tool -> param -> reason).
 MCP_SHAPE: dict[str, dict[str, str]] = {
     "etch_apply": {"options": _INLINE}, "etch_pull": {"options": _INLINE}, "etch_plan": {"options": _INLINE},
@@ -38,7 +37,6 @@ MCP_SHAPE: dict[str, dict[str, str]] = {
     "etch_spatial": {"rules": _INLINE, "part": _ARRAY, "layers": _ARRAY, "kinds": _ARRAY, "source_nets": _ARRAY,
                      "target_nets": _ARRAY, "nets": _ARRAY, "reference_nets": _ARRAY},
     "etch_ask": {"select": _ARRAY}, "etch_summary": {"erc": _SWITCH}, "etch_selection": {"validate": _SWITCH},
-    "etch_spice": {"dialect": _ENUM},
 }
 _TYPE_KEYS = ("type", "items", "enum")
 
