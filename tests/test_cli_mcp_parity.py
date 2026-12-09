@@ -16,7 +16,6 @@ from etch_for_altium import etch_cli, etch_cli_ux as ux, etch_mcp_catalog as cat
 
 _SPELLING = "same value, CLI spells it differently (singular/repeated flag, positional or sub-verb); audited 2026-12"
 _ROUTE = "selects another route that is its own CLI verb or report mode; audited 2026-12"
-_RELEASE = "`etch release plan/review` take --desired/--out spellings of the library IR flow"
 _POLICY = "reached through `etch call system.process_policy.inspect --params` (the params object)"
 
 KNOWN_GAPS: dict[tuple[str, str], str] = {
@@ -31,10 +30,7 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_design_review_queue", "render_result_paths"): _SPELLING,
     ("etch_dialog", "action"): _SPELLING,
     ("etch_eco", "deny_kinds"): _SPELLING,
-    ("etch_import", "desired_bundle_path"): _RELEASE,
     ("etch_open", "compile"): "CLI has the inverse flag --no-compile",
-    ("etch_plan", "desired_bundle_path"): _RELEASE,
-    ("etch_review", "desired_bundle_path"): _RELEASE, ("etch_review", "output_directory"): _RELEASE,
     ("etch_process_policy_inspect", "artifact_path"): _POLICY, ("etch_process_policy_inspect", "probe_action"): _POLICY,
     ("etch_process_policy_inspect", "probe_process"): _POLICY,
     ("etch_project_complete", "board"): _SPELLING,
@@ -44,8 +40,6 @@ KNOWN_GAPS: dict[tuple[str, str], str] = {
     ("etch_sheets", "pages"): _SPELLING,
     ("etch_spatial", "query"): _SPELLING, ("etch_spatial", "snapshot"): _SPELLING, ("etch_spatial", "verbose"): _SPELLING,
     ("etch_spice", "ports"): _SPELLING, ("etch_spice", "sheets"): _SPELLING,
-    ("etch_status", "cached_only"): "offline drift report only: `etch drift --cached-only`", ("etch_status", "input_path"): "the offline drift report is `etch drift`",
-    ("etch_status", "output_path"): "the offline drift report is `etch drift`",
     ("etch_trace", "nets"): _SPELLING, ("etch_trace", "parts"): _SPELLING,
     ("etch_view", "project"): _SPELLING, ("etch_view", "target"): _SPELLING,
 }
@@ -60,7 +54,7 @@ CLI_ONLY: dict[str, str] = {
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
     "ibis-check": _MCP_GAP, "cam compare": _MCP_GAP, "reuse capture": _MCP_GAP, "reuse plan": _MCP_GAP,
-    "reuse apply": _MCP_GAP, "lint": _MCP_GAP, "adopt": _MCP_GAP, "evidence plan": _MCP_GAP,
+    "reuse apply": _MCP_GAP, "lint": _MCP_GAP, "adopt": "alias of `etch import` (twin of etch_import)", "evidence plan": _MCP_GAP,
     "evidence build": _MCP_GAP, "evidence lock": _MCP_GAP, "evidence replay": _MCP_GAP, "evidence budget": _MCP_GAP,
 }
 
@@ -155,3 +149,16 @@ def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeyp
                 assert json.loads(cli) == json.loads(Path(spilled).read_text(encoding="utf-8")), name
                 continue
             assert cli == mcp, name
+
+
+def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(monkeypatch, tmp_path, capsys):
+    from etch_for_altium import dotnet_core
+    seen = {}
+    monkeypatch.setattr(dotnet_core, "project_status",
+                        lambda source, output, cached_only=False: seen.update(src=source, cached=cached_only) or {"status": "clean"})
+    monkeypatch.setattr(etch_cli, "_bridge", lambda args: pytest.fail("offline status must not reach the host"))
+    source = tmp_path / "in.json"
+    source.write_text("{}", encoding="utf-8")
+    assert etch_cli.main(["status", "--input", str(source), "--cached-only"]) == 0
+    assert seen["cached"] is True and json.loads(capsys.readouterr().out) == {"status": "clean"}
+    assert etch_cli.main(["status", "--cached-only"]) == 2          # offline flags need --input

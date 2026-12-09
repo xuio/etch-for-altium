@@ -683,7 +683,7 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
                 "release plan": ("desired", "desired_positional"), "release apply": ("desired", "desired_positional", "plan"),
-                "release review": ("plan",), "drift": ("input",), "lint": ("path",), "cross-probe": ("project",),
+                "release review": ("plan",), "drift": ("input",), "status": ("input",), "lint": ("path",), "cross-probe": ("project",),
                 "upgrade-gate-run": ("project",)}
 
 
@@ -1466,7 +1466,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     update_p.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     selftest_p = sub.add_parser("selftest", help="Live host smoke test: readiness, dialog latch, catalog parity, fixture refresh/converge/render")
     selftest_p.add_argument("--json", action="store_true")
-    status = sub.add_parser("status", help="Live host library sync status")
+    status = sub.add_parser("status", help="Live host library sync status (--input: the offline drift report, as `etch drift`)")
+    status.add_argument("--input", type=Path, help="offline: compose the project drift report from this input (no Altium)")
+    status.add_argument("--output", type=Path, help="offline: write the drift report here")
+    status.add_argument("--cached-only", action="store_true", help="offline: freshness/cache evidence only, no native files")
     status.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
     log_p = sub.add_parser("log", help="Show the plugin's access log (who ran what in Altium, newest first)")
     log_p.add_argument("--limit", type=int, default=30, help="Rows to show (1-1000, default 30)")
@@ -1595,7 +1598,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     ):
         item = sub.add_parser(name, help=help_text)
         item.add_argument("path")
-        item.add_argument("--desired", required=True)
+        item.add_argument("--desired", "--desired-bundle-path", dest="desired", required=True)
         item.add_argument("--state", required=True)
         item.add_argument("--adoption-report", required=True)
         item.add_argument("--options", default="{}")
@@ -1606,7 +1609,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     plan = release_sub.add_parser("plan", help="Create a hash-bound library or schematic plan")
     plan.add_argument("path")
     plan.add_argument("desired_positional", nargs="?", metavar="desired")
-    plan.add_argument("--desired")
+    plan.add_argument("--desired", "--desired-bundle-path", dest="desired", help="the desired bundle (etch_plan desired_bundle_path)")
     plan.add_argument("--options", default="{}")
     plan.add_argument("--options-file", type=Path)
     _add_staging_flags(plan)
@@ -1656,10 +1659,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
 
     review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources")
     review.add_argument("path")
-    review.add_argument("--desired", required=True)
+    review.add_argument("--desired", "--desired-bundle-path", dest="desired", required=True)
     review.add_argument("--plan", required=True)
     review.add_argument("--review", required=True)
-    review.add_argument("--output", required=True)
+    review.add_argument("--output", "--output-directory", dest="output", required=True)
     review.add_argument("--options", default="{}")
     review.add_argument("--options-file", type=Path)
 
@@ -2459,7 +2462,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = run_provider_cli(command, accepted_exit_codes=(0, 3))
             _print(value)
             return 0 if value.get("status") not in {"failed"} else 3
-        if args.command == "status":
+        if args.command == "status" and args.input is None and (args.output or args.cached_only):
+            raise etch_daily.InputError("ARGUMENT_INVALID", "--output and --cached-only need --input (the offline drift report)")
+        if args.command == "status" and args.input is None:
             value = _bridge(args).sync_status()
             _emit(value, _status_lines(value), args)
             return 0
@@ -2481,7 +2486,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value, lines = lint_library_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
             _emit(value, lines, args)
             return 0 if value["status"] == "clean" else 4
-        if args.command == "drift":
+        if args.command in ("drift", "status"):
             from .dotnet_core import project_status
             value = project_status(args.input, args.output, cached_only=args.cached_only)
             _print(value)
