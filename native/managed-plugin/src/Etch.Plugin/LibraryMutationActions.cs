@@ -1437,6 +1437,8 @@ internal static class LibraryMutationActions
         // pre-registration phase; ApplyOwnedState verifies it survived.
         if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } roundedPad && item.TryGetProperty("corner_radius_internal", out _))
             WriteRoundedCorner(roundedPad, item);
+        if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } stackPad && HasPadStackDetail(item))
+            WritePadStack(stackPad, item);
         if (!seededPadState && AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } maskPad && PadSeedKey.From(item).RequiresCacheWrite)
             WritePadMaskState(maskPad, item);
         if (item.TryGetProperty("paste_mask_enabled", out _) && !AltiumCast.IsPcb(primitive, "ePadObject"))
@@ -1579,6 +1581,75 @@ internal static class LibraryMutationActions
             primitive2.SetState_PasteMaskExpansionMode((int)pasteMode);
             primitive2.SetState_SolderMaskExpansionMode((int)solderMode);
             primitive2.SetState_PasteMaskEnabled(pasteEnabled);
+        }
+        finally { pad.EndModify(); }
+    }
+
+    private static bool HasPadStackDetail(JsonElement item) => item.TryGetProperty("stack_layers", out _) ||
+        LibraryStateActions.PadOffsetFields.Any(name => item.TryGetProperty(name, out _)) || (item.TryGetProperty("pad_mode", out _) && JsonFields.Int(item, "pad_mode") == 2);
+
+    /// <summary>Full-stack (pad_mode 2) inner-layer geometry and per-layer offsets from the hole, written in the
+    /// pre-registration phase after the rounded-corner stack write. Inner layers not listed in stack_layers take
+    /// the mid summary; the converge's reopen and second plan prove the result.</summary>
+    private static void WritePadStack(PCB.IPCB_Pad pad, JsonElement item)
+    {
+        var top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+        var mid1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1");
+        var mid30 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30");
+        var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        var full = item.TryGetProperty("pad_mode", out _) && JsonFields.Int(item, "pad_mode") == 2;
+        var entries = new Dictionary<int, JsonElement>();
+        if (item.TryGetProperty("stack_layers", out var stack))
+        {
+            if (!full)
+                throw new ApiException(400, "PAD_STACK_LAYERS_REQUIRE_FULL_STACK", "stack_layers needs pad_mode 2 (full stack).");
+            foreach (var entry in stack.EnumerateArray())
+            {
+                JsonFields.Only(entry, "pad stack_layers entry", "layer", "x_size_internal", "y_size_internal", "shape", "offset_x_internal", "offset_y_internal");
+                var name = RequiredString(entry, "layer").Replace(" ", "");
+                var id = name.StartsWith("MidLayer", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(8), out var index) ? mid1 + index - 1 : -1;
+                if (id < mid1 || id > mid30 || !entries.TryAdd(id, entry))
+                    throw new ApiException(400, "PAD_STACK_LAYER_INVALID", "stack_layers lists inner layers (MidLayer1..30) once each.", new { layer = RequiredString(entry, "layer") });
+            }
+        }
+        var tx = Int(item, "offset_x_internal", 0);
+        var ty = Int(item, "offset_y_internal", 0);
+        var mx = Int(item, "mid_offset_x_internal", tx);
+        var my = Int(item, "mid_offset_y_internal", ty);
+        var raw = (RT_PCB.IPCB_Pad2)pad;
+        pad.BeginModify();
+        try
+        {
+            if (full)
+            {
+                raw.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_ExternalStack"));
+                var midX = Int(item, "mid_x_size_internal", Int(item, "x_size_internal"));
+                var midY = Int(item, "mid_y_size_internal", Int(item, "y_size_internal"));
+                var midShape = JsonFields.String(item, "mid_shape", JsonFields.String(item, "shape"));
+                for (var id = mid1; id <= mid30; id++)
+                {
+                    var layer = new Basic.TV7_Layer { ID = unchecked((uint)id) };
+                    var listed = entries.TryGetValue(id, out var entry);
+                    raw.SetState_XStackSizeOnLayer(layer, listed ? Int(entry, "x_size_internal", midX) : midX);
+                    raw.SetState_YStackSizeOnLayer(layer, listed ? Int(entry, "y_size_internal", midY) : midY);
+                    raw.SetState_StackShapeOnLayer(layer, (RT_PCB.TShape)(int)Shape(listed ? JsonFields.String(entry, "shape", midShape) : midShape));
+                }
+            }
+            pad.SetState_XPadOffsetOnLayer(top, tx);
+            pad.SetState_YPadOffsetOnLayer(top, ty);
+            for (var id = mid1; id <= mid30; id++)
+            {
+                var listed = entries.TryGetValue(id, out var entry);
+                pad.SetState_XPadOffsetOnLayer(id, listed ? Int(entry, "offset_x_internal", mx) : mx);
+                pad.SetState_YPadOffsetOnLayer(id, listed ? Int(entry, "offset_y_internal", my) : my);
+            }
+            pad.SetState_XPadOffsetOnLayer(bottom, Int(item, "bottom_offset_x_internal", tx));
+            pad.SetState_YPadOffsetOnLayer(bottom, Int(item, "bottom_offset_y_internal", ty));
+            if (full)
+            {
+                raw.InvalidateSizeShape();
+                raw.ReValidateSizeShape();
+            }
         }
         finally { pad.EndModify(); }
     }
@@ -1864,7 +1935,7 @@ internal static class LibraryMutationActions
         string[] common = ["kind", "unique_id", "layer", "keepout", "locked", "enabled", "union_index", "paste_mask_enabled", "paste_mask_expansion_mode", "paste_mask_expansion_internal", "solder_mask_expansion_mode", "solder_mask_expansion_internal", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom"];
         string[] specific = kind switch
         {
-            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge"],
+            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge", "offset_x_internal", "offset_y_internal", "mid_offset_x_internal", "mid_offset_y_internal", "bottom_offset_x_internal", "bottom_offset_y_internal", "stack_layers"],
             "via" => ["x_internal", "y_internal", "size_internal", "hole_size_internal", "mode", "low_layer_id", "high_layer_id", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "solder_mask_expansion_from_hole_edge"],
             "track" => ["x1_internal", "y1_internal", "x2_internal", "y2_internal", "width_internal"],
             "arc" => ["center_x_internal", "center_y_internal", "radius_internal", "width_internal", "start_udeg", "start_deg", "end_udeg", "end_deg"],
