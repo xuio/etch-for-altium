@@ -241,6 +241,7 @@
     <Compile Include="..\Etch.Plugin\PcbPrimitiveActions.cs" Link="PcbPrimitiveActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbLayerActions.cs" Link="PcbLayerActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbRoomStateActions.cs" Link="PcbRoomStateActions.cs" />
+    <Compile Include="..\Etch.Plugin\RoomPlanActions.cs" Link="RoomPlanActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbComponentStateActions.cs" Link="PcbComponentStateActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbCopperActions.cs" Link="PcbCopperActions.cs" />
     <Compile Include="..\Etch.Plugin\ReadOnlyDocumentGuard.cs" Link="ReadOnlyDocumentGuard.cs" />

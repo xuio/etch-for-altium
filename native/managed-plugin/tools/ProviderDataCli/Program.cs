@@ -1365,6 +1365,12 @@ static int Run(string[] args)
                 try{Console.WriteLine((args[0]=="groups-derive"?GroupsCore.Derive(raw):GroupsCore.Plan(raw)).ToJsonString());return 0;}
                 catch(GroupsCore.GroupsException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
+            case "room-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(RoomPlanCore.Build(raw).ToJsonString());return 0;}
+                catch(RoomPlanCore.PlanException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "placement-plan":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));

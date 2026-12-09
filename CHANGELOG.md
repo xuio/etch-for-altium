@@ -140,6 +140,11 @@ which always share one version number.
 - `pcb.xsignals.plan` / `pcb.xsignals.apply`: list native xSignals and xSignal classes; create xSignals from
   explicit pins or between two components, rename, replace or delete them and set xSignal class members, hash-bound
   with save, reopen and re-plan. Classic and Constraint Manager boards, never converted.
+- `pcb.room.plan` (read-only): computes room edits from the board. `op: "wrap"` fits an existing room to its class
+  members or plans a new room (and, from `designators`, a new component class), as a rectangle or a convex hull with a
+  margin; `op: "slice"` splits a room along a line into a new room and class. The edits go into a `design.pcb.pull`
+  bundle (`etch_for_altium.room_edits.apply_room_plan`) and are written by `design.pcb.apply`, so they get its backup,
+  receipt, rollback and second-plan check. Stale class members are skipped and listed in `members_not_on_board`.
 
 ### Fixed
 
@@ -171,6 +176,10 @@ which always share one version number.
   `PCB_LAYER_SET_ACTIVE_INVALID`). Before, every layer-set write had to make one set current, which reads back
   inactive after save/reopen on boards where no set is the unique visible-layer match, so the write always rolled
   back with `DESIGN_CONVERGENCE_FAILED`.
+- `design.pcb.pull` no longer fails with a duplicate address when two native classes share a name: the first keeps
+  the plain address, later ones add the member kind and then a counter.
+- `design.pcb.apply` creating a room: the new room gets priority 1 and existing rooms move down one place (Altium's
+  own numbering); priorities are checked after all room writes instead of after each one.
 
 ### Changed
 

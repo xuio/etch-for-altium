@@ -1,4 +1,4 @@
-"""etch API stubs, family pcb (52 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family pcb (53 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -511,6 +511,26 @@ def pcb_room_inspect(
     managed_prefix: str = ...,
 ) -> dict[str, Any]:
     """Inspect native block-instance component classes, placements and ownership-tagged layout primitives."""
+
+
+# pcb.room.plan  effect=read
+def pcb_room_plan(
+    *,
+    op: str,
+    path: str,
+    artifact_path: str = ...,
+    component_class: str = ...,
+    designators: list[str] = ...,
+    layer: str = "top",
+    line_nm: Any = ...,
+    margin_mm: float = ...,
+    name: str = ...,
+    new_component_class: str = ...,
+    new_room: str = ...,
+    room: str = ...,
+    shape: str = "rectangle",
+) -> dict[str, Any]:
+    """Read-only computed room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or..."""
 
 
 # pcb.room.verify  effect=read

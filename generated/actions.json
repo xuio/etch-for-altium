@@ -3510,6 +3510,29 @@
       }
     },
     {
+      "action": "pcb.room.plan",
+      "description": "Read-only computed room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a room by a line; the edits go through design.pcb.plan/apply.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "component_class": "value",
+        "designators": "value",
+        "layer": "value",
+        "line_nm": "value",
+        "margin_mm": "value",
+        "name": "value",
+        "new_component_class": "value",
+        "new_room": "value",
+        "op": "value",
+        "path": "design-doc",
+        "room": "value",
+        "shape": "value"
+      }
+    },
+    {
       "action": "pcb.room.verify",
       "description": "Verify every native placement, room membership, net and geometry postcondition from a replication plan.",
       "effect": "read",

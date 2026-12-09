@@ -1110,6 +1110,7 @@ internal static class DesignPcbStateActions
         Dictionary<string, JsonObject> desired, Dictionary<string, JsonObject> observed, Action setter)
     {
         var native = NativeRooms(board);
+        var written = new List<(string Name, int Priority, PCB.IPCB_ConfinementConstraint Room)>();
         foreach (var resource in resources)
         {
             var address = Required(resource, "address");
@@ -1162,7 +1163,10 @@ internal static class DesignPcbStateActions
                 });
             }
             setter();
-            var expectedPriority = spec["priority"]!.GetValue<int>();
+            written.Add((name, spec["priority"]!.GetValue<int>(), room));
+        }
+        // Altium renumbers every confinement rule when one is added, so priorities are checked once all room writes are done.
+        foreach (var (name, expectedPriority, room) in written)
             if (room.Priority() != expectedPriority)
                 throw new ApiException(409, "ROOM_PRIORITY_UNACHIEVABLE", name,
                     new
@@ -1171,7 +1175,6 @@ internal static class DesignPcbStateActions
                         actual = room.Priority(),
                         authority = "native confinement-rule ordering"
                     });
-        }
     }
 
     private static void ValidatePolygons(JsonObject[] resources, Dictionary<string, JsonObject> desired)

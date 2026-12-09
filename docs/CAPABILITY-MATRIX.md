@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **407**.
+Total actions: **408**.
 
 ## connectivity
 
@@ -237,6 +237,7 @@ Total actions: **407**.
 | `pcb.reannotate.plan` | `available` | no | yes | Positional PCB re-annotation plan (top then bottom, processing order, start index); with the back-annotation to the project's SchDocs by old designator. |
 | `pcb.room.apply` | `available` | yes | yes | Apply a conflict-free hash-bound reusable-room replication plan with rollback and close/reopen verification. |
 | `pcb.room.inspect` | `available` | no | yes | Inspect native block-instance component classes, placements and ownership-tagged layout primitives. |
+| `pcb.room.plan` | `available` | no | yes | Read-only computed room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a room by a line; the edits go through design.pcb.plan/apply. |
 | `pcb.room.verify` | `available` | no | yes | Verify every native placement, room membership, net and geometry postcondition from a replication plan. |
 | `pcb.rules.apply` | `available` | yes | yes | Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags. |
 | `pcb.rules.export` | `available` | no | yes | Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input. |
