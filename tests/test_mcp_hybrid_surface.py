@@ -1,4 +1,4 @@
-"""The default (hybrid) MCP surface matches its documentation: tool names, tool count and token figures (INT187)."""
+"""The default (hybrid) MCP surface matches its documentation: tool names, tool count and token figures."""
 from __future__ import annotations
 
 import json
