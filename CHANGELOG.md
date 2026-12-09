@@ -122,6 +122,10 @@ which always share one version number.
 
 
 - Install: the config tree checks no longer fail when another instance's runtime file (instances\<id>\document-locks\*.json) vanishes mid-walk (INSTALL-LOCKS-RACE: `dev install --previous` stopped with "Cannot find path ..." after the instance had already been stopped). Only "not found" is skipped; access denied and every other error stay fatal. The server.json ACL check walks the tree without `-Recurse` (which follows junctions in PowerShell 5.1).
+- Generated action schemas now list the canonical name of a renamed param (for example `project.snapshot`
+  project) with the type, required-ness and conditions the old name had; the old name stays listed as a
+  deprecated alias that is never required, and giving both names is refused in the schema as it is in the call.
+  The MCP param guard accepts the canonical name; the action schema examples use it.
 - Generated action schemas now express either-of params: when a handler refuses a call that gives none of two or
   more params (`if (a.Length == 0 && b is null) throw ...`), each of them is required unless another is given
   (`pcb.diff_pairs.plan/apply` patterns/pairs, `pcb.rules.apply` and `pcb.routing.constraints.apply`
