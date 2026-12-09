@@ -61,7 +61,7 @@ internal sealed class DocumentLifecycleSession
         var timer = Stopwatch.StartNew();
         var budget = job.ResourceBudget;
         var config = ServerConfig.Load();
-        var declared = DeclaredDocumentPaths(job.Params);
+        var declared = DeclaredDocumentPaths(job.Params, job.Action);
         WarmDocuments.Refresh(client);
         DocumentHandoff.Refresh(client, job, declared);
         var initial = NativeDocuments(client);
@@ -458,30 +458,12 @@ internal sealed class DocumentLifecycleSession
     private static JsonObject Finding(string code, string path) => new() { { "code", code }, { "resource_hash", ResourceHash(path, Path.GetExtension(path).TrimStart('.')) } };
     private static string DocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".schdoc" => "SCH", ".schlib" => "SCHLIB", ".pcbdoc" => "PCB", ".pcblib" => "PCBLIB", ".outjob" => "OUTPUTJOB", _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path) };
     private static string? PathField(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? ServerConfig.Load().RequireAllowedPath(field.GetString()!) : null;
-    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Walk(value, null, result);
-        return result;
-        static void Walk(JsonElement node, string? key, HashSet<string> output)
-        {
-            if (node.ValueKind == JsonValueKind.Object)
-                foreach (var property in node.EnumerateObject())
-                    Walk(property.Value, property.Name, output);
-            else if (node.ValueKind == JsonValueKind.Array)
-                foreach (var item in node.EnumerateArray())
-                    Walk(item, key, output);
-            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                var supplied = node.GetString();
-                if (string.IsNullOrWhiteSpace(supplied))
-                    return;
-                var extension = Path.GetExtension(supplied).ToLowerInvariant();
-                if (extension is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".libpkg" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc")
-                    output.Add(ServerConfig.Load().RequireAllowedPath(supplied));
-            }
-        }
-    }
+    /// <summary>The documents a job declares (start snapshot, lease of kept documents), each through the allowed-roots
+    /// guard. A value the action resolves itself (<see cref="Etch.ProviderData.OutputFolderCore.LeftToAction"/>, e.g.
+    /// the sheet book's template_path under etch's template root) is left to <paramref name="action"/>.</summary>
+    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value, string? action) =>
+        new(Etch.ProviderData.DeclaredPathKeys.LifecycleDocumentPaths(value, action, null, supplied => ServerConfig.Load().RequireAllowedPath(supplied)),
+            StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, NativeDocumentState> NativeDocuments(IClient client)
     {
         var result = new Dictionary<string, NativeDocumentState>(StringComparer.OrdinalIgnoreCase);
@@ -785,9 +767,9 @@ internal static class DocumentHandoff
 
     internal static bool Drc(JsonElement parameters) => parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("drc", out var value) && value.ValueKind == JsonValueKind.True;
 
-    internal static IReadOnlyCollection<string> Paths(JsonElement parameters)
+    internal static IReadOnlyCollection<string> Paths(JsonElement parameters, string? action)
     {
-        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters); }
+        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters, action); }
         catch { return []; }
     }
 

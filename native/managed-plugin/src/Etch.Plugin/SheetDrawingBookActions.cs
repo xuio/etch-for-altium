@@ -92,9 +92,10 @@ internal static class SheetDrawingBookActions
                 blockers.Add(Blocker("TEMPLATE_REQUIRED", "A new book or child sheet needs one trusted blank SchDoc template."));
             else
             {
-                templatePath = Allowed(template);
+                // Same resolver as project.scaffold: relative -> etch template root, outside the allowed roots -> refused here.
+                templatePath = ProjectScaffoldActions.ResolveTemplate(template)!;
                 if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(templatePath))
-                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "The declared blank SchDoc template is absent or has the wrong extension."));
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", $"The declared blank SchDoc template is absent or has the wrong extension: {templatePath}"));
                 else
                 {
                     templateHash = HashFile(templatePath);

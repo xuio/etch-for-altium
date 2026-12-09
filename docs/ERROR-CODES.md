@@ -53,6 +53,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |
+| `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` | no | none: a scaffold or sheet-book template must be a full path under an allowed root or a plain name under etch's template root (details.template_root); correct the template and plan again |
 | `UNDECLARED` | no | `etch_search query={name}` / `etch search {name}` |
 | `UNKNOWN_ACTION` | no | `etch_search query={name}` / `etch search {name}` |
 | `USAGE` | no | `etch_describe name={name}` / `etch describe {name}` |

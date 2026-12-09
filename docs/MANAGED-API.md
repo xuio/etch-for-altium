@@ -515,6 +515,9 @@ widen what a request may do.
   updates, but remain canary-required and unpromoted until native apply,
   empty-second-plan and forced-failure rollback proofs pass.
   Sheet book rules (`schematic.sheet_book.plan|apply`, `etch sheets`):
+  - `template_path` resolves like a `project.scaffold` template: a full path stays as given, a relative name (such as
+    `blank.SchDoc`) resolves under etch's template root `C:\Etch\templates` and may not leave it, and a path outside
+    the allowed roots is refused at plan with `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`.
   - The sheet template is copied into every new page, so it must be blank: a template with design objects (parts,
     sheet symbols, sheet entries, ports, wires, buses, bus entries, net labels, power objects, junctions, harness
     objects, blankets, directives, No ERC markers) is refused in the plan with `TEMPLATE_NOT_BLANK`, which names

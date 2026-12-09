@@ -40,6 +40,23 @@ which always share one version number.
   `design.pcb.copper.apply` checks the allowed path and candidate rule before it opens the PcbDoc, and its new
   `preflight: true` mode runs only that check. `etch apply-copper` / `etch_apply_copper` call the preflight
   first, so a refused board (403 `COPPER_APPLY_CANDIDATE_ONLY`) is never opened, re-pulled or given a pull bundle.
+### Fixed
+
+- `project.scaffold.plan`/`apply`: a relative `template` name (such as `blank.SchDoc`) now resolves under etch's
+  template root `C:\Etch\templates` instead of the Altium process working folder (`C:\WINDOWS\system32`), where
+  apply rolled back with `SCAFFOLD_APPLY_ROLLED_BACK`. A full path is kept as given. Plan now refuses a template
+  outside the allowed roots (or a relative name that leaves the template root) with
+  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and a missing one with `SCAFFOLD_TEMPLATE_NOT_FOUND`, and reports the
+  resolved `template_path` per operation; apply checks every template before it creates the destination.
+- `schematic.sheet_book.plan`/`apply`: the blank SchDoc `template_path` (and the per-page copy at apply) now uses the
+  same template resolver as `project.scaffold`: a relative name resolves under `C:\Etch\templates`, may not leave it,
+  a drive- or root-relative path is refused, and a template outside the allowed roots is refused at plan with
+  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`. The plan stores the resolved path; `TEMPLATE_NOT_FOUND` names it.
+- `schematic.sheet_book.plan`/`apply`: a relative `template_path` (e.g. `blank.SchDoc`) no longer fails with
+  `PATH_NOT_ALLOWED` naming `C:\WINDOWS\system32\...`: the host's generic path checks (document lease and the job
+  lifecycle's start snapshot) now leave the template to the action's resolver, so `..` escapes and paths outside the allowed roots get `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and
+  an absent template gets `TEMPLATE_NOT_FOUND`. `C:\Etch\templates` is etch's built-in read-only template root for
+  `project.scaffold` and the sheet book: templates there are read without the folder being an allowed root.
 
 ## 1.8.10 - 2026-12-09
 

@@ -32,7 +32,7 @@
         "template": {
           "type": "string",
           "minLength": 1,
-          "description": "Trusted template to copy. Omit it and Altium creates the document itself (its own new-document route)."
+          "description": "Trusted template to copy: a full path under an allowed root, or a plain name resolved under etch's template root C:\\Etch\\templates (never the Altium working folder). Plan refuses a template outside the allowed roots (SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS) or missing (SCAFFOLD_TEMPLATE_NOT_FOUND) and reports the resolved template_path. Omit it and Altium creates the document itself (its own new-document route)."
         },
         "class_generation": {"$ref": "#/$defs/documentClassGeneration"},
         "document_options": {
@@ -150,7 +150,7 @@
         "template": {
           "type": "string",
           "minLength": 1,
-          "description": "Trusted template to copy. Omit it and Altium creates the document itself (its own new-document route)."
+          "description": "Trusted template to copy: a full path under an allowed root, or a plain name resolved under etch's template root C:\\Etch\\templates (never the Altium working folder). Plan refuses a template outside the allowed roots (SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS) or missing (SCAFFOLD_TEMPLATE_NOT_FOUND) and reports the resolved template_path. Omit it and Altium creates the document itself (its own new-document route)."
         },
         "class_generation": {"$ref": "#/$defs/documentClassGeneration"},
         "vertices_nm": {"type": "array", "minItems": 4, "items": {"$ref": "#/$defs/point"}},
@@ -217,7 +217,7 @@
         "template": {
           "type": "string",
           "minLength": 1,
-          "description": "Trusted template to copy. Omit it and Altium creates the document itself (its own new-document route)."
+          "description": "Trusted template to copy: a full path under an allowed root, or a plain name resolved under etch's template root C:\\Etch\\templates (never the Altium working folder). Plan refuses a template outside the allowed roots (SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS) or missing (SCAFFOLD_TEMPLATE_NOT_FOUND) and reports the resolved template_path. Omit it and Altium creates the document itself (its own new-document route)."
         },
         "class_generation": {"$ref": "#/$defs/documentClassGeneration"}
       }

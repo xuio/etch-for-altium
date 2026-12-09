@@ -119,6 +119,31 @@ static int Run(string[] args)
                 catch (ParameterBulkCore.BulkError error) { Console.WriteLine(new JsonObject { ["code"] = error.Code, ["error"] = error.Message }.ToJsonString()); }
                 return 0;
             }
+            case "template-resolve":
+            {
+                // TemplatePathCore.Resolve over --spec {template_root, allowed_roots[], values[]} (allowed = prefix check):
+                // per value {resolved, template_root} or {code: SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS, reason, resolved}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var templateRoot = spec["template_root"]!.GetValue<string>();
+                var allowedRoots = (spec["allowed_roots"] as JsonArray ?? []).Select(item => item!.GetValue<string>()).ToArray();
+                var results = new JsonArray();
+                foreach (var item in spec["values"] as JsonArray ?? [])
+                {
+                    try
+                    {
+                        var resolved = TemplatePathCore.Resolve(item!.GetValue<string>(), templateRoot,
+                            candidate => allowedRoots.Any(root => candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase)));
+                        results.Add(resolved is null ? new JsonObject { ["resolved"] = null }
+                            : new JsonObject { ["resolved"] = resolved.Path, ["template_root"] = resolved.InTemplateRoot });
+                    }
+                    catch (TemplatePathCore.Refused refused)
+                    {
+                        results.Add(new JsonObject { ["code"] = "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS", ["reason"] = refused.Message, ["resolved"] = refused.Resolved });
+                    }
+                }
+                Console.WriteLine(new JsonObject { ["results"] = results }.ToJsonString());
+                return 0;
+            }
             case "declared-path-guard":
             {
                 // DeclaredPathKeys.GuardedPaths (host document lease) over --params with a prefix root check (--root):
@@ -129,8 +154,13 @@ static int Run(string[] args)
                 try
                 {
                     var paths = new JsonArray();
-                    foreach (var path in DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, supplied =>
-                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied)))
+                    // --walk lifecycle: the job lifecycle's start-snapshot walk (DeclaredPathKeys.LifecycleDocumentPaths).
+                    Func<string, string> check = supplied =>
+                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied);
+                    var walked = Values(options, "walk").FirstOrDefault() == "lifecycle"
+                        ? DeclaredPathKeys.LifecycleDocumentPaths(document.RootElement, action, null, check)
+                        : DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, check);
+                    foreach (var path in walked)
                         paths.Add((JsonNode?)path);
                     Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
                 }
