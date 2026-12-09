@@ -193,6 +193,16 @@ which always share one version number.
 
 - pcb.initialize: `vertices_nm` (the board outline) is now a declared required parameter and a missing or non-array value is refused with FIELD_REQUIRED / VERTICES_REQUIRED before any file is created. Before, the call created and cleared the PcbDoc, then failed with a bare "The given key was not present in the dictionary." reported as PCB_INITIALIZE_ROLLED_BACK.
 
+### Fixed
+
+- `library.transfer.apply` (SchLib): a symbol whose native component copy came back without its pins
+  and graphics (seen on a MOSFET symbol: 29 primitives in the source, 9 in the copy) is now repaired
+  natively before saving: the missing ordinary children are copied one by one, as schematic placement
+  already does. The transfer applies and verifies after reopen instead of rolling back.
+- `library.transfer.apply` (SchLib): a `primitive-count-mismatch` difference now lists the counts by
+  kind (`by_kind` rows `[kind, source, copy]`), each applied row reports `rehydrated_children` and
+  `clone_by_kind`, and a rolled-back transfer includes the `applied` rows.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
