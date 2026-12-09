@@ -1699,7 +1699,7 @@ internal static partial class AnnotationSwapActions
         {
             foreach (var component in components)
             {
-                var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];
+                var uid = schematicUidByPcb[PcbKey(context.Mirror, component.GetState_SourceUniqueId())];
                 var pins = ComponentParts(context.Mirror["parts"]!.AsArray().OfType<JsonObject>().ToArray(), uid).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
                 if (pins.Length == 0)
                     throw new ApiException(422, "PCB_SWAP_TARGET_PINS_MISSING", $"{uid}: the compiled schematic part has no pins to map onto the PCB pads.");
@@ -2379,7 +2379,7 @@ internal static partial class AnnotationSwapActions
         var ownerRows = context.Mirror["pcb_pad_owner_readback"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "pad" && padIds.Contains(value["pad_unique_id"]?.GetValue<string>() ?? "")).ToArray();
         // PCB pads carry the PCB component's source unique id, which can differ from the schematic one: map it the same way the plan does.
         var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var targetRows = ownerRows.Where(value => pcbUids.Contains(StableUid(value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
+        var targetRows = ownerRows.Where(value => pcbUids.Contains(PcbKey(context.Mirror, value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
         var groupField = pairMode ? "pair_swap_id" : "pin_swap_id";
         var links = LinkState(context);
         var linksResolved = links.Issues.Length == 0;

@@ -185,7 +185,7 @@ def test_rollback_failure_keeps_apply_code_and_details():
 def test_fixture_health_maps_target_uids_to_pcb_like_the_plan():
     health = _body(SWAP, "private static JsonObject SwapFixtureHealth(", "private static JsonArray PcbDifferentialPairEvidence(")
     assert "var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid))" in health
-    assert 'pcbUids.Contains(StableUid(value["owner_source_unique_id"]' in health
+    assert 'pcbUids.Contains(PcbKey(context.Mirror, value["owner_source_unique_id"]' in health
     assert 'uids.Contains(StableUid(value["owner_source_unique_id"]' not in health
     assert "target_pad_rows" in health and "pcb_target_uids" in health
 
@@ -193,7 +193,7 @@ def test_fixture_health_maps_target_uids_to_pcb_like_the_plan():
 def test_swap_metadata_keys_pins_by_schematic_uid():
     body = _body(SWAP, "private static JsonArray ConfigurePcbSwapMetadata(", "return changes;")
     assert 'schematicUidByPcb[PcbUid(context.Mirror, Required(operation, "source_unique_id"))]' in body
-    assert "var uid = schematicUidByPcb[StableUid(component.GetState_SourceUniqueId())];" in body
+    assert "var uid = schematicUidByPcb[PcbKey(context.Mirror, component.GetState_SourceUniqueId())];" in body
     assert body.index("PCB_SWAP_TARGET_PINS_MISSING") < body.index("foreach (var pad in pads)")
 
 
