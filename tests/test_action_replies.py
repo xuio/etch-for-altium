@@ -15,9 +15,10 @@ REPLIES = ROOT / "fixtures" / "action-replies"
 CATALOGUE = {a["action"]: a for a in json.loads((ROOT / "generated" / "actions.json").read_text("utf-8"))["actions"]}
 RECORDINGS = sorted(REPLIES.glob("*/*.json"))
 HEADER_KEYS = {"action", "args", "fixture", "etch_version", "date"}
-# A Windows drive path, a macOS/Linux home or a UNC share; host and user names of the lab.
-ABSOLUTE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:(\\\\|\\|/)[^\s\"]|/Users/|/home/|\\\\\\\\[A-Za-z0-9]")
-NAMES = re.compile(r"cadadmin|moritz|192\.168\.|\bWIN-[A-Z0-9]+", re.IGNORECASE)
+# A Windows drive path, a macOS/Linux home or a UNC share, and a private-network address. Lab host and user names
+# are not spelled here: the release leak gate scans fixtures/ for them.
+ABSOLUTE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:(\\\\|\\|/)[^\s\"]|/(?:Users|home)/[^/\s\"]+|\\\\\\\\[A-Za-z0-9]")
+NAMES = re.compile(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")
 
 
 def test_recordings_exist() -> None:
@@ -40,4 +41,4 @@ def test_recording(path: Path) -> None:
     assert reply.get("action") == action and reply.get("status") == "succeeded"
     assert isinstance(reply.get("result"), dict)
     assert not ABSOLUTE.search(text), f"absolute path: {ABSOLUTE.search(text).group(0)!r}"
-    assert not NAMES.search(text), f"host/user name: {NAMES.search(text).group(0)!r}"
+    assert not NAMES.search(text), f"private address: {NAMES.search(text).group(0)!r}"
