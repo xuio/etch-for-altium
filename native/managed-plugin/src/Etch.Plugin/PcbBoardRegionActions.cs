@@ -30,20 +30,21 @@ internal static partial class PcbHoleActions
 
     internal static object BoardRegionsPlan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.board_regions.plan params", "path", "split_lines", "regions");
+        JsonFields.Only(parameters, "pcb.board_regions.plan params", "path", "split_lines", "regions", "layer_stacks");
         var context = PcbTopologyActions.Open(client, parameters);
         return PlanResult("org.etch.pcb-board-regions-plan", context.Path, ComputeRegions(context.Board, parameters), null);
     }
 
     internal static object BoardRegionsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.board_regions.apply params", "path", "split_lines", "regions", "expected_sha256");
+        JsonFields.Only(parameters, "pcb.board_regions.apply params", "path", "split_lines", "regions", "layer_stacks", "expected_sha256");
         return ApplyCore(client, parameters, "BOARD_REGIONS", ComputeRegions, (context, plan) => WriteRegions(context.Board, parameters, plan), RegionReport,
-            "AD26 IPCB_BoardOutlineHelper.CreateSplitLine/DeleteSplitLine + outline BeginModify/EndModify/Validate (RebuildSplitBoardRegions only for a delete-all: it drops API split lines) + IPCB_BoardEx2Helper.GetBoardRegionAtPoint + IPCB_BoardRegion.SetState_LayerStack; safe-save/close/reopen, re-plan to empty", reportOnMismatch: true);
+            "AD26 IPCB_BoardOutlineHelper.CreateSplitLine/DeleteSplitLine + outline BeginModify/EndModify/Validate (RebuildSplitBoardRegions only for a delete-all: it drops API split lines) + IPCB_MasterLayerStack.CreateSubstack/RemoveSubstack/EnableLayer/DisableLayer + IPCB_LayerStack.SetState_Name/SetState_IsFlex + IPCB_BoardEx2Helper.GetBoardRegionAtPoint + IPCB_BoardRegion.SetState_LayerStack; safe-save/close/reopen, re-plan to empty", reportOnMismatch: true);
     }
 
     sealed record SplitSpec(long[] From, long[] To);
     sealed record RegionSpec(long[] At, string Stack);
+    sealed record StackSpec(string Name, bool? Flex, string[]? Layers);
 
     static Plan ComputeRegions(PCB.IPCB_Board board, JsonElement parameters)
     {
@@ -70,10 +71,20 @@ internal static partial class PcbHoleActions
         // land on the parent region: split first, assign in a second apply.
         if (regions.Length > 0 && changes.Count > 0)
             blockers.Add("split lines change in this request: apply split_lines first, then regions in a second apply (new regions exist after the reopen)");
+        var creating = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var deleting = new HashSet<string>(StringComparer.Ordinal);
+        if (StackSpecs(parameters) is { } stackSpecs)
+            PlanStacks(board, stackSpecs, changes, blockers, creating, deleting);
         var stacks = Substacks(board);
         foreach (var spec in regions)
         {
             var target = "region@" + Mm(board, spec.At);
+            // A new sub-stack gets its native identity on the save/reopen: create it first, assign regions in a second apply.
+            if (creating.Contains(spec.Stack))
+            {
+                blockers.Add($"{target}: layer stack '{spec.Stack}' is created in this request: apply layer_stacks first, then regions in a second apply");
+                continue;
+            }
             var stack = stacks.FirstOrDefault(value => string.Equals(value.GetState_Name(), spec.Stack, StringComparison.OrdinalIgnoreCase) || string.Equals(value.ID(), spec.Stack, StringComparison.Ordinal));
             if (stack is null)
             {
@@ -85,6 +96,11 @@ internal static partial class PcbHoleActions
             {
                 // A pending split line may create the region; the parent region must still cover the point.
                 blockers.Add(target + ": no board region at this point");
+                continue;
+            }
+            if (deleting.Contains(stack.ID()))
+            {
+                blockers.Add($"{target}: layer stack '{spec.Stack}' is removed in this request");
                 continue;
             }
             var currentStack = PCB.IPCB_BoardRegionHelper.GetState_LayerStack(region);
@@ -128,6 +144,8 @@ internal static partial class PcbHoleActions
             if (inMemory != splits.Length)
                 throw new ApiException(422, "SPLIT_LINE_NOT_IN_MEMORY", $"After the edit the outline has {inMemory} split lines, expected {splits.Length}.");
         }
+        if (StackSpecs(parameters) is { } stackSpecs)
+            WriteStacks(board, stackSpecs, plan);
         var stacks = Substacks(board);
         foreach (var spec in regions)
         {
@@ -137,6 +155,154 @@ internal static partial class PcbHoleActions
                 region.SetState_LayerStack(stack);
         }
     }
+
+    /// <summary>layer_stacks is the full desired set of sub-stacks, matched by name (a rename is a remove + create). The
+    /// first (main) sub-stack and sub-stacks still used by a board region are never removed.</summary>
+    static void PlanStacks(PCB.IPCB_Board board, StackSpec[] specs, List<Change> changes, List<string> blockers, HashSet<string> creating, HashSet<string> deleting)
+    {
+        var layerNames = StackLayers(Master(board)).Select(layer => layer.Name).ToList();
+        var existing = Substacks(board);
+        foreach (var name in specs.GroupBy(spec => spec.Name, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() > 1).Select(group => group.Key))
+            blockers.Add($"layer stack '{name}' is listed more than once");
+        foreach (var spec in specs)
+        {
+            var target = "stack:" + spec.Name;
+            var unknown = spec.Layers?.Where(layer => !layerNames.Contains(layer, StringComparer.OrdinalIgnoreCase)).ToArray() ?? [];
+            if (unknown.Length > 0)
+            {
+                blockers.Add($"{target}: unknown layers {string.Join(", ", unknown)} (master stack: {string.Join(", ", layerNames)})");
+                continue;
+            }
+            if (spec.Layers is { Length: 0 })
+            {
+                blockers.Add(target + ": a layer stack needs at least one layer");
+                continue;
+            }
+            var stack = existing.FirstOrDefault(value => string.Equals(value.GetState_Name(), spec.Name, StringComparison.OrdinalIgnoreCase));
+            if (stack is null)
+            {
+                creating.Add(spec.Name);
+                changes.Add(new("create-layer-stack", target, new { flex = spec.Flex, layers = spec.Layers }));
+                continue;
+            }
+            if (spec.Flex is { } flex && stack.GetState_IsFlex() != flex)
+                changes.Add(new("set-layer-stack-flex", target, new { from = !flex, to = flex }));
+            if (spec.Layers is { } wanted)
+            {
+                var have = StackLayers(stack).Select(layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var enable = layerNames.Where(name => wanted.Contains(name, StringComparer.OrdinalIgnoreCase) && !have.Contains(name)).ToArray();
+                var disable = layerNames.Where(name => !wanted.Contains(name, StringComparer.OrdinalIgnoreCase) && have.Contains(name)).ToArray();
+                if (enable.Length + disable.Length > 0)
+                    changes.Add(new("set-layer-stack-layers", target, new { enable, disable }));
+            }
+        }
+        for (var i = 0; i < existing.Count; i++)
+        {
+            var stack = existing[i];
+            if (specs.Any(spec => string.Equals(spec.Name, stack.GetState_Name(), StringComparison.OrdinalIgnoreCase)))
+                continue;
+            var target = "stack:" + stack.GetState_Name();
+            if (i == 0)
+            {
+                blockers.Add(target + ": the first (main) layer stack cannot be removed; list it in layer_stacks");
+                continue;
+            }
+            var users = RegionsUsing(board, stack);
+            if (users.Length > 0)
+            {
+                blockers.Add($"{target}: used by board regions {string.Join(", ", users)}; assign them another layer stack first");
+                continue;
+            }
+            deleting.Add(stack.ID());
+            changes.Add(new("delete-layer-stack", target, new { }));
+        }
+    }
+
+    static void WriteStacks(PCB.IPCB_Board board, StackSpec[] specs, Plan plan)
+    {
+        if (!plan.Changes.Any(change => change.Target.StartsWith("stack:", StringComparison.Ordinal)))
+            return;
+        var master = Master(board);
+        var masterLayers = StackLayers(master);
+        foreach (var change in plan.Changes.Where(change => change.Op == "delete-layer-stack"))
+        {
+            var name = change.Target["stack:".Length..];
+            var stack = Substacks(board).FirstOrDefault(value => string.Equals(value.GetState_Name(), name, StringComparison.OrdinalIgnoreCase))
+                ?? throw new ApiException(422, "LAYER_STACK_NOT_FOUND", name);
+            if (!PCB.IPCB_MasterLayerStackHelper.RemoveSubstack(master, stack))
+                throw new ApiException(422, "LAYER_STACK_REMOVE_FAILED", name);
+        }
+        foreach (var spec in specs)
+        {
+            var stack = Substacks(board).FirstOrDefault(value => string.Equals(value.GetState_Name(), spec.Name, StringComparison.OrdinalIgnoreCase));
+            if (stack is null)
+            {
+                stack = PCB.IPCB_MasterLayerStackHelper.CreateSubstack(master) ?? throw new ApiException(422, "LAYER_STACK_CREATE_FAILED", spec.Name);
+                stack.SetState_Name(spec.Name);
+            }
+            if (spec.Flex is { } flex && stack.GetState_IsFlex() != flex)
+                stack.SetState_IsFlex(flex);
+            if (spec.Layers is not { } wanted)
+                continue;
+            var have = StackLayers(stack).Select(layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var (layer, name) in masterLayers)
+            {
+                var want = wanted.Contains(name, StringComparer.OrdinalIgnoreCase);
+                if (want && !have.Contains(name))
+                    PCB.IPCB_MasterLayerStackHelper.EnableLayer(master, stack, layer);
+                else if (!want && have.Contains(name))
+                    PCB.IPCB_MasterLayerStackHelper.DisableLayer(master, stack, layer);
+            }
+            var after = StackLayers(stack).Select(layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!after.SetEquals(wanted))
+                throw new ApiException(422, "LAYER_STACK_LAYERS_NOT_APPLIED", $"stack:{spec.Name} has [{string.Join(", ", after)}] after the edit, expected [{string.Join(", ", wanted)}].");
+        }
+    }
+
+    static PCB.IPCB_MasterLayerStack Master(PCB.IPCB_Board board) =>
+        PCB.IPCB_BoardHelper.GetState_MasterStack(board) ?? throw new ApiException(422, "MASTER_STACK_UNAVAILABLE", "");
+
+    /// <summary>Physical layers (copper, dielectric, mask, overlay) of a stack in stack order; bounded walk.</summary>
+    static List<(PCB.IPCB_LayerObject Layer, string Name)> StackLayers(PCB.IPCB_LayerStackBase stack)
+    {
+        var result = new List<(PCB.IPCB_LayerObject, string)>();
+        var physical = AltiumEnum.Value<PCB.TLayerClassID>("eLayerClass_Physical");
+        for (var layer = PCB.IPCB_LayerStackBaseHelper.First(stack, physical); layer is not null && result.Count < 512;
+             layer = PCB.IPCB_LayerStackBaseHelper.Next(stack, physical, layer))
+            result.Add((layer, layer.GetState_LayerName()));
+        return result;
+    }
+
+    static string[] RegionsUsing(PCB.IPCB_Board board, PCB.IPCB_LayerStack stack)
+    {
+        var manager = PCB.IPCB_BoardExHelper.GetState_BoardRegionManager((PCB.IPCB_BoardEx)(object)board);
+        var users = new List<string>();
+        for (var i = 0; manager is not null && i < manager.GetProperty_BoardRegionCount(); i++)
+            if (PCB.IPCB_BoardRegionsManagerHelper.GetProperty_BoardRegion(manager, i) is { } region && PCB.IPCB_BoardRegionHelper.GetState_LayerStack(region)?.ID() == stack.ID())
+                users.Add(region.GetState_Name());
+        return [.. users];
+    }
+
+    static StackSpec[]? StackSpecs(JsonElement parameters) =>
+        parameters.TryGetProperty("layer_stacks", out _)
+            ? PcbTopologyActions.Array(parameters, "layer_stacks").Select(spec =>
+            {
+                JsonFields.Only(spec, "layer stack", "name", "flex", "layers");
+                var name = JsonFields.String(spec, "name") ?? throw new ApiException(400, "LAYER_STACK_NAME_REQUIRED", "layer stack needs name");
+                bool? flex = spec.TryGetProperty("flex", out var f) ? f.ValueKind switch
+                {
+                    JsonValueKind.True => true,
+                    JsonValueKind.False => false,
+                    _ => throw new ApiException(400, "FIELD_INVALID", "layer stack flex must be a boolean")
+                } : null;
+                string[]? layers = spec.TryGetProperty("layers", out var l)
+                    ? l.ValueKind == JsonValueKind.Array && l.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                        ? l.EnumerateArray().Select(item => item.GetString()!).ToArray()
+                        : throw new ApiException(400, "FIELD_INVALID", "layer stack layers must be an array of layer names")
+                    : null;
+                return new StackSpec(name, flex, layers);
+            }).ToArray()
+            : null;
 
     static (SplitSpec[]? Splits, RegionSpec[] Regions) RegionSpecs(PCB.IPCB_Board board, JsonElement parameters)
     {
@@ -155,8 +321,8 @@ internal static partial class PcbHoleActions
                     JsonFields.String(spec, "layer_stack") ?? throw new ApiException(400, "LAYER_STACK_REQUIRED", "board region needs layer_stack"));
             }).ToArray()
             : [];
-        if (splits is null && regions.Length == 0)
-            throw new ApiException(400, "BOARD_REGIONS_EMPTY_REQUEST", "Give split_lines (the full desired set) and/or regions.");
+        if (splits is null && regions.Length == 0 && !parameters.TryGetProperty("layer_stacks", out _))
+            throw new ApiException(400, "BOARD_REGIONS_EMPTY_REQUEST", "Give split_lines (the full desired set), layer_stacks (the full desired set of sub-stacks) and/or regions.");
         return (splits, regions);
     }
 
@@ -224,7 +390,7 @@ internal static partial class PcbHoleActions
         return new
         {
             rigid_flex_advanced = ((PCB.IPCB_BoardEx2)(object)board).GetState_RigidFlexAdvanced(),
-            layer_stacks = Substacks(board).Select(stack => new { name = stack.GetState_Name(), id = stack.ID(), flex = stack.GetState_IsFlex() }).ToArray(),
+            layer_stacks = Substacks(board).Select(stack => new { name = stack.GetState_Name(), id = stack.ID(), flex = stack.GetState_IsFlex(), layers = StackLayers(stack).Select(layer => layer.Name).ToArray() }).ToArray(),
             regions = regions.ToArray(),
             split_lines = outline is null ? Array.Empty<object>() : SplitLines(outline).Select(line => (object)new { from_mm = Mm(board, Nm(line.From)), to_mm = Mm(board, Nm(line.To)) }).ToArray(),
             outline_bending_lines = outline?.GetState_BendingLinesCount() ?? 0

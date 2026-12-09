@@ -7,6 +7,13 @@ which always share one version number.
 
 ### Added
 
+- `pcb.board_regions.plan/apply` take `layer_stacks`, the full desired set of layer sub-stacks
+  `[{name, flex?, layers?}]`: apply creates sub-stacks, sets their flex flag and enabled layers and
+  removes unlisted ones through the master layer stack (a rename is a remove plus a create), then saves, reopens and re-plans to empty.
+  The main sub-stack and sub-stacks still used by a board region are never removed; a region
+  assignment to a new sub-stack is a second apply. Inspect lists each sub-stack's layers. Checked live
+  on a WiFi example copy: a second (flex) sub-stack, a split line, and the new region assigned to it.
+
 - `pcb.via_types.inspect/plan/apply`: read via types (drill pairs) with their via counts, create types
   (regular, microvia, backdrill), create one type per used via span without one (`from_used`), and assign
   vias by net or `at_mm` to a span. Apply is hash-bound, saves, reopens and re-plans to empty.
@@ -52,8 +59,8 @@ which always share one version number.
   (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
   refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
   them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
-  (split first, assign in a second apply). Region sub-stack assignment is not live-proven (no canary
-  with two sub-stacks). A readback mismatch now reports the in-memory and reopened state. Bending
+  (split first, assign in a second apply). Region sub-stack assignment is live-proven since
+  `layer_stacks` (see above). A readback mismatch now reports the in-memory and reopened state. Bending
   lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ## 1.8.6 - 2026-12-09

@@ -2255,13 +2255,14 @@
     },
     {
       "action": "pcb.board_regions.apply",
-      "description": "Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply); then save, reopen, re-plan to empty and restore otherwise.",
+      "description": "Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply), create/remove layer sub-stacks and set their flex flag and layers (create first, assign in a second apply); then save, reopen, re-plan to empty and restore otherwise.",
       "effect": "write-design",
       "family": "pcb-construction",
       "maturity": "available",
       "mutating": true,
       "params": {
         "expected_sha256": "handle",
+        "layer_stacks": "value",
         "path": "design-doc",
         "regions": "value",
         "split_lines": "value"
@@ -2280,12 +2281,13 @@
     },
     {
       "action": "pcb.board_regions.plan",
-      "description": "Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes.",
+      "description": "Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm), layer_stacks (the full desired set of layer sub-stacks [{name, flex, layers}]) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes.",
       "effect": "read",
       "family": "pcb-construction",
       "maturity": "available",
       "mutating": false,
       "params": {
+        "layer_stacks": "value",
         "path": "design-doc",
         "regions": "value",
         "split_lines": "value"

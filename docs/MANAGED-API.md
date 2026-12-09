@@ -2864,7 +2864,15 @@ regions). Refused at plan time: a delete that keeps or creates other lines (the
 region rebuild drops them: delete all, then re-create in a second apply) and
 split-line changes together with `regions`
 in one request (the new regions exist only after the reopen: split first, then
-assign). Region sub-stack assignment is not live-proven yet.
+assign). `layer_stacks` is the full desired set of layer sub-stacks
+`[{name, flex?, layers?}]`, matched by name (a rename is a remove plus a create):
+apply creates missing sub-stacks (`IPCB_MasterLayerStack.CreateSubstack`, then the
+name), sets `flex`, enables/disables master layers so the sub-stack holds exactly
+`layers` (physical layer names as listed by inspect, e.g. `TopLayer`, `Dielectric1`)
+and removes sub-stacks not listed. Refused at plan time: removing the first (main)
+sub-stack, removing one a board region still uses, unknown layer names, an empty
+`layers` list and a region assignment to a sub-stack created in the same request
+(create first, assign in a second apply). Inspect lists each sub-stack's layers.
 
 `pcb.eco.preview` assigns a content-derived `difference_id` to every native
 comparator result. Apply accepts stable IDs or indices plus allow/deny kind
