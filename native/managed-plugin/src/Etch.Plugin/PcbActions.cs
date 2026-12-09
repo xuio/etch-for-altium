@@ -338,6 +338,11 @@ internal static class PcbActions
     internal static object Initialize(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.initialize params", "output_path", "template_path", "vertices_nm", "overwrite", "allow_content_outside_board");
+        // The board outline is part of every initialization: refuse a missing one before any file is created
+        // (a bare GetProperty used to fail late with KeyNotFoundException, after the new document existed).
+        JsonFields.Require(parameters, "output_path", "vertices_nm");
+        if (!parameters.TryGetProperty("vertices_nm", out var vertices) || vertices.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "VERTICES_REQUIRED", "vertices_nm must be a closed polygon.");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(RequiredString(parameters, "output_path"));
         // No template_path: Altium creates the PcbDoc itself (OpenNewDocument + save-as); the clear and board-shape
@@ -426,7 +431,7 @@ internal static class PcbActions
             {
                 path,
                 expected_native_hash = hash,
-                vertices_nm = parameters.GetProperty("vertices_nm"),
+                vertices_nm = vertices,
                 allow_content_outside_board = JsonFields.Bool(parameters, "allow_content_outside_board", false)
             })).RootElement);
             var finalBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_READBACK_FAILED", path);
