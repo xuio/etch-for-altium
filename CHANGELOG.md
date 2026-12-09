@@ -3,6 +3,15 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+
+- Copper apply safety: the candidate rule (canary or daily work root) now runs before any document work.
+  `design.pcb.copper.apply` checks the allowed path and candidate rule before it opens the PcbDoc, and its new
+  `preflight: true` mode runs only that check. `etch apply-copper` / `etch_apply_copper` call the preflight
+  first, so a refused board (403 `COPPER_APPLY_CANDIDATE_ONLY`) is never opened, re-pulled or given a pull bundle.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

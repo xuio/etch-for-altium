@@ -690,6 +690,7 @@
         "nets": "value",
         "path": "design-doc",
         "plan_hash": "handle",
+        "preflight": "value",
         "restore_sha256": "handle",
         "rollback_backup": "handle"
       }

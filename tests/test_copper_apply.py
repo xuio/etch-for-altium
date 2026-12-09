@@ -38,11 +38,20 @@ def covers(member, native, grid):
             and _on(member["start_nm"], member["end_nm"], native["end_nm"], grid))
 
 
+class RefusedError(Exception):
+    def __init__(self, status, code):
+        super().__init__(f"{status} {code}"); self.status = status; self.code = code
+
+
+def native_writes(bridge):
+    return [c for c in bridge.calls if c[0] == copper_apply.NATIVE_ACTION and not c[1].get("preflight")]
+
+
 class FakeBridge:
     """A board as {net: [native segments]}; pull + the native write/rollback with the C# action's semantics."""
 
-    def __init__(self, board, corrupt=False):
-        self.board = copy.deepcopy(board); self.corrupt = corrupt; self.calls = []; self.backups = {}
+    def __init__(self, board, corrupt=False, candidate=True):
+        self.board = copy.deepcopy(board); self.corrupt = corrupt; self.candidate = candidate; self.calls = []; self.backups = {}
 
     def sha(self):
         return hashlib.sha256(json.dumps(self.board, sort_keys=True).encode()).hexdigest()
@@ -55,6 +64,12 @@ class FakeBridge:
                     "copper_routes": [{"net": n, "segments": copy.deepcopy(self.board[n])} for n in names if n in self.board],
                     "copper_missing": [n for n in names if n not in self.board]}
         assert action == copper_apply.NATIVE_ACTION
+        if params.get("preflight"):
+            # The C# preflight: allowed path + candidate rule only; no document open, no hash, no write.
+            assert set(params) == {"path", "preflight"}
+            if not self.candidate:
+                raise RefusedError(403, "COPPER_APPLY_CANDIDATE_ONLY")
+            return {"status": "preflight_ok", "path": params["path"], "candidate_target": True}
         if "rollback_backup" in params:
             assert params["expected_sha256"] == self.sha()
             self.board = self.backups.pop(params["rollback_backup"])
@@ -126,7 +141,7 @@ def test_apply_writes_verifies_and_records_state(tmp_path):
     assert [(n["address"], n["op"], n["removed"], n["added"]) for n in receipt["nets"]] == [
         (address("A"), "update", 1, 1), (address("B"), "add", 0, 2)]
     assert receipt["unchanged_nets"] == [address("C")]
-    native = [c for c in bridge.calls if c[0] == copper_apply.NATIVE_ACTION][0][1]
+    native = native_writes(bridge)[0][1]
     assert native["expected_sha256"] and native["plan_hash"] == p["plan_hash"] and [n["net"] for n in native["nets"]] == ["A", "B"]
     pull = [c for c in bridge.calls if c[0] == "design.pcb.pull"][0][1]
     # the pull bundle is a HOST path beside the PcbDoc (live: a local work dir is PATH_NOT_ALLOWED on the host)
@@ -144,7 +159,7 @@ def test_stale_actual_refuses_before_any_write(tmp_path):
     with pytest.raises(copper_apply.CopperApplyError) as error:
         copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last, work_dir=str(tmp_path))
     assert error.value.code == "PLAN_STALE"
-    assert [c[0] for c in bridge.calls] == ["design.pcb.pull"]
+    assert [(c[0], bool(c[1].get("preflight"))) for c in bridge.calls] == [(copper_apply.NATIVE_ACTION, True), ("design.pcb.pull", False)]
 
 
 @pytest.mark.parametrize("change, code", [
@@ -188,7 +203,7 @@ def test_unresolved_drift_and_adopt_is_ir_only(tmp_path):
     receipt = copper_apply.apply(bridge, "C:/canary/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last,
                                  state_path=str(state), work_dir=str(tmp_path))
     assert receipt["status"] == "ir-only" and receipt["desired_updates"][0]["address"] == address("C")
-    assert [c[0] for c in bridge.calls] == ["design.pcb.pull"]
+    assert [(c[0], bool(c[1].get("preflight"))) for c in bridge.calls] == [(copper_apply.NATIVE_ACTION, True), ("design.pcb.pull", False)]
     saved = {r["address"]: r for r in json.loads(state.read_text())["resources"]}
     assert saved[address("C")]["summary"]["hash"] == net_resource("C", drifted["C"])["summary"]["hash"]
 
@@ -228,4 +243,29 @@ def test_apply_copper_cli_offline_applies_then_refuses_stale(tmp_path, monkeypat
     assert saved[address("B")]["summary"]["hash"] == net_resource("B", DESIRED["B"])["summary"]["hash"]
     assert etch_cli.main(argv) == 2
     assert "PLAN_STALE" in capsys.readouterr().err
-    assert bridge.sha() == written and [c[0] for c in bridge.calls].count(copper_apply.NATIVE_ACTION) == 1
+    assert bridge.sha() == written and len(native_writes(bridge)) == 1
+
+
+def test_non_candidate_target_is_refused_before_any_pull_or_open(tmp_path):
+    """COPPERAPPLY-SAFE: the host candidate rule runs first (preflight), so a refused board is never pulled
+    (pull opens the document and writes a bundle beside it) and never reaches the native write."""
+    bridge, desired, last, p = setup(tmp_path, DESIRED)
+    bridge.candidate = False
+    before = bridge.sha()
+    with pytest.raises(RefusedError) as error:
+        copper_apply.apply(bridge, "C:/owner/b.PcbDoc", p, p["plan_hash"], desired, last_applied=last, work_dir=str(tmp_path))
+    assert error.value.status == 403 and error.value.code == "COPPER_APPLY_CANDIDATE_ONLY"
+    assert bridge.calls == [(copper_apply.NATIVE_ACTION, {"path": "C:/owner/b.PcbDoc", "preflight": True})]
+    assert bridge.sha() == before and not list(tmp_path.glob("receipt-*"))
+
+
+def test_native_apply_checks_the_candidate_rule_before_it_opens_the_document():
+    from pathlib import Path
+    source = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.Plugin/PcbCopperApplyActions.cs").read_text(encoding="utf-8")
+    body = source[source.index("internal static object Apply("):source.index("private static object RestoreBackup(")]
+    opened = body.index("PcbTopologyActions.Open(")
+    assert body.index("RequireCandidate(") < opened
+    assert body.index("RequireAllowedPath(") < body.index("RequireCandidate(")
+    preflight = body[body.index('"preflight"'):]
+    preflight = preflight[:preflight.index("return ")]
+    assert "RequireCandidate(" in preflight and "IClientHelper" not in preflight and "Open(" not in preflight

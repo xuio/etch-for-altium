@@ -98,6 +98,7 @@ def design_pcb_copper_apply(
     grid_nm: int = 10,
     nets: list[Any] = ...,
     plan_hash: str = ...,
+    preflight: bool = False,
     restore_sha256: str = ...,
     rollback_backup: str = ...,
 ) -> dict[str, Any]:

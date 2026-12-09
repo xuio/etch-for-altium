@@ -18,9 +18,22 @@ internal static class PcbCopperApplyActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         // One param list for both modes: write (plan_hash, nets, ...) and rollback (rollback_backup, restore_sha256).
-        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "rollback_backup", "restore_sha256");
+        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "rollback_backup", "restore_sha256", "preflight");
+        if (JsonFields.Bool(parameters, "preflight", false))
+        {
+            // Allowed-path + candidate rule only: no document lookup or open, no hash, no write. The host runs this
+            // before its scoped re-pull so a refused board is never opened and gets no pull bundle beside it.
+            foreach (var property in parameters.EnumerateObject())
+                if (property.Name is not ("path" or "preflight"))
+                    throw new ApiException(400, "COPPER_PREFLIGHT_PARAM_INVALID", property.Name + " is not a preflight parameter");
+            var checkedPath = ServerConfig.Load().RequireAllowedPath(PcbTopologyActions.Required(parameters, "path"));
+            RequireCandidate(checkedPath);
+            return new { status = "preflight_ok", path = checkedPath, candidate_target = true };
+        }
         if (JsonFields.String(parameters, "rollback_backup") is not null)
             return RestoreBackup(client, parameters);
+        // Guard before any document work: a non-allowed or non-candidate board is refused without being opened.
+        RequireCandidate(ServerConfig.Load().RequireAllowedPath(PcbTopologyActions.Required(parameters, "path")));
         if (JsonFields.String(parameters, "restore_sha256") is not null)
             throw new ApiException(400, "COPPER_ROLLBACK_BACKUP_REQUIRED", "restore_sha256 needs rollback_backup");
         var planHash = PcbTopologyActions.Required(parameters, "plan_hash");
@@ -35,7 +48,6 @@ internal static class PcbCopperApplyActions
         if (specs.Length == 0)
             throw new ApiException(400, "COPPER_NETS_REQUIRED", "nets");
         var context = PcbTopologyActions.Open(client, parameters, true);
-        RequireCandidate(context.Path);
         PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
         var nets = PcbTopologyActions.Nets(context.Board);
         var objects = PcbTopologyActions.Objects(context.Board);
