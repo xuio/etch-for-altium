@@ -580,10 +580,13 @@ META_TOOLS = [
                              "verbose": _BOOL, "wait_seconds": _WAIT}, ["name"])},
 ]
 
-#: Code mode preview (ETCH_MCP_PROFILE=hybrid+code, H116 D5): one read-only sandboxed script per call.
+#: Code mode (default profile hybrid+code; ETCH_MCP_PROFILE=hybrid or --profile hybrid lists the plain hybrid set):
+#: one read-only sandboxed script per call, listed IN ADDITION to every hybrid tool.
 CODE_TOOLS = [
-    {"name": "etch_code", "description": "Preview: run a short Python script in a sandbox (Pyodide on Deno; no network, "
-                                         "files or processes). etch_api is pre-bound (no import needed): "
+    {"name": "etch_code", "description": "Run a short read-only Python script in a sandbox (Pyodide on Deno; no network, "
+                                         "files or processes). Use it for >=3 etch calls, for filtering or aggregating "
+                                         "large replies and for loops; use a normal tool for a single lookup or change. "
+                                         "etch_api is pre-bound (no import needed): "
                                          "etch_api.<family>.<function>(**params) runs one read-only catalogue action "
                                          "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
                                          "full (never a result_file); set `result` to answer. Writes are refused "
@@ -2490,11 +2493,15 @@ def _code_reply(reply: dict[str, Any]) -> Any:
     return value
 
 
-def profile_from(argv_flag: bool) -> str:
+#: Served when neither --profile/--all-tools nor ETCH_MCP_PROFILE chooses (H121: hybrid tools + etch_code).
+DEFAULT_PROFILE = "hybrid+code"
+
+
+def profile_from(argv_flag: bool, argv_profile: str | None = None) -> str:
     if argv_flag:
         return "all"
-    wanted = (env_get("ETCH_MCP_PROFILE", "") or "").strip().lower()
-    return wanted if wanted in ("all", "hybrid+code") else "hybrid"
+    wanted = (argv_profile or env_get("ETCH_MCP_PROFILE", "") or "").strip().lower()
+    return wanted if wanted in PROFILES else DEFAULT_PROFILE
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2506,6 +2513,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--token-file",default=env_get("ETCH_TOKEN_FILE"))
     parser.add_argument("--all-tools",action="store_true",
                         help="list the full legacy tool set instead of the hybrid surface (also ETCH_MCP_PROFILE=all)")
+    parser.add_argument("--profile",choices=sorted(PROFILES),default=None,
+                        help="tool surface: hybrid+code (default: hybrid tools plus etch_code), hybrid (without "
+                             "etch_code) or all (also ETCH_MCP_PROFILE)")
     effective_argv=list(argv) if argv is not None else sys.argv[1:]
     args=parser.parse_args(effective_argv)
     os.environ[etch_mcp_catalog.CONFINE_ENV]="1"      # in-process daily routes confine extra local files too
@@ -2516,7 +2526,7 @@ def main(argv: list[str] | None = None) -> int:
     cli_args=(["--url", args.url] if url_given else []) + (
         ["--token-file", args.token_file] if args.token_file and not env_has("ETCH_TOKEN_FILE") else [])
     server=McpServer(bridge, daily_bridge_factory(args.url, url_explicit=url_explicit, token_file=args.token_file),
-                     profile=profile_from(args.all_tools), cli_args=cli_args)
+                     profile=profile_from(args.all_tools, args.profile), cli_args=cli_args)
     for line in sys.stdin:
         try:message=json.loads(line);response=server.handle(message)
         except Exception as exc:response={"jsonrpc":"2.0","id":None,"error":{"code":-32700,"message":f"Parse error: {exc}"}}

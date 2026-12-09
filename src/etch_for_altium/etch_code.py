@@ -1,6 +1,6 @@
-"""etch code mode (preview, ETCH_MCP_PROFILE=hybrid+code): run one Python script in a WebAssembly sandbox (Pyodide on
-Deno, code_sandbox/runner.mjs) whose only way out is ``etch_api.<family>.<function>(**params)``. Each proxied call comes
-back to this host, which counts it, refuses anything that is not a read (this preview is READ-ONLY: CODE_WRITE_REFUSED),
+"""etch code mode (MCP etch_code in the default profile hybrid+code; CLI twin etch run): run one Python script in a
+WebAssembly sandbox (Pyodide on Deno, code_sandbox/runner.mjs) whose only way out is ``etch_api.<family>.<function>(**params)``. Each proxied call comes
+back to this host, which counts it, refuses anything that is not a read (code mode is READ-ONLY: CODE_WRITE_REFUSED),
 and only then hands it to ``call_host`` (the MCP/CLI side runs authorize() + the ordinary job there).
 
 Caps: 120 s wall (the runner is killed), 32 calls by default (max 200), 64 KB script and 64 KB output. One runner per run:
@@ -184,7 +184,7 @@ def _handle_call(msg: dict[str, Any], call_host: Callable[[str, dict[str, Any]],
         reply = {"ok": False, "code": "CODE_BAD_PARAMS", "message": "params must be an object"}
     elif effects[name] not in READ_EFFECTS:
         reply = {"ok": False, "code": "CODE_WRITE_REFUSED",
-                 "message": f"code mode is read-only (preview): {name} has effect {effects[name] or 'unknown'}; "
+                 "message": f"code mode is read-only: {name} has effect {effects[name] or 'unknown'}; "
                             "run it as a direct etch call (plan/apply)"}
     else:
         try:

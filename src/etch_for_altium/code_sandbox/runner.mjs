@@ -1,4 +1,4 @@
-// etch code mode (preview): sandbox runner. Deno child of etch, Pyodide (CPython on WebAssembly) inside.
+// etch code mode: sandbox runner. Deno child of etch, Pyodide (CPython on WebAssembly) inside.
 // Started by etch_code.py as: deno run --no-prompt --no-config --allow-read=<pyodide dir> runner.mjs <pyodide dir>
 // No --allow-net / --allow-run / --allow-write / --allow-env: Deno refuses those effects even if a script reaches the JS side.
 // Protocol: one JSON object per line. host -> runner: {"op":"run","prelude":...,"script":...,"surface":{...}} | {"op":"exit"}.

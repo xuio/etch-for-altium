@@ -1,4 +1,4 @@
-# etch code mode (preview): runs INSIDE the sandbox for every script. Expects two globals from the runner:
+# etch code mode: runs INSIDE the sandbox for every script. Expects two globals from the runner:
 # __etch_msg (the JSON run message) and __etch_host_call (str -> str, one synchronous round trip to the host).
 # Builds the `etch_api` import surface from the host's surface map (family -> {function: canonical action}),
 # runs the script in a fresh namespace and returns one JSON string: {result, stdout, error}.

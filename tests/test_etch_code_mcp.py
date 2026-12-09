@@ -1,5 +1,6 @@
 """Code mode (preview) wiring: MCP etch_code behind ETCH_MCP_PROFILE=hybrid+code and its CLI twin `etch run`.
 Offline: the fake CPython runner stands in for Pyodide on Deno, a fake etch_exec_read route for the host."""
+import io
 import json
 from unittest.mock import Mock
 
@@ -48,6 +49,8 @@ def test_profile_hybrid_code_lists_etch_code_only_there(monkeypatch):
     monkeypatch.setenv("ETCH_MCP_PROFILE", "hybrid+code")
     assert mcp_server.profile_from(False) == "hybrid+code" and mcp_server.profile_from(True) == "all"
     monkeypatch.setenv("ETCH_MCP_PROFILE", "")
+    assert mcp_server.profile_from(False) == "hybrid+code"
+    monkeypatch.setenv("ETCH_MCP_PROFILE", "hybrid")
     assert mcp_server.profile_from(False) == "hybrid"
     names = {p: {tool["name"] for tool in tools} for p, tools in mcp_server.PROFILES.items()}
     assert "etch_code" in names["hybrid+code"] and "etch_code" not in names["hybrid"] | names["all"]
@@ -143,3 +146,25 @@ def test_canonical_param_names_resolve_before_the_guard(srv):
     _, value = code(srv, {"script": f"import etch_api\nresult = etch_api.{stub}(project='x.PrjPcb')"})
     assert value["ok"], value.get("error")
     assert seen == [{"name": "project.compile_diagnostics", "params": {"project_path": "x.PrjPcb"}}]
+
+
+def test_default_server_profile_is_hybrid_code_and_one_flag_goes_back(monkeypatch):
+    seen = []
+
+    class Capture:
+        def __init__(self, bridge, factory, *, profile, cli_args):
+            seen.append(profile)
+    monkeypatch.setattr(mcp_server, "McpServer", Capture)
+    monkeypatch.setattr(mcp_server, "raw_bridge", lambda url, url_explicit, token_file: None)
+    monkeypatch.delenv("ETCH_MCP_PROFILE", raising=False)
+    monkeypatch.setenv("ETCH_MCP_CONFINE", "0")
+    for argv in ([], ["--profile", "hybrid"], ["--profile", "all"], ["--all-tools"]):
+        monkeypatch.setattr("sys.stdin", io.StringIO(""))
+        assert mcp_server.main(argv) == 0
+    assert seen == ["hybrid+code", "hybrid", "all", "all"]
+
+
+def test_etch_code_description_carries_the_usage_guideline():
+    tool = next(t for t in mcp_server.PROFILES["hybrid+code"] if t["name"] == "etch_code")
+    text = tool["description"]
+    assert ">=3 etch calls" in text and "single lookup or change" in text and "Preview" not in text

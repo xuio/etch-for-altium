@@ -3,6 +3,16 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Changed
+
+- MCP default profile is now `hybrid+code`: `etch_code` is listed in addition to every hybrid tool (about 200 more
+  tokens of tool definitions once). `etch-mcp --profile hybrid` (or `ETCH_MCP_PROFILE=hybrid`) lists the previous
+  hybrid set; `--profile all` / `--all-tools` are unchanged. Guideline (in the tool description and
+  `docs/CLIENTS-AND-MCP.md`): use `etch_code` for three or more etch calls, filtering or aggregating large replies and
+  loops; use a normal tool for a single lookup or change. The CLI twin `etch run` is unchanged.
+
 ## 1.8.9 - 2026-12-09
 
 ### Added

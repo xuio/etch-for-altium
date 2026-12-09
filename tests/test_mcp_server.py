@@ -498,7 +498,9 @@ def test_all_tools_flag_and_env_list_the_old_set(monkeypatch):
     monkeypatch.setenv("ETCH_MCP_PROFILE", "all")
     assert mcp_server.profile_from(False) == "all"
     monkeypatch.setenv("ETCH_MCP_PROFILE", "")
-    assert mcp_server.profile_from(False) == "hybrid"
+    assert mcp_server.profile_from(False) == "hybrid+code"           # default since H121: hybrid + etch_code
+    monkeypatch.setenv("ETCH_MCP_PROFILE", "hybrid")
+    assert mcp_server.profile_from(False) == "hybrid"                # one setting back to the plain hybrid list
     tools = listed(McpServer(Mock(), profile="all"))
     names = {tool["name"] for tool in tools}
     assert set(DAILY) | LEGACY <= names and not {"etch_svg", "etch_adopt"} & names
