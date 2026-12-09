@@ -310,6 +310,10 @@ which always share one version number.
   outside the allowed roots (or a relative name that leaves the template root) with
   `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` and a missing one with `SCAFFOLD_TEMPLATE_NOT_FOUND`, and reports the
   resolved `template_path` per operation; apply checks every template before it creates the destination.
+- `schematic.sheet_book.plan`/`apply`: the blank SchDoc `template_path` (and the per-page copy at apply) now uses the
+  same template resolver as `project.scaffold`: a relative name resolves under `C:\Etch\templates`, may not leave it,
+  a drive- or root-relative path is refused, and a template outside the allowed roots is refused at plan with
+  `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS`. The plan stores the resolved path; `TEMPLATE_NOT_FOUND` names it.
 
 - design.pcb.pull (Python twin): rule addresses and polygons with an empty semantic key now mint like the plugin (rule kind as JSON text, empty when absent; an empty semantic key is used as is). Only rows that already minted differently in the two twins move.
 - design.pcb.pull: float values in row seeds are written as the plugin writes a double (1E-05, 90, -0); the CLI re-writes parsed snapshot numbers the same way. Both content stores reject floats in stored rows, so no stored address moves.

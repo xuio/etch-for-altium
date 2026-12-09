@@ -34,11 +34,11 @@ internal static class ProjectScaffoldActions
     /// against the Altium process working folder (C:\WINDOWS\system32).</summary>
     internal static string TemplateRoot => EtchPaths.Sub("templates");
 
-    /// <summary>Resolves a document's <c>template</c>: a full path stays as given, a relative name resolves under
-    /// <see cref="TemplateRoot"/> and may not leave it; the result must lie under an allowed root. Null without a template.</summary>
-    internal static string? ResolveTemplate(JsonElement document)
+    /// <summary>Resolves a template path (scaffold documents and the sheet book's blank SchDoc): a full path stays as
+    /// given, a relative name resolves under <see cref="TemplateRoot"/> and may not leave it; the result must lie under
+    /// an allowed root. Null without a template.</summary>
+    internal static string? ResolveTemplate(string? value)
     {
-        var value = JsonFields.String(document, "template");
         if (string.IsNullOrWhiteSpace(value))
             return null;
         string candidate;
@@ -62,6 +62,9 @@ internal static class ProjectScaffoldActions
             throw TemplateOutside(value, Path.GetFullPath(candidate), "the template lies outside the configured allowed roots");
         }
     }
+
+    /// <summary>Resolves a scaffold document's <c>template</c> through <see cref="ResolveTemplate(string?)"/>.</summary>
+    internal static string? ResolveTemplate(JsonElement document) => ResolveTemplate(JsonFields.String(document, "template"));
 
     private static ApiException TemplateOutside(string value, string? resolved, string reason) =>
         new ApiException(400, "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS", $"Template '{value}': {reason}.", new
@@ -88,7 +91,7 @@ internal static class ProjectScaffoldActions
     internal static void CreateBlankSchDoc(IClient client, string outputPath, string templatePath, JsonElement documentOptions)
     {
         var output = ServerConfig.Load().RequireAllowedPath(outputPath);
-        var template = ServerConfig.Load().RequireAllowedPath(templatePath);
+        var template = ResolveTemplate(templatePath) ?? throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", "A blank SchDoc template path is required.");
         if (!output.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
             throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", template);
         if (File.Exists(output))
