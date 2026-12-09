@@ -42,6 +42,8 @@ RELIEF_REACH_MM = 1.0
 COPPER_MARGIN_MM = 0.3
 #: Two vias of one plan whose centres are closer than this are the same via (native coordinates are 2.54 nm).
 SAME_POSITION_NM = 1000
+#: Pour tile seams are matched on this grid (nm); both tiles of a seam carry the same native coordinates.
+SEAM_SNAP_NM = 10
 SPEC_FIELDS = {"net", "prefix", "via", "clearance_mm", "edge_clearance_mm", "courtyard_clearance_mm", "min_spacing_mm",
                "stitch", "shield", "present"}
 STITCH_FIELDS = {"region", "pitch_mm", "pattern", "origin_mm", "layers"}
@@ -195,6 +197,93 @@ def _inside_ring(x: float, y: float, ring: list[tuple[float, float]]) -> bool:
     return inside
 
 
+def _area2(ring: list[tuple[Any, Any]]) -> float:
+    return sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in zip(ring, ring[1:] + ring[:1]))
+
+
+def _box(ring: list[tuple[float, float]]) -> tuple[tuple[float, float, float, float], list[tuple[float, float]]]:
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    return (min(xs), min(ys), max(xs), max(ys)), ring
+
+
+def _in_boxed(x: float, y: float, boxed: tuple[tuple[float, float, float, float], list[tuple[float, float]]]) -> bool:
+    (x1, y1, x2, y2), ring = boxed
+    return x1 <= x <= x2 and y1 <= y <= y2 and _inside_ring(x, y, ring)
+
+
+def _on_line(axis: int, c: int, fixed: int) -> tuple[int, int]:
+    return (c, fixed) if axis == 0 else (fixed, c)
+
+
+def _merge_tiles(pieces: list[dict[str, Any]]) -> list[tuple[list, list]] | None:
+    """One pour's pieces with Altium's tile seams dissolved: [(outer rings, hole rings)] per copper area, each hole under
+    the smallest outer around it. Altium returns a poured polygon as a mosaic of tiles cut along straight horizontal
+    and vertical seams; a void a seam runs through is then a notch in two tiles, not a hole, so the relief test cannot
+    see it (MixSig4L re-plan: 69 of 311 own vias next to a seam planned for deletion). Edges on a shared seam are split
+    at each other's vertices and cancel out; the rest re-links into rings (outers counter-clockwise, holes clockwise).
+    None when the edges do not close into rings: the caller then keeps the pieces as they are."""
+    step = SEAM_SNAP_NM / NM
+    edges: dict[tuple, int] = {}
+    for piece in pieces:
+        for contour in piece.get("contours") or []:
+            pts = [(round(x / step), round(y / step)) for x, y in _ring(contour)]
+            pts = [p for i, p in enumerate(pts) if p != pts[i - 1]]
+            area = _area2(pts) if len(pts) >= 3 else 0
+            if area == 0:
+                continue
+            if (area > 0) == bool(contour.get("hole")):
+                pts.reverse()
+            for edge in zip(pts, pts[1:] + pts[:1]):
+                edges[edge] = edges.get(edge, 0) + 1
+    cuts: dict[tuple[int, int], set[int]] = {}
+    for u, v in edges:
+        for axis in (0, 1):
+            if u[1 - axis] == v[1 - axis]:
+                cuts.setdefault((axis, u[1 - axis]), set()).update((u[axis], v[axis]))
+    split: dict[tuple, int] = {}
+    for (u, v), n in edges.items():
+        parts = [(u, v)]
+        for axis in (0, 1):
+            if u[1 - axis] == v[1 - axis]:
+                fixed, (lo, hi) = u[1 - axis], sorted((u[axis], v[axis]))
+                inner = sorted(c for c in cuts[(axis, fixed)] if lo < c < hi)
+                if inner:
+                    seq = [u[axis]] + (inner if u[axis] < v[axis] else inner[::-1]) + [v[axis]]
+                    parts = [(_on_line(axis, a, fixed), _on_line(axis, b, fixed)) for a, b in zip(seq, seq[1:])]
+                break
+        for part in parts:
+            split[part] = split.get(part, 0) + n
+    for u, v in list(split):
+        both = min(split[(u, v)], split.get((v, u), 0))
+        if both:
+            split[(u, v)] -= both
+            split[(v, u)] -= both
+    out: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    for (u, v), n in split.items():
+        out.setdefault(u, []).extend([v] * n)
+    total = sum(split.values())
+    rings: list[list[tuple[float, float]]] = []
+    while (start := next((p for p, targets in out.items() if targets), None)) is not None:
+        ring, here = [], start
+        while True:
+            targets = out.get(here)
+            if not targets or len(ring) > total:
+                return None
+            ring.append(here)
+            here = targets.pop()
+            if here == start:
+                break
+        rings.append([(x * step, y * step) for x, y in ring])
+    outers = sorted((r for r in rings if _area2(r) > 0), key=lambda r: abs(_area2(r)))
+    if not outers:
+        return None
+    areas: list[tuple[list, list]] = [([outer], []) for outer in outers]
+    for hole in (r for r in rings if _area2(r) < 0):
+        home = next((i for i, outer in enumerate(outers) if _inside_ring(hole[0][0], hole[0][1], outer)), len(outers) - 1)
+        areas[home][1].append(hole)
+    return areas
+
+
 def _circle_box_gap(x: float, y: float, r: float, box: list[float]) -> float:
     dx = max(box[0] - x, 0.0, x - box[2])
     dy = max(box[1] - y, 0.0, y - box[3])
@@ -231,14 +320,21 @@ class _Site:
         trimmed = dict(geometry)
         trimmed["vias"] = [via for via in geometry.get("vias") or [] if not self._is_own(via.get("x_mm"), via.get("y_mm"))]
         self.board = Board(trimmed)
-        # per layer: (outer rings, hole rings) of each poured piece of the net; own-via relief holes left out
+        # per layer: (outer rings, hole rings) of each poured area of the net (tile seams dissolved), each ring with its
+        # bounding box; own-via relief holes left out
         self.pours: dict[str, list[tuple[list, list]]] = {layer: [] for layer in self.layers}
         for polygon in geometry.get("polygons") or []:
             if polygon.get("net") == self.net and polygon.get("layer") in self.pours:
-                for piece in polygon.get("pieces") or []:
-                    rings = [(bool(c.get("hole")), _ring(c)) for c in piece.get("contours") or [] if len(_ring(c)) >= 3]
-                    self.pours[polygon["layer"]].append(([ring for hole, ring in rings if not hole],
-                                                         [ring for hole, ring in rings if hole and not self._relief_hole(ring)]))
+                pieces = polygon.get("pieces") or []
+                areas = _merge_tiles(pieces) if len(pieces) > 1 else None
+                if areas is None:
+                    areas = []
+                    for piece in pieces:
+                        rings = [(bool(c.get("hole")), _ring(c)) for c in piece.get("contours") or [] if len(_ring(c)) >= 3]
+                        areas.append(([ring for hole, ring in rings if not hole], [ring for hole, ring in rings if hole]))
+                for outers, holes in areas:
+                    self.pours[polygon["layer"]].append(([_box(ring) for ring in outers],
+                                                         [_box(ring) for ring in holes if not self._relief_hole(ring)]))
         outline = geometry.get("outline") or {}
         self.outline = [(bool(c.get("hole")), _ring(c)) for c in outline.get("contours") or [] if len(_ring(c)) >= 3]
         for cutout in outline.get("cutouts") or []:
@@ -294,7 +390,7 @@ class _Site:
         """Is (x, y) in poured own-net copper on `layer`? Altium returns a pour as a mosaic of pieces that share
         straight seams, so the test runs over the union of the pieces; relief holes of own vias count as copper."""
         for outers, holes in self.pours.get(layer) or []:
-            if any(_inside_ring(x, y, ring) for ring in outers) and not any(_inside_ring(x, y, ring) for ring in holes):
+            if any(_in_boxed(x, y, ring) for ring in outers) and not any(_in_boxed(x, y, ring) for ring in holes):
                 return True
         return False
 
@@ -390,8 +486,8 @@ def _grid_candidates(geometry: dict[str, Any], stitch: dict[str, Any], site: _Si
     pitch = stitch["pitch_mm"]
     ox, oy = stitch["origin_mm"]
     if stitch["region"] == "pour" or (isinstance(stitch["region"], dict) and "polygon" in stitch["region"]):
-        xs = [p[0] for layer in site.pours.values() for outers, _ in layer for ring in outers for p in ring]
-        ys = [p[1] for layer in site.pours.values() for outers, _ in layer for ring in outers for p in ring]
+        xs = [p[0] for layer in site.pours.values() for outers, _ in layer for _bounds, ring in outers for p in ring]
+        ys = [p[1] for layer in site.pours.values() for outers, _ in layer for _bounds, ring in outers for p in ring]
     else:
         xs = [p[0] for hole, ring in site.outline if not hole for p in ring]
         ys = [p[1] for hole, ring in site.outline if not hole for p in ring]

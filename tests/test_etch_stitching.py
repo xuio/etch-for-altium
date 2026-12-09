@@ -454,3 +454,55 @@ def test_cli_stale_pour_flag_maps_to_the_opt_in():
     parser = etch_cli.build_parser()
     args = parser.parse_args(["pcb", "stitch", "apply", "--plan", "p.json", "--allow-stale-pour-rows"])
     assert st._cli_allow_stale(args) is True and st._cli_allow_stale(argparse.Namespace()) is False
+
+
+def split_at(contours, s):
+    """A rectangular pour (outer + rectangular holes) cut by Altium's tiling along the vertical seam x = s: holes on one
+    side stay holes of that tile, a hole the seam runs through becomes a notch in both tiles' outer contours."""
+    (x1, y1), _, (x2, y2), _ = next(c for c in contours if not c["hole"])["points_mm"]
+    holes = [c["points_mm"] for c in contours if c["hole"]]
+    cut = sorted((h for h in holes if h[0][0] < s < h[2][0]), key=lambda h: h[0][1])
+    left = [[x1, y1], [s, y1]]
+    for h in cut:
+        left += [[s, h[0][1]], [h[0][0], h[0][1]], [h[0][0], h[2][1]], [s, h[2][1]]]
+    left += [[s, y2], [x1, y2]]
+    right = [[s, y1], [x2, y1], [x2, y2], [s, y2]]
+    for h in reversed(cut):
+        right += [[s, h[2][1]], [h[2][0], h[2][1]], [h[2][0], h[0][1]], [s, h[0][1]]]
+    return [{"contours": [{"hole": False, "points_mm": left}] + [{"hole": True, "points_mm": h} for h in holes if h[2][0] <= s]},
+            {"contours": [{"hole": False, "points_mm": right}] + [{"hole": True, "points_mm": h} for h in holes if h[0][0] >= s]}]
+
+
+def tiled_after_apply(seam=10.2):
+    first = st.plan(geometry(), spec())
+    after = applied(geometry(), first)
+    for poly in after["polygons"]:
+        poly["pieces"] = split_at(poly["pieces"][0]["contours"], seam)
+    return first, after
+
+
+def test_a_tile_seam_through_the_relief_voids_of_own_vias_still_replans_empty():
+    # MixSig4L proof c: the repoured pour came back as 10.16 mm tiles; every own via whose relief void a seam crossed
+    # (74 of 311) was planned for deletion because the cut void is a notch in two tiles, not a hole.
+    first, after = tiled_after_apply()
+    assert any(v["x_mm"] == pytest.approx(10.0) for v in first["vias"])
+    second = st.plan(after, spec(), owned=owned_from(first))
+    assert second["empty"] and second["counts"]["keep"] == first["counts"]["desired"]
+    assert [r["id"] for r in second["routes"]] == [r["id"] for r in first["routes"]]
+
+
+def test_a_real_void_cut_by_a_seam_stays_a_void():
+    geo = geometry()
+    for poly in geo["polygons"]:          # the SIG track void (y 9.5..10.5) runs through the seam: notch in both tiles
+        poly["pieces"] = split_at(poly["pieces"][0]["contours"], 10.2)
+    tiled, whole = st.plan(geo, spec()), st.plan(geometry(), spec())
+    assert [v["id"] for v in tiled["vias"]] == [v["id"] for v in whole["vias"]]
+    assert not any(v["y_mm"] == pytest.approx(10.0) for v in tiled["vias"])
+
+
+def test_own_vias_whose_tile_is_gone_are_still_deleted():
+    first, after = tiled_after_apply()
+    after["polygons"][1]["pieces"] = after["polygons"][1]["pieces"][:1]      # Bottom Layer: only the left tile poured
+    second = st.plan(after, spec(), owned=owned_from(first))
+    gone = {(v["x_mm"], v["y_mm"]) for v in first["vias"]} - {(v["x_mm"], v["y_mm"]) for v in second["vias"]}
+    assert gone and all(x >= 10.0 for x, _ in gone) and second["counts"]["create"] == 0
