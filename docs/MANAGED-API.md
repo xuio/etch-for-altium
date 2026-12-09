@@ -1204,6 +1204,13 @@ widen what a request may do.
   intersection; without a radius the arc collapses), with the same identity rules as keepouts (own reserved
   `UnionIndex` namespace; a pulled dimension stays observed until adopted; a
   footprint's own dimensions are never deleted). Dimensions are low approval tier.
+  A fresh pull without `identity_seed_bundle_path` addresses etch-written dimensions as `pcb/dimension/u-<UnionIndex>`;
+  pull with the last desired bundle as the seed to keep the desired addresses (re-plan is then empty).
+  References are free points: the public API exposes a reference's primitive anchor only as a native handle it cannot
+  resolve or set, so a radial or diameter dimension written by etch measures 0 until it is re-attached in Altium.
+  `pcb.primitives.inspect` with `kinds: ["dimension"]` lists board dimensions compactly (kind, layer, references,
+  measured `value` in the dimension unit and `value_nm` for lengths, angles in degrees, `text`, `unit`, `unit_style`,
+  `locked`, `owned`); `full=true` returns the same snapshot `design.pcb.pull` reads.
   Mechanical bodies and
   back-drill definitions remain reviewable observe-only resources. The common
   `etch release plan`

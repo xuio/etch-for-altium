@@ -46,6 +46,11 @@ which always share one version number.
 - `pcb.convert` operations name their source by exactly one of `unique_id`, `guid` or `fingerprint` (pcb.query locator
   fields). Vias and other free primitives have no unique id, and their guid changes on every open, so use
   `locator.fingerprint_sha256` for them.
+- `pcb.primitives.inspect` lists board dimensions on request (`kinds: ["dimension"]`): one compact row per dimension
+  with kind, layer, reference points, the measured value in the dimension's unit (angles in degrees; leader and
+  center dimensions measure nothing), the displayed text, unit, unit style, lock and whether etch owns it;
+  `full=true` returns the `design.pcb` dimension snapshot. The default kind list is unchanged. Dimensions are still
+  written through `design.pcb` plan/apply.
 
 ### Fixed
 
