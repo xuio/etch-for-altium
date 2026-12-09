@@ -179,10 +179,19 @@ internal static class PcbLayerActions
                 continue;
             var mechanical = (PCB.IPCB_MechanicalLayer)layer;
             var v7 = PCB.IPCB_LayerObjectHelper.V7_LayerID(layer);
-            rows.Add(new Layer(mechanical, v7.ID, "Mechanical " + v7.N, layer.GetState_LayerName() ?? "",
+            rows.Add(new Layer(mechanical, v7.ID, Identity(v7.ID, v7.N), layer.GetState_LayerName() ?? "",
                 AltiumEnum.NameOf(PCB.IPCB_MechanicalLayerHelper.GetState_Kind(mechanical)) ?? "mlUndefined", mechanical.GetState_MechLayerEnabled()));
         }
         return [.. rows];
+    }
+
+    /// <summary>Native identity "Mechanical n". V7 ids are 0x0102nnnn for Mechanical n (1..1024, see RoomActions.LayerKindFromV7Id);
+    /// V7_LayerBase.N is the legacy V6 number for Mechanical 1..16 (57..72), so it is only a fallback.</summary>
+    internal static string Identity(uint id, int legacy)
+    {
+        if (((id >> 16) & 0xFFFF) == 0x0102 && (id & 0xFFFF) is >= 1 and <= 1024)
+            return "Mechanical " + (id & 0xFFFF);
+        return "Mechanical " + (legacy is >= 57 and <= 72 ? legacy - 56 : legacy);
     }
 
     static Pair[] Pairs(PCB.IPCB_Board board, Layer[] layers)
