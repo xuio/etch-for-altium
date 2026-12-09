@@ -147,3 +147,37 @@ def test_custom_pad_outline_position_layer_and_shape_still_compare():
     mixed = dict(rect, shape="customshape", top_shape="customshape", bottom_shape="rectangular", bottom_x_size_internal=100)
     assert rotation(dict(mixed, x_size_internal=10000), mixed)["equivalent"] is True
     assert rotation(dict(mixed, bottom_x_size_internal=10000), mixed)["equivalent"] is False
+
+
+def test_mask_detail_absent_means_off_and_reads_back():
+    # PADSTK4: bottom solder mask expansion lives in the pad cache, paste percent on IPCB_Primitive2. An absent field
+    # switches the feature off, so a seeded copy never keeps the seed's percent or bottom value.
+    text = MUTATION.read_text(encoding="utf-8")
+    body = text[text.index("private static void WriteMaskDetail("):]
+    body = body[:body.index("\n    }\n")]
+    assert 'item.TryGetProperty("paste_mask_percent", out _) ? Finite(item, "paste_mask_percent") : null' in body
+    assert 'item.TryGetProperty("solder_mask_bottom_expansion_internal", out _)' in body
+    assert "cache.UseSeparateExpansions = bottom.HasValue;" in body
+    assert "primitive2.SetState_PasteMaskUsePercent(percent.HasValue);" in body
+    assert "primitive2.SetState_PasteMaskEnabled(" in body          # percent switch rebuilds UsePaste (seen live)
+    assert '"PCBLIB_PROPERTY_WRITE_MISMATCH"' in body
+    assert "WriteMaskDetail(primitive, item);" in text
+    assert "Absent paste_mask_percent / solder_mask_bottom_expansion_internal = off" in text
+
+
+MASK_PAD = {"kind": "pad", "layer": "TopLayer", "designator": "6", "paste_mask_enabled": True,
+            "paste_mask_percent": 50.0, "paste_mask_expansion_internal": 11060}
+
+
+def test_paste_percent_drops_the_derived_expansion_in_both_canonicalizers():
+    # Seen live (PADSTK4): with paste by percent Altium derives the expansion (50 % of a 98425 pad -> 11060), so a
+    # desired file keeping expansion 0 drifted forever. Both canonicalizers (Python library_state, C#
+    # ProviderDocuments) must drop it, and only when the percent is present.
+    from etch_for_altium.library_state import content_hash
+    derived = dict(MASK_PAD, paste_mask_expansion_internal=0)
+    no_percent = {key: value for key, value in MASK_PAD.items() if key != "paste_mask_percent"}
+    nodes = [MASK_PAD, derived, no_percent, dict(no_percent, paste_mask_expansion_internal=0)]
+    client = [content_hash({"node": node}) for node in nodes]
+    assert client[0] == client[1] and client[2] != client[3] and client[0] != client[2]
+    provider = run_json("node-hash", nodes)
+    assert provider[0] == provider[1] and provider[2] != provider[3] and provider[0] != provider[2]
