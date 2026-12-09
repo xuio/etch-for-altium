@@ -379,8 +379,9 @@ internal static class DraftsmanDrawingActions
                 row["label"] = datum.Label ?? "";
                 break;
             case SurfaceFinishDocumentItem finish:
-                if (finish.TargetAnchor is { } finishAnchor)
-                    row["at_mm"] = Mm(finishAnchor.AnchorPoint.X, finishAnchor.AnchorPoint.Y);
+                // Altium keeps a free-standing finish's position in FreePoint; the target anchor may not survive a reopen.
+                var finishAt = finish.TargetAnchor is { } finishAnchor ? finishAnchor.AnchorPoint : finish.FreePoint;
+                row["at_mm"] = Mm(finishAt.X, finishAt.Y);
                 row["label"] = finish.FirstRequirement ?? "";
                 break;
         }
