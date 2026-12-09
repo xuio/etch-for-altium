@@ -73,3 +73,52 @@ def test_counterhole_apply_guards_drc_repours_and_records_the_list_source():
 def test_hole_actions_use_casts_not_type_tests_on_altium_objects():
     body = re.sub(r"//[^\n]*", "", HOLES)
     assert not re.search(r"\b(is|as)\s+(not\s+)?RT_PCB\.I\w+", body)
+
+
+def test_counterhole_guard_compares_against_a_repoured_baseline():
+    core = HOLES[HOLES.index("static object ApplyCore("):HOLES.index("static object Json(Change change)")]
+    repour = core.index("RepourAllPolygons()")
+    assert repour < core.index('"repoured-baseline"') < core.index("write(context, plan)")
+    assert core.index("PcbTopologyActions.Backup(context.Path)") < repour
+    assert "PcbTuningActions.DrcDelta(drcRepoured ?? drcBefore, drcAfter)" in core
+    assert "violations_repoured_baseline" in core and "repour_only_by_violation" in core and "compared_against" in core
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    tuning = (plugin / "PcbTuningActions.cs").read_text(encoding="utf-8")
+    topology = (plugin / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    assert "internal static (Dictionary<string, int> Added, bool Regressed) DrcDelta(DrcSummary baseline, DrcSummary after)" in tuning
+    assert "DrcDelta(baseline ?? before, after)" in tuning and "PcbTuningActions.DrcDelta(baseline ?? before, after)" in topology
+
+
+def test_teardrops_and_tuning_compare_against_a_plan_time_repoured_baseline():
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    tuning = (plugin / "PcbTuningActions.cs").read_text(encoding="utf-8")
+    topology = (plugin / "PcbTopologyActions.cs").read_text(encoding="utf-8")
+    # Tuning: touched layers from the plan; baseline repour + DRC before the first write.
+    t = tuning[tuning.index("var touched = planned"):]
+    assert t.index("RepourAllPolygons()") < t.index('DrcCounts(client, context.Path, "repoured-baseline")') < t.index("context.Server.PreProcess()")
+    assert "if (repourPlanned ||" in tuning and '["compared_against"]' in tuning
+    # Teardrops: touched layers filled before the write only; the same set repours the baseline and the written board.
+    apply = topology[topology.index('"pcb.teardrops.apply params"'):topology.index("static List<PCB.IPCB_Primitive> TouchedPours(")]
+    assert apply.count("touchedLayers.Add(") == 2
+    assert apply.index("touchedLayers.Add(") < apply.index('"repoured-baseline", "teardrops"') < apply.index("context.Server.PreProcess()")
+    assert apply.index("context.Server.PostProcess()") < apply.index("RepourTouched(context, repour, touchedLayers);\n") < apply.index("SaveReopen(client, context)")
+    assert "violations_repoured_baseline" in apply and "Baseline = the unrepoured original" not in topology
+
+
+def test_board_regions_use_the_object_api_and_the_shared_apply_core():
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    regions = (plugin / "PcbBoardRegionActions.cs").read_text(encoding="utf-8")
+    assert "internal static partial class PcbHoleActions" in regions and "internal static partial class PcbHoleActions" in HOLES
+    assert 'ApplyCore(client, parameters, "BOARD_REGIONS", ComputeRegions' in regions
+    write = regions[regions.index("static void WriteRegions("):regions.index("static (SplitSpec[]? Splits")]
+    assert write.index("outline.BeginModify()") < write.index("DeleteSplitLine") < write.index("CreateSplitLine") < write.index("outline.EndModify()") < write.index("SPLIT_LINE_NOT_IN_MEMORY") < write.index("SetState_LayerStack(stack)")
+    # The full region rebuild drops every other split line (live 2026-12-09): only a delete-all runs it, after the modify block.
+    assert regions.count("board.RebuildSplitBoardRegions(true)") == 1 and "if (deleted > 0)" in write
+    assert write.index("outline.Validate()") < write.index("board.RebuildSplitBoardRegions(true)") < write.index("SPLIT_LINE_NOT_IN_MEMORY")
+    compute = regions[regions.index("static Plan ComputeRegions("):regions.index("static void WriteRegions(")]
+    assert compute.index("apply split_lines first, then regions") < compute.index("RegionAt(board, spec.At)")
+    assert '"delete-split-line"' in compute and "deletes.Count > 0 && splits.Length > 0" in compute and "delete all (split_lines: [])" in compute
+    assert "reportOnMismatch: true" in regions and "in_memory = inMemory" in HOLES
+    assert "SendMessage" not in regions and "RunProcess" not in regions
+    csproj = (ROOT / "native/managed-plugin/src/Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert 'Link="PcbBoardRegionActions.cs"' in csproj

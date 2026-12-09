@@ -61,6 +61,31 @@ which always share one version number.
   run project's own `.BomDoc`); every other `[Fatal Error]` row still fails the run.
 - New diagnostic action `pcb.movie3d.probe`: runs `PCB:AddNewKeyFrame` on a PcbDoc by process call (no input
   events), reports the modified flags and file hashes and saves only on request.
+- Counterhole apply compares DRC against a repoured baseline: it repours the open board before the edit
+  (in memory; the file stays the backup), runs DRC on that, and refuses with `COUNTERHOLE_DRC_REGRESSION`
+  only on violations above it. So boards whose pours do not clear pads (a repour alone adds shorts) can
+  take counterholes. The receipt `drc` block reports `violations_before`, `violations_repoured_baseline`,
+  `violations_after`, `compared_against`, `repour_only_by_violation` and `new_by_violation`. Tuning,
+  teardrops and hole actions share one DRC-delta helper.
+- `pcb.routing.tuning.apply` and `pcb.teardrops.apply` (repour `auto`) also compare DRC against a repoured
+  baseline: the touched layers come from the plan (tuning: the planned items' layers; teardrops: each item's
+  layer plus the layers of the owned regions it may replace or delete), the pours on them are repoured
+  before the write for the baseline and again after it. The `drc` block adds `violations_repoured_baseline`
+  and `compared_against`.
+  Checked live on the NodeMCU fixture: teardrops and length tuning keep the DRC count, a repeat
+  teardrop apply is a no-op that keeps the file, the tuning re-plan has no changes.
+- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
+  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
+  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
+  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
+  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
+  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
+  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
+  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
+  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
+  (split first, assign in a second apply). Region sub-stack assignment is not live-proven (no canary
+  with two sub-stacks). A readback mismatch now reports the in-memory and reopened state. Bending
+  lines and rigid-flex mode stay in `pcb.construction.apply`.
 
 ## 1.8.7 - 2026-12-09
 

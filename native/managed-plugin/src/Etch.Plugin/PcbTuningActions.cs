@@ -55,8 +55,17 @@ internal static class PcbTuningActions
         var before = checkDrc ? DrcCounts(client, context.Path, "before") : null;
         var backup = PcbTopologyActions.Backup(context.Path);
         var steps = new List<object>();
+        // Touched layers are known at plan time, so the DRC baseline is the same board repoured as the write will repour it.
+        var touched = planned.Where(item => item.Op != "noop" && item.Layer is not null).Select(item => item.Layer!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var repourPlanned = repour == "auto" && PcbTopologyActions.Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && touched.Contains(RoomActions.LayerName(context.Board, value) ?? ""));
+        DrcSummary? baseline = null;
         try
         {
+            if (repourPlanned && before is not null)
+            {
+                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
+                baseline = DrcCounts(client, context.Path, "repoured-baseline");
+            }
             var nets = PcbTopologyActions.Nets(context.Board);
             var layers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             context.Server.PreProcess();
@@ -84,7 +93,7 @@ internal static class PcbTuningActions
             }
             finally { context.Server.PostProcess(); }
             var repoured = false;
-            if (repour == "auto" && PcbTopologyActions.Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && layers.Contains(RoomActions.LayerName(context.Board, value) ?? "")))
+            if (repourPlanned || (repour == "auto" && PcbTopologyActions.Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && layers.Contains(RoomActions.LayerName(context.Board, value) ?? ""))))
             {
                 ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
                 repoured = true;
@@ -107,9 +116,9 @@ internal static class PcbTuningActions
             if (before is not null)
             {
                 var after = DrcCounts(client, context.Path, "after");
-                var added = after.Rules.Where(pair => pair.Value > before.Rules.GetValueOrDefault(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value - before.Rules.GetValueOrDefault(pair.Key));
-                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_after"] = after.Total, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
-                if (added.Count > 0 || after.Total > before.Total)
+                var (added, regressed) = DrcDelta(baseline ?? before, after);
+                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
+                if (regressed)
                     throw new ApiException(422, "TUNING_DRC_REGRESSION", "The tuned board has DRC violations the original did not have.", new { drc });
             }
             return new
@@ -147,6 +156,15 @@ internal static class PcbTuningActions
                 total++;
             }
         return new(total, rules);
+    }
+
+    /// <summary>Shared DRC delta of the guarded writes (tuning, teardrops, hole actions): violation kinds whose count grew
+    /// against the baseline, and whether the write regressed (a grown kind or a higher total).</summary>
+    internal static (Dictionary<string, int> Added, bool Regressed) DrcDelta(DrcSummary baseline, DrcSummary after)
+    {
+        var added = after.Rules.Where(pair => pair.Value > baseline.Rules.GetValueOrDefault(pair.Key))
+            .ToDictionary(pair => pair.Key, pair => pair.Value - baseline.Rules.GetValueOrDefault(pair.Key));
+        return (added, added.Count > 0 || after.Total > baseline.Total);
     }
 
     static Target[] Targets(PCB.IPCB_Board board, JsonElement parameters, Dictionary<string, PCB.IPCB_Net> nets)
