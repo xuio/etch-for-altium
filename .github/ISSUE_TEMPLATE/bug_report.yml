@@ -12,7 +12,7 @@ body:
     attributes:
       label: etch version
       description: Output of `etch --version`.
-      placeholder: "etch 1.8.5"
+      placeholder: "etch 1.8.6"
     validations:
       required: true
   - type: dropdown

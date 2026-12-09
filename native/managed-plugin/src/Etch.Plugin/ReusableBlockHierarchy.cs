@@ -1,0 +1,291 @@
+using System.IO;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Etch.ProviderData;
+using DXP;
+using EDP;
+
+namespace Etch.Plugin;
+
+// Hierarchy on top of schematic.block.*: a read-only plan with per-symbol diff, a sheet symbol derived from a child
+// sheet's ports, and a new child sheet created from a sheet symbol's entries. Public object API only.
+internal static partial class ReusableBlockActions
+{
+    internal sealed record BlockState(string stable_id, string kind, string state, string? code, List<object>? differences);
+
+    internal static BlockState[] PlanStates(IClient client, string path, InstanceSpec[] specs, string[] deleted, bool allowUpdate, out bool opened)
+    {
+        opened = IClientHelper.GetDocumentByPath(client, path) is null;
+        if ((IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path)) is null)
+            throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        var roots = RootObjects(schematic);
+        SCH.ISch_BasicContainer? Find(string id) => roots.FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(id, StringComparison.OrdinalIgnoreCase));
+        var states = new List<BlockState>();
+        foreach (var stableId in deleted)
+        {
+            var existing = Find(stableId);
+            var state = SheetHierarchyPlan.DeleteState(existing is not null, AltiumCast.IsSch(existing, "eSheetSymbol", "eReuseSheetSymbol"));
+            states.Add(new(stableId, "delete", state, state == "conflict" ? "BLOCK_DELETE_KIND_MISMATCH" : null, null));
+        }
+        foreach (var spec in specs)
+        {
+            var existing = Find(spec.StableId);
+            var symbol = AltiumCast.Sch<SCH.ISch_SheetSymbol>(existing, "eSheetSymbol", "eReuseSheetSymbol");
+            var differences = symbol is null ? null : SheetHierarchyPlan.Differences(spec, SheetSymbolDetail(symbol));
+            var state = SheetHierarchyPlan.InstanceState(existing is not null, symbol is not null, differences?.Count ?? 0, allowUpdate);
+            states.Add(new(spec.StableId, "instance", state, state != "conflict" ? null : symbol is null ? "BLOCK_INSTANCE_KIND_MISMATCH" : "BLOCK_INSTANCE_EXISTS", differences));
+        }
+        return [.. states];
+    }
+
+    internal static object Plan(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.block.plan params", "path", "instances", "allow_update", "delete_stable_ids");
+        var path = RequirePath(parameters, "path", ".SchDoc");
+        var specs = parameters.TryGetProperty("instances", out var instances) && instances.ValueKind == JsonValueKind.Array ? instances.EnumerateArray().Select(ParseInstance).ToArray() : [];
+        var deleted = parameters.TryGetProperty("delete_stable_ids", out var ids) && ids.ValueKind == JsonValueKind.Array ? ids.EnumerateArray().Select(value => value.GetString() ?? "").ToArray() : [];
+        if (specs.Length == 0 && deleted.Length == 0)
+            throw new ApiException(400, "INSTANCES_REQUIRED", "schematic.block.plan requires an instance or delete_stable_ids.");
+        var sha = HashFile(path);
+        var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+        var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.block.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        var states = PlanStates(client, path, specs, deleted, JsonFields.Bool(parameters, "allow_update", false), out _);
+        return guard.Seal(new
+        {
+            path,
+            sha256 = sha,
+            expected_sha256 = sha,
+            converged = states.All(value => value.state == "unchanged"),
+            counts = states.GroupBy(value => value.state).ToDictionary(group => group.Key, group => group.Count()),
+            states,
+            authority = "AD26 ISch_SheetSymbol/ISch_SheetEntry readback compared with the desired instances; read-only"
+        });
+    }
+
+    /// <summary>Create sheet symbol from sheet: a block instance whose entries are the child sheet's ports.</summary>
+    internal static object FromSheet(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "schematic.block.from_sheet params", "child_path", "stable_id", "at_nm", "name", "mode");
+        var childPath = RequirePath(parameters, "child_path", ".SchDoc");
+        var stableId = RequiredString(parameters, "stable_id");
+        var at = Point(parameters, "at_nm");
+        var mode = JsonFields.String(parameters, "mode") ?? "explicit-instance";
+        if (mode is not ("repeated-channel" or "explicit-instance" or "reusable-sheet"))
+            throw new ApiException(400, "INVALID_BLOCK_MODE", mode);
+        var sheets = new JobSheets(client);
+        (string Name, int IoType)[] ports;
+        string sha;
+        try { ports = ReadPorts(sheets, childPath, "schematic.block.from_sheet", out sha); }
+        finally { sheets.CloseAll(); }
+        var name = JsonFields.String(parameters, "name") ?? Path.GetFileNameWithoutExtension(childPath);
+        var spec = SheetHierarchyPlan.SymbolFromPorts(stableId, mode, name, Path.GetFileName(childPath), at, ports);
+        return new
+        {
+            child_path = childPath,
+            child_sha256 = sha,
+            port_count = ports.Length,
+            instance = InstanceJson(spec),
+            next = "schematic.block.plan / schematic.block.apply with this instance on the parent SchDoc",
+            authority = "AD26 ISch_Port readback of the child sheet; read-only"
+        };
+    }
+
+    /// <summary>Every SchDoc this call opens (parent, existing child, readback child) is closed again before it
+    /// returns. Opening a sheet of a project the call loaded hidden can leave it flagged modified without any edit
+    /// (live 2026-12-08 on an example project: the top sheet and an existing child); that flag is cleared WITHOUT saving only under the fail-closed
+    /// opened-modified rule (disk bytes and in-memory fingerprint unchanged since this call's open), else the sheet stays
+    /// open and modified for the job lifecycle to refuse. Sheets open before the call are never touched.</summary>
+    internal static object SheetFromSymbol(IClient client, JsonElement parameters, bool apply)
+    {
+        var sheets = new JobSheets(client);
+        object result;
+        try { result = SheetFromSymbolCore(client, sheets, parameters, apply); }
+        finally { sheets.CloseAll(); }
+        var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default)!.AsObject();
+        node["job_opened_sheets"] = JsonSerializer.SerializeToNode(sheets.Report, JsonOptions.Default);
+        return node;
+    }
+
+    private static object SheetFromSymbolCore(IClient client, JobSheets sheets, JsonElement parameters, bool apply)
+    {
+        JsonFields.Only(parameters, "schematic.block.sheet_from_symbol params", "project_path", "path", "stable_id", "expected_sha256");
+        var project = WorkspaceActions.ResolveProject(parameters);
+        var projectPath = project.DM_ProjectFullPath();
+        var path = RequirePath(parameters, "path", ".SchDoc");
+        var stableId = RequiredString(parameters, "stable_id");
+        var parentHash = HashFile(path);
+        if (apply && !parentHash.Equals(RequiredString(parameters, "expected_sha256"), StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_sha256"), actual = parentHash });
+        // Read before this call opens anything: opening a hidden sheet can set the modified flag without an edit.
+        var parentModified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        sheets.Open(path);
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        var symbol = AltiumCast.Sch<SCH.ISch_SheetSymbol>(RootObjects(schematic).FirstOrDefault(value => (value.GetState_UniqueId() ?? "").Equals(stableId, StringComparison.OrdinalIgnoreCase)), "eSheetSymbol", "eReuseSheetSymbol")
+            ?? throw new ApiException(404, "SHEET_SYMBOL_NOT_FOUND", stableId);
+        var detail = SheetSymbolDetail(symbol);
+        if (string.IsNullOrWhiteSpace(detail.file_name) || Path.GetExtension(detail.file_name) is var ext && !ext.Equals(".SchDoc", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(422, "SHEET_SYMBOL_FILE_NAME_INVALID", detail.file_name);
+        var childPath = ServerConfig.Load().RequireAllowedPath(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, detail.file_name)));
+        var ports = SheetHierarchyPlan.PortsFromEntries(detail.entries);
+        var inProject = project.DM_IndexOfSourceDocument(childPath) >= 0;
+        List<object>? differences = File.Exists(childPath) ? SheetHierarchyPlan.PortDifferences(ports, ReadPorts(sheets, childPath, "schematic.block.sheet_from_symbol", out _)) : null;
+        var state = differences is null ? "create" : differences.Count > 0 ? "conflict" : inProject ? "unchanged" : "add_to_project";
+        var plan = new
+        {
+            project_path = projectPath,
+            path,
+            stable_id = stableId,
+            child_path = childPath,
+            state,
+            expected_sha256 = parentHash,
+            ports = ports.Select(port => new { name = port.Name, io_type = port.IoType, io = SheetHierarchyPlan.IoTypeNames.ElementAtOrDefault(port.IoType), at_nm = port.AtNm }).ToArray(),
+            differences
+        };
+        if (!apply || state == "unchanged")
+            return apply ? new { status = "unchanged", plan } : plan;
+        if (state == "conflict")
+            throw new ApiException(409, "CHILD_SHEET_EXISTS_DIFFERENT", childPath, plan);
+        // The apply saves the project file and restores it from the backup on failure; unsaved project or parent-sheet
+        // edits would be written without asking, or lost when the restored project is closed.
+        var projectModified = IProjectHelper.DM_ServerDocument(project)?.GetModified() == true;
+        if (projectModified || parentModified)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Save or close the project and the parent SchDoc before sheet_from_symbol.apply.", new
+            {
+                project_path = projectPath,
+                project_modified = projectModified,
+                path,
+                parent_modified = parentModified
+            });
+        var projectBackup = Backup(projectPath);
+        try
+        {
+            if (state == "create")
+            {
+                ProjectScaffoldActions.CreateNativeDocument(client, "SCH", "SCH", childPath);
+                var child = IClientHelper.OpenDocument(client, "SCH", childPath) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", childPath);
+                var childSchematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, childPath) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", childPath);
+                foreach (var spec in ports)
+                {
+                    var port = AltiumCast.Sch<SCH.ISch_Port>(SCH.ISch_ServerInterfaceHelper.SchObjectFactory(server, AltiumEnum.Value<SCH.TObjectId>("ePort"), AltiumEnum.Value<SCH.TObjectCreationMode>("eCreate_Default")), "ePort")
+                        ?? throw new ApiException(422, "PORT_CREATE_FAILED", spec.Name);
+                    port.SetState_Name(spec.Name);
+                    port.SetState_IOType(spec.IoType);
+                    ((SCH.ISch_GraphicalObject)port).SetState_Location(new DXP.Point { X = NativeUnits.NanometersToCoord(spec.AtNm[0]), Y = NativeUnits.NanometersToCoord(spec.AtNm[1]) });
+                    childSchematic.RegisterSchObjectInContainer(port);
+                }
+                child.SetModified(true);
+                child.DoSafeFileSave("");
+                ClosePath(client, childPath);
+            }
+            if (!inProject)
+            {
+                project.DM_AddSourceDocument(childPath);
+                var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
+                projectDocument.SetModified(true);
+                projectDocument.DoSafeFileSave("");
+            }
+            var readback = SheetHierarchyPlan.PortDifferences(ports, ReadPorts(sheets, childPath, "schematic.block.sheet_from_symbol readback", out var childHash));
+            if (readback.Count > 0)
+                throw new ApiException(422, "CHILD_SHEET_READBACK_MISMATCH", childPath, readback);
+            if (project.DM_IndexOfSourceDocument(childPath) < 0)
+                throw new ApiException(422, "CHILD_SHEET_NOT_IN_PROJECT", childPath);
+            return new
+            {
+                status = "applied",
+                plan,
+                child_sha256 = childHash,
+                parent_sha256 = HashFile(path),
+                project_backup = projectBackup,
+                authority = "AD26 OpenNewDocument + save-as, typed ISch_Port factory, DM_AddSourceDocument, close/reopen port readback"
+            };
+        }
+        catch (Exception applyError)
+        {
+            try
+            {
+                ClosePath(client, childPath);
+                if (!inProject && project.DM_IndexOfSourceDocument(childPath) >= 0)
+                    project.DM_RemoveSourceDocument(childPath);
+                // state "create" means no child file existed when this call planned; a create that failed halfway
+                // (after the save-as wrote the file, before it returned) must not leave a partial SchDoc behind.
+                if (state == "create" && File.Exists(childPath))
+                    File.Delete(childPath);
+                File.Copy(projectBackup, projectPath, true);
+            }
+            catch (Exception rollbackError) { throw new ApiException(500, "ROLLBACK_FAILED", "sheet_from_symbol failed and rollback could not be completed.", new { projectBackup, apply_error = applyError.Message, rollback_error = rollbackError.Message }); }
+            throw new ApiException(422, "SHEET_FROM_SYMBOL_ROLLED_BACK", "sheet_from_symbol failed; the new sheet was removed and the project file restored.", new { error = applyError.Message, code = (applyError as ApiException)?.Code, details = (applyError as ApiException)?.Details });
+        }
+    }
+
+    private static (string Name, int IoType)[] ReadPorts(JobSheets sheets, string path, string action, out string sha)
+    {
+        sha = HashFile(path);
+        var document = sheets.Open(path);
+        var guard = ReadOnlyDocumentGuard.Begin(document, path, action, static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
+        var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+        var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
+        var ports = RootObjects(schematic).Select(value => AltiumCast.Sch<SCH.ISch_Port>(value, "ePort")).OfType<SCH.ISch_Port>()
+            .Select(port => (port.GetState_Name() ?? "", (int)SCH.ISch_PortHelper.GetState_IOType(port))).Where(port => port.Item1.Length > 0).ToArray();
+        guard.Seal(new { });
+        return ports;
+    }
+
+    private static object InstanceJson(InstanceSpec spec) => new
+    {
+        stable_id = spec.StableId,
+        mode = spec.Mode,
+        name = spec.Name,
+        file_name = spec.FileName,
+        at_nm = spec.AtNm,
+        size_nm = spec.SizeNm,
+        entries = spec.Entries.Select(entry => new { stable_id = entry.StableId, name = entry.Name, side = entry.Side, io_type = entry.IoType, at_nm = entry.AtNm }).ToArray()
+    };
+
+    /// <summary>SchDocs one call opened itself, with the disk hash taken before the open and the read-only in-memory
+    /// fingerprint taken right after it. CloseAll closes them; a modified one is first cleared without saving, and only
+    /// when DocumentLifecycleCore.OpenedModifiedRefusal allows it (every tracked sheet is a read-only input of the call:
+    /// a sheet the call writes is saved and closed first, and its readback open records the saved bytes).</summary>
+    private sealed class JobSheets(IClient client)
+    {
+        private readonly List<(string Path, string? Hash, string? Fingerprint)> opened = [];
+        internal List<object> Report { get; } = [];
+
+        internal IServerDocument Open(string path)
+        {
+            if (IClientHelper.GetDocumentByPath(client, path) is { } existing)
+                return existing;
+            var hash = DocumentLifecycleCore.TryFileSha256(path);
+            var document = IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
+            opened.Add((Path.GetFullPath(path), hash, OpenedModifiedDocuments.InMemoryFingerprint(path)));
+            return document;
+        }
+
+        internal void CloseAll()
+        {
+            foreach (var (path, hash, fingerprint) in opened)
+            {
+                if (IClientHelper.GetDocumentByPath(client, path) is not { } document)
+                    continue;
+                var modified = document.GetModified();
+                if (modified)
+                {
+                    var refusal = DocumentLifecycleCore.OpenedModifiedRefusal(false, false, hash, DocumentLifecycleCore.TryFileSha256(path), fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path));
+                    if (refusal is null)
+                        document.SetModified(false);
+                    if (refusal is not null || document.GetModified())
+                    {
+                        Report.Add(new { path = Path.GetFileName(path), action = "kept-modified", reason = refusal ?? "flag-not-cleared" });
+                        continue;
+                    }
+                }
+                try { ClosePath(client, path); }
+                catch (ApiException) { Report.Add(new { path = Path.GetFileName(path), action = "close-failed", reason = (string?)null }); continue; }
+                Report.Add(new { path = Path.GetFileName(path), action = modified ? "load-transient-cleared-closed" : "closed", reason = (string?)null });
+            }
+            opened.Clear();
+        }
+    }
+}

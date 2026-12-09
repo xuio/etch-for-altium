@@ -160,6 +160,7 @@ def test_effect_counts_and_old_mutating_flag_differences_are_the_reviewed_ones()
                       "workspace.show_document", "system.worker.reload", "system.fault_canary",
                       # They write a report, bundle or captures on the host by default
                       "schematic.refresh", "schematic.project.refresh", "schematic.check", "pcb.drc",
+                      "library.report",
                       # They refresh <lib>.assets\.provider-cache beside the library
                       "library.state.plan", "library.state.review"}
     # pcb.eco.preview/describe are read again (default report in etch's work root, not the config root)
@@ -271,3 +272,20 @@ def test_read_only_still_reads(monkeypatch, read_only):
         result = call(recorder.server, tool, arguments)
         assert _code(result) not in ("READ_ONLY", "NOT_READ_ONLY", "REFUSED"), (tool, result["value"])
     assert recorder.runs
+
+
+def test_library_report_is_a_host_artifact_writer_refused_in_read_only(monkeypatch, tmp_path):
+    # library.report writes (and with overwrite replaces) report files on the Altium host, so it is not a read.
+    monkeypatch.setattr(etch_mcp_catalog, "artifact_root", lambda: str(tmp_path))
+    declaration = etch_mcp_catalog.declaration
+    assert declaration("action", "library.report")["effect"] == "write-artifact"
+    # As if its canary were promoted: maturity is checked before the access mode.
+    monkeypatch.setattr(etch_mcp_catalog, "declaration", lambda kind, name: {**declaration(kind, name), "maturity": "available"}
+                        if name == "library.report" else declaration(kind, name))
+    assert isinstance(authorize(Call("action", "library.report", {"path": "C:/w/a.SchLib"}), "full"), Allowed)
+    for params in ({}, {"path": "C:/w/a.SchLib", "mode": "probe"}, {"path": "C:/w/a.SchLib", "overwrite": True}):
+        refusal = authorize(Call("action", "library.report", params), "read-only")
+        assert isinstance(refusal, Refusal) and refusal.code == "READ_ONLY", params
+    surface = json.loads((Path(__file__).resolve().parents[1] / "generated/actions.json").read_text(encoding="utf-8"))
+    rows = surface if isinstance(surface, list) else surface.get("actions", [])
+    assert [row["effect"] for row in rows if row.get("action") == "library.report"] == ["write-artifact"]

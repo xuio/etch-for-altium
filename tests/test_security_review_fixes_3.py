@@ -298,7 +298,7 @@ def test_lint_every_wrapper_declares_the_person_only_and_host_writing_actions_it
             if not sensitive:
                 continue
             names = _WRAPPERS.get((file, function))
-            if (file, function) == ("mcp_server.py", "_call_tool"):   # the raw tool table: each row is a forwarder
+            if (file, function) == ("mcp_server.py", "_host_handlers"):   # the raw tool table: each row is a forwarder
                 forwarded = {str(decl.get("forwards")) for decl in caps.TOOLS.values()}
                 assert sensitive <= forwarded, sensitive - forwarded
                 continue
