@@ -16,14 +16,23 @@ which always share one version number.
 - `pcb.counterholes.plan/apply`: counterbore or countersink on plated or non-plated pad holes (top or
   bottom; diameter and depth or angle). Pads without counterholes get a new list from AD26's counterhole
   factory. Sizes match within 1 um on re-plan because AD26 stores them with a small conversion loss.
+  Apply repours the board's polygons when it has any and runs DRC before and after; a new violation rolls
+  the board back byte-exact and fails with `PCB_COUNTERHOLES_ROLLED_BACK` carrying `COUNTERHOLE_DRC_REGRESSION`
+  as the native code (counts per violation kind in `native_details.drc`). The receipt lists `repoured`, `drc`
+  and `native.counterhole_list_from` (the pad's existing list or the factory host that created one).
 - `pcb.rules.apply` rule kind `back-drilling` (stub length, oversize tolerances optional, default 0).
 
 ### Notes
 
 - Point selectors in these actions are `at_mm` `[x, y]` in board millimetres from the board origin, the
   frame `pcb.copper.inspect` reports; plan targets use the same frame.
-- AD26 represents each pad counterhole as a net-less via-kind drill object (backdrill flag set), so via
-  counts in `pcb.copper.inspect`, `pcb.via_types.inspect` and `pcb.holes.inspect` include them.
+- AD26 represents each pad counterhole as a net-less via-kind drill object (backdrill flag set). These
+  objects are not vias: via lists and counts in `pcb.copper.inspect`, `pcb.via_types.*` (including
+  `from_used`) and `pcb.holes.inspect` leave them out, and `pcb.holes.inspect` reports them per pad as
+  `counterhole_drill`.
+- On boards whose pours do not clear pads, repouring alone can add short-circuit violations; counterhole
+  apply then refuses with `COUNTERHOLE_DRC_REGRESSION` even when the counterholes themselves add none.
+  Check `native_details.drc` and the board's pour clearances.
 
 ## 1.8.6 - 2026-12-09
 

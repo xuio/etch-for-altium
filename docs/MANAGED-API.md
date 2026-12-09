@@ -2840,8 +2840,14 @@ countersink (`diameter_nm`, `angle_degrees`) on pad holes, top or bottom; target
 `pad` (`designator-pad`) or `at_mm`. `at_mm` is `[x, y]` in board millimetres from the
 board origin, the `pcb.copper.inspect` frame. Via counterholes are read-only. AD26
 stores counterhole sizes with a loss of about 2e-6 relative, so re-plan compares
-sizes within 1 um. AD26 adds a net-less via-kind drill object per pad counterhole,
-and polygons must be repoured after adding counterholes (check `pcb.drc`).
+sizes within 1 um. AD26 adds a net-less via-kind drill object per pad counterhole;
+etch treats it as part of the pad (`counterhole_drill` on the `pcb.holes.inspect` pad
+row) and leaves it out of every via list and count. Apply repours the polygons when
+the board has any, then compares DRC before and after save/reopen: a new violation
+rolls back byte-exact (`PCB_COUNTERHOLES_ROLLED_BACK`, native code
+`COUNTERHOLE_DRC_REGRESSION`, counts in `native_details.drc`). On boards whose pours
+do not clear pads, the repour alone can add shorts, so apply refuses there. The
+receipt carries `repoured`, `drc` and `native.counterhole_list_from`.
 
 `pcb.eco.preview` assigns a content-derived `difference_id` to every native
 comparator result. Apply accepts stable IDs or indices plus allow/deny kind
