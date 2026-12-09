@@ -26,7 +26,7 @@ public static class PcbMirrorCodec
     public static readonly string ProviderFingerprint = DesignMerkle.QualifiedHash(new JsonObject
     {
         ["codec"] = "org.etch.pcb-mirror-codec",
-        ["version"] = "2.7.0",
+        ["version"] = "2.7.1",
         ["route_geometry"] = "observe-only-by-net; footprint-owned-segments-tagged-with-component-key",
         ["component_xy"] = "observe-only",
         ["identity"] = "mint-on-first-observation-correlate-from-prior",
@@ -42,7 +42,8 @@ public static class PcbMirrorCodec
         ["keepouts"] = "typed-track-arc-fill-region; keepout-layer-and-is-keepout; placement-and-routing-class; footprint-owned-tagged-with-component-key",
         ["dimensions"] = "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
         ["polygon_manager"] = "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
-        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed"
+        ["free_primitives"] = "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
+        ["layer_sets"] = "named-layer-ids-and-active-flag; no-per-set-active-layer-id"
     });
 
     public sealed record Projection(JsonObject BundleInput, string[] DirtyAddresses, string[] ReusedAddresses, string[] RemovedAddresses);

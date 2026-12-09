@@ -21,7 +21,7 @@ DEFAULT_POLICY_HASH = qualified_hash({
     "mechanical_layers": "explicit-profile",
 })
 PROVIDER_FINGERPRINT = qualified_hash({
-    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.0",
+    "codec": "org.etch.pcb-mirror-codec", "version": "2.7.1",
     "route_geometry": "observe-only-by-net; footprint-owned-segments-tagged-with-component-key", "component_xy": "observe-only",
     "identity": "mint-on-first-observation-correlate-from-prior",
     "layer_stack": "nanometres-and-plane-net-addresses",
@@ -37,6 +37,7 @@ PROVIDER_FINGERPRINT = qualified_hash({
     "dimensions": "typed-native-dimension-kind-layer-references-text-and-arrow-style; provider-owned-union-index; footprint-owned-tagged-with-component-key",
     "polygon_manager": "document-scoped-canonical-pour-order-and-shelved-state; native-repour-derived",
     "free_primitives": "board-text-fill-region-not-component-polygon-dimension-or-coordinate-owned; provider-owned-union-index; net-observed",
+    "layer_sets": "named-layer-ids-and-active-flag; no-per-set-active-layer-id",
 })
 DURABLE_RULE_FIELDS = {
     "eRule_MaxMinWidth": {"min_nm", "preferred_nm", "max_nm", "impedance_driven", "min_ohm", "preferred_ohm", "max_ohm", "check_connected_copper"},

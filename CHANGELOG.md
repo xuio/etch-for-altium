@@ -6,6 +6,9 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- A PcbDoc pull no longer reuses a cached bundle written before layer-set rows dropped `active_layer_id`: the codec
+  fingerprint now names the layer-set projection (codec 2.7.1). The stale cache made the apply readback see 5
+  layer-sets change (`active_layer_id` 60 -> null) and roll back an adopt-only apply with UNRELATED_BOARD_CHURN.
 - Error replies whose next step is waiting for Altium now name `etch host wait-idle` (the CLI verb); they said
   `etch host wait_idle`, which the CLI refuses. A test parses every `next.cli` hint with the CLI.
 - `design.pcb.apply` creates a free region or fill copied from a pulled one: the pulled `geometry.name: null`
