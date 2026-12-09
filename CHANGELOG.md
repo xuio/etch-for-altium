@@ -81,6 +81,10 @@ which always share one version number.
 
 ### Fixed
 
+- `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
+  The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
+  from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
+  match their pre-apply values (else `DRAFTSMAN_ROLLBACK_FAILED`).
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

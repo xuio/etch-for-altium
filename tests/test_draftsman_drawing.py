@@ -467,3 +467,17 @@ def test_transmission_line_table_without_impedance_profiles_is_refused_by_name()
     assert "stack.TransmissionLines?.Lines?.Length" in ACTIONS
     # The check runs after UpdateBoard (which loads the layer stack synchronously).
     assert ACTIONS.index("try { model.Actions.UpdateBoard(); }", ACTIONS.index('Step("update_board"')) < unavailable
+
+
+def test_create_rollback_restores_project_file_and_verifies_every_touched_hash():
+    # DRAFT-ROLLBACK-PRJ: project.documents.add loads the project hidden, so the .PrjPcb has no client document;
+    # a GetDocumentByPath gate skipped the native removal and rollback_verified covered only the drawing.
+    remove = ACTIONS[ACTIONS.index("private static void RemoveCreated("):ACTIONS.index("private static System.Windows.Point? OriginPoint(")]
+    assert "GetDocumentByPath(client, input.ProjectPath)" not in remove
+    assert "DM_RemoveSourceDocument(input.Path)" in remove
+    assert "File.Copy(projectBackup!, input.ProjectPath, true)" in remove
+    assert "Restored project hash mismatch." in remove
+    rollback = ACTIONS[ACTIONS.index("catch (Exception error)\n        {\n            try"):ACTIONS.index('journal["rollback_verified"] = true;')]
+    assert "RemoveCreated(client, input, projectBefore, projectBackup);" in rollback
+    assert "Board hash changed during the apply." in rollback
+    assert '{ "project_sha256_before", projectBefore }' in ACTIONS

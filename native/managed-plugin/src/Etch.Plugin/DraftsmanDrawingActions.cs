@@ -83,7 +83,13 @@ internal static class DraftsmanDrawingActions
         var backup = creating ? null : journalPath + ".native.bak";
         if (backup is not null)
             File.Copy(input.Path, backup, true);
-        var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        // A new drawing is registered in its project (project.documents.add): back the project file up so the rollback
+        // can prove it byte-exact (DRAFT-ROLLBACK-PRJ).
+        var projectBefore = creating && input.ProjectPath is not null ? FileSha256.Hex(input.ProjectPath) : null;
+        var projectBackup = projectBefore is null ? null : journalPath + ".project.bak";
+        if (projectBackup is not null)
+            File.Copy(input.ProjectPath!, projectBackup, true);
+        var journal = new JsonObject { { "schema", "org.etch.draftsman-drawing-journal" }, { "version", Version }, { "status", "prepared" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "backup_path", backup }, { "project_sha256_before", projectBefore }, { "project_backup_path", projectBackup }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         Stamp(journalPath, journal);
         var sourceHash = input.PcbPath is not null && File.Exists(input.PcbPath) ? QualifiedHash(input.PcbPath) : null;
         // Draftsman resolves the bound board through the drawing's project: with the project closed, UpdateBoard on an
@@ -143,7 +149,10 @@ internal static class DraftsmanDrawingActions
                         throw new IOException("Restored Draftsman hash mismatch.");
                 }
                 else
-                    RemoveCreated(client, input);
+                    RemoveCreated(client, input, projectBefore, projectBackup);
+                // rollback_verified covers every file the apply touched: drawing (above), project (RemoveCreated), board.
+                if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)
+                    throw new IOException("Board hash changed during the apply.");
                 journal["status"] = "rolled-back";
                 journal["rollback_verified"] = true;
                 journal["error"] = error.Message;
@@ -1241,21 +1250,36 @@ internal static class DraftsmanDrawingActions
             item.Location = new System.Windows.Point(Dip(at[0]!), Dip(at[1]!));
     }
 
-    private static void RemoveCreated(IClient client, Input input)
+    private static void RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup)
     {
-        if (input.ProjectPath is not null && IClientHelper.GetDocumentByPath(client, input.ProjectPath) is not null)
+        // project.documents.add loads the project hidden (DM_LoadProjectHidden): its .PrjPcb has no client document, so
+        // the project is resolved through the workspace, never gated on IClientHelper.GetDocumentByPath (DRAFT-ROLLBACK-PRJ).
+        if (input.ProjectPath is not null)
         {
-            var workspace = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default));
-            if (workspace.DM_IndexOfSourceDocument(input.Path) >= 0)
+            var projectParams = JsonSerializer.SerializeToElement(new { project_path = input.ProjectPath }, JsonOptions.Default);
+            var project = WorkspaceActions.ResolveProject(projectParams);
+            if (project.DM_IndexOfSourceDocument(input.Path) >= 0)
             {
-                workspace.DM_RemoveSourceDocument(input.Path);
-                var server = IProjectHelper.DM_ServerDocument(workspace);
-                server?.SetModified(true);
-                server?.DoSafeFileSave("");
+                project.DM_RemoveSourceDocument(input.Path);
+                var server = IProjectHelper.DM_ServerDocument(project) ?? throw new IOException("Project server document unavailable for the rollback.");
+                server.SetModified(true);
+                server.DoSafeFileSave("");
+            }
+            if (projectBefore is not null && FileSha256.Hex(input.ProjectPath) != projectBefore)
+            {
+                // The native save need not reproduce the original bytes: restore the backup byte-exact the way
+                // project.documents.add rolls back (close, copy, reload).
+                WorkspaceActions.CloseProject(projectParams);
+                File.Copy(projectBackup!, input.ProjectPath, true);
+                _ = WorkspaceActions.ResolveProject(projectParams);
+                if (FileSha256.Hex(input.ProjectPath) != projectBefore)
+                    throw new IOException("Restored project hash mismatch.");
             }
         }
         if (File.Exists(input.Path))
             File.Delete(input.Path);
+        if (File.Exists(input.Path))
+            throw new IOException("Created Draftsman document still present after the rollback.");
     }
 
     private static System.Windows.Point? OriginPoint(JsonObject values) => values["origin_mm"] is JsonArray at ? new System.Windows.Point(Dip(at[0]!), Dip(at[1]!)) : null;
@@ -1267,7 +1291,7 @@ internal static class DraftsmanDrawingActions
     private static JsonObject Read(IClient client, string path) => throw NotInBuild();
     private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter) => throw NotInBuild();
     private static int ExportPdf(IClient client, string path, string pdfPath) => throw NotInBuild();
-    private static void RemoveCreated(IClient client, Input input) => throw NotInBuild();
+    private static void RemoveCreated(IClient client, Input input, string? projectBefore, string? projectBackup) => throw NotInBuild();
     private static ApiException NotInBuild() => new(501, "DRAFTSMAN_TYPED_ROUTE_NOT_IN_BUILD", "This build was compiled without the Draftsman extension reference.");
 #endif
 
