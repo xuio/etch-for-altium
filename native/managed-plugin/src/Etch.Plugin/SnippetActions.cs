@@ -164,8 +164,10 @@ internal static class SnippetActions
 
     internal static object PlaceApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "design.snippet.place.apply params", "path", "snippet", "at_mm", "designators", "expected_sha256");
+        JsonFields.Only(parameters, "design.snippet.place.apply params", "path", "snippet", "at_mm", "designators", "expected_sha256", "fault_after");
         var request = PlaceRequest(parameters);
+        // Test-only: fail after this many copied objects so the rollback path can be proven live on a canary copy.
+        var faultAfter = JsonFields.Int(parameters, "fault_after", 0);
         var expected = Required(parameters, "expected_sha256");
         RequireHash(request.Path, expected);
         var snippetSha = Hash(request.Snippet);
@@ -186,7 +188,7 @@ internal static class SnippetActions
         try
         {
             _ = Open(client, request.Kind, request.Snippet);
-            copied = request.Kind == "sch" ? CopySch(request, added) : CopyPcb(request, added);
+            copied = request.Kind == "sch" ? CopySch(request, added, faultAfter) : CopyPcb(request, added, faultAfter);
             phase = "save";
             target = Open(client, request.Kind, request.Path);
             target.SetModified(true);
@@ -516,7 +518,7 @@ internal static class SnippetActions
         catch (Exception error) when (error is not ApiException) { return null; }
     }
 
-    static int CopySch(PlaceReq request, List<object> added)
+    static int CopySch(PlaceReq request, List<object> added, int faultAfter)
     {
         var (dx, dy) = lastDelta;
         var target = SchDocument(request.Path);
@@ -560,12 +562,13 @@ internal static class SnippetActions
                 throw new ApiException(422, "SNIPPET_COPY_OBJECT_FAILED", kind ?? "unknown", new { kind, step, index = copied, error = error.Message, hresult = error.HResult });
             }
             copied++;
+            FaultAfter(copied, faultAfter);
         }
         target.GraphicallyInvalidate();
         return copied;
     }
 
-    static int CopyPcb(PlaceReq request, List<object> added)
+    static int CopyPcb(PlaceReq request, List<object> added, int faultAfter)
     {
         var (dx, dy) = lastDelta;
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
@@ -589,6 +592,7 @@ internal static class SnippetActions
                     item.SetState_Net(nets.TryGetValue(name, out var net) ? net : null);
                 }
                 copied++;
+                FaultAfter(copied, faultAfter);
             }
         }
         finally { server.PostProcess(); }
@@ -597,6 +601,12 @@ internal static class SnippetActions
     }
 
     // ---------------------------------------------------------------- shared
+
+    static void FaultAfter(int copied, int faultAfter)
+    {
+        if (faultAfter > 0 && copied == faultAfter)
+            throw new ApiException(422, "SNIPPET_PLACE_FAULT_INJECTED", "Test-only failure after a partial copy.", new { copied });
+    }
 
     static PCB.IPCB_Primitive[] PcbPlaceable(PCB.IPCB_Board board)
     {

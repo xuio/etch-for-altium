@@ -173,6 +173,7 @@ which always share one version number.
   proven on a live host.
 - `design.snippet.create.apply` shows the source document through the foreground lease before it focuses the view,
   and its result has a `focus` field (`current`, `set` or `retried`).
+- `design.snippet.place.apply` takes a test-only `fault_after` (number of copied objects) to prove that rollback.
 
 ## 1.8.9 - 2026-12-09
 
