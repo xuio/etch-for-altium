@@ -1,0 +1,58 @@
+{
+ "_recording": {
+  "action": "pcb.enclosure.plan",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "bodies": []
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "ecb556f7ec3649d8ba88aaf25075628b",
+  "action": "pcb.enclosure.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:38:20.2390224+00:00",
+  "completedUtc": "2026-12-09T17:38:36.4212265+00:00",
+  "result": {
+   "schema": "org.etch.pcb-enclosure",
+   "version": "1.0.0",
+   "status": "planned",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "source_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "plan_sha256": "ba303dce51f22094c11e9d3ebf89da5df3655b548a2fdd3a764088c9a5619d11",
+   "changed": false,
+   "ops": [],
+   "bodies": [],
+   "frame": "nanometres relative to the board origin; z = model dz above the body layer side",
+   "authority": "etch-owned free component bodies (identifier enclosure:<id>, no owning component) read through IPCB_ComponentBodyHelper.GetModel; STEP identity = native model checksum of a headless detached load",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 691,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 753.276,
+   "lifecycle_initial_census": 1.748,
+   "queue_wait": 14.198,
+   "dispatch_preflight": 17.164,
+   "native_action": 15401.381,
+   "main_thread_total": 16180.593,
+   "messages_after_and_diff": 0.141,
+   "lifecycle_finish_receipt": 1.574,
+   "lifecycle_finish": 761.356,
+   "lifecycle_finish_census_before_close": 6.457,
+   "messages_before": 0.237,
+   "action_total": 16180.593
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

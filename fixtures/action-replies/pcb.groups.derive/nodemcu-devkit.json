@@ -1,0 +1,308 @@
+{
+ "_recording": {
+  "action": "pcb.groups.derive",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.groups[].members": 7,
+    "reply.result.unassigned": 6
+   },
+   "array_count": 2
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "d57edf9ddf57405ba16b3f3031295384",
+  "action": "pcb.groups.derive",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:36:38.7625377+00:00",
+  "completedUtc": "2026-12-09T17:36:47.527999+00:00",
+  "result": {
+   "schema": "org.etch.pcb-groups",
+   "version": "1.0.0",
+   "group_count": 5,
+   "grouped_component_count": 32,
+   "component_count": 38,
+   "groups": [
+    {
+     "name": "Group_J1",
+     "anchor": "J1",
+     "anchor_kind": "connector",
+     "block": "NODEMCU_ESP12",
+     "members": [
+      {
+       "designator": "D1",
+       "role": "protection",
+       "serves": {
+        "designator": "J1",
+        "pin": "1"
+       },
+       "reason": "protection on J1.1 (VDDUSB)"
+      }
+     ]
+    },
+    {
+     "name": "Group_LED1",
+     "anchor": "LED1",
+     "anchor_kind": "led",
+     "block": "NODEMCU_ESP12",
+     "members": [
+      {
+       "designator": "R1",
+       "role": "led-resistor",
+       "serves": {
+        "designator": "LED1",
+        "pin": "1"
+       },
+       "reason": "series resistor of LED1 (NetLED1_1)"
+      }
+     ]
+    },
+    {
+     "name": "Group_U1",
+     "anchor": "U1",
+     "anchor_kind": "ic",
+     "block": "NODEMCU_ESP12",
+     "members": [
+      {
+       "designator": "C2",
+       "role": "filter",
+       "serves": {
+        "designator": "U1",
+        "pin": "1"
+       },
+       "reason": "filter on U1.1 (NRST)"
+      },
+      {
+       "designator": "R2",
+       "role": "pull-up",
+       "serves": {
+        "designator": "U1",
+        "pin": "3"
+       },
+       "reason": "pull-up on U1.3 (EN)"
+      },
+      {
+       "designator": "R3",
+       "role": "series",
+       "serves": {
+        "designator": "U1",
+        "pin": "1"
+       },
+       "reason": "series on U1.1 (NRST)"
+      },
+      {
+       "designator": "R4",
+       "role": "pull-up",
+       "serves": {
+        "designator": "U1",
+        "pin": "12"
+       },
+       "reason": "pull-up on U1.12 (GPIO0)"
+      },
+      {
+       "designator": "R5",
+       "role": "pull-up",
+       "serves": {
+        "designator": "U1",
+        "pin": "11"
+       },
+       "reason": "pull-up on U1.11 (GPIO2)"
+      }
+     ]
+    },
+    {
+     "name": "Group_U2",
+     "anchor": "U2",
+     "anchor_kind": "ic",
+     "block": "NODEMCU_ESP12",
+     "members": [
+      {
+       "designator": "X1",
+       "role": "clock",
+       "serves": {
+        "designator": "U2",
+        "pin": "8"
+       },
+       "reason": "crystal on U2.8 (XO)"
+      },
+      {
+       "designator": "C4",
+       "role": "clock-load",
+       "serves": {
+        "designator": "X1",
+        "pin": "1"
+       },
+       "reason": "load capacitor on XO"
+      },
+      {
+       "designator": "C5",
+       "role": "clock-load",
+       "serves": {
+        "designator": "X1",
+        "pin": "3"
+       },
+       "reason": "load capacitor on XI"
+      },
+      {
+       "designator": "C6",
+       "role": "filter",
+       "serves": {
+        "designator": "U2",
+        "pin": "4"
+       },
+       "reason": "filter on U2.4 (NetC6_1)"
+      },
+      {
+       "designator": "C8",
+       "role": "decoupling",
+       "serves": {
+        "designator": "U2",
+        "pin": "16"
+       },
+       "reason": "decoupling POWEN at U2.16"
+      }
+     ]
+    },
+    {
+     "name": "Group_U4",
+     "anchor": "U4",
+     "anchor_kind": "ic",
+     "block": "NODEMCU_ESP12",
+     "members": [
+      {
+       "designator": "C10",
+       "role": "filter",
+       "serves": {
+        "designator": "U4",
+        "pin": "4"
+       },
+       "reason": "filter on U4.4 (NetC10_1)"
+      },
+      {
+       "designator": "C1",
+       "role": "decoupling",
+       "serves": {
+        "designator": "U4",
+        "pin": "5"
+       },
+       "reason": "bulk capacitor on VDD3V3 at the smallest IC on the rail"
+      },
+      {
+       "designator": "C7",
+       "role": "decoupling",
+       "serves": {
+        "designator": "U4",
+        "pin": "1"
+       },
+       "reason": "bulk capacitor on POWEN at the smallest IC on the rail"
+      },
+      {
+       "designator": "C9",
+       "role": "decoupling",
+       "serves": {
+        "designator": "U4",
+        "pin": "1"
+       },
+       "reason": "bulk capacitor on POWEN at the smallest IC on the rail"
+      },
+      {
+       "designator": "C11",
+       "role": "decoupling",
+       "serves": {
+        "designator": "U4",
+        "pin": "5"
+       },
+       "reason": "bulk capacitor on VDD3V3 at the smallest IC on the rail"
+      }
+     ]
+    }
+   ],
+   "unassigned": [
+    {
+     "designator": "J2",
+     "kind": "connector",
+     "block": "NODEMCU_ESP12",
+     "reason": "anchor without satellites"
+    },
+    {
+     "designator": "S1",
+     "kind": "other",
+     "block": "NODEMCU_ESP12",
+     "reason": "no satellite rule matched; place with its block"
+    },
+    {
+     "designator": "S3",
+     "kind": "other",
+     "block": "NODEMCU_ESP12",
+     "reason": "no satellite rule matched; place with its block"
+    },
+    {
+     "designator": "U3",
+     "kind": "ic",
+     "block": "NODEMCU_ESP12",
+     "reason": "anchor without satellites"
+    },
+    {
+     "designator": "VT1",
+     "kind": "other",
+     "block": "NODEMCU_ESP12",
+     "reason": "no satellite rule matched; place with its block"
+    }
+   ],
+   "nets": {
+    "ground": [
+     "GND"
+    ],
+    "power": [
+     "POWEN",
+     "VDD3V3",
+     "VDDUSB"
+    ]
+   },
+   "table": [
+    "J1 [connector, NODEMCU_ESP12]: D1 protection@J1.1",
+    "LED1 [led, NODEMCU_ESP12]: R1 led-resistor@LED1.1",
+    "U1 [ic, NODEMCU_ESP12]: C2 filter@U1.1, R2 pull-up@U1.3, R3 series@U1.1, R4 pull-up@U1.12, R5 pull-up@U1.11, R6 pull-down@U1.10, R7 series@U1.4, R8 series@U1.12, R9 series@U1.2, R10 series@U1.16, R11 pull-down@U1.2, R12 series@U1.15, R15 pull-up@U1.1",
+    "U2 [ic, NODEMCU_ESP12]: X1 clock@U2.8, C4 clock-load@X1.1, C5 clock-load@X1.3, C6 filter@U2.4, C8 decoupling@U2.16, R13 series@U2.13, R14 series@U2.14",
+    "U4 [ic, NODEMCU_ESP12]: C10 filter@U4.4, C1 decoupling@U4.5, C7 decoupling@U4.1, C9 decoupling@U4.1, C11 decoupling@U4.5"
+   ],
+   "rules": "regulator (inductor on a switch node + bootstrap/output/feedback/input parts) > crystal (+ load caps) > connector protection/filters > LED + resistor > decoupling (rail-to-ground caps over the rail pins; bulk >= 1 uF at the smallest IC on the rail) > pull-up/pull-down/series/filter on an IC pin; block = the component's first schematic component class",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "native_sha256": "sha256:5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "next": "Edit groups (drop, move or add members) and pass them to pcb.groups.plan with a drop rectangle.",
+   "authority": "typed IPCB_Component/IPCB_Pad nets and component classes; deterministic SDK-free GroupsCore",
+   "read_only_unchanged": true
+  },
+  "resultBytes": 5966,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 360.818,
+   "lifecycle_initial_census": 1.689,
+   "queue_wait": 114.48,
+   "dispatch_preflight": 15.078,
+   "native_action": 8377.789,
+   "main_thread_total": 8763.875,
+   "messages_after_and_diff": 0.263,
+   "lifecycle_finish_receipt": 2.719,
+   "lifecycle_finish": 370.123,
+   "lifecycle_finish_census_before_close": 6.5,
+   "messages_before": 0.175,
+   "action_total": 8763.875
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}
