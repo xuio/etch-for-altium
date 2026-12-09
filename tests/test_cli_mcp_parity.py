@@ -94,8 +94,9 @@ def test_every_catalogue_action_parses_through_etch_call_with_the_mcp_exec_flags
         params = surface.tools()[tool]
         assert {surface.NAME_MAP[tool].get(param, param) for param in params} <= exec_flags, tool
     assert {"read_only", "idempotency_key", "fields", "compact"} <= exec_flags
+    parser = etch_cli.build_parser()     # one parser for every action: parse_args leaves the parser unchanged
     for action in catalog._catalogue_rows():
-        etch_cli.build_parser().parse_args(["call", action, "--params", "{}"])
+        parser.parse_args(["call", action, "--params", "{}"])
 
 
 def test_etch_host_runs_the_mcp_handler_with_the_tool_schema(monkeypatch, capsys):
@@ -141,6 +142,10 @@ def test_search_json_is_the_etch_search_reply_byte_for_byte(query, kind, read_on
 def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeypatch, tmp_path):
     """(d)+(e): one implementation behind both surfaces, every verb, action, raw tool and direct tool."""
     monkeypatch.setenv("HOME", str(tmp_path))          # MCP spills of big verbose replies land here
+    # Every etch_cli.main call builds the whole parser; argparse asks the terminal size for each argument. Under
+    # pytest stdout is not a terminal, so that is always the 80x24 fallback: give it directly (~10 % of this test).
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("LINES", "24")
     rows = catalog.entries(mcp_server.PROFILES["all"])
     names = [row["name"] for row in rows] + ["etch_open", "etch_check", "design.pcb"]
     assert len(rows) > 200

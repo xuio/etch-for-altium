@@ -486,7 +486,7 @@ class _Feed(http.server.BaseHTTPRequestHandler):
 def feed(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     server = http.server.HTTPServer(("127.0.0.1", 0), _Feed)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
     thread.start()
     monkeypatch.setenv(up.FEED_ENV, f"http://127.0.0.1:{server.server_port}/releases")
     yield _Feed
