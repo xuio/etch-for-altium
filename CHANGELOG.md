@@ -88,6 +88,12 @@ which always share one version number.
 
 ### Fixed
 
+- `design.variant.apply` writes an alternate variation's part name again after its library link (ALT-PART-NULL-READBACK).
+  Writing the link left Altium's AlternatePart empty, so the reopened variation read back `alternate_part` null and
+  the apply rolled back with COMPONENT_VARIATION_ALTERNATE_INVALID. The codec still fails closed on an empty part.
+- `design.variant.pull`: the COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT blocker detail lists every
+  (source path | source unique id | unique id) identity of the designator, not only the designator. The check itself
+  is unchanged.
 - Code mode: the "has no function" / `etch_api.help` hint names stub paths only (`workspace.workspace_inspect`),
   never the catalogue action name (`workspace.inspect`), which is not callable as `etch_api.workspace.inspect`.
 - `scripts/import_action_replies.py` prunes stale fixtures only with `--prune`, and refuses it when `--logs`

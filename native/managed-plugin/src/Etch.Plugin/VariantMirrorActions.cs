@@ -201,7 +201,8 @@ internal static class VariantMirrorActions
         {
             var identities = group.Select(value => string.Join("\n", value["source_relative_path"]?.GetValue<string>(), value["source_unique_id"]?.GetValue<string>(), value["unique_id"]?.GetValue<string>())).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             if (identities.Length != 1)
-                blockers.Add(Blocker("COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT", group.Key));
+                blockers.Add(Blocker("COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT", group.Key + " identities=" + identities.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + ": " + string.Join(" ; ", identities.Select(identity => "[" + identity.Replace("\n", " | ", StringComparison.Ordinal) + "]"))));
             components.Add(group.First().DeepClone());
         }
         var variants = new JsonArray();

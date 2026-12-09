@@ -407,7 +407,7 @@ internal static class VariantStateActions
                 catch (InvalidCastException) { if (!string.IsNullOrEmpty(native["reference_group_option"]?.GetValue<string>())) throw; }
             }
             if (kind == AltiumEnum.Value<TVariationKind>("eVariation_Alternate") && (create || paths.Contains("/altium/properties/alternate_link")))
-                ApplyAlternateLink(variation, native["alternate_link"] as JsonObject ?? throw new ApiException(422, "ALTERNATE_LINK_REQUIRED", address), setter);
+                ApplyAlternateLink(variation, native["alternate_link"] as JsonObject ?? throw new ApiException(422, "ALTERNATE_LINK_REQUIRED", address), spec["alternate_part"]?.GetValue<string>() ?? "", setter);
             if (create || paths.Any(path => path.StartsWith("/spec/parameters/", StringComparison.Ordinal)))
             {
                 while (variation.DM_VariationCount() > 0)
@@ -428,7 +428,7 @@ internal static class VariantStateActions
         }
     }
 
-    private static void ApplyAlternateLink(IComponentVariation variation, JsonObject desired, Action setter)
+    private static void ApplyAlternateLink(IComponentVariation variation, JsonObject desired, string alternatePart, Action setter)
     {
         var link = IComponentVariationHelper.DM_AlternateLibraryLink(variation) ?? throw new ApiException(422, "ALTERNATE_LINK_MODEL_UNAVAILABLE", variation.DM_PhysicalDesignator());
         link.DM_SetLibIdentifierKind(desired["identifier_kind"]?.GetValue<int>() ?? 0);
@@ -458,6 +458,10 @@ internal static class VariantStateActions
         link.DM_SetIsSameFootprint(desired["same_footprint"]?.GetValue<bool>() == true);
         setter();
         ((Rt.IComponentVariation)(object)variation).DM_SetAlternateLibraryLink((Rt.IComponentLibraryLink)(object)link);
+        setter();
+        // Writing the library link leaves DM_AlternatePart empty (live par4, apply 3a04588f): set the part name again
+        // so the native variation is complete (name + link) and reads back as written.
+        variation.DM_SetAlternatePart(alternatePart);
         setter();
     }
 
