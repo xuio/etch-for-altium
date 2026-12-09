@@ -3562,11 +3562,17 @@ gives `SCRIPT_NOT_ALLOWLISTED`.
    (`other_open_projects`); their documents are never listed, hashed or named.
    A document of a targeted project outside every allowed root refuses with
    403 `SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS` (details: the project and the
-   document index), before anything is written or run.
-2. A person approves the plan with `etch release approve` (sealed, single-use).
+   document index), before anything is written or run. The plan has the
+   shared plan shape, so `plan.review` and `plan.approve` accept it: one
+   `script.run` operation (script hash, entry, language, script-project hash,
+   target project) at `required_tier` `top`, an empty `blockers` array, and
+   the `policy_hash` and `provider_fingerprint` the sealed decision binds.
+2. A person approves the plan with `etch release approve` (sealed, single-use),
+   or `plan.review` + `plan.approve` (tier `top`, a directive reference).
 3. `system.script.apply` (destructive). Params: `plan_path`,
    `expected_plan_hash`, `approval_path`, `attribution_ledger_path`,
-   `receipt_path`. It re-checks the plan hash (`SCRIPT_PLAN_STALE`), the script
+   `receipt_path`. It re-checks the plan hash and the plan's policy and
+   provider hashes (`SCRIPT_PLAN_STALE`), the script
    hash (`SCRIPT_HASH_MISMATCH` after any edit: re-plan and re-approve), the
    script-project hash and the allowlist (a hash removed after approval no
    longer runs), then the sealed approval. Every target needs the approval; the

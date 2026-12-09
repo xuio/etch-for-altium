@@ -107,3 +107,31 @@ def test_pull_covers_only_targeted_projects_and_never_records_another_open_proje
     assert 'config.RequireAllowedPath(t.GetString()!)' in PLAN and "config.RequireAllowedPath(plannedTarget)" in APPLY
     assert '"target_project_path"' in PLAN.split("JsonFields.Only(")[1].split(");")[0]
     assert "private static bool SamePath(" in SOURCE and "Path.IsPathFullyQualified(candidate)" in SOURCE
+
+
+def test_script_plan_is_a_reviewable_approvable_plan():
+    """SCRIPT5 live: plan.review refused the script plan with PLAN_SHAPE_INVALID (no operations/blockers arrays) and
+    plan.approve could not mint (no policy_hash/provider_fingerprint). The plan now carries the shared plan shape:
+    one script.run operation at tier top, an empty blockers array, and the policy and provider hashes the sealed
+    decision binds; apply refuses a plan written under another policy or provider."""
+    plan = PLAN[PLAN.index("var plan = new JsonObject"):PLAN.index('plan["content_hash"] =')]
+    for field in ('["operations"] = new JsonArray(', '["blockers"] = new JsonArray()', '["required_tier"] = "top"',
+                  '["policy_hash"] = PolicyHash', '["provider_fingerprint"] = ProviderFingerprint', '["summary"] ='):
+        assert field in plan, field
+    operation = plan[plan.index('["operations"]'):plan.index('["blockers"]')]
+    assert '["op"] = "script.run"' in operation and '["required_tier"] = "top"' in operation
+    assert '["script_sha256"] = hash' in operation and '["entry"] = entry' in operation
+    for name in ("PolicyHash", "ProviderFingerprint"):
+        decl = SOURCE[SOURCE.index(f"internal static readonly string {name} ="):]
+        assert decl.index("ProviderDocuments.QualifiedHash(") < decl.index(";")
+    stale = APPLY[APPLY.index("if (saved != expected"):APPLY.index('"SCRIPT_PLAN_STALE"')]
+    assert '!= PolicyHash' in stale and '!= ProviderFingerprint' in stale
+    # The shared review/approve contract (Python mirror of ApprovalDecisionCore) accepts that shape at tier top.
+    from etch_for_altium.approval_contract import _require_plan, _required_tier
+    from etch_for_altium.library_state import content_hash
+    shaped = {"kind": "etch.system.script.plan/v1", "operations": [{"op": "script.run", "required_tier": "top"}],
+              "blockers": [], "required_tier": "top", "policy_hash": "sha256:" + "1" * 64,
+              "provider_fingerprint": "sha256:" + "2" * 64}
+    shaped["content_hash"] = content_hash(shaped)
+    _require_plan(shaped)
+    assert _required_tier(shaped) == "top"

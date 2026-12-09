@@ -24,6 +24,10 @@ internal static class SystemScriptActions
 {
     internal const string AllowlistFile = "script-allowlist.json";
     internal const string PlanKind = "etch.system.script.plan/v1";
+    /// <summary>The policy and provider a sealed script decision binds (plan.approve -> apply); a plan written under
+    /// another policy or provider is stale at apply.</summary>
+    internal static readonly string PolicyHash = ProviderDocuments.QualifiedHash(new JsonObject { ["schema"] = "org.etch.system-script-policy", ["version"] = "1.0.0", ["minimum_approval_tier"] = "top", ["allowlist"] = "host script-allowlist.json by script sha256, re-read at apply", ["approval"] = "sealed single-use operator approval of the exact plan", ["scope"] = "targeted projects under allowed roots; other open projects counted only", ["ui_automation"] = false });
+    internal static readonly string ProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject { ["provider"] = "org.etch.system-script", ["version"] = "1.0.0", ["native_route"] = "process ScriptingSystem:RunScript (ProjectName, ProcName)", ["ui_automation"] = false });
     private static readonly Dictionary<string, string> Languages = new(StringComparer.OrdinalIgnoreCase)
     {
         [".pas"] = "DelphiScript", [".vbs"] = "VBScript", [".js"] = "JScript"
@@ -49,11 +53,21 @@ internal static class SystemScriptActions
             ["kind"] = PlanKind, ["action"] = "system.script.apply", ["script_path"] = script, ["script_sha256"] = hash,
             ["entry"] = entry, ["language"] = language, ["script_project_path"] = project,
             ["script_project_sha256"] = project is null ? null : Sha256(project), ["target_project_path"] = target,
-            ["documents_before"] = before, ["other_open_projects"] = others
+            ["documents_before"] = before, ["other_open_projects"] = others,
+            // Shared plan shape (plan.review / plan.approve): one script.run operation, tier top, bound hashes.
+            ["operations"] = new JsonArray(new JsonObject
+            {
+                ["op"] = "script.run", ["risk"] = "script-execution", ["required_tier"] = "top", ["script_sha256"] = hash,
+                ["entry"] = entry, ["language"] = language, ["script_project_sha256"] = project is null ? null : Sha256(project),
+                ["target_project_path"] = target
+            }),
+            ["blockers"] = new JsonArray(), ["required_tier"] = "top", ["policy_hash"] = PolicyHash,
+            ["provider_fingerprint"] = ProviderFingerprint,
+            ["summary"] = new JsonObject { ["operation_count"] = 1, ["blocker_count"] = 0, ["required_tier"] = "top" }
         };
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         File.WriteAllText(planPath, plan.ToJsonString(JsonOptions.Indented));
-        return new { plan_path = planPath, plan_hash = plan["content_hash"]!.GetValue<string>(), script_sha256 = hash, entry, language, approval = "required (destructive)" };
+        return new { plan_path = planPath, plan_hash = plan["content_hash"]!.GetValue<string>(), script_sha256 = hash, entry, language, approval = "required (destructive)", required_tier = "top" };
     }
 
     internal static object Apply(IClient client, JsonElement parameters)
@@ -67,7 +81,8 @@ internal static class SystemScriptActions
         var plan = JsonNode.Parse(File.ReadAllText(planPath))?.AsObject() ?? throw new ApiException(400, "SCRIPT_PLAN_INVALID", planPath);
         var saved = plan["content_hash"]?.GetValue<string>();
         plan.Remove("content_hash");
-        if (saved != expected || ProviderDocuments.QualifiedHash(plan) != expected || plan["kind"]?.GetValue<string>() != PlanKind)
+        if (saved != expected || ProviderDocuments.QualifiedHash(plan) != expected || plan["kind"]?.GetValue<string>() != PlanKind
+            || plan["policy_hash"]?.GetValue<string>() != PolicyHash || plan["provider_fingerprint"]?.GetValue<string>() != ProviderFingerprint)
             throw new ApiException(409, "SCRIPT_PLAN_STALE", "The saved plan is not the expected plan.", new { expected, saved });
         plan["content_hash"] = saved;
         var script = config.RequireAllowedPath(plan["script_path"]!.GetValue<string>());
