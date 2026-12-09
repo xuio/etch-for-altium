@@ -824,7 +824,8 @@ ACTIONS: dict[str, dict] = {
     'pcb.stitching.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'pcb.stitching.plan': _d('read', {"path": "design-doc", "stitching": "value"}),
     'pcb.teardrops.apply': _d('write-design', {
-        "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc", "teardrops": "value",
+        "drc": "value", "expected_sha256": "handle", "managed_prefix": "value", "path": "design-doc",
+        "repour": "value", "teardrops": "value",
     }),
     'pcb.teardrops.inspect': _d('read', {
         "artifact_path": "output-path", "managed_prefix": "value", "path": "design-doc",
@@ -834,6 +835,9 @@ ACTIONS: dict[str, dict] = {
         "minimum_diameter_nm": "value", "net_names": "value", "path": "design-doc", "side": "value",
     }),
     'pcb.testpoints.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'pcb.testpoints.release': _d('write-design', {
+        "expected_sha256": "handle", "path": "design-doc", "testpoints": "value",
+    }),
     'pcb.testpoints.validate': _d('read', {
         "artifact_path": "output-path", "assembly": "value", "drc_report_path": "output-path",
         "minimum_diameter_nm": "value", "net_names": "value", "path": "design-doc", "require_style_rule": "value",

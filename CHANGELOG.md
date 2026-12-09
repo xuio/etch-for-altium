@@ -18,6 +18,20 @@ which always share one version number.
 - `pcb.assembly_designators.apply`: one `.Designator` string per component on the Assembly Top/Bottom mechanical layer
   (or named layers), sized to the component and centred on its body in a second pass after the board has refreshed the
   text bounds (the first version centred against stale bounds and roughly doubled the position).
+- `pcb.testpoints.release`: clears the testpoint flags that `pcb.testpoints.allocate` set. It takes the allocate
+  `chosen` rows as returned (camelCase `netName`/`xNm`/`yNm`/`ownershipIndex`) or in snake_case, matches each row by
+  net, position and a flag-free object family (a flagged via counts as a via), and refuses the whole plan with 409
+  `TESTPOINT_RELEASE_REFUSED` when a row no longer matches. A repeat release is a no-op. Limit: etch does not mark the
+  flags it sets, so a flag a human set on the same pad or via is cleared as well.
+
+### Fixed
+
+- `pcb.teardrops.apply` and `pcb.testpoints.allocate` no longer save the board when every item is a no-op; the file
+  hash stays unchanged.
+- `pcb.teardrops.apply` repours the affected polygons (`repour`: `auto` default, or `never`) and compares a DRC run
+  before and after (`drc`, default on). A rise in violations rolls the change back and fails with
+  `PCB_TEARDROP_TOPOLOGY_ROLLED_BACK` carrying `TEARDROP_DRC_REGRESSION` as the native code (rule names and counts in
+  the details). Before, a teardrop into an unrepoured pour added a clearance violation silently.
 
 ## 1.8.5 - 2026-12-09
 

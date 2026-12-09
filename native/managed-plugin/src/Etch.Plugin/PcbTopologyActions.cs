@@ -510,7 +510,11 @@ internal static class PcbTopologyActions
 
     internal static object TeardropsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops");
+        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops", "repour", "drc");
+        var repour = JsonFields.String(parameters, "repour", "auto");
+        if (repour is not ("auto" or "never"))
+            throw new ApiException(400, "TEARDROP_REPOUR_INVALID", repour ?? "");
+        var checkDrc = JsonFields.Bool(parameters, "drc", true);
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
@@ -518,9 +522,24 @@ internal static class PcbTopologyActions
             throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
         var scope = "teardrop:" + prefix;
         var specs = Array(parameters, "teardrops");
+        foreach (var spec in specs)
+            JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
+        // Every item already in place: nothing is written, the file keeps its hash (no save, no DRC run).
+        var unchanged = TeardropsUnchanged(context.Board, scope, specs);
+        if (unchanged is not null)
+            return new
+            {
+                status = "noop",
+                path = context.Path,
+                input_sha256 = Required(parameters, "expected_sha256"),
+                output_sha256 = Hash(context.Path),
+                changes = unchanged
+            };
+        var before = checkDrc ? PcbTuningActions.DrcCounts(client, context.Path, "before", "teardrops") : null;
         var desired = new HashSet<int>();
         var backup = Backup(context.Path);
         var changes = new List<object>();
+        var touchedLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string[] reanalyzedNets = [];
         try
         {
@@ -530,8 +549,6 @@ internal static class PcbTopologyActions
             try
             {
                 MigrateLegacy(context.Board, initial, scope, changes);
-                foreach (var spec in specs)
-                    JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
                 var owners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
                 foreach (var spec in specs)
                 {
@@ -556,7 +573,11 @@ internal static class PcbTopologyActions
                         continue;
                     }
                     if (old is not null)
+                    {
+                        touchedLayers.Add(RoomActions.LayerName(context.Board, old) ?? "");
                         context.Board.RemovePCBObject(old);
+                    }
+                    touchedLayers.Add(JsonFields.String(props, "layer") ?? "");
                     var region = RoomActions.CreateGeometry(context.Server, context.Board, "region", Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), props, nets);
                     region.SetState_UnionIndex(ownership);
                     context.Board.AddPCBObject(region);
@@ -569,6 +590,7 @@ internal static class PcbTopologyActions
                 }
                 foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
                 {
+                    touchedLayers.Add(RoomActions.LayerName(context.Board, stale) ?? "");
                     context.Board.RemovePCBObject(stale);
                     changes.Add(new
                     {
@@ -582,6 +604,13 @@ internal static class PcbTopologyActions
                 reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);
             }
             finally { context.Server.PostProcess(); }
+            // Like pcb.routing.tuning.apply: pours on a touched layer are repoured so the DRC sees the real clearance.
+            var repoured = false;
+            if (repour == "auto" && Objects(context.Board).Any(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && touchedLayers.Any(layer => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(context.Board, value)))))
+            {
+                ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
+                repoured = true;
+            }
             SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var persisted = Objects(reopened);
@@ -615,6 +644,16 @@ internal static class PcbTopologyActions
                 {
                     differences
                 });
+            // DRC guard: any new violation (count or rule) rolls the file back and refuses.
+            JsonObject? drc = null;
+            if (before is not null)
+            {
+                var after = PcbTuningActions.DrcCounts(client, context.Path, "after", "teardrops");
+                var added = after.Rules.Where(pair => pair.Value > before.Rules.GetValueOrDefault(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value - before.Rules.GetValueOrDefault(pair.Key));
+                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_after"] = after.Total, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
+                if (added.Count > 0 || after.Total > before.Total)
+                    throw new ApiException(422, "TEARDROP_DRC_REGRESSION", "The board with these teardrops has DRC violations the original did not have; the original was restored.", new { drc });
+            }
             var readback = TeardropsInspect(client, JsonSerializer.SerializeToElement(new
             {
                 path = context.Path,
@@ -630,6 +669,8 @@ internal static class PcbTopologyActions
                 changes,
                 readback,
                 reanalyzed_nets = reanalyzedNets,
+                repoured,
+                drc,
                 authority = "AD26 typed copper IPCB_Region desired state with durable UnionIndex ownership, net/layer binding and exact save/reopen postconditions"
             };
         }
@@ -694,17 +735,30 @@ internal static class PcbTopologyActions
         var assembly = JsonFields.Bool(parameters, "assembly", false);
         var candidates = Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").Where(value => allowComponent || PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).Select(value => new { value, net = RoomActions.NetName(value), diameter = Diameter(value), at = Location(value), top = SideAccessible(context.Board, value, true), bottom = SideAccessible(context.Board, value, false) }).Where(value => value.diameter >= minimum && value.net is not null && (side == "either" ? value.top || value.bottom : side == "top" ? value.top : value.bottom)).ToArray();
         var chosen = new List<TestpointChoice>();
+        var picks = names.Distinct(StringComparer.OrdinalIgnoreCase).Select(name =>
+        {
+            var candidate = candidates.Where(value => value.net!.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(value => value.diameter).ThenBy(value => value.at[0]).ThenBy(value => value.at[1]).ThenBy(value => value.value.GetState_UnionIndex()).FirstOrDefault() ?? throw new ApiException(422, "TESTPOINT_CANDIDATE_NOT_FOUND", name);
+            var top = side == "top" || (side == "either" && candidate.top);
+            var bottom = side == "bottom" || (side == "either" && !candidate.top && candidate.bottom);
+            return (name, candidate, top, bottom);
+        }).ToArray();
+        // Every chosen pad/via already carries exactly these flags: nothing is written, the file keeps its hash.
+        if (picks.All(pick => TestpointFlags(pick.candidate.value, assembly) == (pick.top, pick.bottom)))
+            return new
+            {
+                status = "noop",
+                path = context.Path,
+                output_sha256 = Hash(context.Path),
+                chosen = picks.Select(pick => new TestpointChoice(pick.name, pick.candidate.value.GetState_UniqueId(), pick.candidate.value.GetState_UnionIndex(), RoomActions.Family(pick.candidate.value), pick.candidate.at[0], pick.candidate.at[1], pick.top ? "top" : "bottom", pick.candidate.diameter, assembly)).ToArray()
+            };
         var backup = Backup(context.Path);
         try
         {
             context.Server.PreProcess();
             try
             {
-                foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var (name, candidate, top, bottom) in picks)
                 {
-                    var candidate = candidates.Where(value => value.net!.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(value => value.diameter).ThenBy(value => value.at[0]).ThenBy(value => value.at[1]).ThenBy(value => value.value.GetState_UnionIndex()).FirstOrDefault() ?? throw new ApiException(422, "TESTPOINT_CANDIDATE_NOT_FOUND", name);
-                    var top = side == "top" || (side == "either" && candidate.top);
-                    var bottom = side == "bottom" || (side == "either" && !candidate.top && candidate.bottom);
                     if (assembly)
                     {
                         candidate.value.SetState_IsAssyTestPoint_Top(false);
@@ -763,6 +817,89 @@ internal static class PcbTopologyActions
             };
         }
         catch (Exception error) { Rollback(client, context.Path, backup, error, "TESTPOINT_ALLOCATION_ROLLED_BACK"); throw; }
+    }
+
+    /// <summary>RoomActions.Family names a flagged via "testpoint", so the family of an allocate row changes once its flag is
+    /// cleared; release compares the flag-independent kind (a repeat release is then a noop, not a refusal).</summary>
+    private static string FlagFreeFamily(PCB.IPCB_Primitive value) => FlagFreeFamily(RoomActions.Family(value));
+    private static string FlagFreeFamily(string family) => family.Equals("testpoint", StringComparison.OrdinalIgnoreCase) ? "via" : family;
+
+    private static (bool Top, bool Bottom) TestpointFlags(PCB.IPCB_Primitive value, bool assembly) => assembly
+        ? (value.GetState_IsAssyTestPoint_Top(), value.GetState_IsAssyTestPoint_Bottom())
+        : (value.GetState_IsTestPoint_Top(), value.GetState_IsTestPoint_Bottom());
+
+    /// <summary>
+    /// Clears testpoint flags that pcb.testpoints.allocate set: each item is a row of its <c>chosen</c> list. The pad or
+    /// via must still be at that point with that net and family; anything else is refused before a change. Items
+    /// whose flag is already clear are no-ops; when all are, nothing is saved.
+    /// </summary>
+    internal static object TestpointsRelease(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.testpoints.release params", "path", "expected_sha256", "testpoints");
+        var context = Open(client, parameters, true);
+        GuardHash(context.Path, Required(parameters, "expected_sha256"));
+        var items = Array(parameters, "testpoints");
+        if (items.Length == 0)
+            throw new ApiException(400, "TESTPOINTS_REQUIRED", "testpoints");
+        var objects = Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").ToArray();
+        var plan = new List<(string Net, long X, long Y, PCB.IPCB_Primitive Target, bool Assembly, string Side, bool Set)>();
+        var refused = new List<object>();
+        foreach (var item in items)
+        {
+            // Rows are taken as allocate returns them (its chosen list is camelCase: netName, xNm, ...) or in snake_case.
+            JsonFields.Only(item, "testpoint", "net_name", "unique_id", "ownership_index", "family", "x_nm", "y_nm", "side", "diameter_nm", "assembly",
+                "netName", "uniqueId", "ownershipIndex", "xNm", "yNm", "diameterNm");
+            static string Key(JsonElement row, string snake, string camel) => row.TryGetProperty(camel, out _) ? camel : snake;
+            var net = JsonFields.String(item, Key(item, "net_name", "netName")) ?? "";
+            var x = JsonFields.Long(item, Key(item, "x_nm", "xNm"), long.MinValue);
+            var y = JsonFields.Long(item, Key(item, "y_nm", "yNm"), long.MinValue);
+            var itemSide = (JsonFields.String(item, "side") ?? "").ToLowerInvariant();
+            var assembly = JsonFields.Bool(item, "assembly", false);
+            var family = JsonFields.String(item, "family");
+            var ownership = (int)JsonFields.Long(item, Key(item, "ownership_index", "ownershipIndex"), 0);
+            if (net.Length == 0 || itemSide is not ("top" or "bottom") || x == long.MinValue || y == long.MinValue)
+                throw new ApiException(400, "TESTPOINT_RELEASE_ITEM_INVALID", "Each item needs net_name, x_nm, y_nm (or netName, xNm, yNm) and side top|bottom: a row of the allocate result's chosen list.");
+            var matches = objects.Where(value => string.Equals(RoomActions.NetName(value), net, StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == x && at[1] == y
+                && (family is null || string.Equals(FlagFreeFamily(value), FlagFreeFamily(family), StringComparison.OrdinalIgnoreCase))
+                && (ownership == 0 || value.GetState_UnionIndex() == ownership)).ToArray();
+            if (matches.Length != 1)
+            {
+                refused.Add(new { net_name = net, x_nm = x, y_nm = y, side = itemSide, code = matches.Length == 0 ? "testpoint-not-found" : "testpoint-ambiguous", native_count = matches.Length });
+                continue;
+            }
+            var flags = TestpointFlags(matches[0], assembly);
+            plan.Add((net, x, y, matches[0], assembly, itemSide, itemSide == "top" ? flags.Top : flags.Bottom));
+        }
+        if (refused.Count > 0)
+            throw new ApiException(409, "TESTPOINT_RELEASE_REFUSED", "Only testpoints from a pcb.testpoints.allocate result can be released, at their allocated pad/via; nothing was changed.", new { refused });
+        var rows = plan.Select(step => new { op = step.Set ? "clear" : "noop", net_name = step.Net, x_nm = step.X, y_nm = step.Y, side = step.Side, assembly = step.Assembly }).ToArray();
+        if (plan.All(step => !step.Set))
+            return new { status = "noop", path = context.Path, output_sha256 = Hash(context.Path), changes = rows };
+        var backup = Backup(context.Path);
+        try
+        {
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var step in plan.Where(step => step.Set))
+                {
+                    if (step.Assembly && step.Side == "top") step.Target.SetState_IsAssyTestPoint_Top(false);
+                    else if (step.Assembly) step.Target.SetState_IsAssyTestPoint_Bottom(false);
+                    else if (step.Side == "top") step.Target.SetState_IsTestPoint_Top(false);
+                    else step.Target.SetState_IsTestPoint_Bottom(false);
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            SaveReopen(client, context);
+            var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var still = Objects(reopened).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").Where(value =>
+                plan.Any(step => step.Set && string.Equals(RoomActions.NetName(value), step.Net, StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == step.X && at[1] == step.Y
+                    && (step.Side == "top" ? TestpointFlags(value, step.Assembly).Top : TestpointFlags(value, step.Assembly).Bottom))).Count();
+            if (still > 0)
+                throw new ApiException(422, "TESTPOINT_RELEASE_READBACK_MISMATCH", "Released testpoint flags were still set after save/close/reopen.", new { still });
+            return new { status = "applied", path = context.Path, backup, output_sha256 = Hash(context.Path), changes = rows };
+        }
+        catch (Exception error) { Rollback(client, context.Path, backup, error, "TESTPOINT_RELEASE_ROLLED_BACK"); throw; }
     }
 
     internal static object TestpointsValidate(IClient client, JsonElement parameters)
@@ -972,6 +1109,33 @@ internal static class PcbTopologyActions
         return OwnershipNamespace(prefix) | item;
     }
     /// <summary>Rewrites legacy-namespace objects of this prefix to the reserved band, keeping the item bits (same id).</summary>
+    /// <summary>The no-op rows when every teardrop is already in place (no legacy ownership to migrate, no stale
+    /// managed region); null when the apply has something to write.</summary>
+    private static object[]? TeardropsUnchanged(PCB.IPCB_Board board, string scope, JsonElement[] specs)
+    {
+        var initial = Objects(board);
+        var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(board);
+        if (initial.Any(value => IsLegacyOwned(value.GetState_UnionIndex(), scope, nativeSmart)))
+            return null;
+        var owners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
+        var region = (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject");
+        var rows = new List<object>();
+        foreach (var spec in specs)
+        {
+            var id = Required(spec, "id");
+            var ownership = owners[id];
+            var props = TeardropProps(spec, id);
+            var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+            if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != region || !RoomActions.GeometryMatches(board, owned[0], props) || !MatchesPlacement(board, owned[0], props))
+                return null;
+            rows.Add(new { op = "noop", id, ownership_index = ownership });
+        }
+        var desired = owners.Values.ToHashSet();
+        if (initial.Any(value => value.Internal_GetState_ObjectID() == region && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
+            return null;
+        return [.. rows];
+    }
+
     private static void MigrateLegacy(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Primitive> objects, string prefix, List<object> changes)
     {
         var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(board);
