@@ -45,6 +45,7 @@ CODES: dict[str, Entry] = {
     "UNDECLARED": (False, "search", ""),
     "UNKNOWN_ACTION": (False, "search", ""),
     "INVALID_PARAMS": (False, "describe", ""),
+    "ARC_ENDPOINT_OFF_CIRCLE": (False, "describe", ""),
     "USAGE": (False, "describe", ""),
     "EXEC_TIMEOUT": (True, "job", ""),
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
