@@ -508,25 +508,63 @@ internal static class DraftsmanDrawingActions
 
     private static int ExportPdf(IClient client, string path, string pdfPath)
     {
-        var model = Open(client, path);
-        var wasModified = model.ServerDocument.GetModified();
+        var phase = "open";
+        Model? model = null;
         string? pcbOpenedHere = null;
         try
         {
+            model = Open(client, path);
+            var wasModified = model.ServerDocument.GetModified();
             // Board views draw from the bound board: its PCB is opened for the export and closed again.
+            phase = "open-source-pcb";
             if (model.Document.SourceDocumentName is { Length: > 0 } source && File.Exists(source) && IClientHelper.GetDocumentByPath(client, source) is null)
             {
                 _ = IClientHelper.OpenDocument(client, "PCB", source);
                 pcbOpenedHere = source;
             }
+            // A drawing this export opened is refreshed from its board (in memory only: it is closed unsaved below and its
+            // bytes are hash-checked by the caller), so its views are not drawn from an empty board cache.
+            var refreshed = false;
+            if (model.OpenedHere && model.Document.SourceDocumentName is { Length: > 0 })
+            {
+                phase = "update-board";
+                try { model.Actions.UpdateBoard(); }
+                catch (Exception error) when (error.GetType().Name == "InformationMessageException" && error.Message.Contains("is not available", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ApiException(409, "DRAFTSMAN_BOARD_PROJECT_NOT_OPEN", "Draftsman cannot reach the bound board because the drawing's project is not open; open it (workspace.open_project) before the export.",
+                        new { source = model.Document.SourceDocumentName, native = error.Message });
+                }
+                refreshed = true;
+            }
+            // Altium's dimension renderer dereferences the snap target of both anchors: a dimension between free sheet
+            // points throws during the export. Refuse such a drawing before anything is written.
+            phase = "precheck";
+            var unanchored = model.Document.Pages.SelectMany(page => page.Items.OfType<LinearDimensionDocumentItem>())
+                .Where(dimension => dimension.StartAnchor?.Snap is null || dimension.EndAnchor?.Snap is null).Select(dimension => dimension.Id).ToArray();
+            if (unanchored.Length > 0)
+                throw new ApiException(422, "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION", "The drawing has linear dimensions between free sheet points; Altium cannot render them, so nothing is exported.", new { path, item_ids = unanchored });
+            phase = "export-pdf";
             model.Actions.ExportDocumentToPdfSilent(pdfPath);
-            if (!wasModified && model.ServerDocument.GetModified())
+            if (!refreshed && !wasModified && model.ServerDocument.GetModified())
                 throw new ApiException(422, "DRAFTSMAN_EXPORT_DIRTIED_DOCUMENT", path);
             return model.Document.Pages.Count;
         }
+        catch (Exception error) when (error is not ApiException)
+        {
+            // Never leave a half-written PDF behind a failed export.
+            try { if (File.Exists(pdfPath)) File.Delete(pdfPath); } catch (IOException) { }
+            var root = error.GetBaseException();
+            throw new ApiException(422, "DRAFTSMAN_EXPORT_FAILED", "Draftsman PDF export failed; no PDF was kept.", new
+            {
+                phase,
+                error = root.Message,
+                exception = root.GetType().FullName,
+                at = (root.StackTrace ?? error.StackTrace)?.Split('\n').Take(8).Select(line => line.Trim()).ToArray()
+            });
+        }
         finally
         {
-            if (model.OpenedHere)
+            if (model is { OpenedHere: true })
                 Close(client, path);
             if (pcbOpenedHere is not null)
                 Close(client, pcbOpenedHere);

@@ -141,10 +141,8 @@ def test_registered_in_dispatch_catalogue_worker_and_mcp():
 
 
 VIEWS_AND_ANNOTATIONS = {**SPEC, "pages": [{"items": [
-    {"kind": "realistic-view", "side": "Bottom", "at_mm": [40, 60]},
-    {"kind": "projection-view", "side": "ISOTop", "at_mm": [120, 60]},
+    {"kind": "assembly-view", "side": "Bottom", "at_mm": [40, 60]},
     {"kind": "component-view", "designator": "U1", "at_mm": [200, 60]},
-    {"kind": "linear-dimension", "start_mm": [20, 100], "end_mm": [70, 100], "at_mm": [45, 110]},
     {"kind": "center-mark", "at_mm": [45, 130]},
     {"kind": "datum-feature", "label": "A", "at_mm": [80, 130]},
     {"kind": "surface-finish", "label": "Ra 1.6", "at_mm": [110, 130]}]}]}
@@ -154,20 +152,32 @@ def test_more_views_and_annotations_plan_and_converge():
     plan = _plan(desired=VIEWS_AND_ANNOTATIONS, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
     adds = [op for op in plan["operations"] if op["op"] == "add_item"]
     assert [op["kind"] for op in adds] == [item["kind"] for item in VIEWS_AND_ANNOTATIONS["pages"][0]["items"]]
-    assert adds[0]["side"] == "bottom" and adds[1]["side"] == "isotop" and adds[2]["designator"] == "U1"
-    assert adds[3]["start_mm"] == [20.0, 100.0] and adds[3]["end_mm"] == [70.0, 100.0] and adds[5]["label"] == "A"
+    assert adds[0]["side"] == "bottom" and adds[1]["designator"] == "U1" and adds[3]["label"] == "A"
     # The readback reports an annotation's anchor as at_mm, so an applied spec plans nothing.
     observed = {"source_pcb": "C:\\work\\Board.PcbDoc", "pages": [{"index": 1, "items": [
         {"id": 10 + n, **{k: (v.lower() if k == "side" else [float(x) for x in v] if isinstance(v, list) else v) for k, v in item.items()},
          "size_mm": [10.0, 10.0]} for n, item in enumerate(VIEWS_AND_ANNOTATIONS["pages"][0]["items"])]}]}
     assert _plan(desired=VIEWS_AND_ANNOTATIONS, observed=observed, native_sha256="sha256:" + "0" * 64,
                  pcb_path="C:\\work\\Board.PcbDoc")["operations"] == []
-    observed["pages"][0]["items"][3]["end_mm"] = [80.0, 100.0]
-    observed["pages"][0]["items"][2]["designator"] = "U2"
+    observed["pages"][0]["items"][3]["label"] = "B"
+    observed["pages"][0]["items"][1]["designator"] = "U2"
     updates = _plan(desired=VIEWS_AND_ANNOTATIONS, observed=observed, native_sha256="sha256:" + "0" * 64,
                     pcb_path="C:\\work\\Board.PcbDoc")["operations"]
     assert [(op["kind"], op["set"]) for op in updates] == [("component-view", {"designator": "U1"}),
-                                                          ("linear-dimension", {"end_mm": [70.0, 100.0]})]
+                                                          ("datum-feature", {"label": "A"})]
+
+
+def test_kinds_that_do_not_export_cleanly_are_refused_by_the_planner():
+    for item, code in ((({"kind": "realistic-view", "side": "top"}), "DRAFTSMAN_VIEW_KIND_UNSUPPORTED"),
+                       ({"kind": "projection-view", "side": "isotop"}, "DRAFTSMAN_VIEW_KIND_UNSUPPORTED"),
+                       ({"kind": "linear-dimension", "start_mm": [0, 0], "end_mm": [10, 0], "at_mm": [5, 5]}, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED")):
+        result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert result.get("code") == code, result
+
+
+def test_export_refuses_unanchored_dimensions_and_keeps_no_partial_pdf():
+    assert '"DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION"' in ACTIONS and "StartAnchor?.Snap is null" in ACTIONS
+    assert '"DRAFTSMAN_EXPORT_FAILED"' in ACTIONS and "File.Delete(pdfPath)" in ACTIONS
 
 
 def test_new_kind_fields_are_validated():

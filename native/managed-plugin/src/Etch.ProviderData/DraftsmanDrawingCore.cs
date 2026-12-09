@@ -44,6 +44,15 @@ public static class DraftsmanDrawingCore
     public static readonly IReadOnlyCollection<string> FirstSheetOnly = ["bom", "drill-table", "layer-stack-legend"];
     public const string FirstSheetOnlyCode = "DRAFTSMAN_TABLE_FIRST_SHEET_ONLY";
 
+    /// <summary>Kinds the readback still reports but the planner does not place (Altium 26.12, live 2026-12-09): the
+    /// placed item does not give a drawing that saves, renders and exports cleanly through the typed route.</summary>
+    public static readonly IReadOnlyDictionary<string, (string Code, string Reason)> NotOffered = new Dictionary<string, (string, string)>
+    {
+        ["realistic-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a realistic-view is not placed by this route: Altium reports an error for it after the save."),
+        ["projection-view"] = ("DRAFTSMAN_VIEW_KIND_UNSUPPORTED", "a projection-view is not placed by this route: its projection is not computed, so the drawing does not save."),
+        ["linear-dimension"] = ("DRAFTSMAN_ITEM_KIND_UNSUPPORTED", "a linear-dimension is not placed by this route: between free sheet points it cannot be rendered or exported by Altium; it needs view snap points, which this route does not offer."),
+    };
+
     private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
@@ -71,6 +80,8 @@ public static class DraftsmanDrawingCore
                 var kind = Text(item["kind"]) ?? throw Invalid(where + ".kind is required.");
                 if (!Kinds.TryGetValue(kind, out var sides))
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
+                if (NotOffered.TryGetValue(kind, out var notOffered))
+                    throw new DraftsmanDrawingRefusal(notOffered.Code, $"{where}: {notOffered.Reason}");
                 if (p > 0 && FirstSheetOnly.Contains(kind))
                     throw new DraftsmanDrawingRefusal(FirstSheetOnlyCode, $"{where}: a {kind} can be placed on the first sheet only (put it in its own drawing document).");
                 var row = new JsonObject { ["kind"] = kind };
