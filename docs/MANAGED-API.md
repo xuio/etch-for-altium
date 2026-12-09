@@ -3323,6 +3323,21 @@ computes the designators and writes them through the SCH object API; no annotate
   schematic designators through the object APIs (no ECO dialog), saves, reopens, reads every designator back and
   re-plans to empty; any mismatch restores every backup (`REANNOTATE_ROLLED_BACK`). Without `project_path` only the
   PCB changes; `pcb.eco.plan` with `default_action: update-source` then lists the designator differences.
+- Back-annotation of PCB designators (Update Schematic): `pcb.eco.plan` with `policy: {"default_action":
+  "update-source", "allow_kinds": ["eDifference_ComponentDesignator"]}` selects only the designator differences
+  (matched by unique ID), then `pcb.eco_from_schematic` performs them through `IDifferenceManager.Action_PerformECOs`,
+  saves the changed sheets, compiles and compares again. Renamed designators rename designator-derived objects in the
+  schematic, so the second comparison shows new differences that only the PCB side can take: auto net names
+  (`eDifference_NetName`) and component class members (`eDifference_ExtraComponentClassMember` /
+  `eDifference_MissingComponentClassMember`) that Altium marks `valid_update_target`, plus unselected differences
+  whose id contains the designator (same kind, at most as many as vanished: re-keyed). These do not fail the apply;
+  the result and receipt list them as `follow_up_target_differences` (`count`, `kinds`, `rekeyed_unselected`,
+  `next`). Any other new difference, or an applied one that remains, is still `ECO_CONVERGENCE_FAILED` (rolled
+  back; `PCB_ECO_APPLY_ROLLED_BACK` details now carry the inner error's details as `apply_details`). Finish with a
+  forward `pcb.eco.plan` (`default_action: update-target`, `allow_kinds` NetName + class member kinds) and
+  `pcb.eco_from_schematic`. A board-level annotated project keeps physical designators in its `.Annotation`
+  document, so back-annotating them changes no sheet: refused and rolled back
+  (`SCHDOC_NOT_MODIFIED_AFTER_BACK_ANNOTATION`); Board Level Annotate itself is not offered.
 
 Shared by both plans: parts that share one unique ID (copied objects) are refused before any plan is built (409
 `ANNOTATE_DUPLICATE_STABLE_ID`, details `stable_ids`, compared case-insensitively).

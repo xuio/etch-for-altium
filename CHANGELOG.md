@@ -18,6 +18,11 @@ which always share one version number.
   and the hashes of bundles without custom pads are unchanged. `custom` and `ecustomshape` are accepted as spellings.
 - `scripts/generate_api_surface.py` fails (exit 1) and names file, line and text of every catalogue row it cannot
   parse; such a row used to be left out of `generated/actions.json`, `openapi.json` and `action-params.json` silently.
+- Back-annotating PCB designators to the schematic (`pcb.eco_from_schematic` with an update-source plan) no longer
+  rolls back when the renamed designators leave designator-derived differences (auto net names, component class
+  members, re-keyed unselected differences) that only a forward ECO can take; they are reported as
+  `follow_up_target_differences`. `PCB_ECO_APPLY_ROLLED_BACK` now includes the inner error's details
+  (`apply_details`).
 
 ### Changed
 
