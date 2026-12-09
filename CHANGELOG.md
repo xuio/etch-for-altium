@@ -206,6 +206,13 @@ which always share one version number.
   kind (`by_kind` rows `[kind, source, copy]`), each applied row reports `rehydrated_children` and
   `clone_by_kind`, and a rolled-back transfer includes the `applied` rows.
 
+### Fixed
+
+- `etch pull` of a board with a board-only component (a logo, fiducial or mounting hole placed from a footprint
+  library, with no schematic link) no longer reports a loss that makes the whole board observe-only. Such a component
+  is keyed by its native board UniqueID (else its designator) and reported as `COMPONENT_BOARD_ONLY`. Only a component
+  with no schematic link, no board UniqueID and no designator still raises `COMPONENT_IDENTITY_UNAVAILABLE`.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added
