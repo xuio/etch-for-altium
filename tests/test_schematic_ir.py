@@ -1,50 +1,154 @@
+"""Schematic IR plan path (SCHIR, IFACE unit 11): three-way golden cases, old-flag mapping, routed wrapper."""
 from __future__ import annotations
 
-from copy import deepcopy
-import json
-from pathlib import Path
-import unittest
+import pytest
 
-from etch_for_altium.schematic_ir import (SCHEMATIC_RESOURCE_TYPES,
-    canonical_schematic, connectivity_contract, validate_schematic, verify_connectivity)
+from etch_for_altium import schematic_ir as ir
 
-
-FIXTURE = Path(__file__).parents[1] / "fixtures" / "schematic-ir" / "complete.json"
-
-
-class SchematicIrTests(unittest.TestCase):
-    def test_complete_fixture_covers_connectivity_hierarchy_and_graphics(self):
-        document = json.loads(FIXTURE.read_text())
-        result = validate_schematic(document)
-        self.assertTrue(result["valid"], result["errors"])
-        self.assertTrue({"component", "wire", "sheet-symbol", "bus", "harness",
-                         "text", "image", "compile-mask"}.issubset(result["resource_types"]))
-        canonical = canonical_schematic(document)
-        self.assertTrue(canonical["content_hash"].startswith("sha256:"))
-
-    def test_wire_vertices_are_first_class_and_manual_resources_can_be_observed(self):
-        document = json.loads(FIXTURE.read_text())
-        wire = next(item for item in document["resources"] if item["type"] == "wire")
-        self.assertEqual(wire["properties"]["vertices_nm"], [[0, 0], [2_540_000, 0], [2_540_000, 2_540_000]])
-        self.assertEqual(wire["ownership"]["mode"], "managed")
-        wire["properties"]["vertices_nm"] = [[0, 0]]
-        self.assertFalse(validate_schematic(document)["valid"])
-
-    def test_every_declared_resource_family_is_known_and_stable_ids_are_required(self):
-        self.assertGreaterEqual(len(SCHEMATIC_RESOURCE_TYPES), 40)
-        document = json.loads(FIXTURE.read_text()); del document["resources"][0]["properties"]["stable_id"]
-        self.assertFalse(validate_schematic(document)["valid"])
-
-    def test_connectivity_contract_is_stable_and_detects_routing_change(self):
-        document = json.loads(FIXTURE.read_text())
-        contract = connectivity_contract(document)
-        self.assertEqual(len(contract["nets"]), 3)
-        self.assertTrue(verify_connectivity(document, contract)["passed"])
-        label = next(item for item in document["resources"] if item["type"] == "net-label")
-        label["properties"]["connects"] = []
-        wire = next(item for item in document["resources"] if item["type"] == "wire")
-        wire["properties"]["connects"].remove("label.vin")
-        self.assertFalse(verify_connectivity(document, contract)["passed"])
+SHEET = r"C:\Etch\work\demo\Power Supply.SchDoc"
+LABEL = {"action": "create", "stable_id": "LBL1", "kind": "net-label",
+         "properties": {"text": "VBUS", "location_internal": [1000000, 2000000]}}
+WIRE = {"action": "create", "stable_id": "W1", "kind": "wire",
+        "properties": {"vertices_internal": [[0, 0], [2540000, 0]]}}
 
 
-if __name__ == "__main__": unittest.main()
+def observed(*rows, sha="aa" * 32):
+    """A minimal observe bundle: (kind, stable_id, spec) per resource, addressed the way the C# observer does."""
+    return ir._seal({"schema": "org.etch.schematic-bundle", "native_sha256": sha, "resources": [
+        {"address": ir.address(SHEET, kind, sid), "name": sid, "kind": kind, "ownership": "observe", "spec": spec}
+        for kind, sid, spec in rows]})
+
+
+def applied(desired, obs):
+    plan = ir.plan(desired, obs)
+    return ir.applied_record(desired, obs, plan)
+
+
+def actions(plan):
+    return {row["address"].split("/", 2)[-1]: row["action"] for row in plan["operations"]}
+
+
+def test_address_matches_the_observe_bundle_slug():
+    assert ir.address(SHEET, "Net-Label", "{AB CD}") == "schematic/power-supply/net-label/ab-cd"
+    assert ir.address("/tmp/1st.SchDoc", "port", "_7") == "schematic/item-1st/port/item-7"
+    assert ir.entry_address("schematic/top/sheet-symbol/u1", "E 1") == "schematic/top/sheet-symbol/u1/entry/e-1"
+
+
+def test_first_apply_creates_and_preserves_unmanaged_objects():
+    desired = ir.desired_from_operations(SHEET, [LABEL, WIRE])
+    plan = ir.plan(desired, observed(("port", "P9", {"name": "X"})))
+    assert actions(plan) == {"net-label/lbl1": "create", "port/p9": "preserve", "wire/w1": "create"}
+    assert plan["summary"]["change_count"] == 2 and plan["blockers"] == []
+
+
+def test_unchanged_desired_is_a_no_op_and_needs_no_write():
+    desired = ir.desired_from_operations(SHEET, [LABEL])
+    obs = observed(("net-label", "LBL1", {"text": "VBUS", "codec": 1}))
+    last = applied(desired, obs)
+    again = ir.desired_from_operations(SHEET, [{**LABEL, "action": "update"}], last)
+    plan = ir.plan(again, obs, last)
+    assert actions(plan) == {"net-label/lbl1": "no-op"} and ir.apply_operations(plan) == []
+
+
+def test_changed_desired_without_drift_updates():
+    obs = observed(("net-label", "LBL1", {"text": "VBUS"}))
+    last = applied(ir.desired_from_operations(SHEET, [LABEL]), obs)
+    edit = {**LABEL, "action": "update", "properties": {**LABEL["properties"], "text": "VSYS"}}
+    plan = ir.plan(ir.desired_from_operations(SHEET, [edit], last), obs, last)
+    assert actions(plan) == {"net-label/lbl1": "update"}
+    assert ir.apply_operations(plan) == [{**edit, "action": "update"}]
+
+
+@pytest.mark.parametrize("on_drift,expected", [("block", "conflict"), ("overwrite", "update"), ("adopt", "no-op")])
+def test_native_drift_on_a_managed_object(on_drift, expected):
+    obs = observed(("net-label", "LBL1", {"text": "VBUS"}))
+    last = applied(ir.desired_from_operations(SHEET, [LABEL]), obs)
+    edited = observed(("net-label", "LBL1", {"text": "HAND-EDIT"}), sha="bb" * 32)
+    edit = {**LABEL, "action": "update", "properties": {"text": "VSYS"}}
+    plan = ir.plan(ir.desired_from_operations(SHEET, [edit], last), edited, last, on_drift=on_drift)
+    assert actions(plan) == {"net-label/lbl1": expected}
+    assert (len(plan["blockers"]) == 1) is (expected == "conflict")
+    if expected == "conflict":
+        with pytest.raises(ValueError, match="blocker"):
+            ir.change_set(plan, SHEET, edited["native_sha256"])
+
+
+def test_deleted_natively_blocks_and_removed_from_desired_deletes():
+    obs = observed(("net-label", "LBL1", {"text": "VBUS"}), ("wire", "W1", {"v": 1}))
+    last = applied(ir.desired_from_operations(SHEET, [LABEL, WIRE]), obs)
+    gone = observed(("wire", "W1", {"v": 1}))
+    assert actions(ir.plan(ir.desired_from_operations(SHEET, [], last), gone, last))["net-label/lbl1"] == "conflict"
+    removal = ir.desired_from_operations(SHEET, [{"action": "delete", "stable_id": "W1", "kind": "wire"}], last)
+    plan = ir.plan(removal, obs, last)
+    assert actions(plan) == {"net-label/lbl1": "no-op", "wire/w1": "delete"}
+    assert ir.apply_operations(plan) == [{"action": "delete", "stable_id": "W1", "kind": "wire"}]
+
+
+def test_explicit_delete_of_an_unmanaged_object_keeps_the_old_meaning():
+    plan = ir.plan(ir.desired_from_operations(SHEET, [{"action": "delete", "stable_id": "P9", "kind": "port"}]),
+                   observed(("port", "P9", {"name": "X"})))
+    assert actions(plan) == {"port/p9": "delete"}
+
+
+def test_harness_and_sheet_entries_get_their_own_rows():
+    conn = {"action": "create", "stable_id": "H1", "kind": "harness-connector",
+            "properties": {"entries": [{"stable_id": "E1", "name": "SDA", "side": 0}]}}
+    obs = observed(("harness-connector", "H1", {"entries": [{"unique_id": "E1"}]}))
+    last = applied(ir.desired_from_operations(SHEET, [conn]), obs)
+    edit = {**conn, "action": "update", "properties": {"entries": [{"stable_id": "E1", "name": "SDA", "side": 0},
+                                                                  {"stable_id": "E2", "name": "SCL", "side": 0}]}}
+    plan = ir.plan(ir.desired_from_operations(SHEET, [edit], last), obs, last)
+    assert actions(plan) == {"harness-connector/h1": "update", "harness-connector/h1/entry/e1": "no-op",
+                             "harness-connector/h1/entry/e2": "create"}
+    assert [op["stable_id"] for op in ir.apply_operations(plan)] == ["H1"]
+
+
+def test_old_flags_map_to_the_same_schematic_apply_call():
+    """No drift, nothing managed yet: the change set carries exactly the old schematic.apply parameters."""
+    old = {"path": SHEET, "expected_sha256": "aa" * 32, "operations": [LABEL, WIRE]}
+    plan = ir.plan(ir.desired_from_operations(SHEET, old["operations"]), observed())
+    cs = ir.change_set(plan, SHEET, "aa" * 32)
+    child = cs["operations"][0]
+    assert child["action"] == "schematic.apply" and cs["resources"][0]["expected_sha256"] == "aa" * 32
+    assert sorted(child["params"]["operations"], key=lambda op: op["stable_id"]) == \
+        sorted(old["operations"], key=lambda op: op["stable_id"])
+    assert {k: v for k, v in child["params"].items() if k != "operations"} == {"path": SHEET, "expected_sha256": "aa" * 32}
+
+
+def test_sheet_plan_producer_records_the_generator():
+    native = {"target_path": SHEET, "source_plan_hash": "sha256:" + "c" * 64, "operations": [
+        {"address": "N1", "action": "create", "kind": "net-label", "after": {"text": "A"}},
+        {"address": "W9", "action": "delete", "kind": "wire"}]}
+    desired = ir.desired_from_sheet_plan(native)
+    plan = ir.plan(desired, observed(("wire", "W9", {"v": 1})))
+    assert actions(plan) == {"net-label/n1": "create", "wire/w9": "delete"}
+    created = next(row for row in plan["operations"] if row["action"] == "create")
+    assert created["generator"] == {"action": "schematic.sheet_plan.plan", "source_plan_hash": native["source_plan_hash"]}
+
+
+def test_plan_is_deterministic_and_hash_sealed():
+    desired = ir.desired_from_operations(SHEET, [WIRE, LABEL])
+    assert ir.plan(desired, observed()) == ir.plan(ir.desired_from_operations(SHEET, [LABEL, WIRE]), observed())
+    assert ir.plan(desired, observed())["content_hash"].startswith("sha256:")
+
+
+def test_routed_wrapper_plans_then_applies_through_the_change_set_engine():
+    calls, sheets = [], [observed(), observed(("net-label", "LBL1", {"text": "VBUS"}), sha="bb" * 32)]
+
+    def call(action, params):
+        calls.append(action)
+        return {"plan_hash": "sha256:" + "d" * 64} if action == "change_set.plan" else {"status": "applied"}
+
+    reply = ir.apply_via_plan(call, {"path": SHEET, "operations": [LABEL]}, observe=lambda path: sheets.pop(0))
+    assert calls == ["change_set.plan", "change_set.apply"] and reply["route"] == "ir"
+    assert reply["applied"]["resources"][0]["address"] == "schematic/power-supply/net-label/lbl1"
+    with pytest.raises(ValueError, match="DELETE_NOT_ALLOWED"):
+        ir.apply_via_plan(call, {"path": SHEET, "operations": [{"action": "delete", "stable_id": "P", "kind": "port"}]},
+                          observe=lambda path: observed(("port", "P", {})))
+
+
+def test_flag_is_off_by_default(monkeypatch):
+    monkeypatch.delenv(ir.FLAG, raising=False)
+    assert ir.enabled() is False
+    monkeypatch.setenv(ir.FLAG, "1")
+    assert ir.enabled() is True
