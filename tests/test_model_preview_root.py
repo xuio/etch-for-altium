@@ -22,3 +22,7 @@ def test_named_instance_previews_under_its_own_work_root():
 def test_trailing_separator_and_case_do_not_change_the_choice():
     assert etch_model.preview_root(SimpleNamespace(host_work_root="c:\\etch\\work\\")) == etch_model.PREVIEW_ROOT
     assert etch_model.preview_root(SimpleNamespace(host_work_root="D:\\w\\")) == r"D:\w\canaries\model-preview"
+
+
+def test_missing_settings_keep_the_shared_preview_root():
+    assert etch_model.preview_root(None) == etch_model.PREVIEW_ROOT

@@ -54,7 +54,10 @@ def with_fields(current: dict, fields: dict) -> dict:
 
 def preview_root(settings: Any) -> str:
     """Host folder for preview renders: the shared canary root on the default instance, else
-    ``<host_work_root>\\canaries\\model-preview`` (a named instance only allows its own work root)."""
+    ``<host_work_root>\\canaries\\model-preview`` (a named instance only allows its own work root).
+    No settings (a stager without them) keeps the shared canary root."""
+    if settings is None:
+        return PREVIEW_ROOT
     root = str(settings.host_work_root).rstrip("\\/")
     if root.lower() == etch_daily.DEFAULT_HOST_WORK_ROOT.lower():
         return PREVIEW_ROOT
@@ -101,8 +104,9 @@ def preview(bridge: ManagedBridge, library: Path, footprint: str, state_dir: Pat
     if not rows:
         raise ValueError("nothing to preview: pass --coarse and/or --set")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")     # unique per call: agents may preview concurrently
+    out_root = preview_root(getattr(stager, "settings", None))
     params: dict[str, Any] = {"path": staged.native, "expected_sha256": staged.sha256, "component": footprint,
-                              "transforms": rows, "output_directory": rf"{preview_root(stager.settings)}\{stamp}"}
+                              "transforms": rows, "output_directory": rf"{out_root}\{stamp}"}
     if body:
         params["body_unique_id"] = body
     if views or coarse:
