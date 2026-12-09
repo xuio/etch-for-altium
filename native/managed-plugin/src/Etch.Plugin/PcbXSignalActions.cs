@@ -105,7 +105,7 @@ internal static class PcbXSignalActions
         var result = new Dictionary<string, Pin>(StringComparer.OrdinalIgnoreCase);
         foreach (var primitive in PcbTopologyActions.Objects(board).Where(v => v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")))
         {
-            if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is not PCB.IPCB_Component component)
+            if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is not { } component)
                 continue;
             var pad = (PCB.IPCB_Pad)primitive;
             var designator = Designator(component);
@@ -124,7 +124,7 @@ internal static class PcbXSignalActions
         var result = new List<Existing>();
         for (var i = 0; i < manager.GetState_PinPairsCount(); i++)
         {
-            if (PCB.IPCB_PinPairsManagerHelper.GetState_PinPairs(manager, i) is not PCB.IPCB_PinPair pair)
+            if (PCB.IPCB_PinPairsManagerHelper.GetState_PinPairs(manager, i) is not { } pair)
                 continue;
             var ids = Enumerable.Range(0, pair.GetState_PrimitivesCount()).Select(index => PCB.IPCB_PinPairHelper.GetPrimitives(pair, index))
                 .Where(v => v is not null && v.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject")).Select(v => v!.GetState_UniqueId() ?? "").ToArray();
@@ -271,8 +271,9 @@ internal static class PcbXSignalActions
             var list = Altium.Dxp.Interfaces.DxpImports.GetDotNetHelperFactory().CreateInterfaceListAdapter();
             foreach (var pin in change.Pins)
                 list.Add(pins[pin].Native);
-            var pair = manager.Internal_CreateFromPins(list.AsInterfaceList()) as PCB.IPCB_PinPair
-                ?? throw new ApiException(422, "XSIGNAL_CREATE_FAILED", "Altium returned no pin pair for the declared pads.", new { change.Name, pins = change.Pins });
+            // Internal_CreateFromPins returns Object; its kind is fixed (a pin pair), so a null check and a hard cast suffice.
+            var pair = (PCB.IPCB_PinPair)(manager.Internal_CreateFromPins(list.AsInterfaceList())
+                ?? throw new ApiException(422, "XSIGNAL_CREATE_FAILED", "Altium returned no pin pair for the declared pads.", new { change.Name, pins = change.Pins }));
             pair.SetState_Name(change.Name);
             pair.Rebuild();
         }
