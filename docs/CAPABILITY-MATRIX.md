@@ -466,7 +466,7 @@ Total actions: **365**.
 | `bom.diff` | `available` | no | yes | Compare canonical BOM artifacts by stable designator identity. |
 | `bom.export` | `available` | no | yes | Export canonical JSON/CSV or JLC-compatible CSV; native XLSX/PDF are delegated to OutJobs. |
 | `bom.inspect` | `available` | no | yes | Inspect a canonical component/group BOM from compiled native parts, parameters and project variants. |
-| `bom.plan` | `available` | no | yes | Plan hash-bound source component parameter and variant edits without mutating derived BOM fields. |
+| `bom.plan` | `available` | no | yes | Plan hash-bound source component parameter and variant edits without mutating derived BOM fields; bulk rules match by library reference, designator or sheet and set, remove or rename parameters across the project (changed rows only). |
 | `bom.validate` | `available` | no | yes | Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants; reads a CSV BOM or etch's own bom.export JSON. |
 | `design.variant.apply` | `available` | yes | yes | Apply an approved project-variant plan through backup-first save/reopen/compile/pull convergence and byte-exact rollback. |
 | `design.variant.delete` | `available-experimental` | yes | yes | Delete one project variant by explicit native UID, only under an approved design.variant.delete_plan that still reproduces (same approval request, ledger and plan hash as design.variant.apply), through Altium's Variant Management dialog (description-verified Edit, Delete, Yes, OK), with backup, standard save, close/reopen census readback and byte-exact rollback; needs the interactive foreground. |

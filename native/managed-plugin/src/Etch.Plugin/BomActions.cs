@@ -165,7 +165,7 @@ internal static class BomActions
     // component; only changed rows are listed (compact), the full plan body is one flag away (`full`).
     private static Planned BuildPlan(IClient client, JsonElement parameters, string context)
     {
-        JsonFields.Only(parameters, context, "project_path", "expected_project_sha256", "updates", "bulk", "full", "variant_name", "variant_updates", "expected_plan_hash");
+        JsonFields.Only(parameters, context, "project_path", "expected_project_sha256", "updates", "bulk", "full", "variant_name", "variant_updates");
         var project = WorkspaceActions.ResolveProject(parameters);
         var path = project.DM_ProjectFullPath();
         RequireHash(path, Required(parameters, "expected_project_sha256"));
@@ -232,6 +232,7 @@ internal static class BomActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
+        JsonFields.Only(parameters, "bom.apply params", "project_path", "expected_project_sha256", "updates", "bulk", "full", "variant_name", "variant_updates", "expected_plan_hash");
         var planned = BuildPlan(client, Remove(parameters, "expected_plan_hash"), "bom.apply params");
         var actual = planned.Hash;
         if (!Fixed(actual, Required(parameters, "expected_plan_hash")))
