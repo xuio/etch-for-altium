@@ -1119,13 +1119,13 @@ static int Run(string[] args)
             case "post-job-outcome":
             {
                 // Input: {action, check_details, action_result, result_spilled, starts:[{path,existed,length,last_write_utc}],
-                // nows:[{path,exists,length,last_write_utc,sha256}], mutating, action_returned}.
+                // nows:[{path,exists,length,last_write_utc,sha256}], mutating, action_returned, journal:{resources:[{path,existed,sha256}]}}.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var starts=(raw["starts"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileAtStart(item["path"]!.GetValue<string>(),item["existed"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default)).ToArray();
                 var nows=(raw["nows"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileNow(item["path"]!.GetValue<string>(),item["exists"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default,item["sha256"]?.GetValue<string>())).ToArray();
                 var applies=PostJobOutcomeCore.Applies(raw["mutating"]?.GetValue<bool?>(),raw["action_returned"]?.GetValue<bool>()??false);
                 var result=raw["action_result"];
-                Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows):null}}.ToJsonString());return 0;
+                Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows,PostJobOutcomeCore.JournalFiles(raw["journal"])):null}}.ToJsonString());return 0;
             }
             case "host-pin-resolve":
             {

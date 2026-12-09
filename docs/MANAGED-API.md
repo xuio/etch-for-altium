@@ -111,13 +111,14 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   | `result_preserved` / `action_result` | the action's own result (receipt, journal, verification), unchanged |
   | `result_spilled` | `true` when the result was over the in-memory job limit; `action_result` is then the job result file reference |
   | `evidence_paths` | `{field, path}` of every `*_path` result field (top level and one level down) naming a receipt, journal, backup, rollback, ledger, approval, manifest or verification file |
-  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256` |
+  | `declared_files` | each declared target file: `path`, `change` (`changed`, `unchanged`, `created`, `deleted`, `absent`; length and write time against the job start) and its current `sha256`; every file a named journal backs up (`resources[]`) is listed too, the ones the params did not declare with `source: journal` and `change` by SHA-256 against the backup (`unknown` without both hashes) |
   | `rollback` | `automatic: false` (etch rolls back only inside an action, before it returns), `journal_available`, `journals`, `next_step` |
 
   If these details cannot be built, the error still carries `action_outcome: committed_unverified` with
   `result_preserved: false` and `result_preservation_error`. Read-only actions keep the plain error. Check the
-  `declared_files` in Altium; undo with the action's own rollback and the named journal, or revert through version
-  control.
+  `declared_files` in Altium; to undo, close the documents and restore the named journal's backups (each
+  `resources[]` entry: copy `backup` over `path`, then check the copy against its `sha256`), or revert through
+  version control. There is no rollback action to call.
 - Every accepted job is atomically journaled before execution, again at native
   start, and at its terminal outcome. On extension startup, leftover queued or
   running journals become `interrupted`—never silently successful—and stale
