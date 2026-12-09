@@ -68,7 +68,7 @@ internal static class PcbRuleSystem
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data", "open_schematic_manager");
+        JsonFields.Only(parameters, InspectAction + " params", "path", "project_path", "include_data", "open_schematic_manager", "schematic_write_probe");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", InspectAction + " requires params.path (a PcbDoc)."));
@@ -78,6 +78,11 @@ internal static class PcbRuleSystem
         var openSchematic = JsonFields.Bool(parameters, "open_schematic_manager", false);
         if (openSchematic && string.IsNullOrWhiteSpace(JsonFields.String(parameters, "project_path")))
             throw new ApiException(400, "SCHEMATIC_MANAGER_NEEDS_PROJECT", InspectAction + " open_schematic_manager requires params.project_path (a Constraint Manager project).");
+        // CSTRSCH5 write probe (opt-in, scratch copies only): "add_width" adds one Width constraint through the host
+        // exporter's sequence, "remove" removes the constraints carrying the probe comment.
+        var writeProbe = JsonFields.String(parameters, "schematic_write_probe");
+        if (writeProbe is not null && (!openSchematic || !WriteProbeModes.Contains(writeProbe)))
+            throw new ApiException(400, "SCHEMATIC_WRITE_PROBE_NEEDS_MANAGER", InspectAction + " schematic_write_probe needs open_schematic_manager=true and is one of add_width|remove.");
         AutomationModule.LeaseDocumentPaths([path]);
         var sha = Sha256(path);
         var document = IClientHelper.GetDocumentByPath(client, path);
@@ -98,7 +103,7 @@ internal static class PcbRuleSystem
             projectSystem = ProjectRuleSystem(loaded);
             project = ProjectReadback(loaded);
             if (openSchematic)
-                schematicManager = SchematicManagerOpen(client, loaded, projectPath);
+                schematicManager = SchematicManagerOpen(client, loaded, projectPath, writeProbe, board);
         }
         var after = IClientHelper.GetDocumentByPath(client, path);
         if (Sha256(path) != sha)
@@ -171,7 +176,7 @@ internal static class PcbRuleSystem
     /// opens it with Altium's own registered command on the project's first sheet, reads every logical document's
     /// manager again, closes the views it opened and checks that no file in the project folder changed. No dialog is
     /// admitted: any dialog fails the action and is closed without pressing anything.</summary>
-    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath)
+    internal static object SchematicManagerOpen(IClient client, IProject project, string projectPath, string? writeProbe = null, PCB.IPCB_Board? board = null)
     {
         if (ProjectRuleSystem(project) != ConstraintManager)
             throw new ApiException(409, "PROJECT_NOT_CONSTRAINT_MANAGER",
@@ -191,6 +196,8 @@ internal static class PcbRuleSystem
         string? kindAfterOpen = null;
         object? readback = null;
         object? probe = null;
+        object? write = null;
+        var modifiedViews = new List<string>();
         var opened = new List<object>();
         var left = new List<string>();
         try
@@ -209,13 +216,24 @@ internal static class PcbRuleSystem
                 opened.Add(new { kind = view.GetKind(), file_name = view.GetFileName(), modified = view.GetModified() });
             phase = "probe";
             probe = SchematicManagerProbe(client, project, views, policy);
+            if (writeProbe is not null && board is not null)
+            {
+                phase = "write";
+                write = SchematicConstraintWriteProbe(client, project, board, writeProbe);
+            }
             phase = "read";
             readback = ProjectReadback(project);
             phase = "close";
             foreach (var view in views)
             {
                 if (view.GetModified())
-                    throw new ApiException(422, "SCHEMATIC_CONSTRAINT_VIEW_MODIFIED", view.GetFileName() ?? "");
+                {
+                    // A write probe may leave the view modified; it stays open (closing it could ask to save).
+                    if (writeProbe is null)
+                        throw new ApiException(422, "SCHEMATIC_CONSTRAINT_VIEW_MODIFIED", view.GetFileName() ?? "");
+                    modifiedViews.Add(ViewKey(view));
+                    continue;
+                }
                 IClientHelper.CloseDocument(client, view);
                 PcbBoardConstraintMigration.Pump(1000, policy);
             }
@@ -229,7 +247,7 @@ internal static class PcbRuleSystem
         var changed = filesBefore.Keys.Union(filesAfter.Keys, StringComparer.OrdinalIgnoreCase)
             .Where(name => !filesBefore.TryGetValue(name, out var a) || !filesAfter.TryGetValue(name, out var b) || a != b)
             .OrderBy(name => name, StringComparer.Ordinal).ToArray();
-        if (changed.Length != 0)
+        if (changed.Length != 0 && writeProbe is null)
             throw new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", projectPath, new { files_changed = changed, opened });
         return new
         {
@@ -239,9 +257,11 @@ internal static class PcbRuleSystem
             opened_views = opened,
             views_left_open = left,
             manager_probe = probe,
+            write_probe = write,
+            views_left_modified = modifiedViews,
             readback,
             files_hashed = filesBefore.Count,
-            files_changed = Array.Empty<string>(),
+            files_changed = changed,
             authority = "ConstraintsManager2:OpenSchConstraintsManager (registered command) then IDocument.DM_GetSchConstraintsManager; read-only, no dialog admitted"
         };
     }
@@ -480,6 +500,118 @@ internal static class PcbRuleSystem
         attributes = value.GetAttributesString(),
         comment = value.GetComment()
     };
+
+    internal const string WriteProbeAdd = "add_width";
+    internal const string WriteProbeRemove = "remove";
+    internal static readonly string[] WriteProbeModes = ["add_width", "remove"];
+    internal const string WriteProbeComment = "etch-cstrsch5-write-probe";
+
+    /// <summary>Parameters the host exporter (SchRuleExporterService.NonRequiredParametersNames) strips from a PCB
+    /// rule's parameter list before it stores the rest as a schematic constraint's attribute string.</summary>
+    internal static readonly string[] NonRequiredParameterNames =
+    [
+        "Priority", "Enabled", "Comment", "Scope1Expression", "Scope2Expression", "Selection", "Layer", "Locked", "PolygonOutline", "UserRouted",
+        "TearDrop", "Tenting", "TestPoint_Top", "TestPoint_Bottom", "Keepout", "DefinedByLogicalDocument", "UniqueId", "Description", "RuleKind", "Name",
+        "ClassNames", "PcbType", "UnionIndex", "Unit"
+    ];
+
+    /// <summary>CSTRSCH5 write probe (opt-in, scratch copies only, never on the read-only path): mode add_width adds ONE
+    /// default Width constraint to the flattened document's ISchConstraintsManager the way the host's exporter does
+    /// (rule from IPCB_Board4.CreateRuleObject + ExportToParameters, non-required names removed, AsWideString; then
+    /// StartTransaction, ISchConstraintObject.AddOrUpdateConstraint, BeforeConstraintsXmlSave, FinishTransaction,
+    /// SaveConstraintsXml). Target: the first constraint net, else the "All Nets" class (reported as a fallback).
+    /// Mode remove deletes the target's constraints that carry the probe comment, in a transaction, and saves.</summary>
+    internal static object SchematicConstraintWriteProbe(IClient client, IProject project, PCB.IPCB_Board board, string mode)
+    {
+        var flattened = IProjectHelper.DM_DocumentFlattened(project)
+            ?? throw new ApiException(422, "SCHEMATIC_FLATTENED_DOCUMENT_MISSING", "The project has no flattened document after the compile.");
+        var manager = ((RT_Workspace.IDocument)(object)flattened).DM_GetSchConstraintsManager()
+            ?? throw new ApiException(422, "SCHEMATIC_CONSTRAINT_MANAGER_MISSING", "The flattened document has no ISchConstraintsManager.");
+        RT_SchConstraintsManager.ISchConstraintObject? target = null;
+        string targetKind = "net", scope = "All";
+        if (manager.GetConstraintNetCount() > 0 && manager.GetConstraintNet(0) is { } net)
+        {
+            target = (RT_SchConstraintsManager.ISchConstraintObject)(object)net;
+            scope = "InNet('" + target.GetName() + "')";
+        }
+        else
+        {
+            targetKind = "net_class_fallback";
+            for (var index = 0; index < manager.GetConstraintNetClassCount() && target is null; index++)
+                if (manager.GetConstraintNetClass(index) is { } netClass)
+                {
+                    var candidate = (RT_SchConstraintsManager.ISchConstraintObject)(object)netClass;
+                    if (string.Equals(candidate.GetName(), "All Nets", StringComparison.OrdinalIgnoreCase))
+                        target = candidate;
+                }
+        }
+        if (target is null)
+            throw new ApiException(422, "SCHEMATIC_CONSTRAINT_TARGET_MISSING", "No constraint net and no 'All Nets' class in the flattened manager.");
+        var countBefore = target.GetConstraintCount();
+        object? added = null;
+        string? addedId = null;
+        int? attributesLength = null;
+        var removed = new List<object>();
+        if (mode == WriteProbeAdd)
+        {
+            var pcbServer = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is not running.");
+            var serverModule = (PCBInterfaces.IPCBServerModule)(object)pcbServer;
+            var kind = (RT_PCB.TRuleKind)(int)AltiumEnum.Value<PCB.TRuleKind>("eRule_MaxMinWidth");
+            var board4 = (PCBInterfaces.IPCB_Board4)(object)board;
+            var rule = board4.CreateRuleObject(kind) ?? throw new ApiException(422, "RULE_CREATE_FAILED", "IPCB_Board4.CreateRuleObject returned null.");
+            rule.SetState_Board(board4);
+            var list = serverModule.CreateParameterList() ?? throw new ApiException(422, "PARAMETER_LIST_UNAVAILABLE", "IPCBServerModule.CreateParameterList returned null.");
+            ((RT_PCB.IPCB_PrimitiveSerialize)(object)rule).ExportToParameters(list);
+            if (!list.GetState_Parameter("Description", out var description) || description is null)
+                description = "";
+            foreach (var name in NonRequiredParameterNames)
+                list.SetState_RemoveParameter(name);
+            var attributes = list.AsWideString() ?? "";
+            attributesLength = attributes.Length;
+            var constraintName = "Schematic " + RT_PCB.Consts.cRuleStrings[kind];
+            manager.StartTransaction(false);
+            try
+            {
+                var constraint = target.AddOrUpdateConstraint("", (int)kind, constraintName, description, scope, "All", WriteProbeComment, attributes, false);
+                if (constraint is not null)
+                {
+                    addedId = constraint.GetUniqueId();
+                    added = Constraint(constraint);
+                }
+                manager.BeforeConstraintsXmlSave();
+            }
+            finally { manager.FinishTransaction(); }
+            manager.SaveConstraintsXml();
+        }
+        else
+        {
+            manager.StartTransaction(true);
+            try
+            {
+                for (var index = target.GetConstraintCount() - 1; index >= 0; index--)
+                    if (target.GetConstraint(index) is { } constraint && constraint.GetComment() == WriteProbeComment)
+                    {
+                        removed.Add(Constraint(constraint));
+                        target.RemoveConstraint(constraint);
+                    }
+                manager.BeforeConstraintsXmlSave();
+            }
+            finally { manager.FinishTransaction(); }
+            manager.SaveConstraintsXml();
+        }
+        return new
+        {
+            mode,
+            target = new { kind = targetKind, name = target.GetName(), scope },
+            constraint_count_before = countBefore,
+            constraint_count_after = target.GetConstraintCount(),
+            added,
+            added_unique_id = addedId,
+            attributes_length = attributesLength,
+            removed,
+            authority = "SchRuleExporterService order: CreateRuleObject/ExportToParameters/AsWideString, StartTransaction, ISchConstraintObject.AddOrUpdateConstraint or RemoveConstraint, BeforeConstraintsXmlSave, FinishTransaction, SaveConstraintsXml (flattened document)"
+        };
+    }
 
     /// <summary>One-way classic to Constraint Manager migration of a project. Refuses without
     /// confirm_migration=true and a matching project hash; backs up the project folder, runs Altium's own

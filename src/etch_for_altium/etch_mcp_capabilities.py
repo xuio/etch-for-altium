@@ -850,7 +850,7 @@ ACTIONS: dict[str, dict] = {
     'pcb.routing.topology.inspect': _d('read', {
         "artifact_path": "output-path", "copper_only": "value", "managed_prefix": "value", "path": "design-doc",
     }),
-    'pcb.constraints.inspect': _d('read', {"include_data": "value", "open_schematic_manager": "value", "path": "design-doc", "project_path": "design-doc"}),
+    'pcb.constraints.inspect': _d('read', {"include_data": "value", "open_schematic_manager": "value", "path": "design-doc", "project_path": "design-doc", "schematic_write_probe": "value"}),
     'pcb.constraints.clearance.plan': _d('read', {"minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value"}),
     'pcb.constraints.clearance.apply': _d('write-design', {
         "expected_sha256": "handle", "minimum_mm": "value", "path": "design-doc", "project_path": "design-doc", "rule_name": "value",

@@ -244,3 +244,31 @@ def test_schematic_manager_probe_reads_the_flattened_document_after_a_compile():
 def test_open_schematic_manager_param_in_mcp():
     assert ACTIONS["pcb.constraints.inspect"]["params"]["open_schematic_manager"] == "value"
     assert ACTIONS["pcb.constraints.inspect"]["effect"] == "read"
+
+
+def test_schematic_write_probe_follows_host_exporter_order():
+    # CSTRSCH5: opt-in write probe on the open_schematic_manager path, its own function, the host exporter's order
+    # (SchRuleExporterService): rule from IPCB_Board4.CreateRuleObject, ExportToParameters, 24 non-required names
+    # removed, AsWideString; StartTransaction -> AddOrUpdateConstraint -> BeforeConstraintsXmlSave ->
+    # FinishTransaction -> SaveConstraintsXml.
+    inspect = _between(SOURCE, "internal static object Inspect(", "internal const string SchematicManagerOpenProcess")
+    assert '"schematic_write_probe"' in inspect
+    assert 'JsonFields.String(parameters, "schematic_write_probe")' in inspect
+    assert "SCHEMATIC_WRITE_PROBE_NEEDS_MANAGER" in inspect
+    write = _between(SOURCE, "internal static object SchematicConstraintWriteProbe(", "internal static object Migrate(")
+    assert "CreateRuleObject(" in write and "SetState_Board(" in write
+    assert "((RT_PCB.IPCB_PrimitiveSerialize)(object)rule).ExportToParameters(list)" in write
+    assert "SetState_RemoveParameter(" in write and "AsWideString()" in write
+    order = ["StartTransaction(false)", "AddOrUpdateConstraint(", "BeforeConstraintsXmlSave()", "FinishTransaction()", "SaveConstraintsXml()"]
+    positions = [write.index(token) for token in order]
+    assert positions == sorted(positions), positions
+    assert 'RT_PCB.Consts.cRuleStrings' in write
+    assert "RemoveConstraint(" in write  # mode remove: only constraints carrying the probe comment
+    assert "WriteProbeComment" in write
+    assert " is RT_" not in write and " as RT_" not in write and " is PCBInterfaces" not in write
+    names = _between(SOURCE, "internal static readonly string[] NonRequiredParameterNames", ";")
+    assert names.count('"') == 48
+    # The read-only opener and FlattenedManager stay write-free; the probe is only called when requested.
+    opener = _between(SOURCE, "internal static object SchematicManagerOpen(", "internal const int SchematicManagerPollMilliseconds")
+    assert "SchematicConstraintWriteProbe(" in opener and "writeProbe is not null" in opener
+    assert ACTIONS["pcb.constraints.inspect"]["params"]["schematic_write_probe"] == "value"
