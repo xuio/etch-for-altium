@@ -786,8 +786,11 @@ widen what a request may do.
   `replace` collision handling. Both source and destination are bound to exact
   SHA-256 values. Apply clones the complete Altium-owned component—not a
   reconstructed subset—then safe-saves, closes and reopens the destination.
-  SchLib verification covers primitive count, graphical hash, multipart/display
-  metadata and description. PcbLib verification fingerprints every exported
+  SchLib verification covers primitive count (with per-kind `by_kind` rows
+  `[kind, source, copy]` on a mismatch), graphical hash, multipart/display
+  metadata and description. If the native component copy drops ordinary
+  symbol children (pins, lines, polygons), apply copies the missing children
+  natively before saving and reports `rehydrated_children: true`. PcbLib verification fingerprints every exported
   primitive property, including pad rotation and embedded STEP metadata; only
   selection and Altium's recomputed connection-cache fields are excluded.
   Unselected destination components are preserved, the source file is never

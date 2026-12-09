@@ -154,6 +154,7 @@ internal static class LibraryTransferActions
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,
                 details = (applyError as ApiException)?.Details,
+                applied,
                 backup
             });
         }
@@ -294,13 +295,21 @@ internal static class LibraryTransferActions
             destination.AddSchComponent(clone);
             if (SCH.ISch_LibHelper.GetState_SchComponentByLibRef(destination, item.TargetName) is null)
                 throw new ApiException(422, "SCH_COMPONENT_REGISTER_FAILED", item.TargetName);
+            // AD26 component Replicate can keep the owner-attached fields (designator, parameters,
+            // implementations) but drop every ordinary symbol child (live: SpiritLevel 2N7002 lost all
+            // 3 pins, 2 polygons and 15 polylines before save). Rehydrate them natively, as placement does.
+            var rehydrated = !SchematicActions.ComponentSymbolChildrenPresent(original, clone);
+            if (rehydrated)
+                SchematicActions.ReplicateMissingSymbolChildren(original, clone);
             applied.Add(new
             {
                 item.SourceName,
                 item.TargetName,
                 action = existing is null ? "create" : "replace",
                 primitive_count = PrimitiveCount((SCH.ISch_BasicContainer)clone),
-                part_count = clone.GetState_PartCountNoPart0()
+                part_count = clone.GetState_PartCountNoPart0(),
+                rehydrated_children = rehydrated,
+                clone_by_kind = PrimitiveKindDiff.Diff(PrimitiveKinds((SCH.ISch_BasicContainer)original), PrimitiveKinds((SCH.ISch_BasicContainer)clone))
             });
         }
     }
