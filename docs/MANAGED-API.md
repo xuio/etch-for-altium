@@ -4921,6 +4921,23 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 `connectivity_refresh`, or `null` = flipped after the refresh). Altium on a 4-layer test board
 (clean copy): the refresh leaves the flag clear.
 
+### Netlist editing and object conversion (`pcb.connectivity`, `pcb.convert`)
+
+`merge-nets`: every member of the `from` nets moves to `into`, then the `from` nets are removed. The plan effect
+lists `members`: the unique id of each moved primitive, or a geometry key (object type, layer, bounding
+rectangle) when it has none. The apply receipt returns this list as `applied[].former_members`. A re-plan with
+`former_members` is an empty plan (`already_merged`) once every listed member is on `into`. Without the list,
+or when a member is on another net or gone, the re-plan fails with `NET_NOT_FOUND`.
+
+`pcb.convert` names each source by exactly one of `unique_id`, `guid` or `fingerprint`
+(`CONVERT_SOURCE_IDENTITY`, `CONVERT_SOURCE_GUID_INVALID`, `CONVERT_SOURCE_FINGERPRINT_INVALID`). On AD26, free
+vias have no unique id, and their guid changes on every open (a guid from `pcb.query` no longer resolves on the
+next call). The reopen-stable `locator.fingerprint_sha256` is the identity to use for them. Readback after
+close/reopen finds created objects by unique id, or by family, layer and geometry within 10 nm (vias lose their
+unique id on save). Removed objects are checked by unique id or geometry key. A re-plan after via-to-pad or
+outline is an empty plan (`already_applied`). After pad-to-via the new via has lost its derived unique id, so a
+re-plan fails with `PRIMITIVE_NOT_FOUND`.
+
 ### Port cross references (`schematic.port_refs.*`)
 
 `schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.

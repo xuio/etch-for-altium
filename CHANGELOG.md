@@ -3,6 +3,24 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+- `pcb.connectivity.plan`/`apply`: netlist editing - `merge-nets`, `remove-net`, `remove-empty-nets` and `assign-copper-nets`
+  (netlist from connected copper; copper that touches two nets is listed as a conflict and left without a net).
+- `pcb.convert.plan`/`apply`: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a
+  primitive on a chosen layer), with safe-save, readback after close/reopen and rollback.
+- `pcb.convert` operations name their source by exactly one of `unique_id`, `guid` or `fingerprint` (pcb.query locator
+  fields). Vias and other free primitives have no unique id, and their guid changes on every open, so use
+  `locator.fingerprint_sha256` for them.
+
+### Changed
+- `merge-nets` plans list the moved members (unique id, otherwise a geometry key), and the apply receipt returns them as
+  `former_members`. A re-plan that passes them back is an empty plan once every member is on the target net.
+  Without them, or when a member is on another net or gone, the re-plan still fails with `NET_NOT_FOUND`.
+- A `pcb.convert` re-plan after apply returns an empty plan (`already_applied`) when the replacement object can still be
+  found. Objects that do not keep their unique id after save are read back by geometry (`created_read_back_by_geometry`).
+
 ## 1.8.6 - 2026-12-09
 
 ### Added

@@ -2382,7 +2382,7 @@
     },
     {
       "action": "pcb.connectivity.apply",
-      "description": "Apply native PCB net and class edits with rollback and readback.",
+      "description": "Apply native PCB net and class edits (incl. merge/remove/clean nets and netlist from copper) with rollback and readback.",
       "effect": "write-design",
       "family": "pcb",
       "maturity": "available",
@@ -2409,7 +2409,7 @@
     },
     {
       "action": "pcb.connectivity.plan",
-      "description": "Hash-bound plan for native PCB net and class edits.",
+      "description": "Hash-bound plan for native PCB net and class edits: ensure/rename/merge/remove nets, remove-empty-nets, assign-copper-nets (netlist from connected copper; free copper takes the net it touches, conflicts listed and left free), primitive nets, classes and component links. Whole-board operations run alone and list their effects in the plan. merge-nets lists the moved members; passing them back as former_members (from the apply receipt) makes a re-plan an empty no-op once every member is on the target net.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
@@ -2479,6 +2479,33 @@
         "repour": "value",
         "rigid_flex_advanced": "value",
         "via_stacks": "value"
+      }
+    },
+    {
+      "action": "pcb.convert.apply",
+      "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback.",
+      "effect": "write-design",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "expected_plan_hash": "handle",
+        "expected_sha256": "handle",
+        "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "pcb.convert.plan",
+      "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a primitive on a chosen layer); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
+      "effect": "read",
+      "family": "pcb",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "expected_sha256": "handle",
+        "operations": "value",
+        "path": "design-doc"
       }
     },
     {

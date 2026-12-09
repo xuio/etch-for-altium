@@ -622,6 +622,9 @@ ACTIONS: dict[str, dict] = {
         "artifact_path": "output-path", "include_internal_units": "value", "path": "design-doc",
     }),
     'pcb.connectivity.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
+    'pcb.convert.apply': _d('write-design', {
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
+    'pcb.convert.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
     'pcb.construction.apply': _d('write-design', {
         "bending_lines": "value", "expected_sha256": "handle", "pad_stacks": "value", "path": "design-doc",
         "polygons": "value", "replace_bending_lines": "value", "repour": "value", "rigid_flex_advanced": "value",
