@@ -10,6 +10,7 @@ using Altium.Designer.PcbDrawing;
 using Altium.Designer.PcbDrawing.Contracts;
 using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Dimensions.Ordinate;
 using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.BillOfMaterials;
+using Altium.Designer.PcbDrawing.Interfaces.Data.Document.Page.Items.Board.Table;
 #endif
 
 namespace Etch.Plugin;
@@ -356,6 +357,8 @@ internal static class DraftsmanDrawingActions
                     Annotation(item, row, model.Ui, page);
                     if (item is NoteDocumentItem noteLines)
                         row["lines"] = new JsonArray(noteLines.Elements.Select(element => (JsonNode?)JsonValue.Create(element.Text ?? "")).ToArray());
+                    if (item is TableItem table && table.Rows is { } tableRows)
+                        row["rows"] = new JsonArray(tableRows.Select(cells => (JsonNode?)new JsonArray(cells.Select(cell => (JsonNode?)JsonValue.Create(cell?.Text ?? "")).ToArray())).ToArray());
                     items.Add(row);
                 }
                 pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "sheet_template", page.SheetProperties.TemplateFileName is { Length: > 0 } sheetTemplate ? sheetTemplate : null }, { "sheet_size_mm", Mm(page.SheetProperties.Size.Width, page.SheetProperties.Size.Height) }, { "template_items", fromTemplate }, { "items", items } });
@@ -750,6 +753,22 @@ internal static class DraftsmanDrawingActions
             throw new ApiException(409, "DRAFTSMAN_BOARD_PROJECT_NOT_OPEN", "Draftsman cannot reach the bound board because the drawing's project is not open; pass project_path (apply opens it) or call workspace.open_project first.",
                 new { source = model.Document.SourceDocumentName, native = error.Message });
         }
+        // DRAFT-TABLE-EMPTY: a transmission-line table lists the layer stack's impedance profiles; on a board without
+        // any it places a 0 x 0 item that draws nothing, so apply refuses it (and rolls back) instead.
+        // Load path (Altium.Designer.PcbDrawing 26.12): UpdateBoard runs the board retrieval synchronously inside a modal
+        // progress form and sets Document.BoardData.LayerStack (always non-null, Lines from the layer-stack manager); the
+        // item's BoardData is the same repository entry (GetBoardData(item.BoardReference ?? Document.BoardReference)).
+        // A null LayerStack therefore means "not loaded", never "no profiles": refuse that separately, never as "none".
+        foreach (var (item, _) in added)
+            if (item is TransmissionLineTable lineTable)
+            {
+                if (lineTable.BoardData?.LayerStack is not { } stack)
+                    throw new ApiException(422, "DRAFTSMAN_BOARD_DATA_UNAVAILABLE", "UpdateBoard left no layer-stack data for the transmission-line table, so its rows cannot be verified.",
+                        new { source = model.Document.SourceDocumentName });
+                if ((stack.TransmissionLines?.Lines?.Length ?? 0) == 0)
+                    throw new ApiException(422, "DRAFTSMAN_TRANSMISSION_LINES_NONE", "The bound board's layer stack has no impedance profiles, so a transmission-line table has no rows; add an impedance profile to the board first.",
+                        new { source = model.Document.SourceDocumentName });
+            }
         if (added.Count > 0)
             Step("finish_items", $"finishing {added.Count} new item(s)");
         foreach (var (item, entry) in added)
@@ -970,6 +989,9 @@ internal static class DraftsmanDrawingActions
                     DesignatorColor = System.Windows.Media.Colors.Black
                 };
                 break;
+            case TableItem table when table.TextColor == default:
+                table.TextColor = System.Windows.Media.Colors.Black;
+                break;
             case NoteDocumentItem note when note.Width <= 0:
                 // A note wraps its lines at its width; Altium's placement starts it at a readable width.
                 note.Width = 120d * 96d / 25.4d;
@@ -1150,6 +1172,14 @@ internal static class DraftsmanDrawingActions
             var index = 0;
             foreach (var line in lines)
                 note.Elements.Add(new NoteElementItem { Id = (++index).ToString(System.Globalization.CultureInfo.InvariantCulture), Text = line!.GetValue<string>() });
+        }
+        if (values["rows"] is JsonArray rows)
+        {
+            if (item is not TableItem table)
+                throw new ApiException(422, "DRAFTSMAN_ROWS_UNSUPPORTED", item.ItemType.ToString());
+            // Each cell takes the table's style (colour, font, column width) from its constructor; Altium's renderer
+            // sizes the table frame from the cells' column widths and text heights.
+            table.Rows = rows.Select(cells => cells!.AsArray().Select(cell => new TableItemCell(table) { Text = cell!.GetValue<string>() }).ToArray()).ToArray();
         }
         if (values["width_mm"] is JsonValue width)
         {

@@ -391,11 +391,11 @@ def test_fabrication_view_starts_on_the_top_layer():
 def test_transmission_line_wiring_connection_and_generic_tables_are_planned_and_constructed():
     # DR3 census (26.12.2.9 PcbDrawing.dll): TransmissionLineTable, WiringList and ConnectionTable have a public
     # (DrawingDocument, IPcbBoardReference) constructor; the generic TableItem a public (DrawingDocument) one.
-    for kind in ("transmission-line-table", "table"):
-        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    for kind, extra in (("transmission-line-table", {}), ("table", {"rows": [["x"]]})):
+        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind, **extra}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
         assert "error" not in result, result
-        assert {"op": "add_item", "page": 1, "kind": kind, "occurrence": 1} in result["operations"], result
-        refused = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind, "side": "top"}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert {"op": "add_item", "page": 1, "kind": kind, "occurrence": 1, **extra} in result["operations"], result
+        refused = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind, "side": "top", **extra}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
         assert "error" in refused, refused
     for ctor in ('"transmission-line-table" => new TransmissionLineTable(document, board!)', '"wiring-list" => new WiringList(document, board!)',
                  '"connection-table" => new ConnectionTable(document, board!)', '"table" => new TableItem(document)'):
@@ -411,3 +411,59 @@ def test_wiring_list_and_connection_table_are_refused_by_name():
         result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
         assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", result
         assert kind in result.get("error", "") and "Error dialog" in result.get("error", ""), result
+
+
+ROWS = [["REV", "DATE", "CHANGE"], ["A", "2026-12-09", "First release"]]
+
+
+def test_generic_table_places_its_rows_and_converges():
+    # DRAFT-TABLE-EMPTY (DR3D live): a table without content placed an empty one-cell box. A table now carries its
+    # rows (TableItem.Rows of TableItemCell.Text) and the readback reports them, so a re-plan is a no-op.
+    spec = {**SPEC, "pages": [{"items": [{"kind": "table", "at_mm": [20, 180], "rows": ROWS}]}]}
+    added = _plan(desired=spec, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert {"op": "add_item", "page": 1, "kind": "table", "occurrence": 1, "at_mm": [20.0, 180.0], "rows": ROWS} in added["operations"], added
+    observed = {"pages": [{"index": 1, "items": [{"id": 9, "kind": "table", "at_mm": [20.0, 180.0], "size_mm": [79.375, 12.1], "rows": ROWS}]}]}
+    same = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert same["operations"] == [], same
+    changed = [ROWS[0], ["B", "2026-12-10", "Fix"]]
+    update = _plan(desired={**SPEC, "pages": [{"items": [{"kind": "table", "rows": changed}]}]}, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert update["operations"] == [{"op": "update_item", "page": 1, "kind": "table", "occurrence": 1, "id": 9, "set": {"rows": changed}}], update
+
+
+@pytest.mark.parametrize("item", [
+    {"kind": "table"},
+    {"kind": "table", "rows": []},
+    {"kind": "table", "rows": [[]]},
+    {"kind": "table", "rows": [["a", "b"], ["c"]]},
+    {"kind": "table", "rows": [["a", 1]]},
+    {"kind": "table", "rows": "a"},
+    {"kind": "table", "rows": [["x"]] * 65},
+    {"kind": "table", "rows": [["x"] * 33]},
+    {"kind": "table", "rows": [["x" * 257]]},
+    {"kind": "table", "rows": [["x"]], "size_mm": [40, 10]},
+    {"kind": "note", "rows": [["x"]]},
+    {"kind": "transmission-line-table", "rows": [["x"]]},
+])
+def test_table_rows_spec_errors(item):
+    result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert result.get("code") == "DRAFTSMAN_DRAWING_SPEC_INVALID" or "error" in result, result
+
+
+def test_table_rows_are_set_through_typed_cells_and_read_back():
+    setter = ACTIONS[ACTIONS.index("private static void Set(DrawingDocumentItem item, JsonObject values)"):]
+    assert 'values["rows"] is JsonArray rows' in setter and "new TableItemCell(table)" in setter and "table.Rows = " in setter
+    read = ACTIONS[ACTIONS.index("private static JsonObject Read(IClient client, string path)"):]
+    assert 'row["rows"] = ' in read and "item is TableItem table" in read
+
+
+def test_transmission_line_table_without_impedance_profiles_is_refused_by_name():
+    # DRAFT-TABLE-EMPTY (DR3D live): on a board without impedance profiles the transmission-line table placed a
+    # 0 x 0 item. Its rows are the layer stack's transmission lines; apply refuses (and rolls back) when there are none.
+    assert '"DRAFTSMAN_TRANSMISSION_LINES_NONE"' in ACTIONS
+    # Not-loaded board data (null LayerStack) must never be reported as "no profiles": separate code, checked first.
+    unavailable = ACTIONS.index('"DRAFTSMAN_BOARD_DATA_UNAVAILABLE"')
+    none = ACTIONS.index('"DRAFTSMAN_TRANSMISSION_LINES_NONE"')
+    assert "BoardData?.LayerStack is not { } stack" in ACTIONS and unavailable < none
+    assert "stack.TransmissionLines?.Lines?.Length" in ACTIONS
+    # The check runs after UpdateBoard (which loads the layer stack synchronously).
+    assert ACTIONS.index("try { model.Actions.UpdateBoard(); }", ACTIONS.index('Step("update_board"')) < unavailable

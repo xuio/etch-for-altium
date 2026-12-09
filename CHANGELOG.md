@@ -54,6 +54,12 @@ which always share one version number.
 
 ### Fixed
 
+- Draftsman (`design.draftsman.drawing.plan/apply`): a generic `table` placed an empty one-cell box. It now
+  requires `rows` (1..64 rows of the same 1..32 string cells), apply writes them as Altium table cells, readback
+  reports them, and Altium sizes the table from its cells (`size_mm` is refused for a table). A
+  `transmission-line-table` on a board without layer-stack impedance profiles placed an empty 0 x 0 item; apply
+  now refuses it and rolls back (422 `DRAFTSMAN_TRANSMISSION_LINES_NONE`, or 422
+  `DRAFTSMAN_BOARD_DATA_UNAVAILABLE` when the board update left no layer-stack data).
 - Draftsman (`design.draftsman.drawing.apply`): a new fabrication-view starts on the top layer, as Altium's own
   placement does; before, it had no active layer and drew the board outline only. The planner refuses section-view,
   detail-view and region-view by name with `DRAFTSMAN_VIEW_KIND_UNSUPPORTED` (no public constructor binds them to the
