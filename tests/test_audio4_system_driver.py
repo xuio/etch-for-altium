@@ -69,3 +69,14 @@ def test_multiboard_inspect_leases_the_document_it_opens():
     lease = body.index("AutomationModule.LeaseDocumentPaths([path]);")
     assert body.index('PathValue(parameters, "path", mustExist: true)') < lease < body.index("Open(client, path)")
     assert len(re.findall(r"LeaseDocumentPaths", body)) == 1
+
+
+def test_harness_document_is_created_before_the_multiboard_project():
+    # Creating the wiring diagram after the PrjMbd create fails with a duplicate SupplyCable.WirDoc key (Altium-side
+    # ordering), so the full run creates the harness document first.
+    system, calls = _system()
+    for stage in DRIVER.STAGES:
+        if stage in ("harness", "multiboard"):
+            getattr(system, stage)()
+    actions = [action for action, _ in calls]
+    assert actions.index("harness.document.create") < actions.index("multiboard.project.create")

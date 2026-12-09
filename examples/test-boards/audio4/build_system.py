@@ -5,9 +5,10 @@ Runs after build.py (the audio board must exist in --work) and after scripts/bui
 demo supply board in --supply-work. Each stage is one or more etch actions; a stage failure is recorded in the
 --state file and the next stage still runs (`--only` limits the stages).
 
- 1. ``multiboard``  multiboard.project.create (PrjMbd + MbsDoc + MbaDoc, both boards), assembly inspect/validate
- 2. ``harness``     harness.document.create (wiring diagram in the audio project) + harness.wiring.apply:
-                    supply header X2 (3V3, GND) to the audio board's input header X1
+ 1. ``harness``     harness.document.create (wiring diagram in the audio project) + harness.wiring.apply:
+                    supply header X2 (3V3, GND) to the audio board's input header X1. Runs before the multi-board
+                    create: after a PrjMbd create, Altium reports the new wiring diagram twice (duplicate key).
+ 2. ``multiboard``  multiboard.project.create (PrjMbd + MbsDoc + MbaDoc, both boards), assembly inspect/validate
  3. ``panel``       pcb.panel.plan + pcb.panel.apply: 2 x 2 routed panel with rails, fiducials, tooling holes
  4. ``drawings``    design.draftsman.drawing.plan/apply/export: assembly and fabrication drawings as PDF
 """
@@ -22,7 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-STAGES = ["multiboard", "harness", "panel", "drawings"]
+STAGES = ["harness", "multiboard", "panel", "drawings"]
 
 ASSEMBLY = {"schema": "org.etch.draftsman-drawing", "version": "1.0.0", "pages": [{"items": [
     {"kind": "assembly-view", "side": "top", "at_mm": [20, 110]},
