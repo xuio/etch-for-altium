@@ -68,6 +68,9 @@ internal static class ApprovalAttributionActions
     private static Inputs ReadInputs(JsonElement parameters)
     {
         var config = ServerConfig.Load();
+        // A supplied approval_path that is not a string is bad approval input (documented channel code), not a missing field.
+        if (parameters.TryGetProperty("approval_path", out var supplied) && supplied.ValueKind != JsonValueKind.String)
+            ApprovalInputGuard.Run(() => throw new ApprovalInputException(409, ApprovalInputs.Code, "approval_path must be a path string."));
         var approvalPath = config.RequireAllowedPath(Required(parameters, "approval_path"));
         var ledgerPath = config.RequireAllowedPath(Required(parameters, "attribution_ledger_path"));
         JsonObject approval, decision;

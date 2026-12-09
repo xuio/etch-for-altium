@@ -135,6 +135,7 @@ public static partial class DeclaredPathKeys
         "sync_report_path",
         "system_path",
         "target_path",
+        "target_project_path",
         "template_path",
         "verification_path",
         "visual_directory",

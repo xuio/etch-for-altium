@@ -145,6 +145,9 @@ internal static class DesignPcbStateActions
         var gridResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "grid" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
         var guideResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "guide" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
         var layerSetResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "layer-set" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
+        // Every layer set the desired root still names, observed or managed: only a set missing from it is a delete.
+        var desiredLayerSetNames = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "layer-set")
+            .Select(resource => resource["spec"]?["name"]?.GetValue<string>() ?? "").Where(name => name.Length > 0).ToArray();
         var stackResource = desiredIndex.GetValueOrDefault("pcb/layer-stack/physical");
         var desiredLayers = stackResource?["spec"]?["layers"]?.AsArray().OfType<JsonObject>().ToArray();
         if (operationAddresses.Contains("pcb/layer-stack/physical") && desiredLayers is null)
@@ -182,6 +185,13 @@ internal static class DesignPcbStateActions
             .Select(operation => operation["address"]!.GetValue<string>()).Where(address => address.StartsWith("pcb/dimension/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         var dimensionResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "dimension" && resource["ownership"]?.GetValue<string>() == "managed")
             .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
+        // Free text/fill/region (C04): only the planned managed ones are written (in place when they exist).
+        var freePrimitivesAffected = operationAddresses.Any(PcbFreePrimitiveState.IsAddress);
+        var freePrimitiveDeleteAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "delete")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(PcbFreePrimitiveState.IsAddress).ToHashSet(StringComparer.Ordinal);
+        var freePrimitiveResources = operationAddresses.Where(address => PcbFreePrimitiveState.IsAddress(address) && desiredIndex.ContainsKey(address))
+            .Select(address => desiredIndex[address]).Where(resource => resource["ownership"]?.GetValue<string>() == "managed")
+            .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
         ValidateDifferentialPairs(differentialPairResources, desiredIndex);
         ValidateXSignals(xsignalResources, desiredIndex);
         ValidateClasses(classResources, desiredIndex);
@@ -194,6 +204,8 @@ internal static class DesignPcbStateActions
             PcbKeepoutState.Validate(keepoutResources);
         if (dimensionsAffected)
             PcbDimensionState.Validate(dimensionResources);
+        if (freePrimitivesAffected)
+            PcbFreePrimitiveState.Validate(freePrimitiveResources);
         ValidateRules(ruleResources);
 
         var backup = journalPath + ".native.bak";
@@ -232,7 +244,7 @@ internal static class DesignPcbStateActions
             try
             {
                 PcbDocumentResources.Apply(board, server, documentResource ?? new JsonObject(), gridResources, guideResources, layerSetResources,
-                    documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
+                    desiredLayerSetNames, documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));
@@ -270,6 +282,8 @@ internal static class DesignPcbStateActions
                     PcbKeepoutState.Apply(board, server, keepoutResources, keepoutDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
                 if (dimensionsAffected)
                     PcbDimensionState.Apply(board, server, dimensionResources, dimensionDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
+                if (freePrimitivesAffected)
+                    PcbFreePrimitiveState.Apply(board, server, freePrimitiveResources, freePrimitiveDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter));
             }
             finally { server.PostProcess(); }
             // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old

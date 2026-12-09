@@ -35,7 +35,7 @@ PERSON_ONLY = {"system.script.apply", "model apply", "reuse apply", "library.mod
 
 def _all_tools():
     seen = {}
-    for tool in mcp_server.PROFILES["all"] + mcp_server.HYBRID_TOOLS + mcp_server.META_TOOLS:
+    for tool in mcp_server.PROFILES["all"] + mcp_server.HYBRID_TOOLS + mcp_server.META_TOOLS + mcp_server.CODE_TOOLS:
         seen.setdefault(tool["name"], set()).update((tool.get("inputSchema") or {}).get("properties") or {})
     return seen
 

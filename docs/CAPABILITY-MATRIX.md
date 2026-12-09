@@ -295,8 +295,8 @@ Total actions: **417**.
 | `design.snippet.create.apply` | `available` | yes | yes | Create a schematic snippet: a local snippet file from named SchDoc components through Altium's native snippet writer (hash-bound source, selection restored, source unchanged, native readback). PcbDoc sources fail closed with SNIPPET_CREATE_UNSUPPORTED. |
 | `design.snippet.create.plan` | `available` | no | yes | Plan a local snippet: read-only; resolves named components of a SchDoc (PcbDoc: planned with a warning, Altium refuses the PCB create), target file, blockers. |
 | `design.snippet.inspect` | `available` | no | yes | List local snippet files: kind, size and SHA-256 of every SchDoc/PcbDoc file in a snippet folder; no document is opened. |
-| `design.snippet.place.apply` | `available-experimental` | yes | yes | Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback, byte-exact rollback; PCB nets rebound by name). |
-| `design.snippet.place.plan` | `available-experimental` | no | yes | Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed. |
+| `design.snippet.place.apply` | `available` | yes | yes | Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback, byte-exact rollback; PCB nets rebound by name). |
+| `design.snippet.place.plan` | `available` | no | yes | Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed. |
 | `project.compile` | `available` | no | yes | Compile a named project on Altium's main thread. |
 | `project.compile.explain` | `available` | no | yes | Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. |
 | `project.compile_diagnostics` | `available` | no | yes | Compile and return bounded structured messages and violations or an atomic artifact. |

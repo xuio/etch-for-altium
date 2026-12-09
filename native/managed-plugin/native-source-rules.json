@@ -426,6 +426,20 @@
       "source": "test_document_lifecycle.py::test_scaffold_leases_exact_created_project_and_sheets_before_native_open"
     },
     {
+      "id": "doc-lease-script-project-before-runscript",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SystemScriptActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "AutomationModule\\.LeaseDocumentPaths\\(ScriptDocuments\\(script,project\\)\\)",
+        "NativeProcessPolicy\\.Dispatch\\(client,\"ScriptingSystem:RunScript\""
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: RunScript opens the script project and its member scripts, and members not leased first are flagged UNEXPECTED_DOCUMENT_OPENED and fail the apply after the script has already run.",
+      "source": "test_system_script_run.py::test_apply_leases_the_script_project_and_its_members_before_runscript_opens_them"
+    },
+    {
       "id": "doc-lease-sheet-before-schematic-refresh-observe",
       "kind": "order",
       "files": [

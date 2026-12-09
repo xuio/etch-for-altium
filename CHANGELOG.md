@@ -20,6 +20,7 @@ which always share one version number.
 
 ### Added
 
+- Code mode (preview, read-only): MCP `etch_code {script, max_calls?}` behind `ETCH_MCP_PROFILE=hybrid+code` and its CLI twin `etch run <script> [--max-calls N] [--json]`. The script runs in Pyodide on Deno (no network, files, processes or host environment) and calls `etch_api.<family>.<function>(**params)` with the typed-stub names; every call passes the read-only guard and the `etch_exec_read` route, write effects are refused (`CODE_WRITE_REFUSED`); canonical names and params resolve to the wire call before the guard, `etch_api` is pre-bound, and each call's reply reaches the script in full (no `result_file` spill inside the sandbox; the script's own reply keeps the normal cap). Caps: 32 calls (up to 200), 120 s, 64 KB script and output; the reply carries a compact call trace and lifted safety fields. The runtime is optional and not shipped: `deno` on PATH (or `ETCH_DENO`) plus `ETCH_PYODIDE_DIR` = a Pyodide 0.28 dist folder (about 12 MB); without it the call answers `CODE_RUNTIME_MISSING`.
 - Maintainer list: the `system` family has a hand-proof entry (`etch_upgrade_families.MAINTAINER_PROVEN`) for
   `system.script.plan` / `system.script.apply`. The self test never runs scripts (script apply always needs a sealed
   approval), so the proof is a live sealed-approval run on the release build. `make_altium_compat_list.py --proven
@@ -75,6 +76,25 @@ which always share one version number.
 - Library pull and converge round-trip a pad's separate bottom solder mask expansion
   (`solder_mask_bottom_expansion_internal`) and paste sized by percent (`paste_mask_percent`). Before, pull dropped
   both silently. An absent field means off; the expansion Altium derives from a paste percent is not compared.
+- `system.script.plan` / `system.script.apply`: the open-document pull covers only the script project and the optional
+  `target_project_path`. Other open projects are only counted
+  (`other_open_projects`): never listed, hashed or named. A targeted
+  document outside the allowed roots refuses with
+  `SCRIPT_SCOPE_OUTSIDE_ALLOWED_ROOTS`.
+  The script plan has the shared plan shape (one `script.run` operation at
+  tier `top`, empty `blockers`, `policy_hash`, `provider_fingerprint`), so
+  `plan.review` and `plan.approve` accept it; apply refuses a plan written
+  under another policy or provider (`SCRIPT_PLAN_STALE`).
+  `system.script.apply` declares the script, its script project and the
+  project's member scripts before `RunScript` opens them, so they are closed
+  as job documents instead of failing the run with
+  `UNEXPECTED_DOCUMENT_OPENED` after the script has already run.
+- `design.pcb.pull` / `etch release plan` / `etch release apply`: free board text, fills and regions are now
+  resources (`texts`, `fills`, `regions`; types `text`, `fill`, `region`) next to keepouts and dimensions.
+  Pulled ones stay observed until adopted; managed ones are updated in place (UniqueID, font, mirror,
+  justification and net kept), created, or deleted when planned; an observed one missing from desired is never
+  deleted. The net is readback only. Text is low risk, fills and regions electrical risk. The PCB mirror codec
+  moves to 2.7.0. New error `FREE_PRIMITIVE_UNION_FOREIGN`: the primitive sits in a union etch does not own.
 
 ### Fixed
 
@@ -121,6 +141,34 @@ which always share one version number.
 - `design.pin_swap_option.set` receipts are compact: `pin_pairs_manager` keeps `pin_pair_count`, a
   `pin_pairs_sha256` over every board pin pair and only the pairs on the target components
   (`touched_pin_pairs`). It used to list every pin pair on the board (10.8 MB for one component).
+- Generic approval channel: a supplied `approval_path` that is not a string
+  now refuses with 409 `APPROVAL_INPUT_INVALID`, as documented (was 400
+  `FIELD_REQUIRED`).
+- `design.snippet.place.apply`: a failed apply also removes the copies it had added to the open document
+  before the file is restored.
+- `etch release plan <PcbDoc> --desired x.patch.json` and MCP `etch_plan` with a PcbDoc patch now fill the host's
+  required `observed_bundle_path` (the root the patch was pulled from: `host_base` in remote mode, `base` locally)
+  and `migration_registry_fingerprint` (this client's registry); explicit `--options` still win. Before, the host
+  refused the plan with `FIELD_REQUIRED` unless both were passed by hand.
+- PcbDoc apply of a sparse layer-set patch (B09): the host counted every observe-only layer set as a removal
+  and refused with `PCB_LAYER_SET_DELETE_UNAVAILABLE` (byte-exact rollback). Only a set missing from the desired
+  root is a removal now; the managed set is updated in place by name (`UpdateLayerSetV7`, no delete + create).
+  An edit to one of Altium's built-in sets (`&All Layers`, `&Mechanical Layers`, ...), which Altium regenerates
+  from the layer stack on save/reopen, is refused before any write with `PCB_LAYER_SET_BUILTIN_READONLY` (live: the
+  in-place update did not survive reopen and failed late with `DESIGN_CONVERGENCE_FAILED`). Both codes are in
+  ERROR-CODES.
+- PCB layer-set resources no longer carry `active_layer_id`. Altium reads no per-set active layer back
+  (`IPCB_BoardLayerSet` has only a name and a layer list); the host reported the board's current layer on every
+  row, so an edit of that field could never read back. Pull drops it (also from older hosts' snapshots), and a
+  desired spec that still sets it is refused with `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE`. The write argument is
+  derived: the board's current layer when the set includes it, else the set's first layer.
+- A sparse `pull --select` reply (CLI and MCP) carries a `hint` when selected resources come back
+  `"ownership": "observe"`: plan ignores edits to them until the patch sets `"ownership": "managed"`.
+- CLI error output now carries the same `hint` as the MCP reply: `etch call`, `etch host` and the CLI error envelope
+  (text and `--json`) show the fix-the-call hint for coded errors such as `FIELD_REQUIRED`, `UNKNOWN_FIELD`,
+  `INVALID_FIELD_TYPE`, `*_EXTENSION_INVALID` and stale-hash refusals. One shared function (`etch_errors.hint`) feeds
+  both surfaces; the hint names the describe call neutrally (`describe <action>`), the `next` field keeps the exact
+  MCP and CLI twins. MCP capped replies now carry the hint too, not only compact `etch_exec` replies.
 
 ### Changed
 
@@ -134,6 +182,10 @@ which always share one version number.
   each end to the closest board-view point (outline vertex, pad or hole centre) within
   0.5 mm, so Altium renders and exports the dimension; the plan matches ends within the
   same 0.5 mm. No such point: 422 `DRAFTSMAN_ANCHOR_NOT_FOUND` with `details.nearest_mm`.
+- `design.snippet.place.plan` / `.apply` are no longer marked "not yet proven": SchDoc and PcbDoc placement are
+  proven on a live host.
+- `design.snippet.create.apply` shows the source document through the foreground lease before it focuses the view,
+  and its result has a `focus` field (`current`, `set` or `retried`).
 
 ## 1.8.9 - 2026-12-09
 

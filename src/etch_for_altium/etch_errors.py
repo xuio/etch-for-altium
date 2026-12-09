@@ -68,11 +68,24 @@ CODES: dict[str, Entry] = {
                                "place fanout copper with pcb.routing.topology.apply"),
     "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
     "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
+                      "(fewer, larger calls) or raise max_calls"),
+    "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
     "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
                                "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
                                "offset_x_internal/offset_y_internal"),
     "PAD_STACK_MID_LAYER1_IS_SUMMARY": (False, None, "in a full stack MidLayer1 is the mid summary: set "
                                         "mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row"),
+    "PCB_LAYER_SET_BUILTIN_READONLY": (False, None, "Altium regenerates its built-in layer sets (names starting "
+                                       "with '&') from the layer stack; edit the layer stack or a user layer set"),
+    "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE": (False, None, "Altium reads no per-set active layer back, so it cannot be "
+                                              "a desired value; drop active_layer_id from the layer-set spec"),
+    "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
+                                         "cannot delete one; keep every set in the desired root (an observe set "
+                                         "is kept as is), delete it in Altium by hand"),
+    "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
+                                     "union or another etch feature); leave it observed, or remove it from that union "
+                                     "in Altium first (details.address, details.union_index)"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
@@ -232,14 +245,47 @@ def annotate_error(error: dict[str, Any], *, name: str = "", job: str = "") -> d
     return out
 
 
+#: Hash parameter a *_STALE refusal names (the plan input to refresh).
+STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
+#: Fixed fix-the-call hints for codes whose message alone does not say how; MCP and CLI replies use the same text.
+ERROR_HINTS = {
+    "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",
+    "UNKNOWN_FIELD": "a param name is not accepted: describe {name} lists them",
+    "INVALID_FIELD_TYPE": "a param has the wrong type: describe {name} lists the types",
+    "FIELD_REQUIRED": "params.{message} is required: describe {name} lists the params",
+}
+
+
+def hint(error: dict[str, Any], *, name: str = "") -> str | None:
+    """The one-line fix for a coded error (top-level ``hint`` of MCP and CLI replies), or None. A stale-hash hint
+    never repeats the refused value."""
+    code = str(error.get("code") or "")
+    name = name or "<action>"
+    if code.endswith("_STALE"):
+        key = STALE_KEYS.get(code)
+        what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
+        return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
+                f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
+                f"returned; never copy the refused value back")
+    if code in ERROR_HINTS:
+        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
+    if code.endswith("_EXTENSION_INVALID"):
+        return f"wrong file extension: describe {name}"
+    return None
+
+
 def annotate(value: Any, *, name: str = "") -> Any:
-    """A reply with its top-level ``error`` object annotated (job envelopes name their action and id)."""
+    """A reply with its top-level ``error`` object annotated (job envelopes name their action and id), plus a
+    top-level ``hint`` from :func:`hint` when the reply has none. MCP and CLI replies both come through here."""
     if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
         return value
     name = name or str(value.get("action") or "") or CALL_NAME.get()
     job = str(value.get("id") or value.get("job_id") or "")
     error = annotate_error(value["error"], name=name, job=job)
-    return value if error is value["error"] else {**value, "error": error}
+    fix = None if "hint" in value else hint(error, name=name)
+    if error is value["error"] and fix is None:
+        return value
+    return {**value, "error": error, **({"hint": fix} if fix else {})}
 
 
 #: The call that usually follows a successful pull / plan / review (IR flow: pull -> plan -> review -> apply).
