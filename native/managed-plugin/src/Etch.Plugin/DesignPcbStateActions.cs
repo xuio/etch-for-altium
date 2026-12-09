@@ -469,8 +469,8 @@ internal static class DesignPcbStateActions
                 throw new ApiException(422, "DUPLICATE_CLASS_NAME", name);
             if (spec["generated"]?.GetValue<bool>() == true)
                 throw new ApiException(409, "GENERATED_CLASS_OBSERVE_ONLY", name);
-            var kind = Required(spec, "class_kind");
-            if (kind is not ("net" or "component" or "differential-pair" or "xsignal"))
+            var kind = CanonicalKind(Required(spec, "class_kind"));
+            if (kind is not ("net" or "component" or "differential-pair" or "from-to"))
                 throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kind);
             var members = spec["member_addresses"]?.AsArray().Select(item => item?.GetValue<string>() ?? "").ToArray()
                 ?? throw new ApiException(422, "CLASS_MEMBERS_INVALID", name);
@@ -478,7 +478,7 @@ internal static class DesignPcbStateActions
                 throw new ApiException(422, "DUPLICATE_CLASS_MEMBER", name);
             foreach (var address in members)
             {
-                if (!desired.TryGetValue(address, out var member) || member["resource_type"]?.GetValue<string>() != kind)
+                if (!desired.TryGetValue(address, out var member) || CanonicalKind(member["resource_type"]?.GetValue<string>()) != kind)
                     throw new ApiException(422, "CLASS_MEMBER_ADDRESS_INVALID", address, new
                     {
                         class_name = name,
@@ -536,7 +536,7 @@ internal static class DesignPcbStateActions
                 "net" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net"),
                 "component" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"),
                 "differential-pair" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"),
-                "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
+                "from-to" or "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
                 _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kindName)
             };
             var desiredUniqueId = resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>() ?? "";
@@ -730,12 +730,15 @@ internal static class DesignPcbStateActions
         }
     }
 
+    // "xsignal" is the pre-rename name of the From-To resource and class kind; accepted as an alias for one release.
+    internal static string CanonicalKind(string? kind) => kind == "xsignal" ? "from-to" : kind ?? "";
+
     private static string NativeMemberName(JsonObject resource, string kind) => kind switch
     {
         "net" => Required(resource["spec"]!.AsObject(), "net_name"),
         "component" => Required(resource["spec"]!.AsObject(), "designator"),
         "differential-pair" => Required(resource["spec"]!.AsObject(), "name"),
-        "xsignal" => Required(resource["altium"]!["properties"]!.AsObject(), "native_from_pad") + " -> "
+        "from-to" or "xsignal" => Required(resource["altium"]!["properties"]!.AsObject(), "native_from_pad") + " -> "
             + Required(resource["altium"]!["properties"]!.AsObject(), "native_to_pad"),
         _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kind)
     };
@@ -1073,7 +1076,7 @@ internal static class DesignPcbStateActions
                 "net" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net"),
                 "component" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"),
                 "differential-pair" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"),
-                "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
+                "from-to" or "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
                 _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kindName)
             };
             var matches = native.Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == kind

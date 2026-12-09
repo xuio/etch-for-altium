@@ -282,7 +282,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
                     "xsignal-intent", from_to)
             continue
         xsignal_by_name[name] = address
-        resources.append(_resource(address, "xsignal", {
+        resources.append(_resource(address, "from-to", {
             "name": name, "net_address": net_address,
             "from_endpoint_address": from_address, "to_endpoint_address": to_address,
         }, "IPCB_FromTo", {
@@ -347,9 +347,9 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
             resolved = next((v for k, v in net_addresses.items() if kind == "net" and k.lower() == str(member).lower()), None)
             if kind == "component": resolved = next((v for k, v in component_by_designator.items() if k.lower() == str(member).lower()), None)
             if kind == "differential-pair": resolved = next((v for k, v in differential_pair_by_name.items() if k.lower() == str(member).lower()), None)
-            if kind == "xsignal": resolved = next((v for k, v in xsignal_by_name.items() if k.lower() == str(member).lower()), None)
+            if kind in {"from-to", "xsignal"}: resolved = next((v for k, v in xsignal_by_name.items() if k.lower() == str(member).lower()), None)
             if resolved is None:
-                if kind in {"net", "component", "differential-pair", "xsignal"}:
+                if kind in {"net", "component", "differential-pair", "from-to", "xsignal"}:
                     blocker("CLASS_MEMBER_UNRESOLVED", address, f"Class member '{member}' cannot be mapped to a stable {kind} resource address.", "class-membership", cls)
                 else:
                     review(address, "NATIVE_CLASS_MEMBERSHIP_OBSERVED",
@@ -358,7 +358,7 @@ def project(snapshot: dict[str, Any], prior_collections: dict[str, list[dict[str
         class_resource = _resource(address, "class", {"name": name, "class_kind": kind, "member_addresses": members,
             "generated": cls.get("generated", False)}, "IPCB_ObjectClass", {
                 "native_member_kind": cls.get("native_member_kind"),
-                "native_member_names": None if kind in {"net", "component", "differential-pair", "xsignal"} else deepcopy(cls.get("members")),
+                "native_member_names": None if kind in {"net", "component", "differential-pair", "from-to", "xsignal"} else deepcopy(cls.get("members")),
                 "native_unique_id": native_unique_id,
             })
         class_resource["ownership"] = "managed" if native_unique_id.startswith("etch:") and (native_unique_id == "etch:" + address or prior_class.get(native_unique_id) == address) else "observe"
