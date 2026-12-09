@@ -348,8 +348,8 @@ internal static class PcbRuleActions
                 backdrill.SetState_UseBottomLayer(Bool(p, "from_bottom", false));
                 backdrill.SetState_MaxStubLength(Coord(p, "max_stub_nm"));
                 backdrill.SetState_BackDrillOverSize(Coord(p, "oversize_nm"));
-                backdrill.SetState_BackDrillOverSizePositiveTolerance(Coord(p, "oversize_plus_nm"));
-                backdrill.SetState_BackDrillOverSizeNegativeTolerance(Coord(p, "oversize_minus_nm"));
+                backdrill.SetState_BackDrillOverSizePositiveTolerance(p.TryGetProperty("oversize_plus_nm", out _) ? Coord(p, "oversize_plus_nm") : 0);
+                backdrill.SetState_BackDrillOverSizeNegativeTolerance(p.TryGetProperty("oversize_minus_nm", out _) ? Coord(p, "oversize_minus_nm") : 0);
                 break;
             case "max-min-hole-size":
                 var hole = (PCB.IPCB_MaxMinHoleSizeConstraint)rule;

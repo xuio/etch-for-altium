@@ -248,7 +248,7 @@ internal static class PcbHoleActions
                 }
             }
         }
-        var rules = Probe(probeErrors, "rules.eRule_BackDrilling", () => PcbTopologyActions.Objects(board).OfType<PCB.IPCB_Rule>()
+        var rules = Probe(probeErrors, "rules.eRule_BackDrilling", () => PcbRuleActions.Rules(board)
             .Where(rule => AltiumEnum.NameOf(PCB.IPCB_RuleHelper.GetState_RuleKind(rule)) == "eRule_BackDrilling")
             .Select(rule => (object)new { name = rule.GetState_Name(), scope1 = rule.GetState_Scope1Expression(), properties = PcbRuleActions.Properties(rule, board) }).ToArray(), []);
         return new
