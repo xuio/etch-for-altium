@@ -998,6 +998,10 @@ def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -
                                 "arguments": {"name": name, "params": example}}
         if name in RECIPES:
             value["recipe"] = {key: item for key, item in RECIPES[name].items() if key != "keywords"}
+        shared = etch_paging.shared_keys(name)
+        if shared:
+            value["paging"] = {"params": {key: f"alias of {native}" for key, native in shared.items()},
+                               "reply": "result.paging: limit, page (0-based), truncated, next_page, hint"}
         return value
     if entry["kind"] == "tool":
         tool = next(tool for tool in tools if tool["name"] == name)

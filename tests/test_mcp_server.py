@@ -254,7 +254,8 @@ def test_call_runs_on_the_daily_client_and_returns_the_full_job():
     daily = Mock(name="daily")
     daily.call_job.return_value = {"id": "j", "status": "succeeded", "result": {"ok": True}}
     server, legacy = daily_server(daily)
-    assert call(server, "etch_call", {"action": "pcb.query", "params": {"limit": 1}})["value"]["result"] == {"ok": True}
+    assert call(server, "etch_call", {"action": "pcb.query", "params": {"limit": 1}})["value"]["result"] == {
+        "ok": True, "paging": {"limit": 1, "page": 0, "truncated": False, "next_page": None}}
     daily.call_job.assert_called_once_with("pcb.query", {"limit": 1}, idempotency_key=None)
     # Allowlist: an action outside the generated catalogue never reaches the host.
     assert call(server, "etch_call", {"action": "a", "params": {}})["isError"]

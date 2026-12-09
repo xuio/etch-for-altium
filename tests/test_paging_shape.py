@@ -122,3 +122,11 @@ def test_cli_compact_call_and_mcp_shape_alike() -> None:
     shaped = mcp_server._shape_job(job, {"verbose": False, "fields": [], "name": "pcb.routing.paths.check"})
     assert shaped["result"]["violations"] == {"columns": ["kind", "net"], "rows": [["c", "A"], ["c", "B"]]}
     assert shaped["result"]["paging"]["truncated"] is True
+
+
+def test_describe_names_the_shared_paging_params() -> None:
+    from etch_for_altium import mcp_server
+    paging = mcp_server.describe_reply({"name": "pcb.routing.context"})["paging"]
+    assert paging["params"] == {"limit": "alias of max_rows"} and "truncated" in paging["reply"]
+    assert mcp_server.describe_reply({"name": "altium.selection.get"})["paging"]["params"] == {
+        "limit": "alias of page_size", "page": "alias of page"}

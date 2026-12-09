@@ -177,6 +177,12 @@ keeps these figures within 10 % of the measured size):
   `next_cursor` (null on the last page; `CURSOR_STALE` once the file changed).
   `path` may only point into the etch results folder (`PATH_NOT_ALLOWED`
   otherwise); that folder is not an MCP root for any other tool.
+- Paging and rows: the native reads that page take `limit` and `page` (0-based) and return `paging` (`limit`,
+  `page`, `truncated`, `next_page`, `hint`); the old native names stay accepted for one release. The compact reply
+  of the largest multi-row reads (`pcb.query`, `sch.query`, `altium.selection.get`, `project.compile`,
+  `project.compile_diagnostics`, `pcb.routing.paths.check`) lists rows as `{columns, rows}`, without object
+  locators unless `fields` names `locator`; `verbose` keeps the row objects. `etch` verbs print the same capped
+  reply as MCP (`etch --inline` prints in full).
 - Agent access has three modes. **Full (the default):** an agent may run every
   catalogued action, including `approve`/`reject`, electrical-risk rows,
   `convergence apply`, `release apply`, `model apply`, the raw library converge

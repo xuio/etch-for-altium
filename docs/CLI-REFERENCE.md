@@ -346,6 +346,13 @@ Project snapshot v1.1 remains compatible for existing callers.
   PcbLib or SchLib), `ASSET_PATH_INVALID` and `ASSETS_NOT_FOUND` (bundle model assets).
   Exit codes: 0 ok, 2 usage or input error, 3 the check found problems (or a result is incomplete), 124 a job
   wait timed out, 130 interrupted.
+- **Large replies.** Every verb's JSON (`--json`, or any output on a pipe) obeys the 32 KiB reply cap of the MCP
+  replies (`ETCH_REPLY_INLINE_MAX_BYTES`): over it the reply is written to `<state dir>/results/mcp/` and etch prints
+  `result_file`, `result_inline: false`, a `summary` (list counts, first rows) and a hint; page it with
+  `etch result <result_file.local_path>`. `etch --inline <verb>` (or `ETCH_REPLY_INLINE=1`) prints it in full.
+  `etch call` takes the shared paging params `limit` and `page` on the reads that page and returns `paging`
+  (`limit`, `page`, `truncated`, `next_page`, `hint`); `--compact` lists the largest multi-row reads as
+  `{columns, rows}` (locators with `--fields locator`).
 - **Colour.** Only on a terminal: errors red, warnings yellow, passes green, hints dim, `etch doctor` rows
   with ✓/✗ (ASCII `ok`/`x` when the console code page cannot show them). `--color auto|always|never` (or
   `ETCH_COLOR`) wins; otherwise `NO_COLOR` turns it off and `FORCE_COLOR`/`CLICOLOR_FORCE` on, and `TERM=dumb`
