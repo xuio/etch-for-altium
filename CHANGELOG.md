@@ -34,7 +34,10 @@ which always share one version number.
   routing via style or differential pairs routing rule on a Constraint Manager board, with the same backup, fresh-reopen
   readback, restore and refusals as `pcb.constraints.clearance.apply`. Width and differential pair values are written on
   every signal layer; min <= preferred <= max is checked. Read-back values are on Altium's coordinate grid (0.3 mm reads
-  back as 299999 nm).
+  back as 299999 nm). Also writes hole size (absolute mode), plane connect and polygon connect reliefs, plane
+  clearance, solder and paste mask expansion (zero and negative values allowed), length, matched lengths,
+  hole-to-hole, annular ring, mask sliver, silk-to-mask and silk-to-silk rules through their public setters; a
+  hole-size rule in percent mode is refused (`CONSTRAINT_RULE_MODE_UNSUPPORTED`).
 - Typed JSON Schemas per action: `generated/action-schemas.json` has a param schema for every managed action (from
   the handler-source params) and result schemas for `etch_ask`, `etch_summary`, `pcb.query` and `sch.query`;
   `etch describe <name> --schema` and MCP `etch_describe sections=["schema"]` return them (same JSON). One example

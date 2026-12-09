@@ -4591,8 +4591,18 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
     `preferred_hole_mm`, `max_hole_mm`.
   - `differential-pairs-routing`: `min_width_mm`, `preferred_width_mm`, `max_width_mm`, `min_gap_mm`, `preferred_gap_mm`,
     `max_gap_mm` (written on every signal layer) and `max_uncoupled_mm`.
+  - `hole-size`: `min_mm`, `max_mm` (a rule in percent mode is refused with `CONSTRAINT_RULE_MODE_UNSUPPORTED`).
+  - `plane-connect`: `expansion_mm`, `relief_width_mm`, `air_gap_mm` (the connect style itself is not written).
+  - `plane-clearance`: `clearance_mm`.
+  - `polygon-connect`: `relief_width_mm`, `air_gap_mm` (the connect style itself is not written).
+  - `solder-mask-expansion`, `paste-mask-expansion`: `expansion_mm` (from -100 to 100; zero and negative values allowed).
+  - `max-min-length`: `min_mm`, `max_mm`. `matched-lengths`: `tolerance_mm`.
+  - `hole-to-hole-clearance`, `silk-to-solder-mask-clearance`, `silk-to-silk-clearance`: `gap_mm`.
+  - `minimum-annular-ring`: `minimum_mm`. `minimum-solder-mask-sliver`: `sliver_mm`.
   The plan reports the rule's kind, its current values in nm (per signal layer where they differ) and the writable
-  fields. min <= preferred <= max is checked after merging with the current values (`CONSTRAINT_VALUES_ORDER`). Other
+  fields. min <= preferred <= max (min <= max where a kind has no preferred value) is checked after merging with the
+  current values (`CONSTRAINT_VALUES_ORDER`). Values must be above 0 except for the mask expansions
+  (`CONSTRAINT_VALUE_INVALID`). Other
   refusals: `CONSTRAINT_VALUES_REQUIRED`, `CONSTRAINT_VALUE_UNKNOWN`, `CONSTRAINT_KIND_INVALID`,
   `CONSTRAINT_RULE_KIND_MISMATCH` (the given `kind` differs from the rule's), `CONSTRAINT_RULE_KIND_UNSUPPORTED`,
   `CONSTRAINT_RULE_NOT_FOUND`. Altium stores lengths on its internal coordinate grid, so a read-back value can differ
