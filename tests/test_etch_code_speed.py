@@ -223,3 +223,26 @@ def test_mcp_gather_returns_full_replies_from_worker_threads(monkeypatch):
     out = __import__("json").loads(reply["result"]["content"][0]["text"])
     assert out["ok"], out["error"]
     assert out["calls"] == 3 and len(seen) == 3 and all(ro and inside for _n, ro, inside in seen)
+
+
+def test_reference_ships_once_per_runner_and_a_warm_run_ships_only_the_script(tmp_path):
+    """The generated reference (~300 KB) goes to each runner once, when it starts (before it is handed out); the run
+    line of a warm run carries the script only."""
+    log = tmp_path / "lines.log"
+    cmd = FAKE + ["--log", str(log)]
+    ref = etch_code.reference()
+    surface_map, effects = etch_code.surface()
+    pool = etch_code.RunnerPool()
+    try:
+        for _ in range(2):
+            out = etch_code.run_script("result = len(etch_api.help.__doc__ or '') >= 0", call_host=lambda n, p: {},
+                                       surface_map=surface_map, effects=effects, reference=ref, command=cmd, pool=pool)
+            assert out["ok"], out.get("error")
+        assert out["runner"] == "warm"
+    finally:
+        pool.close()
+    rows = [line.split() for line in log.read_text().splitlines()]   # "<pid> <op> <bytes>" per received line
+    runs = [int(b) for _pid, op, b in rows if op == "run"]
+    assert len(runs) == 2 and max(runs) < 1024, rows
+    big = [(pid, op) for pid, op, b in rows if int(b) > 100_000]
+    assert big and all(op == "setup" for _pid, op in big) and len({pid for pid, _ in big}) == len(big), rows

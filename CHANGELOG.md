@@ -3,6 +3,18 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Added
+
+- Code mode reference: inside an `etch_code` / `etch run` script, `etch_api.search(query, family=None, limit=5,
+  detail="desc")` finds actions by name, description or parameter name and `etch_api.help(name)` gives the
+  signature, kind (read/plan/apply/write), return format and description; both are local lookups that do not count
+  against `max_calls`. Every `etch_api` function carries a generated `__signature__` and `__doc__` (from the action
+  catalogue and the parameter hints, same rules as the typed stubs). An unknown function names the three closest
+  actions; a bad-argument error adds the expected signature. The `etch_code` description points to these helpers
+  and lists the action families.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

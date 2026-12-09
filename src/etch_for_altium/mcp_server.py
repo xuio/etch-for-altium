@@ -589,6 +589,13 @@ META_TOOLS = [
                              "verbose": _BOOL, "wait_seconds": _WAIT}, ["name"])},
 ]
 
+def _code_family_map() -> str:
+    """The etch_api family list of the etch_code description, generated from the catalogue (names + action counts)."""
+    from .etch_code import surface
+    families = surface()[0]
+    return "Families: " + ", ".join(f"{name} {len(fns)}" for name, fns in sorted(families.items())) + "."
+
+
 #: Code mode (default profile hybrid+code; ETCH_MCP_PROFILE=hybrid or --profile hybrid lists the plain hybrid set):
 #: one read-only sandboxed script per call, listed IN ADDITION to every hybrid tool.
 CODE_TOOLS = [
@@ -600,7 +607,11 @@ CODE_TOOLS = [
                                          "(names as etch_describe sections=[\"stub\"]) and returns its compact reply in "
                                          "full (never a result_file); etch_api.gather(f.defer(**p), ...) runs "
                                          "independent reads concurrently; set `result` to answer. Writes are refused "
-                                         "(CODE_WRITE_REFUSED). "
+                                         "(CODE_WRITE_REFUSED). Find actions INSIDE the script, no extra tool call: "
+                                         "etch_api.search('words', family=None, detail='desc') and "
+                                         "etch_api.help(name) (signature, return format; local, not counted); every "
+                                         "function also has __signature__/__doc__. " + _code_family_map() + " "
+                                         "For one lookup use etch_find, etch_show, etch_summary or etch_exec_read. "
                                          "Caps: max_calls (default 32), 120 s, 64 KB output; reply: ok, result, stdout, "
                                          "error, calls, trace.",
      "inputSchema": _schema({"script": _PATH, "max_calls": {"type": "integer", "minimum": 1, "maximum": 200,
