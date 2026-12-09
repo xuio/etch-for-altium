@@ -6,7 +6,7 @@ using DXP;
 
 namespace Etch.Plugin;
 
-internal static class RoomActions
+internal static partial class RoomActions
 {
     private static readonly HashSet<int> GeometryIds =
     [
@@ -152,6 +152,17 @@ internal static class RoomActions
                         });
                         continue;
                     }
+                    if (family == "room-shape")
+                    {
+                        ApplyRoomShape(board, properties);
+                        applied.Add(new
+                        {
+                            address,
+                            family,
+                            room = RequiredString(properties, "room")
+                        });
+                        continue;
+                    }
                     if (family == "component-placement")
                     {
                         var component = ApplyComponent(board, properties, lockedAllowed);
@@ -199,6 +210,8 @@ internal static class RoomActions
                     });
                 }
                 phase = "component-classes";
+                // Channel replication plans move parts that already sit in their ECO channel class and room: no class binding.
+                if (!plan.TryGetProperty("bind_instance_classes", out var bind) || bind.ValueKind != JsonValueKind.False)
                 foreach (var pair in members)
                     applied.Add(BindInstanceClass(server, board, primitives, pair.Key, pair.Value));
                 if (topologyChanged)
@@ -342,6 +355,12 @@ internal static class RoomActions
                 }
                 continue;
             }
+            if (family == "room-shape")
+            {
+                if (RoomShapeDifference(board, address, props) is { } shapeDifference)
+                    differences.Add(shapeDifference);
+                continue;
+            }
             if (family == "component-placement")
             {
                 var designator = RequiredString(props, "designator");
@@ -450,6 +469,8 @@ internal static class RoomActions
         }
         var classes = primitives.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eClassObject")).Cast<PCB.IPCB_ObjectClass>().ToArray();
         var componentClasses = ComponentClasses(primitives);
+        if (plan.TryGetProperty("bind_instance_classes", out var bindClasses) && bindClasses.ValueKind == JsonValueKind.False)
+            expectedClasses.Clear();
         foreach (var pair in expectedClasses)
         {
             var sheet = SheetClass(componentClasses, pair.Key, pair.Value.ToHashSet(StringComparer.OrdinalIgnoreCase));
@@ -1613,7 +1634,7 @@ internal static class RoomActions
             }
             if (action is not ("create" or "update"))
                 throw new ApiException(409, "ROOM_OPERATION_ACTION_NOT_SUPPORTED", action);
-            if (family == "component-placement")
+            if (family is "component-placement" or "room-shape")
                 continue;
             if (!NativeGeometryFamily(family))
                 throw new ApiException(409, "ROOM_GEOMETRY_FAMILY_NOT_PROMOTED", family);

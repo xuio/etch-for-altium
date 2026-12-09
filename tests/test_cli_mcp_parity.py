@@ -54,6 +54,7 @@ CLI_ONLY: dict[str, str] = {
     "call": "twin of etch_exec / etch_exec_read / etch_call / etch_submit",
     "host": "twin of the raw MCP host tools", "profile": "twin of etch_profile / etch_profile_control",
     "adopt": "alias of `etch import` (twin of etch_import)",
+    "api stubs": "writes typed stub files on this machine; the MCP twin is etch_describe sections=[\"stub\"]",
     "evidence replay": "operator step (ruling 2026-12-09): --execute runs a candidate's recorded commands on this "
                        "machine; never an MCP route",
 }
@@ -211,6 +212,8 @@ REVERSE_BASELINE: dict[str, dict[str, str]] = {
     'etch_board': {'overwrite_host': _VERB_ROUTE},
     'etch_clean': {'older_than': _VERB_ROUTE},
     'etch_convergence_apply': {'fault_before_member': _TEST_ONLY},
+    'etch_describe': {'schema': 'CLI shorthand for sections ["schema"] (typed JSON Schemas only)',
+                      'stub': 'CLI shorthand of sections=["stub"] (prints the stub text instead of JSON)'},
     'etch_design_review_queue': {'render_result': _VERB_ROUTE},
     'etch_dialog': {'dialog_action': _SPELLING_R},
     'etch_diff': {'against': _VERB_ROUTE, 'limit': _VERB_ROUTE, 'review': _VERB_ROUTE, 'review_size': _VERB_ROUTE},
@@ -391,3 +394,74 @@ def test_short_describe_and_search_texts_fit_120_chars():
         long += [row["name"] for text in texts if isinstance(text, str) and len(text) > mcp_server.SHORT_TEXT_CHARS]
         assert "guarantees" not in value, row["name"]
     assert not long, sorted(set(long))
+
+
+def test_describe_stub_is_the_same_json_on_both_surfaces_and_the_text_view_prints_the_stub(capsys):
+    """`etch describe <name> --stub --json` == etch_describe sections=["stub"]; without --json only the stub text."""
+    cli = _cli_text(["describe", "altium.selection.get", "pcb.query", "--stub", "--json"], capsys)
+    mcp = _mcp_text("etch_describe", {"names": ["altium.selection.get", "pcb.query"], "sections": ["stub"]})
+    assert cli == mcp
+    rows = json.loads(mcp)["results"]
+    assert rows[0]["stub"].startswith("# altium.selection.get  effect=read\ndef altium_selection_get(*, ")
+    assert etch_cli.main(["describe", "altium.selection.get", "--stub"]) == 0
+    assert capsys.readouterr().out.strip() == rows[0]["stub"].strip()
+
+
+PLAN_ID = "pl-pcb-20261209T061500-0a1b2c3d"
+
+
+@pytest.mark.parametrize("tool, path, params", [
+    ("etch_apply", "apply", {"plan_id", "strict"}), ("etch_plan", "release plan", {"strict"}),
+    ("etch_review_plan", "release review-plan", {"plan_id"}),
+])
+def test_plan_handle_params_are_on_both_surfaces(tool, path, params):
+    mcp = next(t for t in mcp_server.TOOLS if t["name"] == tool)["inputSchema"]
+    assert params <= set(mcp["properties"]) and not params & set(mcp.get("required", ())), tool
+    assert params <= surface.names(surface.node(path)), path
+
+
+@pytest.mark.parametrize("argv, method, args, kwargs", [
+    (["release", "apply", "--plan-id", PLAN_ID, "--strict"], "apply_plan_id", (PLAN_ID,), {"strict": True}),
+    (["release", "apply", "--plan-id", PLAN_ID, "--approval", "C:\\a.json"], "apply_plan_id", (PLAN_ID,),
+     {"approval_path": "C:\\a.json"}),
+    (["apply", "--plan-id", PLAN_ID], "apply_plan_id", (PLAN_ID,), {}),
+    (["release", "review-plan", "--plan-id", PLAN_ID, "--review", "C:\\r.json"], "review_plan_id", (PLAN_ID,),
+     {"review_path": "C:\\r.json"}),
+])
+def test_cli_plan_id_routes_to_the_stored_plan(monkeypatch, capsys, argv, method, args, kwargs):
+    bridge = Mock()
+    getattr(bridge, method).return_value = {"status": "ok", "plan_id": PLAN_ID}
+    monkeypatch.setattr(etch_cli, "_bridge", lambda _args: bridge)
+    assert etch_cli.main(argv) == 0
+    getattr(bridge, method).assert_called_once_with(*args, **kwargs)
+    assert PLAN_ID in capsys.readouterr().out
+
+
+def test_cli_without_plan_id_keeps_the_classic_required_flags(monkeypatch, capsys):
+    monkeypatch.setattr(etch_cli, "_bridge", lambda _args: Mock())
+    assert etch_cli.main(["release", "review-plan", "C:\\p.json"]) != 0
+    assert "--review required without --plan-id" in capsys.readouterr().err + capsys.readouterr().out
+
+
+def test_release_plan_strict_reaches_the_plan_call(monkeypatch, tmp_path):
+    desired = tmp_path / "d.json"
+    desired.write_text("{}", encoding="utf-8")
+    bridge = Mock()
+    bridge.plan_design_pcb.return_value = {"plan_id": PLAN_ID}
+    monkeypatch.setattr(etch_cli, "_bridge", lambda _args: bridge)
+    assert etch_cli.main(["release", "plan", "C:\\b.PcbDoc", str(desired), "--strict"]) == 0
+    assert bridge.plan_design_pcb.call_args.kwargs == {"strict": True}
+
+
+@pytest.mark.parametrize("tool, arguments, method, kwargs", [
+    ("etch_apply", {"plan_id": PLAN_ID, "strict": True}, "apply_plan_id", {"strict": True}),
+    ("etch_review_plan", {"plan_id": PLAN_ID, "review_path": "C:\\r.json"}, "review_plan_id", {"review_path": "C:\\r.json"}),
+])
+def test_mcp_plan_id_routes_to_the_stored_plan(tool, arguments, method, kwargs):
+    bridge = Mock()
+    handler = {"etch_apply": mcp_server._etch_apply, "etch_review": mcp_server._etch_review,
+               "etch_review_plan": mcp_server._etch_review_plan}[tool]
+    handler(bridge, arguments)
+    getattr(bridge, method).assert_called_once_with(PLAN_ID, **kwargs)
+    with pytest.raises(ValueError, match="required without plan_id"):
+        handler(Mock(), {})

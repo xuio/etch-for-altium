@@ -13,7 +13,7 @@ from etch_for_altium import etch_async, mcp_server
 from etch_for_altium.etch_cli import main
 from etch_for_altium.managed_bridge import JobWaitTimeout, ManagedBridge
 
-ACTION = "altium.selection.get"     # a read-only catalogue action; the fake host answers any action the same way
+ACTION = "altium.selection.inspect"   # read-only, canonical name; the fake host answers any action the same way
 
 
 class SlowHost:

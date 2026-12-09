@@ -595,7 +595,30 @@ def _prepare_library(args: argparse.Namespace, bridge, options: dict, *, restamp
                                     assets=getattr(args, "assets", None), log=_note)
 
 
+PLAN_ID_HELP = "Stored plan id (plan_id of a plan reply); path, bundles, plan file and hash resolve server-side"
+STRICT_APPLY_HELP = "Refuse any document change since the plan (no scope rebase)"
+
+
+def _need(args: argparse.Namespace, *names: str) -> None:
+    """Without --plan-id the classic path/file flags stay required."""
+    missing = [name for name in names if not getattr(args, name, None)]
+    if missing:
+        flags = ", ".join(name if name == "path" else "--" + name.replace("_", "-") for name in missing)
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"{flags} required without --plan-id")
+
+
+def _plan_id_options(args: argparse.Namespace) -> dict:
+    options = _options(args.options, args.options_file)
+    if getattr(args, "strict", False):
+        options["strict"] = True
+    return options
+
+
 def _daily_apply(args: argparse.Namespace, bridge) -> int:
+    if args.plan_id:
+        _print(bridge.apply_plan_id(args.plan_id, **_plan_id_options(args)))
+        return 0
+    _need(args, "path", "desired")
     def show_plan(summary: dict, strict: bool) -> None:
         etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=strict,
                                                      specs=etch_daily.desired_specs(args.desired)))
@@ -976,7 +999,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     describe_p.add_argument("--sections", nargs="+", metavar="KEY",
                             help="keep only these keys of each entry (e.g. params example errors)")
     describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
+    describe_p.add_argument("--schema", action="store_true", help="only the typed JSON Schemas of params and result "
+                                                                   "(etch_describe sections=[\"schema\"])")
+    describe_p.add_argument("--stub", action="store_true",
+                            help="the typed Python stub of each action (preview; same as --sections stub)")
     describe_p.add_argument("--json", action="store_true")
+    api_p = sub.add_parser("api", help="Typed Python stubs of the action catalogue (preview); no host")
+    api_sub = api_p.add_subparsers(dest="api_command", required=True)
+    api_stubs = api_sub.add_parser("stubs", help="Write etch_api/<family>.pyi (one function per action) under --out")
+    api_stubs.add_argument("--out", required=True, metavar="DIR", help="folder that gets the etch_api/ package")
+    api_stubs.add_argument("--json", action="store_true")
     ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
                                               "pin-map mismatches against a symbol's pins; no host")
     ibis_p.add_argument("file", help="the .ibs file")
@@ -1666,6 +1698,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     plan.add_argument("--desired", "--desired-bundle-path", dest="desired", help="the desired bundle (etch_plan desired_bundle_path)")
     plan.add_argument("--options", default="{}")
     plan.add_argument("--options-file", type=Path)
+    plan.add_argument("--strict", action="store_true",
+                      help="Bind the plan to the whole-document hash (any later edit refuses apply) instead of its scope")
     _add_staging_flags(plan)
 
     verify = release_sub.add_parser("verify", help="Verify a saved etch bundle hash without Altium")
@@ -1681,12 +1715,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     cross_probe.add_argument("--width", type=int, default=1600)
     cross_probe.add_argument("--height", type=int, default=1000)
 
+    # No prefix matching: "--plan" must not silently become "--plan-id" (the daily apply has no plan file).
     apply = sub.add_parser(
-        "apply", help="Converge a library to desired state (daily)",
+        "apply", allow_abbrev=False, help="Converge a library to desired state (daily), or apply a stored plan by --plan-id",
         description="Plan, print the diff and electrical-risk table, then one converge job with the plan's "
                     "risk approvals inline. Local files are staged to their host slot and the converged library "
-                    "is written back. An approved release plan is applied with `etch release apply`.")
-    apply.add_argument("path")
+                    "is written back. An approved release plan is applied with `etch release apply`; "
+                    "--plan-id ID applies a stored plan (path and desired come from the plan).")
+    apply.add_argument("path", nargs="?")
     apply.add_argument("desired_positional", nargs="?", metavar="desired")
     apply.add_argument("--desired")
     apply.add_argument("--options", default="{}")
@@ -1696,18 +1732,22 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                        help="Stop (exit 3) instead of auto-approving electrical-risk rows")
     apply.add_argument("--full", action="store_true", help="Include the full plan and converge result in the JSON")
     apply.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    apply.add_argument("--plan-id", help=PLAN_ID_HELP)
+    apply.add_argument("--strict", action="store_true", help=STRICT_APPLY_HELP)
     _add_staging_flags(apply)
 
     release_apply = release_sub.add_parser(
         "apply", help="Apply an exact approved plan (audited release chain)",
         description="Runs the audited release apply chain for one approved plan: --plan P --approval A "
-                    "--attribution-ledger L.")
-    release_apply.add_argument("path")
+                    "--attribution-ledger L, or --plan-id ID (every bound path from the stored plan).")
+    release_apply.add_argument("path", nargs="?")
     release_apply.add_argument("desired_positional", nargs="?", metavar="desired")
     release_apply.add_argument("--desired")
-    release_apply.add_argument("--plan", required=True, help="Exact approved plan")
-    release_apply.add_argument("--approval", required=True)
-    release_apply.add_argument("--attribution-ledger", required=True)
+    release_apply.add_argument("--plan", help="Exact approved plan (required without --plan-id)")
+    release_apply.add_argument("--approval", help="Required without --plan-id")
+    release_apply.add_argument("--attribution-ledger", help="Required without --plan-id")
+    release_apply.add_argument("--plan-id", help=PLAN_ID_HELP)
+    release_apply.add_argument("--strict", action="store_true", help=STRICT_APPLY_HELP)
     release_apply.add_argument("--options", default="{}")
     release_apply.add_argument("--options-file", type=Path)
 
@@ -1721,8 +1761,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     review.add_argument("--options-file", type=Path)
 
     review_plan = release_sub.add_parser("review-plan", help="Hash-check and summarize any managed plan without UI")
-    review_plan.add_argument("plan")
-    review_plan.add_argument("--review", required=True)
+    review_plan.add_argument("plan", nargs="?")
+    review_plan.add_argument("--review", help="Required without --plan-id (defaults into the plan folder with it)")
+    review_plan.add_argument("--plan-id", help=PLAN_ID_HELP)
 
     approve = release_sub.add_parser("approve", help="Issue an exact hash-bound headless plan approval")
     approve.add_argument("plan")
@@ -1920,7 +1961,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.desired and args.desired_positional and args.desired != args.desired_positional:
             parser.error("give the desired bundle once (positional or --desired)")
         args.desired = args.desired or args.desired_positional
-        if not args.desired:
+        if not args.desired and not getattr(args, "plan_id", None):
             parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
 
     if etch_lab is not None and args.command in etch_lab.OFFLINE_COMMANDS:
@@ -2161,6 +2202,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = etch_actions.listing(args.filter, family=args.family, read_only=args.read_only)
             etch_actions.emit(value, etch_actions.listing_lines(value), args.json)
             return 0
+        if args.command == "api":
+            from . import etch_stubs
+            value = etch_stubs.write(args.out)
+            etch_actions.emit(value, [f"wrote {value['files']} stub files ({value['functions']} functions, "
+                                      f"{value['families']} families) to {value['out_dir']}"], args.json)
+            return 0
         if args.command == "describe-warning":
             return _describe_warning(args)
         if args.command in ("search", "describe"):
@@ -2183,9 +2230,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                               + "--include-hidden)"] if hidden else []
                 else:
                     one = {"name": args.name[0]} if len(args.name) == 1 else {"names": args.name}
-                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": args.sections})
+                    sections = [*(args.sections or []), *(["schema"] if args.schema else []),
+                                *(["stub"] if args.stub and "stub" not in (args.sections or []) else [])]
+                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": sections or None})
+                    entries = [entry for row in value.get("results", [value]) for entry in row.get("results", [row])]
                     lines = (etch_actions.describe_lines(etch_actions.describe(args.name[0]))
-                             if value.get("kind") == "action" and not args.sections
+                             if value.get("kind") == "action" and not sections
+                             else [entry.get("stub") or f"# {entry.get('name')}: no stub (not a canonical action)"
+                                   for entry in entries] if args.stub and not args.sections and not args.schema
                              else [json.dumps(value, indent=1, ensure_ascii=False)])
             except (KeyError, ValueError, etch_daily.InputError) as exc:
                 ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})
@@ -2469,9 +2521,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
                 return _print_capped(value, args.inline)
             if args.command == "call":
-                from . import etch_errors
+                from . import etch_errors, etch_naming
                 etch_errors.CALL_NAME.set(args.action)      # error replies name this action in their next call
-                params = _options(args.params, args.params_file)
+                args.action, params, notices = etch_naming.resolve(args.action, _options(args.params, args.params_file))
                 if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
                     from . import etch_mcp_catalog
                     try:
@@ -2483,14 +2535,15 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                 "exit_code": 2})
                         return 2
                 job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action, params,
-                                                    inline=args.inline, idempotency_key=args.idempotency_key)
+                                                    inline=args.inline, idempotency_key=args.idempotency_key,
+                                                    warnings=notices)
                 if args.compact or args.fields:
                     from .mcp_server import _shape_job
                     job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
                 for warning in job.get("warnings") or []:
-                    if isinstance(warning, dict) and warning.get("code") == "ACTION_DEPRECATED":
+                    if isinstance(warning, dict) and warning.get("code") in ("ACTION_DEPRECATED", "PARAM_DEPRECATED"):
                         print(f"etch call: {warning['code']}: {warning['message']}", file=sys.stderr)
                 return _print_capped(job, args.inline)
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
@@ -2713,7 +2766,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 **_options(args.options, args.options_file),
             )
         elif args.command == "release plan":
-            options = _options(args.options, args.options_file)
+            options = _plan_id_options(args)
             if args.path.lower().endswith((".pcblib", ".schlib")):
                 value = _staged_plan(args, bridge, options)
                 _print(value)
@@ -2727,8 +2780,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.plan_design_workspace(args.path, args.desired, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.plan_library_state(args.path, args.desired, **options))
+        elif args.command == "release apply" and args.plan_id:
+            options = _plan_id_options(args)
+            for key, flag in (("approval_path", args.approval), ("attribution_ledger_path", args.attribution_ledger),
+                              ("plan_path", args.plan), ("path", args.path), ("desired_bundle_path", args.desired)):
+                if flag:
+                    options[key] = flag
+            value = bridge.apply_plan_id(args.plan_id, **options)
         elif args.command == "release apply":
-            options = _options(args.options, args.options_file)
+            _need(args, "path", "desired", "plan", "approval", "attribution_ledger")
+            options = _plan_id_options(args)
             options.pop("plan_path", None)
             options["approval_path"] = args.approval
             options["attribution_ledger_path"] = args.attribution_ledger
@@ -2741,12 +2802,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.apply_design_workspace(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.apply_library_state(args.path, args.desired, args.plan, **options))
+        elif args.command == "release review-plan" and args.plan_id:
+            value = bridge.review_plan_id(args.plan_id, **({"review_path": args.review} if args.review else {}))
         elif args.command == "release review":
+            _need(args, "path", "desired", "plan", "review", "output")
             value = bridge.review_library_state(
                 args.path, args.desired, args.plan, args.review, args.output,
                 **_options(args.options, args.options_file),
             )
         elif args.command == "release review-plan":
+            _need(args, "plan", "review")
             value = bridge.call("plan.review", {"plan_path": args.plan, "review_path": args.review})
         elif args.command == "release approve":
             params = {"plan_path": args.plan, "review_path": args.review,

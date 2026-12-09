@@ -547,6 +547,59 @@ SHARED_CODE_ERRORS: dict[str, dict[str, int]] = {
 }
 
 
+# Plan handles: PlanHandles.cs wraps these actions in ManagedActions.Execute (outside the dispatch scan). A plan call
+# defaults its plan file (and approval request) into the handle folder and returns plan_id; an apply or plan.review/
+# approve/reject call with plan_id resolves every bound path and the plan hash from the handle.
+PLAN_HANDLE_PLANS = {
+    "design.pcb.plan": ("plan_path", "approval_request_path"), "design.outjob.plan": ("plan_path",),
+    "design.draftsman.plan": ("plan_path",), "design.workspace.plan": ("plan_path",),
+    "design.variant.plan": ("plan_path", "approval_request_path"), "library.state.plan": ("plan_path",),
+    "design.state.plan": (),
+}
+PLAN_HANDLE_APPLIES = ("design.pcb.apply", "design.outjob.apply", "design.draftsman.apply", "design.workspace.apply",
+                       "design.variant.apply", "library.state.apply", "design.state.apply")
+PLAN_HANDLE_LIFECYCLE = ("plan.review", "plan.approve", "plan.reject")
+# Params a plan_id call resolves from the handle (the rest keep their own required marks).
+PLAN_HANDLE_BOUND = {"path", "project_path", "desired_bundle_path", "observed_bundle_path", "plan_path", "expected_plan_hash",
+                     "approval_request_path", "migration_registry_fingerprint", "journal_path", "receipt_path",
+                     "change_set", "desired_state_path", "review_path", "approval_path", "rejection_path"}
+PLAN_HANDLE_ERRORS = {"PLAN_ID_INVALID": 400, "PLAN_ID_FAMILY_MISMATCH": 400, "PLAN_ID_NOT_FOUND": 404,
+                      "PLAN_ID_PARAM_CONFLICT": 400, "PLAN_ID_PARAM_UNKNOWN": 400}
+
+
+def _plan_handle_params(values: dict[str, dict]) -> None:
+    def errors(value: dict, codes: dict[str, int]) -> None:
+        if "errors" in value:
+            value["errors"] = dict(sorted({**value["errors"], **codes}.items()))
+    for action, defaulted in PLAN_HANDLE_PLANS.items():
+        value = values.get(action)
+        if value is None:
+            continue
+        params = value.setdefault("params", {})
+        params["strict"] = {"type": "boolean", "default": False}
+        for key in defaulted:
+            if key in params:
+                params[key].pop("required", None)
+        errors(value, {"PLAN_ID_NOT_A_PLAN_PARAM": 400})
+    for action in (*PLAN_HANDLE_APPLIES, *PLAN_HANDLE_LIFECYCLE):
+        value = values.get(action)
+        if value is None:
+            continue
+        params = value.setdefault("params", {})
+        for key, spec in params.items():
+            if key in PLAN_HANDLE_BOUND and spec.pop("required", None):
+                spec["required_unless"] = "plan_id"
+        params["plan_id"] = {"type": "string"}
+        if action in PLAN_HANDLE_APPLIES:
+            params["strict"] = {"type": "boolean", "default": False}
+        extra = dict(PLAN_HANDLE_ERRORS)
+        if action in PLAN_HANDLE_APPLIES:
+            extra["PLAN_SCOPE_STALE"] = 409
+        else:
+            extra["PLAN_ID_NO_PLAN_FILE"] = 400
+        errors(value, extra)
+
+
 def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
     source = Source(source_dir)
     provider_dir = source_dir.parent / "Etch.ProviderData"
@@ -604,6 +657,7 @@ def params_manifest(source_dir: Path, rows: list[dict[str, object]]) -> str:
         value["errors"] = dict(sorted(value["errors"].items()))
         if shared:
             value["common_errors"] = shared
+    _plan_handle_params(values)
     # A field still without a type takes the one every other action reading the same field name agrees on
     # (helpers reached through other variables are not followed per action; field names are API-wide).
     seen: dict[str, set[str]] = {}

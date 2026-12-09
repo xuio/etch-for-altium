@@ -8,12 +8,12 @@ using System.Text.Json.Nodes;
 namespace Etch;
 
 /// <summary>
-/// Altium-free comparison rules for library drift and readback (LIBEDGE10).
+/// Altium-free comparison rules for library drift and readback.
 /// Rotation angles compare modulo 360: Altium stores a primitive at 360 degrees but reads it back as 0 after any
 /// save, and -90 is the same orientation as 270. Pull keeps emitting what Altium reports, so the content hash of a
 /// bundle never changes; only the equality used by plan, drift and collateral checks ignores the full turn.
 /// Arc start/end angles are not rotations (0..360 is a full circle) and are compared as they are.
-/// Custom-shape pads (LIBEDGE11): Altium normalizes the x/y size of a pad layer whose shape is customshape on a later
+/// Custom-shape pads: Altium normalizes the x/y size of a pad layer whose shape is customshape on a later
 /// whole-library save (a written 728346x531496 reads back 10000x10000), so for those layers the size fields are left
 /// out of the compare; the outline (custom_shapes), offsets and layer data still compare. Hashes stay as pulled.
 /// </summary>

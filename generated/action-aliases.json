@@ -1,0 +1,750 @@
+{
+  "actions": {
+    "altium.selection.get": "altium.selection.inspect",
+    "altium.selection.validate": "altium.selection.check",
+    "bom.validate": "bom.check",
+    "bulk.execute": "bulk.run",
+    "design.mba.pull": "design.multiboard.pull",
+    "design.pcb.census": "design.pcb.inspect",
+    "draftsman.export_pdf": "draftsman.pdf.export",
+    "library.template.validate": "library.template.check",
+    "multiboard.assembly.validate": "multiboard.assembly.check",
+    "outjob.validate": "outjob.check",
+    "pcb.drc": "pcb.drc.check",
+    "pcb.eco.describe": "pcb.eco.inspect",
+    "pcb.exchange.discover": "pcb.exchange.inspect",
+    "pcb.mcad.export_step": "pcb.mcad.step.export",
+    "pcb.mechanical.validate": "pcb.mechanical.check",
+    "pcb.room.verify": "pcb.room.check",
+    "pcb.testpoints.validate": "pcb.testpoints.check",
+    "sch.query": "schematic.query",
+    "schematic.sheet_plan.validate": "schematic.sheet_plan.check",
+    "state.moves.verify": "state.moves.check",
+    "system.native_bindings.status": "system.native_bindings.inspect",
+    "system.upgrade_gate.status": "system.upgrade_gate.inspect",
+    "system.worker.status": "system.worker.inspect",
+    "visual.inspect": "render.inspect",
+    "work.inventory": "work.inspect"
+  },
+  "canonical_verbs": [
+    "inspect",
+    "pull",
+    "plan",
+    "apply",
+    "check",
+    "run",
+    "export",
+    "import",
+    "query"
+  ],
+  "params": {
+    "bom.activebom.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "bom.activebom.inspect": {
+      "project_path": "project"
+    },
+    "bom.activebom.plan": {
+      "project_path": "project"
+    },
+    "bom.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "bom.export": {
+      "output_directory": "out_dir",
+      "project_path": "project"
+    },
+    "bom.inspect": {
+      "project_path": "project"
+    },
+    "bom.plan": {
+      "project_path": "project"
+    },
+    "bom.validate": {
+      "project_path": "project"
+    },
+    "change_set.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "design.annotation_swap.apply": {
+      "expected_plan_hash": "if_hash",
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.annotation_swap.inspect": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.annotation_swap.plan": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.annotation_swap.trial": {
+      "expected_plan_hash": "if_hash",
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.check": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.cross_probe.inspect": {
+      "capture_directory": "capture_dir",
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.draftsman.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "design.draftsman.capture": {
+      "output_directory": "out_dir"
+    },
+    "design.draftsman.drawing.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "design.draftsman.drawing.plan": {
+      "project_path": "project"
+    },
+    "design.draftsman.initialize": {
+      "project_path": "project"
+    },
+    "design.draftsman.pull": {
+      "output_directory": "out_dir"
+    },
+    "design.mba.pull": {
+      "output_directory": "out_dir"
+    },
+    "design.outjob.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "design.outjob.pull": {
+      "output_directory": "out_dir",
+      "project_path": "project"
+    },
+    "design.pad_ownership.probe": {
+      "pcb_path": "path"
+    },
+    "design.pcb.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "design.pcb.pull": {
+      "output_directory": "out_dir"
+    },
+    "design.pin_swap_option.set": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.show": {
+      "document_path": "path"
+    },
+    "design.state.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "design.state.inspect": {
+      "project_path": "project"
+    },
+    "design.state.plan": {
+      "project_path": "project"
+    },
+    "design.swap_optimizer.probe": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.swap_optimizer.run": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.sync.check": {
+      "cache_directory": "cache_dir",
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "design.variant.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "design.variant.delete": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "design.variant.delete_plan": {
+      "project_path": "project"
+    },
+    "design.variant.plan": {
+      "project_path": "project"
+    },
+    "design.variant.pull": {
+      "output_directory": "out_dir",
+      "project_path": "project"
+    },
+    "design.workspace.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "design.workspace.pull": {
+      "output_directory": "out_dir"
+    },
+    "fpga.pins.compare": {
+      "project_path": "project"
+    },
+    "harness.document.create": {
+      "project_path": "project"
+    },
+    "harness.inspect": {
+      "project_path": "project"
+    },
+    "ipc_footprint.batch": {
+      "output_directory": "out_dir"
+    },
+    "library.converge": {
+      "asset_directory": "asset_dir"
+    },
+    "library.generator.capture": {
+      "asset_directory": "asset_dir"
+    },
+    "library.import": {
+      "asset_directory": "asset_dir"
+    },
+    "library.model.normalize": {
+      "output_directory": "out_dir"
+    },
+    "library.model_transform.board_export_probe": {
+      "ipc2581_output_directory": "ipc2581_output_dir",
+      "project_path": "project"
+    },
+    "library.model_transform.inspect": {
+      "output_directory": "out_dir"
+    },
+    "library.model_transform.preview": {
+      "output_directory": "out_dir"
+    },
+    "library.package.compile": {
+      "project_path": "project"
+    },
+    "library.refresh": {
+      "asset_directory": "asset_dir"
+    },
+    "library.schema.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "library.state.apply": {
+      "asset_directory": "asset_dir"
+    },
+    "library.state.plan": {
+      "asset_directory": "asset_dir"
+    },
+    "library.state.review": {
+      "asset_directory": "asset_dir",
+      "output_directory": "out_dir"
+    },
+    "library.template.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "logical.connectivity.apply": {
+      "project_path": "project"
+    },
+    "logical.connectivity.plan": {
+      "project_path": "project"
+    },
+    "multiboard.assembly.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "multiboard.assembly.validate": {
+      "scratch_directory": "scratch_dir"
+    },
+    "multiboard.erc.check": {
+      "project_path": "project"
+    },
+    "multiboard.import_children": {
+      "project_path": "project"
+    },
+    "multiboard.project.create": {
+      "project_path": "project"
+    },
+    "multiboard.system.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "multiboard.system.plan": {
+      "project_path": "project"
+    },
+    "outjob.activebom.create": {
+      "project_path": "project"
+    },
+    "outjob.apply": {
+      "project_path": "project"
+    },
+    "outjob.attach": {
+      "project_path": "project"
+    },
+    "outjob.compatibility_probe": {
+      "project_path": "project"
+    },
+    "outjob.discover": {
+      "project_path": "project"
+    },
+    "outjob.inspect": {
+      "project_path": "project"
+    },
+    "outjob.outputs.apply": {
+      "project_path": "project"
+    },
+    "outjob.outputs.plan": {
+      "project_path": "project"
+    },
+    "outjob.run": {
+      "output_directory": "out_dir",
+      "project_path": "project"
+    },
+    "outjob.validate": {
+      "project_path": "project"
+    },
+    "pcb.advanced.inspect": {
+      "project_path": "project"
+    },
+    "pcb.component_links.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "pcb.component_primitives.inspect": {
+      "model_output_directory": "model_output_dir"
+    },
+    "pcb.components.validate_placement": {
+      "capture_output_directory": "capture_output_dir"
+    },
+    "pcb.connectivity.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "pcb.constraints.clearance.apply": {
+      "project_path": "project"
+    },
+    "pcb.constraints.clearance.plan": {
+      "project_path": "project"
+    },
+    "pcb.constraints.inspect": {
+      "project_path": "project"
+    },
+    "pcb.constraints.rule.apply": {
+      "project_path": "project"
+    },
+    "pcb.constraints.rule.plan": {
+      "project_path": "project"
+    },
+    "pcb.convert.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "pcb.eco.describe": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "pcb.eco.plan": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "pcb.eco.preview": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "pcb.eco_from_schematic": {
+      "expected_plan_hash": "if_hash",
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "pcb.export": {
+      "output_directory": "out_dir",
+      "project_path": "project"
+    },
+    "pcb.footprints_update.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "pcb.mcad.export_step": {
+      "output_directory": "out_dir",
+      "project_path": "project"
+    },
+    "pcb.panel.apply": {
+      "project_path": "project"
+    },
+    "pcb.panel.plan": {
+      "project_path": "project"
+    },
+    "pcb.reannotate.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "pcb.reannotate.plan": {
+      "project_path": "project"
+    },
+    "pcb.routing.inspect": {
+      "project_path": "project"
+    },
+    "project.compile": {
+      "project_path": "project"
+    },
+    "project.compile.explain": {
+      "project_path": "project"
+    },
+    "project.compile_diagnostics": {
+      "project_path": "project"
+    },
+    "project.compile_incremental": {
+      "project_path": "project"
+    },
+    "project.constraint_manager.migrate": {
+      "project_path": "project"
+    },
+    "project.convergence.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "project.documents.add": {
+      "project_path": "project"
+    },
+    "project.import": {
+      "output_directory": "out_dir"
+    },
+    "project.options.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "project.options.plan": {
+      "project_path": "project"
+    },
+    "project.options.pull": {
+      "project_path": "project"
+    },
+    "project.package.apply": {
+      "outputs_directory": "outputs_dir",
+      "project_path": "project"
+    },
+    "project.parameters.apply": {
+      "project_path": "project"
+    },
+    "project.parameters.inspect": {
+      "project_path": "project"
+    },
+    "project.review": {
+      "artifact_store_directory": "artifact_store_dir",
+      "pcb_path": "path",
+      "project_path": "project",
+      "visual_directory": "visual_dir"
+    },
+    "project.save_probe": {
+      "project_path": "project"
+    },
+    "project.snapshot": {
+      "project_path": "project"
+    },
+    "release.run": {
+      "output_directory": "out_dir",
+      "plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "render.document": {
+      "output_directory": "out_dir"
+    },
+    "render.library": {
+      "output_directory": "out_dir"
+    },
+    "schema.migration.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "schematic.annotate.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "schematic.annotate.plan": {
+      "project_path": "project"
+    },
+    "schematic.block.sheet_from_symbol.apply": {
+      "project_path": "project"
+    },
+    "schematic.block.sheet_from_symbol.plan": {
+      "project_path": "project"
+    },
+    "schematic.channels.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "schematic.channels.inspect": {
+      "project_path": "project"
+    },
+    "schematic.channels.plan": {
+      "project_path": "project"
+    },
+    "schematic.check": {
+      "capture_directory": "capture_dir"
+    },
+    "schematic.component_links.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "schematic.connectivity.inspect": {
+      "project_path": "project"
+    },
+    "schematic.parts_update.apply": {
+      "expected_plan_hash": "if_hash"
+    },
+    "schematic.pin.terminal.dm.hunt": {
+      "project_path": "project"
+    },
+    "schematic.pin.terminal.hunt": {
+      "project_path": "project"
+    },
+    "schematic.pin.terminal.svg.hunt": {
+      "artifact_directory": "artifact_dir",
+      "project_path": "project"
+    },
+    "schematic.port_refs.apply": {
+      "project_path": "project"
+    },
+    "schematic.port_refs.inspect": {
+      "project_path": "project"
+    },
+    "schematic.project.refresh": {
+      "bundle_directory": "bundle_dir",
+      "capture_directory": "capture_dir"
+    },
+    "schematic.refresh": {
+      "capture_directory": "capture_dir"
+    },
+    "schematic.sheet_book.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "schematic.sheet_book.plan": {
+      "project_path": "project"
+    },
+    "schematic.sheet_plan.apply": {
+      "capture_directory": "capture_dir",
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "schematic.sheet_plan.plan": {
+      "project_path": "project"
+    },
+    "schematic.sheets.apply": {
+      "project_path": "project"
+    },
+    "schematic.sheets.inspect": {
+      "project_path": "project"
+    },
+    "schematic.topology.inspect": {
+      "project_path": "project"
+    },
+    "si_pi.carriers.capture": {
+      "output_directory": "out_dir",
+      "pcb_bundle_directory": "pcb_bundle_dir",
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "symbol.placement.apply": {
+      "project_path": "project"
+    },
+    "system.occ_probe": {
+      "scratch_directory": "scratch_dir"
+    },
+    "system.upgrade_gate.run": {
+      "pcb_path": "path",
+      "project_path": "project"
+    },
+    "variant.apply": {
+      "project_path": "project"
+    },
+    "variant.inspect": {
+      "project_path": "project"
+    },
+    "vcs.commit": {
+      "project_path": "project"
+    },
+    "vcs.initialize": {
+      "project_path": "project"
+    },
+    "vcs.inspect": {
+      "project_path": "project"
+    },
+    "vcs.push": {
+      "project_path": "project"
+    },
+    "vcs.refs.apply": {
+      "expected_plan_hash": "if_hash",
+      "project_path": "project"
+    },
+    "vcs.refs.plan": {
+      "project_path": "project"
+    },
+    "vcs.revert": {
+      "project_path": "project"
+    },
+    "vcs.stage": {
+      "project_path": "project"
+    },
+    "vcs.update": {
+      "project_path": "project"
+    },
+    "visual.inspect": {
+      "output_directory": "out_dir"
+    },
+    "workspace.close_project": {
+      "project_path": "project"
+    },
+    "workspace.open_project": {
+      "project_path": "project"
+    }
+  },
+  "pending_actions": {
+    "altium.settings.backup_probe": "diagnostic probe",
+    "altium.settings.census": "canonical name altium.settings.inspect is taken",
+    "altium.settings.get": "canonical name altium.settings.inspect is taken",
+    "bom.diff": "no canonical synonym for the ending",
+    "cam.verify.capture": "no canonical synonym for the ending",
+    "cam.verify.dialog_probe": "diagnostic probe",
+    "design.annotation_swap.trial": "no canonical synonym for the ending",
+    "design.draftsman.capture": "no canonical synonym for the ending",
+    "design.draftsman.initialize": "no canonical synonym for the ending",
+    "design.pad_ownership.probe": "diagnostic probe",
+    "design.pin_swap_option.set": "no canonical synonym for the ending",
+    "design.show": "no canonical synonym for the ending",
+    "design.state.diff": "no canonical synonym for the ending",
+    "design.swap_optimizer.probe": "diagnostic probe",
+    "design.variant.delete": "no canonical synonym for the ending",
+    "design.variant.delete_plan": "no canonical synonym for the ending",
+    "diagnostic.resolve": "no canonical synonym for the ending",
+    "draftsman.initialize": "no canonical synonym for the ending",
+    "fpga.pins.compare": "no canonical synonym for the ending",
+    "harness.document.create": "no canonical synonym for the ending",
+    "ipc_footprint.batch": "no canonical synonym for the ending",
+    "ipc_footprint.control_profile": "no canonical synonym for the ending",
+    "ipc_footprint.discover": "canonical name ipc_footprint.inspect is taken",
+    "ipc_footprint.finalize_focused": "no canonical synonym for the ending",
+    "ipc_footprint.launcher_probe": "diagnostic probe",
+    "ipc_footprint.options": "no canonical synonym for the ending",
+    "ipc_footprint.single_probe": "diagnostic probe",
+    "ipc_footprint.status": "canonical name ipc_footprint.inspect is taken",
+    "library.component_rule_check": "no canonical synonym for the ending",
+    "library.converge": "no canonical synonym for the ending",
+    "library.generator.capture": "no canonical synonym for the ending",
+    "library.initialize": "no canonical synonym for the ending",
+    "library.make_from_board": "no canonical synonym for the ending",
+    "library.model.normalize": "no canonical synonym for the ending",
+    "library.model_transform.board_export_probe": "diagnostic probe",
+    "library.model_transform.export_probe": "diagnostic probe",
+    "library.model_transform.preview": "no canonical synonym for the ending",
+    "library.package.compile": "no canonical synonym for the ending",
+    "library.pad_mask.probe": "diagnostic probe",
+    "library.recover": "no canonical synonym for the ending",
+    "library.refresh": "no canonical synonym for the ending",
+    "library.release.prepare": "no canonical synonym for the ending",
+    "library.release.publish": "no canonical synonym for the ending",
+    "library.report": "no canonical synonym for the ending",
+    "library.state.canonicalize": "no canonical synonym for the ending",
+    "library.state.review": "no canonical synonym for the ending",
+    "multiboard.assembly.initialize": "no canonical synonym for the ending",
+    "multiboard.assembly.mating_candidates": "no canonical synonym for the ending",
+    "multiboard.author": "no canonical synonym for the ending",
+    "multiboard.import_children": "no canonical synonym for the ending",
+    "multiboard.native_types": "no canonical synonym for the ending",
+    "multiboard.project.create": "no canonical synonym for the ending",
+    "multiboard.reconcile": "no canonical synonym for the ending",
+    "outjob.activebom.create": "no canonical synonym for the ending",
+    "outjob.attach": "no canonical synonym for the ending",
+    "outjob.compatibility_probe": "diagnostic probe",
+    "outjob.discover": "canonical name outjob.inspect is taken",
+    "pcb.components.validate_placement": "no canonical synonym for the ending",
+    "pcb.eco.preview": "no canonical synonym for the ending",
+    "pcb.eco_from_schematic": "no canonical synonym for the ending",
+    "pcb.geometry.distance": "no canonical synonym for the ending",
+    "pcb.groups.derive": "no canonical synonym for the ending",
+    "pcb.groups.move": "no canonical synonym for the ending",
+    "pcb.initialize": "no canonical synonym for the ending",
+    "pcb.movie3d.probe": "diagnostic probe",
+    "pcb.rooms.inspect": "canonical name pcb.room.inspect is taken",
+    "pcb.routing.context": "no canonical synonym for the ending",
+    "pcb.routing.corridors": "no canonical synonym for the ending",
+    "pcb.routing.quality": "no canonical synonym for the ending",
+    "pcb.routing.vias.suggest": "no canonical synonym for the ending",
+    "pcb.testpoints.allocate": "no canonical synonym for the ending",
+    "pcb.testpoints.release": "no canonical synonym for the ending",
+    "pcb.unions.create": "no canonical synonym for the ending",
+    "plan.approve": "no canonical synonym for the ending",
+    "plan.reject": "no canonical synonym for the ending",
+    "plan.review": "no canonical synonym for the ending",
+    "project.compile": "no canonical synonym for the ending",
+    "project.compile.explain": "no canonical synonym for the ending",
+    "project.compile_diagnostics": "no canonical synonym for the ending",
+    "project.compile_incremental": "no canonical synonym for the ending",
+    "project.constraint_manager.migrate": "no canonical synonym for the ending",
+    "project.documents.add": "no canonical synonym for the ending",
+    "project.documents.compare": "no canonical synonym for the ending",
+    "project.package.unpack": "no canonical synonym for the ending",
+    "project.review": "no canonical synonym for the ending",
+    "project.save_probe": "diagnostic probe",
+    "project.semantic_diff": "no canonical synonym for the ending",
+    "project.snapshot": "no canonical synonym for the ending",
+    "render.document": "no canonical synonym for the ending",
+    "render.library": "no canonical synonym for the ending",
+    "render.schdoc.vector.probe": "diagnostic probe",
+    "schema.migration.compatibility": "no canonical synonym for the ending",
+    "schema.migration.preview": "no canonical synonym for the ending",
+    "schema.migration.rollback": "no canonical synonym for the ending",
+    "schematic.block.from_sheet": "no canonical synonym for the ending",
+    "schematic.document.set-sheet": "no canonical synonym for the ending",
+    "schematic.library.make": "no canonical synonym for the ending",
+    "schematic.pin.terminal.dm.hunt": "no canonical synonym for the ending",
+    "schematic.pin.terminal.hunt": "no canonical synonym for the ending",
+    "schematic.pin.terminal.svg.hunt": "no canonical synonym for the ending",
+    "schematic.project.refresh": "no canonical synonym for the ending",
+    "schematic.refresh": "no canonical synonym for the ending",
+    "schematic.sheet_book.accept": "no canonical synonym for the ending",
+    "settings.restore": "no canonical synonym for the ending",
+    "si_pi.carriers.capture": "no canonical synonym for the ending",
+    "state.moves.capabilities": "no canonical synonym for the ending",
+    "state.moves.commit": "no canonical synonym for the ending",
+    "sync.document.contract": "no canonical synonym for the ending",
+    "sync.mutation_guard.probe": "diagnostic probe",
+    "sync.self_write_guard.probe": "diagnostic probe",
+    "system.fault_canary": "diagnostic probe",
+    "system.messages_canary": "diagnostic probe",
+    "system.occ_probe": "diagnostic probe",
+    "system.ping": "no canonical synonym for the ending",
+    "system.server_commands": "no canonical synonym for the ending",
+    "system.servers": "no canonical synonym for the ending",
+    "system.upgrade_gate.accept_canary": "diagnostic probe",
+    "system.upgrade_gate.fingerprint": "no canonical synonym for the ending",
+    "system.worker.reload": "no canonical synonym for the ending",
+    "vcs.commit": "no canonical synonym for the ending",
+    "vcs.initialize": "no canonical synonym for the ending",
+    "vcs.push": "no canonical synonym for the ending",
+    "vcs.revert": "no canonical synonym for the ending",
+    "vcs.stage": "no canonical synonym for the ending",
+    "vcs.update": "no canonical synonym for the ending",
+    "work.remove": "no canonical synonym for the ending",
+    "workspace.close_document": "no canonical synonym for the ending",
+    "workspace.close_documents": "no canonical synonym for the ending",
+    "workspace.close_project": "no canonical synonym for the ending",
+    "workspace.messages": "no canonical synonym for the ending",
+    "workspace.messages.clear": "no canonical synonym for the ending",
+    "workspace.open_project": "no canonical synonym for the ending",
+    "workspace.save_manually_edited_sheet": "no canonical synonym for the ending",
+    "workspace.show_document": "no canonical synonym for the ending"
+  },
+  "pending_params": {
+    "design.draftsman.drawing.apply": [
+      "pcb_path"
+    ],
+    "design.draftsman.drawing.plan": [
+      "pcb_path"
+    ],
+    "design.draftsman.initialize": [
+      "pcb_path"
+    ],
+    "library.model_transform.board_export_probe": [
+      "board_path"
+    ],
+    "schematic.sheet_book.accept": [
+      "project_path"
+    ]
+  },
+  "removal": "next minor",
+  "schema": "etch.action-aliases/1"
+}

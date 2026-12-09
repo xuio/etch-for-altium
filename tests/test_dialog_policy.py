@@ -127,7 +127,7 @@ def test_constraint_manager_error_policy_is_operator_approved_and_bound_to_board
     assert policy["operator_approval"]["approved_date"] == "2026-12-07"
     assert "[H67]" in policy["operator_approval"]["ruling"] and "Admit, verify after" in policy["operator_approval"]["ruling"]
     assert policy["context"]["mode"] == "active-action"
-    assert policy["context"]["required_active_action"] == "project.constraint_manager.migrate|pcb.constraints.clearance.apply"
+    assert policy["context"]["required_active_action"] == "project.constraint_manager.migrate|pcb.constraints.clearance.apply|pcb.constraints.rule.apply"
     assert policy["action"]["kind"] == "delegate-active-action"
     assert (policy["action"]["control_class"], policy["action"]["control_text"]) == ("TXPSplitButton", "Close")
     assert policy["safety"] == {**policy["safety"], "scope": "candidate-only", "data_affecting": False, "production_behavior": "stop"}
@@ -196,7 +196,7 @@ def test_constraint_manager_send_variant_policy_closes_the_window_and_never_pres
             element["name"] = "Send and Close"
     assert fingerprint == expected
     assert send["action"] == {**close["action"], "control_text": "Send and Close", "message": "WM_CLOSE"}
-    assert send["context"] == close["context"] and send["context"]["required_active_action"] == "project.constraint_manager.migrate|pcb.constraints.clearance.apply"
+    assert send["context"] == close["context"] and send["context"]["required_active_action"] == "project.constraint_manager.migrate|pcb.constraints.clearance.apply|pcb.constraints.rule.apply"
     approval = send["operator_approval"]
     assert approval["approved_by"] == "operator" and approval["approved_date"] == "2026-12-07" and "[H87]" in approval["ruling"]
     assert send["safety"]["scope"] == "candidate-only" and send["safety"]["production_behavior"] == "stop"

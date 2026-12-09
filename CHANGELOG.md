@@ -3,16 +3,222 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
-## Unreleased
+## 1.8.8 - 2026-12-09
 
 ### Added
 
 - Library pull and converge round-trip custom pad shapes: pull writes a `custom_shapes` list (layer, shape kind, main contour and holes in the pad's own frame) on pads that have one, and converge writes free-polygon custom shapes and checks every point after save. Parametric custom kinds are read but refused on write (`PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED`). Ordinary pads have no `custom_shapes` key, so their hashes are unchanged.
+- `design.draftsman.drawing.plan/apply`: a page may name `sheet_template` (a
+  Draftsman `*.DwsDot` sheet template on the Altium host); apply sets the
+  sheet's properties and title block from it through Altium's Draftsman
+  template and sheet services (op `set_sheet_template`), and the readback
+  reports `sheet_template`, `sheet_size_mm` and `template_items` per page.
+  Added sheets now come from Altium's own Add Sheet, which sizes them (A4
+  landscape on 26.12). Proven on Altium 26.12: an ISO A3 template reads back
+  420 x 297 mm with its title block.
+- `design.draftsman.drawing.plan`: generated tables (`bom`, `drill-table`,
+  `layer-stack-legend`) may go on any sheet; the planner no longer refuses them
+  after the first sheet (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY` is gone). Proven on
+  Altium 26.12 with all three on sheet 2, exported to PDF.
+- `pcb.mechanical_layers.inspect` and `pcb.mechanical_layers.apply`: mechanical layers (enable, name, kind) and
+  component layer pairs (add, remove, pair kind) as desired state through the object API. `dry_run` plans, an
+  applied state re-plans empty; hash guard, save/reopen readback and rollback. Layers are addressed by their native
+  identity (`Mechanical N`, from the V7 layer id) or their current name; a disabled layer is reached through the layer
+  stack. A Mechanical N above 16 the board has never had is refused (`MECHANICAL_LAYER_NOT_CREATABLE`). A Top/Bottom layer kind on a layer
+  that would stay unpaired is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`); a converged plan reports
+  `unchanged` with `change_count` 0. A `remove_pairs` entry that would leave a layer with a Top/Bottom kind
+  unpaired is refused the same way (`cause: remove_pair`). A kind change to a kind another mechanical layer already holds is refused
+  (`MECHANICAL_LAYER_KIND_DUPLICATE`): AD26 keeps each kind on one layer only. Layer sets stay in
+  `design.pcb` (layer-set resources).
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply`: set millimetre values of one named clearance, width,
+  routing via style or differential pairs routing rule on a Constraint Manager board, with the same backup, fresh-reopen
+  readback, restore and refusals as `pcb.constraints.clearance.apply`. Width and differential pair values are written on
+  every signal layer; min <= preferred <= max is checked. Read-back values are on Altium's coordinate grid (0.3 mm reads
+  back as 299999 nm).
+- Typed JSON Schemas per action: `generated/action-schemas.json` has a param schema for every managed action (from
+  the handler-source params) and result schemas for `etch_ask`, `etch_summary`, `pcb.query` and `sch.query`;
+  `etch describe <name> --schema` and MCP `etch_describe sections=["schema"]` return them (same JSON). One example
+  per action plus recorded replies are checked by a contract test; `scripts/generate_action_schemas.py --check` runs in CI.
+  Client verbs have param schemas generated from their CLI options (closed, checked against what `etch_exec` accepts);
+  `outjob.inspect` has a result schema; `counts.results_need_capture` lists the read-set names still without one.
+- `pcb.connectivity.plan`/`apply`: netlist editing - `merge-nets`, `remove-net`, `remove-empty-nets` and `assign-copper-nets`
+  (netlist from connected copper; copper that touches two nets is listed as a conflict and left without a net).
+- `pcb.convert.plan`/`apply`: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a
+  primitive on a chosen layer), with safe-save, readback after close/reopen and rollback.
+- `pcb.convert` operations name their source by exactly one of `unique_id`, `guid` or `fingerprint` (pcb.query locator
+  fields). Vias and other free primitives have no unique id, and their guid changes on every open, so use
+  `locator.fingerprint_sha256` for them.
+- `pcb.primitives.inspect` lists board dimensions on request (`kinds: ["dimension"]`): one compact row per dimension
+  with kind, layer, reference points, the measured value in the dimension's unit (angles in degrees; leader and
+  center dimensions measure nothing), the displayed text, unit, unit style, lock and whether etch owns it;
+  `full=true` returns the `design.pcb` dimension snapshot. The default kind list is unchanged. Dimensions are still
+  written through `design.pcb` plan/apply.
+- `pcb.board_regions.plan/apply` take `layer_stacks`, the full desired set of layer sub-stacks
+  `[{name, flex?, layers?}]`: apply creates sub-stacks, sets their flex flag and enabled layers and
+  removes unlisted ones through the master layer stack (a rename is a remove plus a create), then saves, reopens and re-plans to empty.
+  The main sub-stack and sub-stacks still used by a board region are never removed; a region
+  assignment to a new sub-stack is a second apply. Inspect lists each sub-stack's layers. Checked live
+  on a WiFi example copy: a second (flex) sub-stack, a split line, and the new region assigned to it.
+- Typed action stubs (preview): `generated/etch_api/<family>.pyi` has one
+  keyword-only Python function per canonical action (param types, defaults and
+  choices from the handler-derived hints; results `dict[str, Any]`; docstring =
+  the catalogue summary, at most 120 characters; legacy aliases left out).
+  `etch_describe sections=["stub"]` and `etch describe <name> --stub` return one
+  stub, `etch api stubs --out <dir>` writes the package.
+  `scripts/generate_api_surface.py --check` and a test fail when the committed
+  stubs drift from the catalogue.
+- `multiboard.erc.check`: runs Altium's own ERC of a multi-board project's system document (Run ERC as a process call with
+  parameters, no dialog) and returns the Messages rows it added (severity, text, document, source) plus the project's
+  compile violations, with a `clean` / `warnings` / `errors` status. Read-only: the system document and project bytes
+  are checked before and after; the child projects Run ERC opens are declared up front and closed again.
+- OutJob outputs: new validation member `bom-checks` (Altium's BOM Checks, `BOM_Violations`), which writes
+  `BOM Checks-<project>.html`. A run of it returns the BOM violations as `validation_findings`. BOM Checks logs each
+  violation with the severity set in the project's BOM check options, so its `[Fatal Error]` rows count as findings
+  when they are BOM violation rows (source `BOM`, callback `ActiveBOM:CrossProbeWithDesignators`, document = the
+  run project's own `.BomDoc`); every other `[Fatal Error]` row still fails the run.
+- New diagnostic action `pcb.movie3d.probe`: runs `PCB:AddNewKeyFrame` on a PcbDoc by process call (no input
+  events), reports the modified flags and file hashes and saves only on request.
+- `pcb.board_regions.inspect/plan/apply`: rigid-flex board regions (name, layer sub-stack, flex,
+  priority, 3D lock, bending lines), outline split lines and the layer sub-stacks. Plan/apply take
+  `split_lines` (the full desired set, board-origin `from_mm`/`to_mm`) and/or `regions`
+  `[{at_mm, layer_stack}]`. Apply creates split lines inside an outline modify block without
+  `RebuildSplitBoardRegions` (its full rebuild drops API-created lines); Altium rebuilds the regions on
+  reopen (live AD26: 1 line, 2 regions, re-plan empty). Deleting split lines works as a delete-all
+  (`split_lines: []`): the apply rebuilds the board regions (live AD26: 0 lines, 1 region). Limits,
+  refused at plan time: a delete that keeps or creates other lines (Altium's region rebuild drops
+  them; delete all, then re-create in a second apply) and split-line changes together with `regions` in one request
+  (split first, assign in a second apply). Region sub-stack assignment is live-proven since
+  `layer_stacks` (see above). A readback mismatch now reports the in-memory and reopened state. Bending
+  lines and rigid-flex mode stay in `pcb.construction.apply`.
+- `pcb.layout.replicate.plan`: multi-channel layout replication (copy room formats). From a source room it plans each
+  matched channel part's pose, the room shape and optionally the channel copper for the target rooms, applied with
+  `pcb.room.apply`. Copper already on a target's mapped nets blocks the plan (`target-room-has-copper`).
+- `schematic.block.sync.plan/apply`: synchronize the entries of a sheet symbol with the ports of its existing
+  child sheet. Renames an entry or a port from an explicit `{entry, port, keep}` pair, fixes I/O types from the
+  side you choose (`io_from`, or the side `direction` names), adds a port for each entry without one and an
+  entry for each port without one (`direction` both / to_sheet / to_symbol). Nothing is deleted. Apply is bound
+  to both file hashes, backs up and restores both sheets, re-plans as `unchanged` after close/reopen, and a
+  repeat apply returns `unchanged`.
+- Plan handles: every IR plan (`design.pcb`, `design.outjob`,
+  `design.draftsman`, `design.workspace`, `design.variant`, `library.state`,
+  `design.state`) returns a `plan_id` and a compact `plan_summary`; plan,
+  review, approval and rejection files default into a server-side handle
+  folder. Apply, `plan.review`, `plan.approve` and `plan.reject` take
+  `plan_id` alone; the old `plan_path` + hash params keep working. Board,
+  OutJob, Draftsman, workspace and variant plans bind to a scope hash over the
+  objects they read or write: an edit outside that scope rebases the plan
+  (new plan hash, so a sealed approval needs a fresh review), an edit inside
+  refuses `PLAN_SCOPE_STALE` with the fresh hash and the re-plan call;
+  `strict: true` keeps the whole-document hash. CLI: `etch release plan
+  --strict`, `etch apply` / `etch release apply --plan-id`, `etch release
+  review-plan --plan-id`; MCP `etch_plan`, `etch_apply`,
+  `etch_review_plan` take the same params.
 
 ### Fixed
 
 - Library converge: a footprint with a primitive at rotation 360 no longer ends in `LIBRARY_STATE_DRIFT_REMAINS`. Altium reads a stored 360 back as 0 after any save; plan, drift and untouched-resource checks now compare rotations modulo 360 (also -90 = 270). Pulled bundles and their content hashes are unchanged.
 - Library converge: a footprint with an etch-written custom pad shape no longer makes a later converge of another footprint fail with `LIBRARY_COLLATERAL_CHANGE`. Altium resets the x/y size of a custom-shape pad layer on a later library save; plan, drift and untouched-resource checks now leave those size fields out for custom-shape layers and still compare the outline, position, layer and shape.
+- Library bundles with a custom-shape pad (`shape: customshape`, as pull writes it) no longer fail `PAD_SHAPE_INVALID`
+  when the Python side expands or hashes them (`etch status`, plan, restamp); the content hash equals the plugin's
+  and the hashes of bundles without custom pads are unchanged. `custom` and `ecustomshape` are accepted as spellings.
+- `scripts/generate_api_surface.py` fails (exit 1) and names file, line and text of every catalogue row it cannot
+  parse; such a row used to be left out of `generated/actions.json`, `openapi.json` and `action-params.json` silently.
+- Back-annotating PCB designators to the schematic (`pcb.eco_from_schematic` with an update-source plan) no longer
+  rolls back when the renamed designators leave designator-derived differences (auto net names, component class
+  members, re-keyed unselected differences) that only a forward ECO can take; they are reported as
+  `follow_up_target_differences`. `PCB_ECO_APPLY_ROLLED_BACK` now includes the inner error's details
+  (`apply_details`).
+- Routing helper copper checks (path clearance, `pcb.via_fence` sites) read the net of poured polygon copper from its polygon:
+  pour tracks, arcs and regions carry no net of their own, so same-net pour copper was treated as an obstacle and never
+  as a connection.
+- Library desired state (`library.refresh`, `library.plan`/`library.apply`) and
+  the SchLib writer now carry a pin's IEEE symbols (`symbol_inner`,
+  `symbol_inner_edge`, `symbol_outer`, `symbol_outer_edge`: dot, clock,
+  active-low and the other Altium pin symbols). Before, the read left them
+  out, so applying a library recreated such pins without them. The fields
+  are left out when a pin has none, so existing bundles hash as before.
+- The document lease now checks only parameters the catalogue declares as file paths (top-level or nested), so a
+  hierarchy string such as a part's `source_hierarchical_path` is no longer refused as a path. Replication plans carry
+  each target part's own `source_hierarchical_path` again. Out-of-root declared paths are still refused.
+- `design.pcb.apply`: a desired state with no active layer set is accepted (more than one still refuses
+  `PCB_LAYER_SET_ACTIVE_INVALID`). Before, every layer-set write had to make one set current, which reads back
+  inactive after save/reopen on boards where no set is the unique visible-layer match, so the write always rolled
+  back with `DESIGN_CONVERGENCE_FAILED`.
+
+### Changed
+
+- `pcb.via_fence.plan` / `pcb.via_fence.apply` are no longer experimental: a DRC-clean apply is proven on a poured
+  board. Poured polygon copper counts as same-net contact, and with `drc: true` the DRC baseline runs before planning
+  and the after-DRC before the readback re-plan.
+- `schematic.plan` / `schematic.apply` documentation: a No ERC with a suppressed error subset (`suppress_all=false`,
+  `error_kinds`) suppresses selectively in ERC, also after close and reload from disk, and `etch check` counts it under
+  `suppressed`. The 1.8.5/1.8.6 note that subsets do not suppress selectively is withdrawn: a No ERC on a net label's
+  hotspot attaches the label, so the floating net label warning is not raised at all (see docs/MANAGED-API.md).
+- `multiboard.system.plan` warns when a planned connection uses an entry that another connection already uses
+  (Altium accepts it; the plan stays valid).
+- Counterhole apply compares DRC against a repoured baseline: it repours the open board before the edit
+  (in memory; the file stays the backup), runs DRC on that, and refuses with `COUNTERHOLE_DRC_REGRESSION`
+  only on violations above it. So boards whose pours do not clear pads (a repour alone adds shorts) can
+  take counterholes. The receipt `drc` block reports `violations_before`, `violations_repoured_baseline`,
+  `violations_after`, `compared_against`, `repour_only_by_violation` and `new_by_violation`. Tuning,
+  teardrops and hole actions share one DRC-delta helper.
+- `pcb.routing.tuning.apply` and `pcb.teardrops.apply` (repour `auto`) also compare DRC against a repoured
+  baseline: the touched layers come from the plan (tuning: the planned items' layers; teardrops: each item's
+  layer plus the layers of the owned regions it may replace or delete), the pours on them are repoured
+  before the write for the baseline and again after it. The `drc` block adds `violations_repoured_baseline`
+  and `compared_against`.
+  Checked live on the NodeMCU fixture: teardrops and length tuning keep the DRC count, a repeat
+  teardrop apply is a no-op that keeps the file, the tuning re-plan has no changes.
+- The dialog policy registry admits Altium's "given key 'Advanced'" error box (exact fingerprint, close only, checked
+  afterwards) during `pcb.constraints.rule.apply` too.
+- `merge-nets` plans list the moved members (unique id, otherwise a geometry key), and the apply receipt returns them as
+  `former_members`. A re-plan that passes them back is an empty plan once every member is on the target net.
+  Without them, or when a member is on another net or gone, the re-plan still fails with `NET_NOT_FOUND`.
+- A `pcb.convert` re-plan after apply returns an empty plan (`already_applied`) when the replacement object can still be
+  found. Objects that do not keep their unique id after save are read back by geometry (`created_read_back_by_geometry`).
+- via-to-pad records the via's solder mask and tenting (`via_mask` in the plan effect and the receipt); pad-to-via takes
+  it back as `via_mask` and restores it, so a via round trip no longer opens a tented via.
+- `pcb.connectivity.apply` and `pcb.convert.apply` write nothing when no operation changes the board (for example
+  `assign-copper-nets` where every island is a conflict): `status: "unchanged"`, same file hash, no backup.
+- `assign-copper-nets` gives nets to tracks, vias and pads only. Arcs and fills still carry the flood, but the plan
+  lists their assignments under `unsupported_free_shape`, and the apply refuses such a job with
+  `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` before it writes anything.
+- Naming canon: every native action has one canonical name (ends with `inspect`, `pull`, `plan`, `apply`, `check`,
+  `run`, `export`, `import` or `query`; one word per domain) and path params have canonical names (`path`, `project`,
+  `out_dir`, `if_hash`). The client maps a canonical name to the plugin's action id before policy and the call, on
+  MCP (`etch_exec`, `etch_exec_read`, `etch_call`) and `etch call` alike; search and describe show canonical names.
+  The old names are hidden legacy aliases until the next minor release (`ACTION_DEPRECATED`, `PARAM_DEPRECATED`);
+  a param given under both names is refused. `scripts/generate_api_surface.py` writes the table
+  (`generated/action-aliases.json`), and `--check` also fails on a new off-canon name.
+
+### Known issues
+
+- `project.documents.compare` can report "Changed Simulation Model" differences
+  (`ComponentSimulationModel`) between schematics that are identical, so a compare of two copies of the same
+  project is not reported as identical. Check other difference kinds before trusting the result.
+- `schematic.block.sheet_from_symbol.apply` refuses an unsaved project or parent sheet; this refusal is covered by
+  tests but not yet proven live in Altium.
+- Port cross references added with `schematic.port_refs.apply` last for the Altium session only: Altium does not
+  save them, so after a reload they read back empty and are no longer drawn.
+- Altium 26.12's installed IPC-2581 exporter cannot run (it calls a removed API member). `etch outputs` and every
+  OutJob run etch drives skip the IPC-2581 output with a loud `IPC2581_EXPORTER_BROKEN` warning (extension path and
+  file date) and write the rest; `--strict-outputs` fails instead. Detected from the exporter's failure, so IPC-2581
+  returns by itself once Altium ships a working extension (docs/COMPATIBILITY.md, "Known issues").
+- During a Constraint Manager board migration, Altium can show an internal error dialog with a Close button that
+  does not close when pressed. The migration then fails with `ACTION_DIALOG_REMAINED_OPEN` and the project is
+  restored byte-exact; close the dialog and run the migration again.
+- Per-instance plugin pins (`install-plugin.ps1 -InstanceId`) are not loaded by the host on current Altium
+  versions; the instance keeps the shared build and `etch doctor` reports the pin as not loaded. Doctor may also
+  label unpinned instances as `instance-pin`.
+- `etch_cancel` stops a job only while its host job is still queued; a running job is refused with
+  `JOB_NOT_CANCELLABLE`.
+- `multiboard.assembly.export` writes a 3D PDF only through Altium's 'Export File' save dialog, so `format: pdf3d`
+  is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND`. Use STEP or Parasolid.
+- `multiboard.erc.check` on Altium's Mini PC multi-board example returns status `errors`: the example's child
+  projects use net names that do not match across boards (for example the DDR4 data nets). These are findings in the
+  example, not a fault of the action.
+- `multiboard.erc.check` can leave Altium's modified flag set on the system document (`modified_flag_restored: false`
+  in the reply). The file on disk is unchanged; close the document without saving.
 
 ## 1.8.7 - 2026-12-09
 

@@ -349,6 +349,11 @@ internal static class ShowActions
                 var guid = RequiredString(locator, "guid");
                 matches = objects.Where(value => string.Equals(Guid(value), guid, StringComparison.OrdinalIgnoreCase)).ToList();
                 break;
+            case "fingerprint":
+                // Free primitives: content fingerprint (no persisted unique id; their GUID regenerates per open).
+                var print = RequiredString(locator, "fingerprint_sha256");
+                matches = objects.Where(value => ObjectRecords.IsPcbSelectable(value) && string.Equals(ObjectRecords.Pcb(board, value, "", "").locator.fingerprint_sha256, print, StringComparison.OrdinalIgnoreCase)).ToList();
+                break;
             case "dimension_parent":
                 // Generated dimension tracks/text regenerate their GUIDs; select the owning dimension.
                 var parent = RequiredString(locator, "dimension_guid");

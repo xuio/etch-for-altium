@@ -341,6 +341,24 @@ marker and is receipted with context mode `fixed-canary`. On a candidate host,
 new entries may be added and are listed for review; production dialogs always
 stop.
 
+## Typed action schemas
+
+`generated/action-schemas.json` holds a JSON Schema (draft 2020-12) of the params of every managed action whose
+handler params can be read from the source (all but the two worker-control actions), plus result schemas for a
+growing read set (`etch_ask`, `etch_summary`, `outjob.inspect`, `pcb.query`, `sch.query`). Params come from one source,
+`generated/action-params.json` (types, `required`, defaults, `enum` where the handler checks allowed values;
+`additionalProperties: false` where the handler has an `UNKNOWN_FIELD` check; the shared paging names `limit`/`page`
+appear as aliases of the native param). Result schemas describe the compact reply (`paging`: limit, page, truncated,
+next_page; multi-row reads as columnar `{columns, rows}`, or row objects with `verbose`) and stay open objects, so a
+new key is not a break. Client verbs (`pull`, `status`, ...) get param schemas under `verbs`, generated from the
+same argparse rows `etch describe` lists: closed (unknown keys fail like `etch_exec`), long-flag spellings as aliases,
+required mutually exclusive options as `oneOf`. `counts.results_need_capture` lists read-set names whose reply has
+no recorded public sample yet (their result schema waits for a VM capture). `scripts/generate_action_schemas.py`
+writes the file (`--check` in CI);
+`fixtures/action-schemas/` holds one example params object per action and a recorded reply per result schema,
+validated by `tests/test_action_schemas.py`. Read one name with `etch describe <name> --schema` or MCP
+`etch_describe {"name": ..., "sections": ["schema"]}`.
+
 ## Request signatures
 
 When `server.json` sets `requireSignedRequests` (always on for remote clients), every authenticated
@@ -1159,7 +1177,10 @@ widen what a request may do.
   plus-or-minus-45-degree and point guides, and named layer sets. These
   resources are low approval tier. Active
   layer-set identity is asserted only for a unique physical-membership match;
-  ambiguous equivalent presets are left inactive. Native layer-set deletion
+  ambiguous equivalent presets are left inactive. A desired state may mark at
+  most one layer set active; with none active, apply leaves the current set
+  alone (a set made current reads back inactive after save/reopen unless it is
+  the unique match). Native layer-set deletion
   is unavailable and fails before mutation. Application-global hotspot,
   snap-to-object, axis/angular and per-object-class preferences, plus guide
   names/locks/arbitrary angles, are not represented as PcbDoc fields. The
@@ -1186,6 +1207,13 @@ widen what a request may do.
   intersection; without a radius the arc collapses), with the same identity rules as keepouts (own reserved
   `UnionIndex` namespace; a pulled dimension stays observed until adopted; a
   footprint's own dimensions are never deleted). Dimensions are low approval tier.
+  A fresh pull without `identity_seed_bundle_path` addresses etch-written dimensions as `pcb/dimension/u-<UnionIndex>`;
+  pull with the last desired bundle as the seed to keep the desired addresses (re-plan is then empty).
+  References are free points: the public API exposes a reference's primitive anchor only as a native handle it cannot
+  resolve or set, so a radial or diameter dimension written by etch measures 0 until it is re-attached in Altium.
+  `pcb.primitives.inspect` with `kinds: ["dimension"]` lists board dimensions compactly (kind, layer, references,
+  measured `value` in the dimension unit and `value_nm` for lengths, angles in degrees, `text`, `unit`, `unit_style`,
+  `locked`, `owned`); `full=true` returns the same snapshot `design.pcb.pull` reads.
   Mechanical bodies and
   back-drill definitions remain reviewable observe-only resources. The common
   `etch release plan`
@@ -1440,13 +1468,17 @@ widen what a request may do.
   those same defaults. `image` takes `embedded` (default true; false links the
   file). Readback reports each of these fields. Observed on Altium 26.12:
   `suppress_all=true` stores every native error kind and connection pair
-  (read back in `error_kinds` / `connection_pairs`); a subset No ERC is
-  stored and read back exactly, but ERC was seen to suppress a floating net
-  label under a non-matching subset, so do not rely on subsets for selective
-  suppression. This holds for a No ERC created with the subset (never
-  suppress-all), and after the sheet is closed and loaded again from disk;
-  the typed error-kind set behind the string field is not part of the public
-  interface, so etch cannot read what ERC uses. A collapsed compile mask no longer masks its contents.
+  (read back in `error_kinds` / `connection_pairs`). A subset No ERC
+  (`suppress_all=false`, `error_kinds` as comma-separated native names such
+  as `Nets with only one pin`) is stored, read back exactly and suppresses
+  selectively: ERC hides only violations of the listed kinds at the marker,
+  also after the sheet is closed and loaded again from disk. `etch check`
+  counts these under `suppressed`. Place the marker on the electrical point
+  of the object (pin end, wire vertex); a marker off any connection point is
+  reported as `Floating No ERC` and suppresses nothing. A No ERC placed on a
+  net label's hotspot attaches the label, so ERC no longer reports it as a
+  floating net label whatever the subset is: that is connectivity, not
+  suppression, and `suppressed` stays 0. A collapsed compile mask no longer masks its contents.
 - `schematic.plan` with `compare: true` reads the open sheet and gives every
   operation a `state`: `noop` (already in place), `pending`, `conflict`
   (create over a different object) or `missing` (update of an absent object),
@@ -1533,9 +1565,12 @@ widen what a request may do.
   (its Messages source is the output's generator or view name, never the OutJob's display name; for an ERC output
   also a `Compiler` row whose document's full path, from the message's `FullDocumentPath`, is one of the run
   project's documents, compared as full normalized paths, never by file name); and the output wrote a fresh,
-  non-empty report file in this run (`Status Report.Txt` does not count). A `[Fatal Error]` row never counts as a
-  finding, whatever its source: it fails the run (so a footprint comparison that logs "Footprint Comparison
-  Validation failed" as `[Fatal Error]` fails). An empty, unknown or `[Violation]` class, a truncated Messages delta
+  non-empty report file in this run (`Status Report.Txt` does not count). A `[Fatal Error]` row fails the run (so a
+  footprint comparison that logs "Footprint Comparison Validation failed" as `[Fatal Error]` fails), with one
+  exception: BOM Checks logs each BOM violation with the severity set in the project's BOM check options, so for
+  `bom-checks` a `[Fatal Error]` row counts as a finding when its source is `BOM`, its callback process is exactly
+  `ActiveBOM:CrossProbeWithDesignators` and its document's full path is one of the run project's own `.BomDoc`
+  documents. An empty, unknown or `[Violation]` class, a truncated Messages delta
   (counts or rows cut off) or a new error row that was not captured fails the run, as does any other new error (for
   example compiler errors raised while a PDF container compiles the project); the failure's
   `details.validation_findings_refused` names the reason (`messages_incomplete`, `not_single_validation_output`,
@@ -1828,11 +1863,20 @@ widen what a request may do.
   thinnest line preset (board shape, component and simplified-drawing lines),
   default component display settings from the document font, a note width, and,
   once UpdateBoard has measured the board, a view frame of the board side it
-  shows. Without them the board views raise Altium error dialogs. Generated
-  tables (bom, drill-table, layer-stack-legend) are accepted on the first sheet
-  only (`DRAFTSMAN_TABLE_FIRST_SHEET_ONLY`): on a later sheet Altium raises an
-  error dialog and the table loses its position; put them in their own drawing
-  document. The plan reply carries `plan_hash` (the value apply takes as
+  shows. Without them the board views raise Altium error dialogs. Added
+  sheets come from Altium's own Add Sheet (`IDrawingDocumentActions.AddPage`,
+  which sizes the sheet: A4 landscape, 297 x 210 mm, on 26.12) rather than a
+  bare page object, so generated tables (bom, drill-table, layer-stack-legend)
+  may go on any sheet (live 26.12: all three on sheet 2 keep their positions
+  and export without a dialog). On a bare page object Altium had raised an
+  error dialog and the table lost its position.
+  A page may name `sheet_template`, the absolute path of a Draftsman sheet
+  template (`*.DwsDot`) on the Altium host: apply runs the sheet Properties
+  panel's sequence through Altium's Draftsman services (sheet properties from
+  the template, then its title block items and parameters) as op
+  `set_sheet_template`; the readback reports per page `sheet_template`,
+  `sheet_size_mm` and `template_items` (template items are not managed items).
+  The plan reply carries `plan_hash` (the value apply takes as
   `expected_plan_hash`; equal to `content_hash`, which stays). Apply is hash-bound,
   journaled, saves, closes, reopens, reads back and needs an empty second plan;
   any failure restores the file bytes (a created document is removed from the
@@ -2330,6 +2374,19 @@ connection's `entry_ends`.
 STEP or Parasolid. `output_path` must carry the format's extension and may exist only with `overwrite: true`; the
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
+
+`multiboard.erc.check {project_path, max_messages?}` runs Altium's Run ERC of the PrjMbd's MbsDoc
+(`WorkspaceManager:RunERC` with `ObjectKind=Document`, no dialog) and returns `status`
+(`clean` / `warnings` / `errors`), the Messages rows it added (`messages`, `by_severity`,
+default at most 50, `max_messages` up to 500) and the PrjMbd compile violations (`violations`:
+`level`, `kind`, `descriptor`). Typical rows: an entry without a mated part in the other module, a
+connection net name that does not match the child pin's net. It is read-only: the MbsDoc and PrjMbd
+hashes must be unchanged afterwards (500 `READ_ONLY_INSPECTION_MUTATED_FILE`), a set modified flag is
+cleared again (`modified_flag_restored`), and the child PrjPcb projects Run ERC opens are declared
+before the run and closed afterwards (`opened_documents`). Compare-and-update of child changes is
+`multiboard.import_children` (plan, then apply with `expected_sha256`). Note: after a connector is
+renamed in a child, Import from child projects adds the new entry and keeps the old one with its
+connections; neither the compare nor Run ERC reports the old entry.
 
 `multiboard.assembly.inspect` loads `.MbaDoc` assemblies
 through `IMBA_ServerDocument`/`IMBA2_SDK_Document` and returns native parts,
@@ -2934,8 +2991,33 @@ row) and leaves it out of every via list and count. Apply repours the polygons w
 the board has any, then compares DRC before and after save/reopen: a new violation
 rolls back byte-exact (`PCB_COUNTERHOLES_ROLLED_BACK`, native code
 `COUNTERHOLE_DRC_REGRESSION`, counts in `native_details.drc`). On boards whose pours
-do not clear pads, the repour alone can add shorts, so apply refuses there. The
-receipt carries `repoured`, `drc` and `native.counterhole_list_from`.
+do not clear pads, a repour alone adds shorts, so apply compares against a repoured
+baseline: it repours the open board before the edit (in memory; the file stays the
+backup), runs DRC there and refuses only on violations above that baseline. The
+receipt carries `repoured`, `drc` (`violations_before`, `violations_repoured_baseline`,
+`violations_after`, `compared_against`, `repour_only_by_violation`, `new_by_violation`)
+and `native.counterhole_list_from`.
+
+`pcb.board_regions.inspect` reads rigid-flex board regions (name, layer sub-stack,
+flex, priority, 3D lock, bending lines), the outline split lines and the layer
+sub-stacks. `pcb.board_regions.plan/apply` take `split_lines` (the full desired set,
+board-origin `from_mm`/`to_mm`) and/or `regions` `[{at_mm, layer_stack}]` (sub-stack
+name or id); apply creates split lines (Altium rebuilds the board regions when the
+saved board is reopened), assigns sub-stacks, then saves, reopens and re-plans to
+empty. Deleting works as a delete-all (`split_lines: []`, the apply rebuilds the
+regions). Refused at plan time: a delete that keeps or creates other lines (the
+region rebuild drops them: delete all, then re-create in a second apply) and
+split-line changes together with `regions`
+in one request (the new regions exist only after the reopen: split first, then
+assign). `layer_stacks` is the full desired set of layer sub-stacks
+`[{name, flex?, layers?}]`, matched by name (a rename is a remove plus a create):
+apply creates missing sub-stacks (`IPCB_MasterLayerStack.CreateSubstack`, then the
+name), sets `flex`, enables/disables master layers so the sub-stack holds exactly
+`layers` (physical layer names as listed by inspect, e.g. `TopLayer`, `Dielectric1`)
+and removes sub-stacks not listed. Refused at plan time: removing the first (main)
+sub-stack, removing one a board region still uses, unknown layer names, an empty
+`layers` list and a region assignment to a sub-stack created in the same request
+(create first, assign in a second apply). Inspect lists each sub-stack's layers.
 
 `pcb.eco.preview` assigns a content-derived `difference_id` to every native
 comparator result. Apply accepts stable IDs or indices plus allow/deny kind
@@ -3303,6 +3385,21 @@ computes the designators and writes them through the SCH object API; no annotate
   schematic designators through the object APIs (no ECO dialog), saves, reopens, reads every designator back and
   re-plans to empty; any mismatch restores every backup (`REANNOTATE_ROLLED_BACK`). Without `project_path` only the
   PCB changes; `pcb.eco.plan` with `default_action: update-source` then lists the designator differences.
+- Back-annotation of PCB designators (Update Schematic): `pcb.eco.plan` with `policy: {"default_action":
+  "update-source", "allow_kinds": ["eDifference_ComponentDesignator"]}` selects only the designator differences
+  (matched by unique ID), then `pcb.eco_from_schematic` performs them through `IDifferenceManager.Action_PerformECOs`,
+  saves the changed sheets, compiles and compares again. Renamed designators rename designator-derived objects in the
+  schematic, so the second comparison shows new differences that only the PCB side can take: auto net names
+  (`eDifference_NetName`) and component class members (`eDifference_ExtraComponentClassMember` /
+  `eDifference_MissingComponentClassMember`) that Altium marks `valid_update_target`, plus unselected differences
+  whose id contains the designator (same kind, at most as many as vanished: re-keyed). These do not fail the apply;
+  the result and receipt list them as `follow_up_target_differences` (`count`, `kinds`, `rekeyed_unselected`,
+  `next`). Any other new difference, or an applied one that remains, is still `ECO_CONVERGENCE_FAILED` (rolled
+  back; `PCB_ECO_APPLY_ROLLED_BACK` details now carry the inner error's details as `apply_details`). Finish with a
+  forward `pcb.eco.plan` (`default_action: update-target`, `allow_kinds` NetName + class member kinds) and
+  `pcb.eco_from_schematic`. A board-level annotated project keeps physical designators in its `.Annotation`
+  document, so back-annotating them changes no sheet: refused and rolled back
+  (`SCHDOC_NOT_MODIFIED_AFTER_BACK_ANNOTATION`); Board Level Annotate itself is not offered.
 
 Shared by both plans: parts that share one unique ID (copied objects) are refused before any plan is built (409
 `ANNOTATE_DUPLICATE_STABLE_ID`, details `stable_ids`, compared case-insensitively).
@@ -3628,6 +3725,53 @@ carrying `testOnlyHostApprovals` is ignored with one
 markers (`test_only`, the `org.etch.test-only-*` schemas) is refused on the
 operator path with the same code.
 
+### Plan handles (`plan_id`)
+
+Every IR plan action (`design.pcb.plan`, `design.outjob.plan`,
+`design.draftsman.plan`, `design.workspace.plan`, `design.variant.plan`,
+`library.state.plan`, `design.state.plan`) returns a `plan_id`
+(`pl-<family>-<yyyymmddThhmmss>-<hex8>`, families `pcb`, `outjob`,
+`draftsman`, `workspace`, `variant`, `library`, `state`) and a compact
+`plan_summary` (operations per action and per type, blockers, plan hash,
+plan path) plus `next`. The full plan stays in its file. Without `plan_path`
+(and `approval_request_path` where the action has one) the plan files land in
+the handle folder `<instance work root>\_plans\<plan_id>\` beside `handle.json`,
+which records the plan parameters, the plan hash and the binding.
+
+- Apply by id: `design.*.apply` / `library.state.apply` with `plan_id` alone
+  resolves the path, the bundles, the plan file and the expected hash from the
+  handle. Explicit params still work (the old `plan_path` + hash shape stays);
+  a value that differs from the bound one refuses 400
+  `PLAN_ID_PARAM_CONFLICT`, a param the apply does not take 400
+  `PLAN_ID_PARAM_UNKNOWN`, a plan id of another family 400
+  `PLAN_ID_FAMILY_MISMATCH`, an unknown id 404 `PLAN_ID_NOT_FOUND`, a
+  malformed id 400 `PLAN_ID_INVALID`, a plan param named `plan_id` 400
+  `PLAN_ID_NOT_A_PLAN_PARAM`.
+- Review, approve, reject by id: `plan.review`, `plan.approve` and
+  `plan.reject` take `plan_id`; `review.json`, `approval.json` and
+  `rejection.json` default into the handle folder (400
+  `PLAN_ID_NO_PLAN_FILE` when the handle has no plan file).
+- Binding (scope hash): the board, OutJob, Draftsman, workspace and variant
+  families bind the plan to a hash over every object the plan reads or
+  writes. When the document changed outside that scope since the plan, apply
+  re-observes, re-plans with the same operations and applies the rebased plan:
+  the reply says `plan_binding: "rebased"` with `rebase.from_plan_hash`,
+  `to_plan_hash`, `scope_hash`. A change inside the scope refuses 409
+  `PLAN_SCOPE_STALE` with `expected_scope_hash`, `fresh_scope_hash`,
+  `fresh_observed_bundle_path` and the re-plan call as `next`.
+- `strict: true` (plan or apply) keeps the whole-document hash: any document
+  change since the plan refuses with the action's own stale code, no rebase.
+- A rebased plan has a new plan hash, so an approval sealed for the old hash
+  no longer matches and apply refuses: outside canary and candidate targets a
+  rebased plan needs a fresh review and approval.
+- `library.state` and `design.state` keep the whole-document binding (they
+  have no IR-v2 bundles yet); `plan_id` still resolves their params.
+
+CLI: `etch release plan ... [--strict]` prints the reply with `plan_id`;
+`etch release apply --plan-id ID [--strict]` (and `etch apply --plan-id ID`);
+`etch release review-plan --plan-id ID` runs `plan.review`. MCP: `etch_plan` `strict`, `etch_apply` `plan_id` +
+`strict`, `etch_review_plan` `plan_id`.
+
 ### Plan-input refusals (`PLAN_INPUT_INVALID`)
 
 Every apply action reads its saved plan (`plan_path`) through the same shared
@@ -3733,12 +3877,14 @@ never zeros), `mapping` (schematic only) and `unavailable_fields`. The `locator`
 `{document_path, document_sha256, identity, unique_id, guid, dimension_guid,
 fingerprint_sha256}` says how a later action finds the object again: `unique_id` for all
 schematic kinds and for PCB components, pads and rooms (they survive save/reopen),
-`guid` (public `IPCB_Primitive2.GetGUID`) for other PCB objects (durable across
-save/reopen only for documents Altium has saved: a legacy file that stores no GUIDs gets new
-ones on every load, so its locators then report `missing`, never a
-wrong object), `dimension_parent` for
-generated dimension tracks/text (their own GUIDs regenerate; resolve through the
-owning dimension), `fingerprint_only` when no usable id exists. The fingerprint hashes
+`fingerprint` for every other PCB object (vias, tracks, arcs, fills, regions, polygons,
+texts, generated dimension tracks/text): they have no persisted id, and their public
+`IPCB_Primitive2.GetGUID` regenerates on every load of a file that never stored GUIDs (live:
+AD26 example board, new GUID per open for every free kind), so they resolve by
+`fingerprint_sha256` and match only while the object is unchanged; `guid` and
+`dimension_guid` stay in the locator as handles valid for the current open only.
+Locators labelled `guid` or `dimension_parent` by older releases still resolve.
+`fingerprint_only` when no usable id exists. The fingerprint hashes
 kind, ids, owner, net, layer, native bounds and typed geometry; a mutating follow-up
 re-validates it and refuses when it changed.
 
@@ -3753,7 +3899,8 @@ row, optional `fallback_bounds_mm`); schematic `schematic-pin` (`unique_id`, or
 `designator`/`owner_unique_id` + `pad`) and `schematic-component` (`unique_id` or
 `designator`; every placed part of a multipart designator); and `locator` (an object
 record's `locator`, or the whole `record`). A locator resolves by its `identity`:
-`unique_id`, `guid` (`IPCB_Primitive2.GetGUID`) or `dimension_parent` (selects the owning
+`unique_id`, `fingerprint` (the PCB object whose current record has that
+`fingerprint_sha256`), legacy `guid` (`IPCB_Primitive2.GetGUID`) or legacy `dimension_parent` (selects the owning
 dimension, strategy `owner`); `fingerprint_only` is never selected, only its bounds are
 framed (PCB). A changed `document_sha256` is not a refusal: the object is resolved again
 and `fingerprint_matches` reports whether it changed. The document is shown without
@@ -3821,8 +3968,8 @@ Snapshots are immutable and kept in memory (16, least recently used evicted, no 
 eviction or a Worker reload a `snapshot_id` is `404 SNAPSHOT_MISSING`. A fresh call is "use what
 is selected now". `altium.selection.validate` takes `snapshot_id` or `objects` (records or bare
 locators) and re-finds each object in its already-open document (never opens one,
-`409 DOCUMENT_NOT_OPEN`): `unique_id`/`guid` must match exactly one object (else `missing` or
-`ambiguous`), a `dimension_parent` child is found through its dimension's GUID,
+`409 DOCUMENT_NOT_OPEN`): `unique_id`/`fingerprint`/`guid` must match exactly one object (else `missing` or
+`ambiguous`; a changed free primitive is `missing` under `fingerprint`), a legacy `dimension_parent` child is found through its dimension's GUID,
 `fingerprint_only` is `unverifiable`; a matched object is `unchanged` or `changed` by fingerprint
 (with `changed_fields` and the current record). A document SHA change alone is not stale. Any
 object that is not `unchanged` fails `409 SELECTION_STALE` with the per-object diff; mutating
@@ -4180,9 +4327,9 @@ site (a via needs same-net pour copper, a region/fill, an internal plane of the 
 same-net copper on at least two of its layers; a multi-layer pad counts as all layers:
 `no_net_contact` / `dead_end <kinds>`, which would be Net Antennae violations; pour the
 polygons first) skips it with the reason.
-Both actions are experimental: on some poured boards the contact check still skips sites that
-lie inside a same-net pour, and a DRC-clean apply is not yet proven on a real board, so run
-the apply with `drc: true` and check the delta.
+Poured polygon copper counts as contact (its net is the polygon's). With `drc: true` the DRC
+baseline runs before planning and the after-DRC before the readback re-plan, so the detached
+probe vias of the site checks never reach either DRC.
 Vias owned under `managed_prefix` are no obstacle for the plan that regenerates them. The vias carry the
 generator id and the SHA-256 of its parameters under `managed_prefix`, so a re-plan
 regenerates the same set and an applied plan re-plans empty. `strict: true` fails the
@@ -4434,6 +4581,24 @@ switch. etch reads both through Altium's typed interfaces (`IPCB_BoardEx.GetStat
   (`CONSTRAINT_CLEARANCE_MATRIX_UNSUPPORTED`). Any later failure restores the project folder from the backup
   (`CONSTRAINT_WRITE_ROLLED_BACK`). Altium's "given key 'Advanced'" error box is admitted only after the Constraint
   Manager document closes, under the same registry policies and fingerprint as the board migration (`dialogs` in the result).
+- `pcb.constraints.rule.plan` / `pcb.constraints.rule.apply` (`path` of a PcbDoc, `project_path`, `rule_name`, optional
+  `kind`, `values`; the apply also needs `expected_sha256`): the same plan/apply flow, backup, readback, restore and
+  refusals as the clearance pair, for one named rule of these kinds, with millimetre values keyed by field (fields not
+  named stay as they are):
+  - `clearance`: `gap_mm`.
+  - `width`: `min_mm`, `preferred_mm`, `max_mm` (written on every signal layer).
+  - `routing-via-style`: `min_diameter_mm`, `preferred_diameter_mm`, `max_diameter_mm`, `min_hole_mm`,
+    `preferred_hole_mm`, `max_hole_mm`.
+  - `differential-pairs-routing`: `min_width_mm`, `preferred_width_mm`, `max_width_mm`, `min_gap_mm`, `preferred_gap_mm`,
+    `max_gap_mm` (written on every signal layer) and `max_uncoupled_mm`.
+  The plan reports the rule's kind, its current values in nm (per signal layer where they differ) and the writable
+  fields. min <= preferred <= max is checked after merging with the current values (`CONSTRAINT_VALUES_ORDER`). Other
+  refusals: `CONSTRAINT_VALUES_REQUIRED`, `CONSTRAINT_VALUE_UNKNOWN`, `CONSTRAINT_KIND_INVALID`,
+  `CONSTRAINT_RULE_KIND_MISMATCH` (the given `kind` differs from the rule's), `CONSTRAINT_RULE_KIND_UNSUPPORTED`,
+  `CONSTRAINT_RULE_NOT_FOUND`. Altium stores lengths on its internal coordinate grid, so a read-back value can differ
+  from the requested one by one grid unit (for example 0.3 mm reads back as 299999 nm). The "given key 'Advanced'" error
+  box is admitted under the same registry policies as for `pcb.constraints.clearance.apply`. The clearance pair stays
+  available with its own params.
 
 ### OutJob outputs (`outjob.outputs.plan`, `outjob.outputs.apply`)
 
@@ -4491,8 +4656,8 @@ supported ones.
   (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
   as `set-settings` with field, expected and current).
-- `validation` (6, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
-  `configuration-compliance`, `component-states`. A run of exactly one of them returns its findings as
+- `validation` (7, `Folder Structure`): `drc`, `erc`, `differences`, `footprint-comparison`,
+  `configuration-compliance`, `component-states`, `bom-checks` (writes `BOM Checks-<project>.html`). A run of exactly one of them returns its findings as
   `validation_findings` of `outjob.run` (rules in the `outjob.run` section above; footprint-comparison logs
   differences as `[Fatal Error]`, so such a run fails with `fatal_error_row` and keeps the report). One validation output per
   container: Altium's validation outputs in one folder overwrite each other's `<project>.html` report, so `plan` and
@@ -5004,6 +5169,18 @@ similarly requires `allow_replace_owned`. `pcb.room.inspect` can limit geometry
 to `managed_addresses`, which are resolved to deterministic native ownership
 indices. See `REUSABLE-BLOCKS.md` for the complete lifecycle and contracts.
 
+`pcb.layout.replicate.plan` (read-only; CLI twin `etch call pcb.layout.replicate.plan`) copies a source room's
+layout to the other channels of a multi-channel board. Parts are matched across channels by the last segment of their
+source unique id; each target keeps the source's relative layout, translated by the difference of the rooms'
+lower-left corners. Parameters: `path`, `source_room`, optional `target_rooms` (default: every room that shares a
+channel part with the source), `placement` (default true), `room_shape` (default true) and `copper` (default false).
+The reply carries `status` (`planned`, `blocked` or `no-op`), `expected_sha256`, a per-target summary (matched,
+moved, locked, copper copied and skipped nets, unmatched parts) and a `pcb.room.apply` plan; `apply_with` names the
+exact apply call. Conflicts block the plan: `target-room-has-copper` (copper on the target's mapped nets that a
+replication did not create), `component-without-source-id`, `channel-key-ambiguous`. Placement operations carry the
+target part's own `source_hierarchical_path`. The document lease checks only parameters the catalogue declares as
+file paths, so such hierarchy strings are not treated as paths.
+
 ### Schematic hierarchy (sheet symbols and child sheets)
 
 | Action | Mutating | Parameters | Result / refusals |
@@ -5012,8 +5189,10 @@ indices. See `REUSABLE-BLOCKS.md` for the complete lifecycle and contracts.
 | `schematic.block.from_sheet` | no | `child_path`, `stable_id`, `at_nm`, optional `name`, `mode` | a block `instance` whose entries are the child sheet's ports (outputs right, the rest left, 100 mil grid), `port_count`, the child's SHA-256. Feed the instance to `schematic.block.plan/apply`. |
 | `schematic.block.sheet_from_symbol.plan` | no | `project_path`, `path` (parent SchDoc), `stable_id` (sheet symbol) | `child_path` from the symbol's file name, one port per distinct entry name, `state` `create`/`add_to_project`/`unchanged`/`conflict`, port `differences` for an existing child, `expected_sha256` of the parent. |
 | `schematic.block.sheet_from_symbol.apply` | yes | as plan + `expected_sha256` | `applied` (new child made by Altium, ports placed through the typed factory, added to the project, close/reopen port readback, `child_sha256`, `parent_sha256`, `project_backup`) or `unchanged`. Refusals: `NATIVE_STATE_STALE` (parent changed), `CHILD_SHEET_EXISTS_DIFFERENT` (409, with the plan), `SHEET_SYMBOL_NOT_FOUND`, `SHEET_SYMBOL_FILE_NAME_INVALID`; a failure after the write returns `SHEET_FROM_SYMBOL_ROLLED_BACK` (new child deleted, project file restored from the backup) or `ROLLBACK_FAILED` with the backup path. |
+| `schematic.block.sync.plan` | no | `path` (parent SchDoc), `stable_id` (sheet symbol), optional `direction` (`both` default, `to_sheet`, `to_symbol`), `io_from` (`entry`/`port`; default entry for to_sheet, port for to_symbol, required for both when I/O types differ), `renames` (`[{entry, port, keep: entry\|port}]`) | `state` (`unchanged`/`sync`/`conflict`), `operations` (`add_port`, `add_entry`, `rename_port`, `rename_entry`, `set_port_io`, `set_entry_io` with positions), `conflicts`, `unmatched_entries`/`unmatched_ports` (the side the direction leaves alone), `new_height_nm` when new entries pass the bottom edge, `expected_sha256` + `expected_child_sha256`; the child must exist (`CHILD_SHEET_NOT_FOUND` points to `sheet_from_symbol`) |
+| `schematic.block.sync.apply` | yes | as plan + `expected_sha256`, `expected_child_sha256` | `applied` (typed setters/factory on the parent symbol and the child ports, only changed files saved and backed up, close/reopen re-plan must be `unchanged`), `unchanged` (nothing saved); refusals `NATIVE_STATE_STALE`, `BLOCK_SYNC_CONFLICT`, `UNSAVED_DOCUMENT_CHANGES`; a failure restores both files (`BLOCK_SYNC_ROLLED_BACK`). Nothing is deleted |
 
-Both `sheet_from_symbol` actions close every sheet they opened before returning and list them in
+The `sheet_from_symbol` and `sync` actions close every sheet they opened before returning and list them in
 `job_opened_sheets` (`closed`, `load-transient-cleared-closed`, `kept-modified` + reason). Loading the project can
 flag a sheet modified without any edit; such a flag is cleared without saving only when the sheet was not open
 before the call and its file hash and loaded contents are unchanged since the call opened it. Otherwise the sheet
@@ -5113,6 +5292,42 @@ into the error details instead: `details.evidence.connectivity_refresh` carries
 `connectivity_refresh`, or `null` = flipped after the refresh). Altium on a 4-layer test board
 (clean copy): the refresh leaves the flag clear.
 
+### Netlist editing and object conversion (`pcb.connectivity`, `pcb.convert`)
+
+`merge-nets`: every member of the `from` nets moves to `into`, then the `from` nets are removed. The plan effect
+lists `members`: the unique id of each moved primitive, or a geometry key (object type, layer, bounding
+rectangle) when it has none. The apply receipt returns this list as `applied[].former_members`. A re-plan with
+`former_members` is an empty plan (`already_merged`) once every listed member is on `into`. Without the list,
+or when a member is on another net or gone, the re-plan fails with `NET_NOT_FOUND`.
+
+`assign-copper-nets` gives each free island of copper the net of the netted copper it touches (copper touching two
+nets is a `conflict` and stays without a net). It assigns tracks, vias and pads. Free shapes (arcs, fills) still
+conduct in the flood, but their assignments go to `unsupported_free_shape` (`{id, family, net}`) instead of
+`assignments`, and `assigned_count` counts only `assignments`. While `unsupported_free_shape` is not empty the apply
+refuses the job with `ASSIGN_COPPER_FREE_SHAPE_UNSUPPORTED` (409, first 16 rows in the details) before it takes a
+backup or writes. Give such a shape its net another way, or limit the job with `nets`.
+
+`pcb.convert` names each source by exactly one of `unique_id`, `guid` or `fingerprint`
+(`CONVERT_SOURCE_IDENTITY`, `CONVERT_SOURCE_GUID_INVALID`, `CONVERT_SOURCE_FINGERPRINT_INVALID`). On AD26, free
+vias have no unique id, and their guid changes on every open (a guid from `pcb.query` no longer resolves on the
+next call). The reopen-stable `locator.fingerprint_sha256` is the identity to use for them. Readback after
+close/reopen finds created objects by unique id, or by family, layer and geometry within 10 nm (vias lose their
+unique id on save). Removed objects are checked by unique id or geometry key. A re-plan after via-to-pad or
+outline is an empty plan (`already_applied`). After pad-to-via the new via has lost its derived unique id: pass the
+receipt's `created_geometry[].geometry_key` back as the op's `applied_geometry` and the re-plan is `already_applied`
+(no key: `PRIMITIVE_NOT_FOUND`; two matches: `PRIMITIVE_ID_AMBIGUOUS`).
+
+Via mask round trip: via-to-pad records the removed via's solder mask in the plan effect and the receipt
+(`created_geometry[].via_mask`: `mode` rule|manual|none, `expansion_nm` for manual, `tenting_top`, `tenting_bottom`,
+`from_hole_edge`). Pass it back as the pad-to-via op's `via_mask` and the new via gets that mask and tenting
+(readback after reopen compares it; invalid: `CONVERT_VIA_MASK_INVALID`). Without `via_mask` the new via uses the
+rule expansion. The pad created by via-to-pad keeps Altium's default pad mask (an opening), not the via's tenting.
+
+No-op apply: when every operation changes nothing (`pcb.convert`: all `already_applied`; `pcb.connectivity`:
+`assign-copper-nets` with no assignment, `remove-empty-nets` with no empty net), apply returns `status: "unchanged"`,
+takes no backup and does not save; `output_sha256` equals `input_sha256`. An apply with an empty operation list
+still saves (unchanged behaviour).
+
 ### Port cross references (`schematic.port_refs.*`)
 
 `schematic.port_refs.inspect {project_path}` lists every port (sheet, name, cross_ref) and returns `sheets_sha256`.
@@ -5154,3 +5369,34 @@ Only sheets with a pending change are backed up and saved; then every sheet is c
 returns `status: noop`. Refusals: `NATIVE_STATE_STALE`, `UNSAVED_DOCUMENT_CHANGES` (table-tested, not live),
 `SHEET_ORDER_MISMATCH`, `SHEET_ORDER_CONFLICT`, `INVALID_SHEET_ORDER`, `NUMBERING_FIELD_CONFLICT`,
 `DOCUMENT_NUMBER_NEEDS_ORDER`, `SHEET_TEMPLATE_NOT_FOUND`, `EMPTY_SHEET_SPEC`.
+
+### Mechanical layers and component layer pairs (`pcb.mechanical_layers.inspect`, `pcb.mechanical_layers.apply`)
+
+`inspect` (read-only, hash-guarded) lists the board's mechanical layers (`layer` = native identity `Mechanical N`,
+`name`, `enabled`, `kind`) and the component layer pairs (`top`, `bottom`, `kind`); `all: true` also lists unchanged
+default layers. The identity comes from the V7 layer id (`0x0102nnnn` = Mechanical n, 1..1024), so a legacy layer
+reports its user-visible number (Mechanical 15), not the V6 number (71).
+
+`apply` takes `path`, `expected_sha256` and any of `layers` (`{layer, enabled?, name?, kind?}`), `pairs`
+(`{top, bottom, kind?}`) and `remove_pairs` (`{top, bottom}`); a layer is addressed by identity or current name. A
+`Mechanical N` that the mechanical iterator does not list (disabled) is resolved through the layer stack (legacy
+Mechanical 1..16 by V6 layer, others by `LayerObject_V7`), so it can be enabled, named, given a kind and paired in one
+call. A Mechanical N above 16 that the board has never had comes back as a plain layer object that refuses the
+mechanical interface: refused with `MECHANICAL_LAYER_NOT_CREATABLE` (add it in the Layer Stack Manager first).
+`dry_run: true` returns the plan (`changes: []` when converged); a converged spec applied returns `status: unchanged`.
+A Top/Bottom layer kind (for example `mlAssemblyTop`, `mlComponentOutlineBottom`) persists only on a layer that is in a
+component layer pair (live, AD26): give the pair in the same call; a kind change to a Top/Bottom kind on a layer that
+is not paired after the call is refused at plan time (`MECHANICAL_LAYER_KIND_NEEDS_PAIR`, nothing written). So is a `remove_pairs` entry that leaves a layer with a Top/Bottom kind (kept, or set in the same call) outside
+every pair (`cause: remove_pair`): set a kind without a side or pair the layer again in the same call. A layer kind other than
+`mlUndefined` lives on one mechanical layer only (live, AD26: a second layer given the same kind comes back
+`mlUndefined` after reopen), so a kind change to a kind another layer holds after the call is refused at plan time
+(`MECHANICAL_LAYER_KIND_DUPLICATE`, `held_by`). A converged
+spec plans `status: "unchanged"` with `change_count: 0`. Setting an assembly kind may rename the layer to Altium's default (`Top Assembly`). Writes use the object API
+(`SetState_MechLayerEnabled`, `SetState_LayerName`, `IPCB_MechanicalLayerHelper.SetState_Kind`,
+`IPCB_MechanicalLayerPairs.AddPair/RemovePair/SetState_LayerPairKind`) inside PreProcess/PostProcess, then save,
+close, reopen and re-plan (`MECHANICAL_LAYERS_READBACK_MISMATCH` + rollback inside `PCB_MECHANICAL_LAYERS_ROLLED_BACK`
+if not empty). Refusals: `MECHANICAL_LAYER_NOT_FOUND`, `MECHANICAL_LAYER_NOT_CREATABLE`, `MECHANICAL_LAYER_KIND_NEEDS_PAIR`, `MECHANICAL_LAYER_KIND_DUPLICATE`, `MECHANICAL_LAYER_UNREADABLE`, `MECHANICAL_PAIR_SAME_LAYER`, `MECHANICAL_PAIR_LAYER_IN_OTHER_PAIR`
+(remove the other pair first), `MECHANICAL_PAIR_ADD_FAILED`, `MECHANICAL_LAYERS_NOTHING_REQUESTED`. Layer sets (view
+configuration) are not part of this action: they are `layer-set` resources of `design.pcb` (pull/plan/apply). A layer
+given a `mlAssemblyTop`/`mlAssemblyBottom` kind is what `pcb.assembly_designators.apply` finds when no `layer_top` /
+`layer_bottom` is named.

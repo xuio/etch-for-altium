@@ -124,7 +124,17 @@ def test_hand_proven_families_join_the_entry_with_their_limits(inputs):
                                                                "design.draftsman.drawing.apply",
                                                                "design.draftsman.drawing.export"]
         limits = " ".join(entry["hand_proven"]["draftsman"]["limits"])
-        assert "first sheet" in limits and "outline" in limits and "Plated" in limits
+        assert "first sheet" not in limits and "outline" in limits and "Plated" in limits
+
+
+def test_read_only_and_route_only_families_can_be_hand_proven(inputs):
+    tmp_path, _ = inputs
+    assert _run(tmp_path, "--proven", "connectivity,pcb-state", "--out", str(tmp_path / "list.json")) == 0
+    doc = etch_compat.parse_list((tmp_path / "list.json").read_bytes())
+    for entry in doc["entries"]:
+        assert {"connectivity", "pcb-state"} <= set(entry["families"]) and entry["families"] == sorted(entry["families"])
+        assert entry["hand_proven"]["connectivity"]["routes"] == ["pcb.eco.describe"]
+        assert entry["hand_proven"]["pcb-state"]["routes"] == ["design.pcb.apply"]
 
 
 def test_proven_refuses_a_family_without_a_documented_hand_proof(inputs, capsys):

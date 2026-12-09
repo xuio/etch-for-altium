@@ -129,3 +129,23 @@ def test_actions_are_registered_everywhere() -> None:
     for action, method in zip(ACTIONS, ("Inspect", "Apply", "AssemblyApply")):
         assert f'"{action}" => PcbPrimitiveActions.{method}(client, parameters)' in dispatch
     assert "PcbPrimitiveActions.cs" in worker
+
+
+def test_inspect_lists_dimensions_on_request_and_writes_stay_on_design_pcb() -> None:
+    source = (PLUGIN / "PcbPrimitiveActions.cs").read_text(encoding="utf-8")
+    state = (PLUGIN / "PcbDimensionState.cs").read_text(encoding="utf-8")
+    # Opt-in kind: the default list stays the four placeable kinds, so existing callers get the same rows.
+    assert 'static readonly string[] InspectKinds = [.. Kinds, "dimension"];' in source
+    assert 'var kinds = StringList(parameters, "kinds") ?? Kinds;' in source
+    # apply validates against the placeable kinds only: dimensions are written through design.pcb (one way per result).
+    apply = source[source.index("internal static object Apply("):]
+    assert "InspectKinds" not in apply
+    inspect = source[source.index("internal static object Inspect("):source.index("internal static object Apply(")]
+    assert "PcbDimensionState.Compact(value, name, owned)" in inspect and "PcbDimensionState.Snapshot(" in inspect
+    assert "PcbMirrorCodec.IsDimensionOwnershipIndex(value.GetState_UnionIndex())" in inspect
+    compact = state[state.index("internal static JsonObject Compact("):state.index("internal static void Validate(")]
+    # TextValue is in internal coordinates: lengths convert through NativeUnits; leader/center measure nothing.
+    assert "NativeUnits.CoordToNanometers((int)Math.Round(measured))" in compact
+    assert 'kindName is not ("eLeaderDimension" or "eCenterDimension")' in compact
+    # Only enum members AD26 has (the surface probe demotes an action that names a missing one, e.g. TUnitStyle.eUnits).
+    assert '"eUnits"' not in compact and '"eNoUnits"' in compact

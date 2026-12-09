@@ -213,12 +213,14 @@ passed". Everything here runs on the Altium machine.
    each missing route by hand on scratch copies (ECO plan + apply, `design.pcb.apply` of an approved plan,
    `schematic.plan`/`apply`, `library.plan`/`apply`, `harness.apply`). Never list a family by hand without
    that proof.
-   harness-multiboard and draftsman are standing hand-proven families: after their hand check on the release build,
-   pass `--proven harness-multiboard,draftsman` to `make_altium_compat_list.py` (step 6). The entry then records the
+   harness-multiboard, draftsman, connectivity and pcb-state are standing hand-proven families: after their hand check
+   on the release build, pass `--proven` with the proven ones (for example `--proven harness-multiboard,draftsman`) to `make_altium_compat_list.py` (step 6). The entry then records the
    proven routes and the documented limits under `hand_proven` (`etch_upgrade_families.MAINTAINER_PROVEN`). Draftsman
-   limits: generated tables (BOM, drill table, layer-stack legend) only on the first sheet; a new fabrication view
-   draws only the board outline; Altium prints the drill table's Plated column with fixed Russian yes/no words; no
-   title block or sheet template. harness-multiboard: the self test covers it only when multi-board writes are on.
+   limits: a new fabrication view draws only the board outline; Altium prints the drill table's Plated column with
+   fixed Russian yes/no words; an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a
+   `sheet_template`. harness-multiboard: the self test covers it only when multi-board writes are on.
+   connectivity has no write action (proof: a live `pcb.eco.describe` on a board copy); pcb-state has no self-test
+   runner for `design.pcb.apply` (proof: a live pull, plan and apply on a scratch board copy).
 6. `python scripts/make_altium_compat_list.py --etch-version <v> --surface-manifest <worker manifest>
    --receipt selftest-receipt.json --previous <last list> --out etch-altium-compat.json`. Check that the new entry
    has `"basis": "routes"`, then sign and ship it as above.

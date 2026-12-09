@@ -98,6 +98,18 @@ Every routed primitive refers to a logical net whose scope is one of:
 Missing nets, missing components, locked targets, manual geometry and stale PCB
 hashes are conflicts. Native apply refuses an unknown Altium net or layer.
 
+### Multi-channel replication (copy room formats)
+
+`pcb.layout.replicate.plan` plans the copy of one source room onto the other
+channel rooms of a board: part poses (translation only), the room shape and,
+with `copper: true`, the source room's tracks, arcs and vias remapped to each
+target's nets. It reads only; the plan is applied with `pcb.room.apply`.
+Channel parts are matched by the last segment of their source unique id.
+Copper already on a target's mapped nets that a replication did not create
+blocks the plan (`target-room-has-copper`); remove it first or plan without
+copper. Placement operations keep each target part's own
+`source_hierarchical_path`.
+
 ## Native coverage and safety
 
 Altium native create/update/read-back is released for component placement,

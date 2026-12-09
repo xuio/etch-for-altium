@@ -29,7 +29,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
     assert {t for f, t in members if f == "report"} == {"single-pin-nets", "hierarchy", "test-points"}  # cross-reference wrote no file live
     assert {t for f, t in members if f == "validation"} == {
-        "drc", "erc", "differences", "footprint-comparison", "configuration-compliance", "component-states"}
+        "drc", "erc", "differences", "footprint-comparison", "configuration-compliance", "component-states", "bom-checks"}
     assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}
     # Factory identity: the registration category, generator and default name of Altium's .OUT registrations.
     edif = members[("netlist", "edif")]

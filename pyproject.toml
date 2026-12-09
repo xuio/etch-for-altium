@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "etch-for-altium"
-version = "1.8.7"
+version = "1.8.8"
 description = "Let AI agents work in Altium Designer: CLI, MCP server and skills on Altium's own APIs and renders"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -38,7 +38,7 @@ dependencies = [
 [project.optional-dependencies]
 fixtures = ["altium-monkey>=2026.8.1"]
 # What the test suite needs beyond the runtime dependencies: `pip install -e .[test]` (PyYAML: islands rules files).
-test = ["pytest>=8", "PyYAML>=6"]
+test = ["pytest>=8", "PyYAML>=6", "jsonschema>=4"]
 # Kept as empty extras so older install lines (`etch-for-altium[render]`, `[windows]`) still resolve.
 windows = []
 render = []
@@ -69,6 +69,8 @@ etch_for_altium = ["skills/*/SKILL.md", "release-pin.json", "profiles/*.json"]
 "etch_for_altium._data" = [
   "generated/actions.json",
   "generated/action-params.json",
+  "generated/action-aliases.json",
+  "generated/action-schemas.json",
   "native/managed-plugin/src/Etch.Plugin/ReOverlay.cs",
   "native/managed-plugin/fixtures/provider-pad-mask-seeds.PcbLib",
   "fixtures/open-source/nodemcu-devkit/NODEMCU_ESP12.PrjPCB",

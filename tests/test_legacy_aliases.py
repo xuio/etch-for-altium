@@ -55,8 +55,8 @@ def test_full_listing_counts_and_set_with_a_legacy_member():
     legacy = catalog.search(PROFILES["all"], None, limit=100000, include_legacy=True)
     # outjob.apply is the only promoted alias outside a set; library.plan sits in the library plan/apply set and
     # variant.apply / draftsman.apply are not promoted (counted as not_promoted, also with include_legacy).
-    assert default["hidden"]["legacy"] == 2
-    assert default["count"] + 1 == legacy["count"]
+    assert default["hidden"]["legacy"] == 2 + 24      # + the old names of the promoted canonical renames
+    assert default["count"] + 1 + 24 == legacy["count"]
     assert legacy["hidden"]["not_promoted"] == default["hidden"]["not_promoted"]
     # The full listing is cut by the reply cap (which rows fit depends on the loaded overlay), so look the
     # library rows up with a narrowed query.
@@ -115,6 +115,6 @@ def test_cli_search_include_legacy(capsys):
     assert etch_cli.main(["search", "outjob", "--limit", "1000"]) == 0
     out = capsys.readouterr().out
     assert not any(line.startswith("outjob.apply") for line in out.splitlines())
-    assert "1 legacy" in out and "--include-legacy" in out
+    assert "3 legacy" in out and "--include-legacy" in out      # outjob.apply + the renamed outjob/design.mba names
     assert etch_cli.main(["search", "outjob", "--limit", "1000", "--include-legacy"]) == 0
     assert any(line.startswith("outjob.apply") for line in capsys.readouterr().out.splitlines())

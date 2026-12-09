@@ -71,6 +71,8 @@ public static class OutputFamilyCore
 
         new("report", "single-pin-nets", "Report", "SinglePinNetReporter", "Report Single Pin Nets", "project", Files, Folder, Writes: ["REP"]),
         new("report", "hierarchy", "Report", "ReportHierarchy", "Report Project Hierarchy", "project", Files, Folder, Writes: ["REP"]),
+        // Not offered (live 26.12, 0 files): ComponentCrossReference (native error, generator unavailable on this install) and
+        // BOM_ReportManufacturing (Files Generated 0 on PCB and harness projects). BOM_Violations is BOMViolations.OUT (DocumentKind BOM).
         // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),
 
@@ -78,7 +80,7 @@ public static class OutputFamilyCore
         new("validation", "erc", "Validation", "Electrical Rules Check", "Electrical Rules Check", "project", Files, Folder, Aliases: ["ERC"]),
         new("validation", "differences", "Validation", "Differences Report", "Differences Report", "pcb", Files, Folder, Aliases: ["DiffReport"]),
         new("validation", "footprint-comparison", "Validation", "Footprint Comparison Report", "Footprint Comparison Report", "pcb", Files, Folder, Aliases: ["FootprintComparison"]),
-        // BOM Checks: Altium 26.12's factory refuses it under "BOM" and "BOM Checks" (bom.validate covers the checks).
+        new("validation", "bom-checks", "Validation", "BOM_Violations", "BOM Checks", ".BomDoc", Files, Folder, Aliases: ["BOM", "BOM Checks"]),
         new("validation", "configuration-compliance", "Validation", "Configuration compliance", "Configuration compliance", "project", Files, Folder, Aliases: ["ECCC"]),
         new("validation", "component-states", "Validation", "Component states check", "Components states", "project", Files, Folder, Aliases: ["ComponentState"]),
 

@@ -1,4 +1,4 @@
-"""Library compare rules (LIBEDGE10), run through ProviderDataCli on the Altium-free LibraryCompare core.
+"""Library compare rules, run through ProviderDataCli on the Altium-free LibraryCompare core.
 
 Rotations compare modulo 360: Altium stores a primitive at 360 degrees but reads it back as 0 after any save, so a
 footprint pulled with "360" could never converge (LIBRARY_STATE_DRIFT_REMAINS). Pull keeps emitting what Altium
@@ -112,7 +112,7 @@ def pad_pair():
 
 
 def test_custom_pad_size_normalized_by_a_later_save_is_not_a_change():
-    # LIBEDGE10 Flag 1: an etch-written custom pad reads back 10000x10000 after a whole-library save of another
+    # Seen live: an etch-written custom pad reads back 10000x10000 after a whole-library save of another
     # footprint, which made converge of an unrelated footprint refuse LIBRARY_COLLATERAL_CHANGE.
     written, resaved = pad_pair()
     assert written["x_size_internal"] == 728346 and resaved["x_size_internal"] == 10000

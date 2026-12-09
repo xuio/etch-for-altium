@@ -36,6 +36,54 @@ static int Run(string[] args)
         if (OleStreamCommands.TryRun(args[0], options, out var oleExit)) return oleExit;
         switch (args[0])
         {
+            case "plan-handle":
+            {
+                // PlanHandleCore (plan_id handles of the IR plan/apply triads) for one JSON spec {op, ...}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonNode? output;
+                try
+                {
+                    output = spec["op"]!.GetValue<string>() switch
+                    {
+                        "families" => new JsonArray(PlanHandleCore.Families.Select(f => (JsonNode?)new JsonObject
+                        {
+                            ["prefix"] = f.Prefix, ["plan"] = f.PlanAction, ["apply"] = f.ApplyAction, ["pull"] = f.PullAction,
+                            ["path_key"] = f.PathKey, ["bundles"] = f.Bundles,
+                            ["apply_keys"] = new JsonArray(f.ApplyKeys.Select(k => (JsonNode?)k).ToArray())
+                        }).ToArray()),
+                        "id" => new JsonObject
+                        {
+                            ["plan_id"] = PlanHandleCore.NewId(PlanHandleCore.ForPlan(spec["plan_action"]!.GetValue<string>())!,
+                                DateTime.Parse(spec["utc"]!.GetValue<string>(), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal),
+                                Convert.FromHexString(spec["random_hex"]!.GetValue<string>()))
+                        },
+                        "family_of" => new JsonObject { ["apply"] = PlanHandleCore.FamilyOf(spec["plan_id"]!.GetValue<string>()).ApplyAction },
+                        "summary" => PlanHandleCore.Summary(spec["plan"]!.AsObject(), spec["plan_hash"]?.GetValue<string>()),
+                        "scope" => ScopeOutput(spec),
+                        "resolve" => PlanHandleCore.ResolveApply(PlanHandleCore.ForApply(spec["apply_action"]!.GetValue<string>())!,
+                            spec["handle"]!.AsObject(), spec["explicit"]?.AsObject() ?? [], spec["handle_dir"]!.GetValue<string>(),
+                            path => (spec["existing"]?.AsArray() ?? []).Any(e => e!.GetValue<string>() == path)),
+                        var other => throw new ArgumentException($"unknown plan-handle op {other}")
+                    };
+                }
+                catch (PlanHandleCore.HandleException error)
+                {
+                    output = new JsonObject { ["error"] = error.Code, ["details"] = error.Details?.DeepClone() };
+                }
+                Console.WriteLine(output!.ToJsonString()); return 0;
+
+                static JsonObject ScopeOutput(JsonObject spec)
+                {
+                    var plan = spec["plan"]!.AsObject();
+                    var scope = PlanHandleCore.ScopeAddresses(plan, spec["desired"] as JsonObject);
+                    return new JsonObject
+                    {
+                        ["addresses"] = new JsonArray(scope.Select(a => (JsonNode?)a).ToArray()),
+                        ["scope_hash"] = PlanHandleCore.ScopeHash(scope, spec["observed"] as JsonObject),
+                        ["operations_hash"] = PlanHandleCore.OperationsHash(plan)
+                    };
+                }
+            }
             case "diff-pairs-plan":
             {
                 // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.
@@ -69,6 +117,27 @@ static int Run(string[] args)
                     Console.WriteLine(new JsonObject { ["edits"] = edits }.ToJsonString());
                 }
                 catch (ParameterBulkCore.BulkError error) { Console.WriteLine(new JsonObject { ["code"] = error.Code, ["error"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
+            case "declared-path-guard":
+            {
+                // DeclaredPathKeys.GuardedPaths (host document lease) over --params with a prefix root check (--root):
+                // the checked paths, or the first refusal as PATH_NOT_ALLOWED.
+                using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "params")));
+                var root = Required(options, "root");
+                var action = Values(options, "action").FirstOrDefault();
+                try
+                {
+                    var paths = new JsonArray();
+                    foreach (var path in DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, supplied =>
+                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied)))
+                        paths.Add((JsonNode?)path);
+                    Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
+                }
+                catch (InvalidOperationException refused)
+                {
+                    Console.WriteLine(new JsonObject { ["error"] = "PATH_NOT_ALLOWED", ["path"] = refused.Message }.ToJsonString());
+                }
                 return 0;
             }
             case "close-decision":
@@ -957,10 +1026,10 @@ static int Run(string[] args)
             }
             case "validation-findings":
             {
-                // Input: {action, action_result, new_error_count, truncated, new_errors:[{message_class,source,text,document}],
+                // Input: {action, action_result, new_error_count, truncated, new_errors:[{message_class,source,text,document,callback_process?}],
                 // project_text (the .PrjPcb text), project_path (its full path)}. Output: {run_fails, reason, result (with validation_findings when kept)}.
                 var raw=ProviderDocuments.Read(Required(options,"input"));
-                var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"")).ToArray();
+                var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"",item["callback_process"]?.GetValue<string>()??"")).ToArray();
                 var capture=new ValidationFindingsCore.Capture(raw["new_error_count"]?.GetValue<int>()??0,raw["truncated"]?.GetValue<bool>()??false,errors);
                 var result=raw["action_result"]?.DeepClone() as JsonObject;
                 var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??"",raw["project_path"]?.GetValue<string>()??""));
@@ -1163,6 +1232,45 @@ static int Run(string[] args)
                     "main-window-ready"=>new JsonObject{{"ready",AltiumStartupCore.MainWindowReady(raw["windows"]!.AsArray().Select(v=>(v![0]!.GetValue<string>(),v[1]!.GetValue<int>(),v[2]!.GetValue<int>())))}},
                     var op=>throw new ArgumentException("unknown op "+op)
                 };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "copper-net-flood":
+            {
+                // CopperNetFloodCore (pure); input {"shapes": [{id, kind, layer, multi, net, x1, y1, x2, y2, hw, rect}], "only": [nets]?}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var shapes=raw["shapes"]!.AsArray().Select(v=>new CopperNetFloodCore.Shape(v!["id"]!.GetValue<string>(),v["kind"]!.GetValue<string>(),v["layer"]!.GetValue<int>(),v["multi"]?.GetValue<bool>()??false,v["net"]?.GetValue<string>(),v["x1"]!.GetValue<double>(),v["y1"]!.GetValue<double>(),v["x2"]!.GetValue<double>(),v["y2"]!.GetValue<double>(),v["hw"]?.GetValue<double>()??0,v["rect"]?.GetValue<bool>()??false)).ToArray();
+                var only=raw["only"]?.AsArray().Select(v=>v!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var result=CopperNetFloodCore.Flood(shapes,only);
+                var output=new JsonObject{{"assignments",new JsonArray(result.Assignments.Select(v=>(JsonNode)new JsonArray(v.Id,v.Net)).ToArray())},{"conflicts",new JsonArray(result.Conflicts.Select(v=>(JsonNode)new JsonObject{{"ids",new JsonArray(v.Ids.Select(i=>(JsonNode)i).ToArray())},{"nets",new JsonArray(v.Nets.Select(i=>(JsonNode)i).ToArray())}}).ToArray())},{"free_unreached",result.FreeUnreached}};
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "net-edit-rules":
+            {
+                // NetEditRulesCore (pure); input {"op": "source", "unique_id"?, "guid"?} | {"op": "member-key", ...}
+                //   | {"op": "replan", "from_present", "into", "former_members"?, "nets": {key: net}}
+                //   | {"op": "convert-replan", "applied_geometry"?, "replacement_object_id", "matches"}
+                //   | {"op": "via-mask", "mode", "expansion_nm"?, "tenting_top", "tenting_bottom", "from_hole_edge"?}
+                //   | {"op": "no-change", "kind", "already_applied"?, "assignment_count"?, "net_count"?}
+                //   | {"op": "assign-supported", "family"}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string? S(string k)=>raw[k]?.GetValue<string>();
+                JsonObject output;
+                try
+                {
+                    output=(raw["op"]?.GetValue<string>()) switch
+                    {
+                        "source"=>NetEditRulesCore.Source(S("unique_id"),S("guid"),S("fingerprint")) is var s?new JsonObject{{"field",s.Field},{"value",s.Value},{"key",s.Key}}:new JsonObject(),
+                        "member-key"=>new JsonObject{{"key",NetEditRulesCore.MemberKey(S("unique_id"),S("geometry_key"))}},
+                        "replan"=>new JsonObject{{"decision",NetEditRulesCore.Replan(raw["from_present"]!.GetValue<bool>(),S("into")!,raw["former_members"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray(),k=>raw["nets"]?[k]?.GetValue<string>()).ToString()}},
+                        "convert-replan"=>new JsonObject{{"decision",NetEditRulesCore.ConvertReplanDecision(S("applied_geometry"),raw["replacement_object_id"]!.GetValue<int>(),raw["matches"]!.GetValue<int>()).ToString()}},
+                        "via-mask"=>NetEditRulesCore.ParseViaMask(S("mode"),raw["expansion_nm"]?.GetValue<long>(),raw["tenting_top"]?.GetValue<bool>(),raw["tenting_bottom"]?.GetValue<bool>(),raw["from_hole_edge"]?.GetValue<bool>()) is var m?new JsonObject{{"mode",m.Mode},{"expansion_nm",m.ExpansionNm},{"tenting_top",m.TentingTop},{"tenting_bottom",m.TentingBottom},{"from_hole_edge",m.FromHoleEdge}}:new JsonObject(),
+                        "shape-match"=>NetEditRulesCore.ShapeGeometry(S("id")!) is { } g?new JsonObject{{"family",g.Family},{"layer",g.Layer},{"matches",NetEditRulesCore.ShapeMatches(g,S("family")!,raw["layer"]!.GetValue<int>(),raw["x1"]!.GetValue<long>(),raw["y1"]!.GetValue<long>(),raw["x2"]!.GetValue<long>(),raw["y2"]!.GetValue<long>())}}:new JsonObject{{"geometry",false}},
+                        "assign-supported"=>new JsonObject{{"supported",NetEditRulesCore.AssignSupported(S("family")!)}},
+                        "no-change"=>new JsonObject{{"no_change",NetEditRulesCore.NoChange(S("kind")!,raw["already_applied"]?.GetValue<bool>()??false,raw["assignment_count"]?.GetValue<int>(),raw["net_count"]?.GetValue<int>())}},
+                        var op=>throw new ArgumentException("unknown op "+op)
+                    };
+                }
+                catch(NetEditRulesCore.RuleException error){output=new JsonObject{{"error",error.Code}};}
                 Console.WriteLine(output.ToJsonString());return 0;
             }
             case "pad-copper-contact":

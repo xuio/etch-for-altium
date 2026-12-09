@@ -796,7 +796,7 @@ internal sealed class MainThreadDispatcher
             var delta = job.Messages.Delta;
             var capture = new ValidationFindingsCore.Capture(delta.NewErrorCount,
                 delta.AddedTruncated || delta.SeverityCountsTruncated || delta.CurrentCountsTruncated,
-                delta.NewErrors.Select(row => new ValidationFindingsCore.NativeError(row.MessageClass ?? "", row.Source ?? "", row.Text ?? "", FullDocumentPath(row))).ToArray());
+                delta.NewErrors.Select(row => new ValidationFindingsCore.NativeError(row.MessageClass ?? "", row.Source ?? "", row.Text ?? "", FullDocumentPath(row), row.CallbackProcess ?? "")).ToArray());
             var project = node?["project"]?.GetValue<string>();
             var documents = project is not null && System.IO.File.Exists(project) ? ValidationFindingsCore.ProjectDocuments(System.IO.File.ReadAllText(project), project) : [];
             refusal = ValidationFindingsCore.Apply(job.Action, node, capture, documents);

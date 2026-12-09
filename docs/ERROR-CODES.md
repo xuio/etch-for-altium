@@ -24,6 +24,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 
 | Code | Retryable | Next |
 |---|---|---|
+| `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
+| `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
 | `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait_idle` |

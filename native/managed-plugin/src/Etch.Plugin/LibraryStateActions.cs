@@ -1678,6 +1678,7 @@ internal static class LibraryStateActions
         return i;
     }
 
+    internal static readonly string[] PinIeeeFields = ["symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge"];
     private static JsonObject? SchPrimitive(JsonObject c, JsonObject s, string kind)
     {
         if (kind is not ("pin" or "rectangle" or "line" or "arc" or "elliptical-arc" or "ellipse" or "polygon" or "polyline" or "text" or "label" or "parameter" or "designator" or "ieee-symbol"))
@@ -1694,6 +1695,10 @@ internal static class LibraryStateActions
             case "pin":
                 foreach (var name in new[] { "name", "designator", "orientation", "electrical", "length_internal", "show_name", "show_designator", "hidden", "hidden_net_name", "description", "swap_id_part", "swap_id_pin", "swap_id_part_pin", "swap_id_pair", "symbol_line_width", "designator_margin_internal" })
                     Set(i, name, s, name);
+                // Pin IEEE symbols are carried only when set (not 0 = No Symbol), so pins without them hash as before.
+                foreach (var name in PinIeeeFields)
+                    if (s[name] is JsonValue glyph && glyph.GetValue<int>() != 0)
+                        i[name] = glyph.GetValue<int>();
                 break;
             case "rectangle":
             case "text":
@@ -2037,7 +2042,7 @@ internal static class LibraryStateActions
     /// ignore_changes apply (the effective spec is then an exact copy of the desired spec).</summary>
     // Ruling 2026-12-09: rotations compare modulo 360 (Altium reads a stored 360 back as 0; -90 == 270). Hashes stay
     // as pulled; only plan, drift and collateral equality use this. Called only when the plain hashes already differ.
-    // Ruling 2026-12-09 (LIBEDGE11): custom-shape pad layers ignore the x/y size Altium normalizes on a later save.
+    // Custom-shape pad layers ignore the x/y size Altium normalizes on a later save.
     private static bool NormalizedOnlyDifference(JsonNode desired, JsonNode observed) => Etch.LibraryCompare.CompareEquivalent(desired, observed, CanonicalHash);
 
     private static string EffectiveSpecHash(JsonObject resource, JsonObject? observed)

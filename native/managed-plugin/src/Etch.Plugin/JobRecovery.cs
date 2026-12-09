@@ -259,24 +259,11 @@ internal sealed class DocumentLease : IDisposable
     /// the allowed-roots guard. A project-relative output folder of <paramref name="action"/>
     /// (<see cref="Etch.ProviderData.OutputFolderCore.LeftToAction"/>) is left to the action, which resolves it against
     /// the project folder first.</summary>
-    internal static IEnumerable<string> Paths(JsonElement value, string? action = null, string? key = null)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-            foreach (var property in value.EnumerateObject())
-                foreach (var path in Paths(property.Value, action, property.Name))
-                    yield return path;
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (var item in value.EnumerateArray())
-                foreach (var path in Paths(item, action, key))
-                    yield return path;
-        else if (value.ValueKind == JsonValueKind.String && key is not null &&
-            (key.Contains("path", StringComparison.OrdinalIgnoreCase) || key is "project" or "pcb" or "pcblib" or "schlib" or "schdoc") && key != "expected_paths")
-        {
-            var supplied = value.GetString();
-            if (!string.IsNullOrWhiteSpace(supplied) && !(action is not null && Etch.ProviderData.OutputFolderCore.LeftToAction(action, key, supplied)))
-                yield return ServerConfig.Load().RequireAllowedPath(supplied);
-        }
-    }
+    /// <summary>The allowed-root-checked document paths of a job's params (lease targets). Only keys the action
+    /// catalogue declares as file paths are checked (<see cref="Etch.ProviderData.DeclaredPathKeys"/>), so a nested
+    /// plan field such as <c>source_hierarchical_path</c> ("Top\CH2") is data, not a path.</summary>
+    internal static IEnumerable<string> Paths(JsonElement value, string? action = null, string? key = null) =>
+        Etch.ProviderData.DeclaredPathKeys.GuardedPaths(value, action, key, supplied => ServerConfig.Load().RequireAllowedPath(supplied));
     private static (int pid, string? job, string? path) ReadOwner(string manifest)
     {
         using var value = JsonDocument.Parse(File.ReadAllText(manifest));

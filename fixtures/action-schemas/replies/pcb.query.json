@@ -1,0 +1,47 @@
+{
+ "source": "tests/test_paging_shape.py records (recorded native job shape)",
+ "params": {
+  "path": "C:\\AltiumAutomation\\canaries\\demo\\Demo.PcbDoc",
+  "expression": "IsPad",
+  "limit": 3
+ },
+ "job": {
+  "status": "succeeded",
+  "result": {
+   "expression": "IsPad",
+   "matches": [
+    {
+     "kind": "Pad",
+     "designator": "U0",
+     "net": "GND",
+     "locator": {
+      "identity": "unique_id",
+      "unique_id": "U0000",
+      "fingerprint_sha256": "abababababababababababababababababababababababababababababababab"
+     }
+    },
+    {
+     "kind": "Pad",
+     "designator": "U1",
+     "net": null,
+     "locator": {
+      "identity": "unique_id",
+      "unique_id": "U0001",
+      "fingerprint_sha256": "abababababababababababababababababababababababababababababababab"
+     }
+    },
+    {
+     "kind": "Pad",
+     "designator": "U2",
+     "net": null,
+     "locator": {
+      "identity": "unique_id",
+      "unique_id": "U0002",
+      "fingerprint_sha256": "abababababababababababababababababababababababababababababababab"
+     }
+    }
+   ],
+   "truncated": true
+  }
+ }
+}

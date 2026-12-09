@@ -77,6 +77,62 @@ internal static class PcbDimensionState
         };
     }
 
+    /// <summary>Compact inspect row: kind, layer, references, the measured value as Altium displays it, unit and style names.</summary>
+    internal static JsonObject Compact(PCB.IPCB_Primitive value, string? layer, bool owned)
+    {
+        var dimension = (PCB.IPCB_Dimension)value;
+        var kindName = AltiumEnum.NameOf(PCB.IPCB_DimensionHelper.GetState_DimensionKind(dimension)) ?? "";
+        var count = dimension.GetState_References_Count();
+        var references = new JsonArray();
+        for (var index = 0; index < count; index++)
+        {
+            var reference = PCB.IPCB_DimensionHelper.GetState_References(dimension, index);
+            references.Add(new JsonArray(NativeUnits.CoordToNanometers(reference.Point.X), NativeUnits.CoordToNanometers(reference.Point.Y)));
+        }
+        var precision = Math.Clamp(dimension.GetState_TextPrecision(), 0, 15);
+        var unit = AltiumEnum.NameOf(PCB.IPCB_DimensionHelper.GetState_TextDimensionUnit(dimension)) ?? "";
+        // TUnitStyle: eNoUnits draws the bare number; every other member draws the unit (AD26 has no eUnits member).
+        var unitStyle = AltiumEnum.NameOf(PCB.IPCB_DimensionHelper.GetState_Style(dimension)) ?? "";
+        var withUnits = unitStyle.Length > 0 && unitStyle != "eNoUnits";
+        // IPCB_Dimension.TextValue is the measured length in internal coordinates (live AD26: 10551181 for a 26.80 mm
+        // dimension); the angular kind measures an angle. The compact row converts lengths to the dimension's display unit.
+        var measured = dimension.GetState_TextValue();
+        // Leader and center dimensions measure nothing (AD26 reads back a few nm of noise): no value.
+        var angularKind = kindName == "eAngularDimension";
+        var measures = kindName is not ("eLeaderDimension" or "eCenterDimension");
+        long? lengthNm = angularKind || !measures ? null : NativeUnits.CoordToNanometers((int)Math.Round(measured));
+        double? display = !measures ? null : angularKind ? measured : unit switch
+        {
+            "eMils" => lengthNm / 25_400.0,
+            "eInches" => lengthNm / 25_400_000.0,
+            "eMillimeters" => lengthNm / 1_000_000.0,
+            "eCentimeters" => lengthNm / 10_000_000.0,
+            _ => null
+        };
+        var symbol = unit switch { "eMils" => "mil", "eInches" => "in", "eMillimeters" => "mm", "eCentimeters" => "cm", "eDegrees" => "\u00B0", "eRadians" => "rad", _ => "" };
+        var row = new JsonObject
+        {
+            ["id"] = RoomActions.StableId(value),
+            ["kind"] = "dimension",
+            ["dimension_kind"] = KindNames.TryGetValue(kindName, out var kind) ? kind : kindName,
+            ["layer"] = layer,
+            ["value"] = display is double shown ? Math.Round(shown, precision) + 0.0 : null,
+            ["text"] = display is double text ? (dimension.GetState_TextPrefix() ?? "") + text.ToString("F" + precision, System.Globalization.CultureInfo.InvariantCulture)
+                + (withUnits ? symbol : "") + (dimension.GetState_TextSuffix() ?? "") : null,
+            ["unit"] = unit.StartsWith('e') ? unit[1..].ToLowerInvariant() : unit,
+            ["unit_style"] = unitStyle.StartsWith('e') ? unitStyle[1..] : unitStyle,
+            ["references_nm"] = references
+        };
+        if (lengthNm is long nm)
+            row["value_nm"] = nm;
+        if (!value.GetState_Moveable())
+            row["locked"] = true;
+        // Owned = written by design.pcb (provider UnionIndex namespace); its address lives in the desired state, not on the board.
+        if (owned)
+            row["owned"] = true;
+        return row;
+    }
+
     internal static void Validate(JsonObject[] resources)
     {
         foreach (var resource in resources)

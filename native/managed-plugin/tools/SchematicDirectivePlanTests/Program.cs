@@ -142,6 +142,34 @@ var ports = SheetHierarchyPlan.PortsFromEntries(Readback(derived).entries);
 Case("ports_from_entries_one_per_name", () => ports.Length == 3 && ports.Single(p => p.Name == "DOUT").AtNm[0] == 6000 * M && ports.Single(p => p.Name == "CLK").IoType == 2 && ports.All(p => p.AtNm[1] <= 7000 * M));
 Case("port_diff_equal_missing_extra_io", () => SheetHierarchyPlan.PortDifferences(ports, [("CLK", 2), ("SDA", 3), ("DOUT", 1)]).Count == 0
     && SheetHierarchyPlan.PortDifferences(ports, [("CLK", 3), ("SDA", 3), ("X", 0)]).Count == 3);
+// Entry/port sync (schematic.block.sync): derived = CLK(in, left), SDA(bidi, left), DOUT(out, right), 1000 x 500 mil at (1000, 5000).
+var symbolRb = Readback(derived);
+PortReadback P(string name, int io, long yMil) => new(name, io, 1000 * M, yMil * M);
+PortReadback[] same = [P("CLK", 2, 7000), P("SDA", 3, 6800), P("DOUT", 1, 6600)];
+SyncResult Sync(PortReadback[] p, string direction = "both", string? ioFrom = null, params SyncRename[] renames) => SheetHierarchyPlan.SyncPlan(symbolRb, p, direction, ioFrom, renames);
+bool Ops(SyncResult r, params string[] ops) => r.operations.Select(o => o.op + ":" + o.name + (o.to is null ? "" : ">" + o.to)).SequenceEqual(ops);
+Case("sync_equal_is_unchanged", () => Sync(same) is { state: "unchanged", operations.Length: 0, new_height_nm: null } && Sync(same, "to_sheet").state == "unchanged");
+var both = Sync([P("CLK", 2, 7000), P("SDA", 3, 6800), P("IRQ", 1, 6600)]);
+Case("sync_both_adds_port_and_entry", () => both.state == "sync" && Ops(both, "add_port:DOUT", "add_entry:IRQ")
+    && both.operations[0].at_nm!.SequenceEqual([6000 * M, 6400 * M]) && both.operations[0].io_type == 1
+    && both.operations[1].side == "right" && both.operations[1].at_nm!.SequenceEqual([2000 * M, 4800 * M]) && both.new_height_nm is null);
+Case("sync_one_direction_lists_the_other", () => Sync([P("CLK", 2, 7000), P("SDA", 3, 6800), P("IRQ", 1, 6600)], "to_sheet") is var r && Ops(r, "add_port:DOUT") && r.unmatched_ports.SequenceEqual(["IRQ"])
+    && Sync([P("CLK", 2, 7000), P("SDA", 3, 6800), P("IRQ", 1, 6600)], "to_symbol") is var s && Ops(s, "add_entry:IRQ") && s.unmatched_entries.SequenceEqual(["DOUT"]));
+PortReadback[] io = [P("CLK", 3, 7000), P("SDA", 3, 6800), P("DOUT", 1, 6600)];
+Case("sync_io_mismatch_needs_a_winner", () => Sync(io).state == "conflict" && Ops(Sync(io, "both", "entry"), "set_port_io:CLK") && Sync(io, "both", "entry").operations[0].io_type == 2
+    && Sync(io, "to_symbol").operations.Single() is { op: "set_entry_io", io_type: 3 } && Sync(io, "to_sheet").operations.Single().op == "set_port_io");
+PortReadback[] renamed = [P("CLK", 2, 7000), P("SDA", 3, 6800), P("DO", 1, 6600)];
+Case("sync_rename_keep_entry_then_noop", () => Ops(Sync(renamed, "both", null, new SyncRename("DOUT", "DO", "entry")), "rename_port:DO>DOUT")
+    && Sync(same, "both", null, new SyncRename("DOUT", "DO", "entry")).state == "unchanged");
+Case("sync_rename_keep_port_then_noop", () => Ops(Sync(renamed, "both", null, new SyncRename("DOUT", "DO", "port")), "rename_entry:DOUT>DO")
+    && SheetHierarchyPlan.SyncPlan(symbolRb with { entries = [.. symbolRb.entries.Select(e => e.name == "DOUT" ? e with { name = "DO" } : e)] }, renamed, "both", null, [new SyncRename("DOUT", "DO", "port")]).state == "unchanged");
+Case("sync_rename_conflicts", () => Sync(same, "both", null, new SyncRename("NOPE", "DOUT", "entry")).conflicts.Length == 1
+    && Sync([.. same, P("DO", 1, 6400)], "both", null, new SyncRename("DOUT", "DO", "entry")).state == "conflict");
+var grow = Sync([.. same, P("A", 2, 6400), P("B", 2, 6200), P("C", 2, 6000), P("D", 2, 5800)]);
+Case("sync_new_entries_grow_the_symbol", () => grow.operations.Length == 4 && grow.operations.Last().at_nm!.SequenceEqual([1000 * M, 4400 * M]) && grow.new_height_nm == 700 * M);
+Case("sync_full_sheet_refused_per_port", () => Sync([P("CLK", 2, 7000), P("SDA", 3, 300)], "to_sheet").conflicts.Length == 1);
+Case("sync_invalid_direction_and_io_from", () => Code(() => Sync(same, "sideways")) == "INVALID_SYNC_DIRECTION" && Code(() => Sync(same, "both", "wire")) == "INVALID_SYNC_IO_FROM"
+    && Code(() => Sync(same, "both", null, new SyncRename("A", "B", "both"))) == "INVALID_SYNC_RENAME_KEEP");
 
 Console.WriteLine(string.Join("\n", failed.Select(f => "FAILED " + f)));
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed }));

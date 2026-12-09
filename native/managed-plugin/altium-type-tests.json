@@ -284,6 +284,10 @@
       "count": 1,
       "category": "single-kind-source"
     },
+    "Etch.Plugin/PcbConvertActions.cs|as|PCB.IPCB_Net": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
     "Etch.Plugin/PcbBoardFinishActions.cs|is|PCB.IPCB_Via": {
       "count": 1,
       "category": "id-checked"
@@ -625,6 +629,10 @@
       "category": "single-kind-source"
     },
     "Etch.Plugin/PcbHoleActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomReplicateActions.cs|is|PCB.IPCB_Component": {
       "count": 1,
       "category": "single-kind-source"
     }

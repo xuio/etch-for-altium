@@ -22,6 +22,8 @@ DATA_DIR = "_data"
 SHIPPED = (
     "generated/actions.json",
     "generated/action-params.json",
+    "generated/action-aliases.json",
+    "generated/action-schemas.json",
     "native/managed-plugin/src/Etch.Plugin/ReOverlay.cs",
     "native/managed-plugin/fixtures/provider-pad-mask-seeds.PcbLib",
     # `etch upgrade check` canary (etch_upgrade.FIXTURES); the board's MIT notice ships with it.
