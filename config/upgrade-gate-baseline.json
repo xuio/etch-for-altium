@@ -633,6 +633,13 @@
         "mutating": false
       },
       {
+        "action": "library.make_from_board",
+        "description": "Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an etch-chosen path; refuses an existing output unless overwrite is set; probe mode fingerprints and cancels every dialog.",
+        "family": "library",
+        "maturity": "canary-required",
+        "mutating": true
+      },
+      {
         "action": "library.model.normalize",
         "description": "Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed.",
         "family": "library",
@@ -722,6 +729,13 @@
         "family": "library-state",
         "maturity": "available",
         "mutating": true
+      },
+      {
+        "action": "library.report",
+        "description": "Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog.",
+        "family": "library",
+        "maturity": "canary-required",
+        "mutating": false
       },
       {
         "action": "library.schdoc_symbols.inspect",
@@ -1018,6 +1032,13 @@
         "mutating": false
       },
       {
+        "action": "pcb.assembly_designators.apply",
+        "description": "Add a centred, body-fitted .Designator string on the assembly mechanical layer for all or selected components (object API); idempotent, refit option, save/reopen readback, rollback.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "pcb.board_setup.inspect",
         "description": "Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers.",
         "family": "pcb",
@@ -1097,6 +1118,20 @@
       {
         "action": "pcb.connectivity.plan",
         "description": "Hash-bound plan for native PCB net and class edits.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.constraints.clearance.apply",
+        "description": "Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.constraints.clearance.plan",
+        "description": "Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1403,6 +1438,20 @@
         "mutating": false
       },
       {
+        "action": "pcb.primitives.apply",
+        "description": "Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional; layer matched by native identity, so renamed layers work) through the object API (coordinates get Altium default sizes unless given); key ledger refuses unproven keys; save/reopen readback, rollback.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.primitives.inspect",
+        "description": "List free PCB text, fills, regions and coordinates (layer/kind filters, compact rows, full=true for native detail); read-only.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.query",
         "description": "Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
         "family": "pcb",
@@ -1607,7 +1656,7 @@
       },
       {
         "action": "pcb.teardrops.apply",
-        "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership and exact save/reopen verification.",
+        "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing.",
         "family": "routing",
         "maturity": "available",
         "mutating": true
@@ -1632,6 +1681,13 @@
         "family": "validation",
         "maturity": "available",
         "mutating": false
+      },
+      {
+        "action": "pcb.testpoints.release",
+        "description": "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too.",
+        "family": "validation",
+        "maturity": "available",
+        "mutating": true
       },
       {
         "action": "pcb.testpoints.validate",
@@ -1936,14 +1992,42 @@
       },
       {
         "action": "schematic.block.apply",
-        "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback.",
+        "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback; instances equal to the SchDoc are skipped and an all-equal apply returns unchanged without saving.",
         "family": "schematic",
         "maturity": "available",
         "mutating": true
       },
       {
+        "action": "schematic.block.from_sheet",
+        "description": "Create sheet symbol from sheet: read a child SchDoc's ports and return a block instance (entries on the 100 mil grid, outputs right) for schematic.block.plan/apply.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.block.inspect",
         "description": "Inspect native reusable and hierarchical sheet symbols, entries and parameters.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.block.plan",
+        "description": "Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.block.sheet_from_symbol.apply",
+        "description": "Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.block.sheet_from_symbol.plan",
+        "description": "Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict).",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
@@ -2558,7 +2642,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:3cf0a345a944e1d95d7f359c9ae83f469108be85a21edf5df1c21518251da17a",
+    "content_hash": "sha256:9350f32d4811904d931f7aa861023253efd1b7dcf19928705f98a6e3f5ccb5ba",
     "host_sha256": "sha256:9d6e2cc9882ee883f06e41daa9ffa24d3ef58d64f54302ca491ef98db9a65878",
     "native_modules": [
       {
@@ -2617,12 +2701,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:d1bed35f4233c0953fa09896be2370ad2a575669673e345fadb056edbabcb53c",
+    "provider_data_sha256": "sha256:f8297aa1b06ef35f14bb37d2d440734e4e69f94493c8e83362f94369a7c0018c",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:970a09f8de83ad174111121f167c827ba95513c85286d885916650d7da257a86"
+    "worker_sha256": "sha256:35ffbaf4005343fffe5b13a19492b0d60e0a6f60e0bae953d29b07e11896e7c2"
   },
-  "provider_fingerprint": "sha256:3cf0a345a944e1d95d7f359c9ae83f469108be85a21edf5df1c21518251da17a",
+  "provider_fingerprint": "sha256:9350f32d4811904d931f7aa861023253efd1b7dcf19928705f98a6e3f5ccb5ba",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
