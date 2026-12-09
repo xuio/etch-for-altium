@@ -150,6 +150,19 @@ def test_describe_json_is_the_etch_describe_reply_for_every_name(capsys, monkeyp
             assert cli == mcp, name
 
 
+def test_search_and_describe_take_effect_and_read_only_from_the_catalogue_declaration():
+    """One source: a search row's read_only and its describe entry's effect + read_only all come from the declared
+    effect (pcb.drc is write-host; its native mutating=false flag no longer contradicts it)."""
+    for row in mcp_server.search_reply({"limit": 100000})["results"]:
+        effect = (catalog.declaration(row["kind"], row["name"]) or {}).get("effect")
+        described = catalog.describe(row["name"], mcp_server.PROFILES["all"])
+        assert effect and row["read_only"] == (effect == "read"), row["name"]
+        assert (described["effect"], described["read_only"]) == (effect, row["read_only"]), row["name"]
+        assert "mutating" not in described, row["name"]
+    drc = catalog.describe("pcb.drc", mcp_server.PROFILES["all"])
+    assert (drc["effect"], drc["read_only"]) == ("write-host", False)
+
+
 def test_status_input_is_the_offline_drift_report_like_etch_status_input_path(monkeypatch, tmp_path, capsys):
     from etch_for_altium import dotnet_core
     seen = {}
