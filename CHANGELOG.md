@@ -3,6 +3,12 @@
 All notable changes to etch are listed here. Versions follow the Python package, the plugin and the worker,
 which always share one version number.
 
+## Unreleased
+
+### Fixed
+- Error replies whose next step is waiting for Altium now name `etch host wait-idle` (the CLI verb); they said
+  `etch host wait_idle`, which the CLI refuses. A test parses every `next.cli` hint with the CLI.
+
 ## 1.8.10 - 2026-12-09
 
 ### Added

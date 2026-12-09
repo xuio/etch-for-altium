@@ -149,3 +149,21 @@ def test_error_reference_doc_is_generated():
     doc = (ROOT / "docs" / "ERROR-CODES.md").read_text(encoding="utf-8")
     assert doc == etch_errors.reference_markdown(), \
         "docs/ERROR-CODES.md is stale: python -m etch_for_altium.etch_errors > docs/ERROR-CODES.md"
+
+
+def test_every_next_cli_command_parses_with_the_cli():
+    """Each `next.cli` hint must be a command the CLI accepts (e.g. `etch host wait-idle`, not `wait_idle`)."""
+    import shlex
+
+    from etch_for_altium import etch_cli
+
+    values = {"name": "pcb.query", "plan": "design.pcb.plan", "job": "0123456789ab"}
+    bad = {}
+    for kind, (_mcp, cli) in etch_errors.NEXT.items():
+        argv = shlex.split(cli.format(**values))
+        assert argv[0] == "etch", (kind, cli)
+        try:
+            etch_cli.build_parser().parse_args(argv[1:])
+        except SystemExit as exc:
+            bad[kind] = (cli, exc.code)
+    assert not bad, bad

@@ -22,7 +22,7 @@ NEXT: dict[str, tuple[str, str]] = {
     "status": ("etch_status", "etch status"),
     "doctor": ("etch_doctor", "etch doctor"),
     "job": ("etch_job job_id={job}", "etch job {job} --wait"),
-    "wait": ("etch_wait_idle", "etch host wait_idle"),
+    "wait": ("etch_wait_idle", "etch host wait-idle"),
     "search": ("etch_search query={name}", "etch search {name}"),
 }
 

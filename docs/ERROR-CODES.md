@@ -31,13 +31,13 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
 | `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
-| `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait_idle` |
+| `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
-| `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait_idle` |
+| `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
@@ -67,7 +67,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `^(CAM&#124;CIRCUIT&#124;ISLANDS&#124;VIEW&#124;ROUTE&#124;STITCH&#124;SPATIAL&#124;REUSE)_([A-Z]*ERROR)?$` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `^(ALTIUM_QUALIFICATION&#124;PACKAGE&#124;UPGRADE_CHECK&#124;UPGRADE_GATE&#124;MA\d+&#124;CARRIER&#124;CERTIFICATE)_` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `_(STALE&#124;CHANGED&#124;CHURN&#124;DRIFT&#124;DRIFTED&#124;OUTDATED&#124;EXPIRED)$` | no | `etch_exec name={plan}` / `etch call {plan}` |
-| `(_&#124;^)(TIMEOUT&#124;TIMED_OUT&#124;BUSY&#124;LOCKED&#124;IN_PROGRESS&#124;RUNNING&#124;QUEUED&#124;PENDING&#124;RETRY&#124;THROTTLED&#124;PAUSED&#124;CANCELLED&#124;CANCELED&#124;INTERRUPTED)(_&#124;$)` | yes | `etch_wait_idle` / `etch host wait_idle` |
+| `(_&#124;^)(TIMEOUT&#124;TIMED_OUT&#124;BUSY&#124;LOCKED&#124;IN_PROGRESS&#124;RUNNING&#124;QUEUED&#124;PENDING&#124;RETRY&#124;THROTTLED&#124;PAUSED&#124;CANCELLED&#124;CANCELED&#124;INTERRUPTED)(_&#124;$)` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `^(HOST&#124;CLIENT&#124;BRIDGE&#124;SERVER&#124;WORKER&#124;PLUGIN&#124;ALTIUM&#124;INSTANCE)_UNAVAILABLE$` | yes | `etch_doctor` / `etch doctor` |
 | `(_&#124;^)(UNREACHABLE&#124;OFFLINE&#124;NOT_RUNNING&#124;NOT_READY&#124;NOT_CONNECTED&#124;CONNECTION&#124;DISCONNECTED&#124;NOT_STARTED&#124;STOPPED&#124;CRASHED&#124;RESTART)(_&#124;$)` | yes | `etch_doctor` / `etch doctor` |
 | `(_&#124;^)UNAVAILABLE(_&#124;$)` | no | `etch_doctor` / `etch doctor` |
@@ -79,7 +79,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `(_&#124;^)(OPEN&#124;CLOSED&#124;NOT_OPEN&#124;ACTIVE&#124;INACTIVE&#124;NOT_ACTIVE&#124;FOCUS&#124;STATE&#124;MODE&#124;DISABLED&#124;ENABLED&#124;NOT_ENABLED&#124;HIDDEN&#124;VISIBLE&#124;READ&#124;WRITE&#124;SAVE&#124;COMPILE&#124;COMPILED&#124;NOT_COMPILED&#124;ANNOTATED&#124;UNANNOTATED&#124;DIALOG&#124;MODAL&#124;UI&#124;WINDOW&#124;FOREGROUND&#124;SESSION&#124;INSTANCE&#124;HOST&#124;PLUGIN&#124;SERVER&#124;CLIENT&#124;BRIDGE&#124;OVERLAY&#124;RE&#124;NATIVE&#124;MANAGED&#124;WORKER&#124;CAPABILITY&#124;FEATURE&#124;NOT_IMPLEMENTED&#124;UNIMPLEMENTED&#124;DEPRECATED&#124;LEGACY&#124;NOT_SUPPORTED&#124;NOT_IN_DOMAIN(_\d+)?)(_&#124;$)` | no | none: the design is not in the state this call needs; read message/details |
 | `(_&#124;^)(INTERNAL&#124;INTEGRITY&#124;CORRUPT&#124;CORRUPTED&#124;HASH&#124;CHECKSUM&#124;SHA256&#124;BINDING&#124;BINDINGS&#124;ASSERT&#124;ASSERTION&#124;BUG&#124;UNREACHABLE_CODE&#124;INVARIANT&#124;PANIC)(_&#124;$)` | no | none: an internal or integrity fault; report it with the job id |
 | `(_&#124;^)(MUTATED&#124;MODIFIED&#124;REGRESSION&#124;DELTA&#124;REVERTED&#124;TRUNCATED&#124;UNCHANGED&#124;READBACK&#124;PRESENT&#124;UNPROVEN&#124;NONDETERMINISTIC&#124;IMPLAUSIBLE&#124;NULL&#124;VOID&#124;UNBOUNDED&#124;SUSPECT&#124;DIFF&#124;NOT_STABLE&#124;NOT_WRITTEN&#124;NOT_CREATED&#124;NOT_DURABLE&#124;NOT_OBSERVED&#124;NOT_REACHED&#124;NOT_ENUMERATED&#124;NOT_SUCCEEDED&#124;REPLAYED)(_&#124;$)` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
-| `(_&#124;^)(FULL&#124;STABILIZE&#124;STALLED&#124;OBSCURED&#124;EXHAUSTED)(_&#124;$)` | yes | `etch_wait_idle` / `etch host wait_idle` |
+| `(_&#124;^)(FULL&#124;STABILIZE&#124;STALLED&#124;OBSCURED&#124;EXHAUSTED)(_&#124;$)` | yes | `etch_wait_idle` / `etch host wait-idle` |
 | `(_&#124;^)NOT_(FRESH&#124;CURRENT)(_&#124;$)` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `(_&#124;^)(REQUIRES&#124;NEEDS&#124;NOT_A&#124;SAME&#124;IDENTICAL&#124;EQUAL&#124;NONFINITE&#124;NONPHYSICAL&#124;DEGENERATE&#124;ASYMMETRIC&#124;DISJOINT&#124;ROTATION&#124;FORM&#124;NOT_LOCAL&#124;BROAD&#124;NOT_RELATIVE&#124;NOT_IN&#124;EXCLUDED&#124;UNBOUND&#124;CYCLE&#124;RECURSION&#124;MIXED&#124;REPEATED&#124;NESTED&#124;UNSAFE&#124;OUTSIDE&#124;INSIDE&#124;NOT_REPRESENTABLE&#124;FIXED&#124;RENAMED&#124;NOT_STEP&#124;NOT_PRJPCB&#124;NOT_INSTALLER&#124;NOT_CUSTOM&#124;NOT_ONE_TO_ONE&#124;REDUNDANT&#124;NONCANONICAL&#124;EXTRA&#124;LINK&#124;LAST&#124;CHOICE&#124;DELEGATED&#124;UNACHIEVABLE&#124;PRIORITY&#124;INPUTS&#124;USE_EXPLICIT&#124;NOT_AFFINE&#124;NOT_ALLOWLISTED&#124;COVERED&#124;ROUTED&#124;REFERENCED&#124;INCOMPATIBLE&#124;UNPROMOTED&#124;MUTATING&#124;BOUND&#124;POINTS&#124;NOT_BREP&#124;DURABLE)(_&#124;$)` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `(_&#124;^)(NOT_[A-Z0-9_]+&#124;HAS_[A-Z0-9_]+&#124;DETACHED&#124;SHARED&#124;ISOLATED&#124;PRIVATE&#124;REPARSE_POINT&#124;ROOT)(_&#124;$&#124;[A-Z0-9_]*$)` | no | none: the design is not in the state this call needs; read message/details |
