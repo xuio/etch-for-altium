@@ -1862,7 +1862,8 @@ widen what a request may do.
   origin + direction x zero-line length, and a plan that moves the origin re-sends it.
   Live on 26.12.2.9: plan,
   apply and an empty second plan for assembly-view, component-view, note,
-  center-mark, datum-feature, surface-finish, linear-dimension and ordinate-dimension.
+  center-mark, datum-feature, surface-finish, linear-dimension, ordinate-dimension and
+  radial-dimension (`target_mm` on an arc or circle edge, `at_mm`, `value` radius | diameter).
   Section, detail and region views, callouts, radial/diametral/angular
   dimensions and transmission-line/connection tables are not offered: they have
   no public constructor or need a snap to board geometry. Items are matched by page,

@@ -2,6 +2,8 @@
 Altium-free drawing planner (DraftsmanDrawingCore.cs)."""
 from __future__ import annotations
 
+import pytest
+
 from pathlib import Path
 
 from providerdata_cli import run_json
@@ -300,3 +302,36 @@ def test_new_component_views_get_altium_display_settings_after_finish():
     assert "Finish(model.Document, item, entry);" in body
     assert "component.InitializeComponentSettings(DraftsmanServices(client).Resolve<IPreferencesService>())" in body
     assert body.index("Finish(model.Document") < body.index("InitializeComponentSettings")
+
+
+def test_radial_dimension_plans_target_text_point_and_value_and_snaps_to_an_arc():
+    item = {"kind": "radial-dimension", "target_mm": [60, 40], "at_mm": [70, 30]}
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    sha = "sha256:" + "0" * 64
+    plan = _plan(desired=spec, observed=observed, native_sha256=sha)
+    assert [(op["op"], op["target_mm"], op["at_mm"], op["value"]) for op in plan["operations"]] == [
+        ("add_item", [60.0, 40.0], [70.0, 30.0], "radius")]
+    # Snapped within the snap distance: converged.
+    observed["pages"][0]["items"] = [{"id": 4, "kind": "radial-dimension", "at_mm": [70.0, 30.0], "size_mm": [0.0, 0.0],
+                                      "target_mm": [60.3, 40.0], "value": "radius"}]
+    assert _plan(desired=spec, observed=observed, native_sha256=sha)["operations"] == []
+    item["value"] = "diameter"
+    assert [op["set"] for op in _plan(desired=spec, observed=observed, native_sha256=sha)["operations"]] == [{"value": "diameter"}]
+    # Live wiring: Altium's radial creator snaps to DrawingSnapType.Arc; the leader runs from the arc centre.
+    assert 'Snapped(renderer, radial.Id, radial.TargetAnchor, "target_mm", "Arc")' in ACTIONS
+    assert "radial.Leader = leader" in ACTIONS and "SnapRadial(model, page, radial, at)" in ACTIONS
+    assert '("radial-dimension", "RadialDimension")' in ACTIONS
+
+
+@pytest.mark.parametrize("item", [
+    {"kind": "radial-dimension", "target_mm": [60, 40]},
+    {"kind": "radial-dimension", "at_mm": [70, 30]},
+    {"kind": "radial-dimension", "target_mm": [60, 40], "at_mm": [70, 30], "value": "area"},
+    {"kind": "center-mark", "at_mm": [60, 40], "target_mm": [60, 40]},
+])
+def test_radial_dimension_spec_errors(item):
+    spec = {**SPEC, "pages": [{"items": [item]}]}
+    observed = {"source_pcb": OBSERVED["source_pcb"], "pages": [{"index": 1, "items": []}]}
+    result = _plan(desired=spec, observed=observed, native_sha256="sha256:" + "0" * 64)
+    assert (result.get("code") == "INVALID_DESIRED" or "error" in result) and "radial-dimension" in str(result), result

@@ -30,6 +30,7 @@ public static class DraftsmanDrawingCore
         ["component-view"] = [],
         ["linear-dimension"] = [],
         ["ordinate-dimension"] = [],
+        ["radial-dimension"] = [],
         ["center-mark"] = [],
         ["datum-feature"] = [],
         ["surface-finish"] = [],
@@ -37,7 +38,7 @@ public static class DraftsmanDrawingCore
 
     /// <summary>Annotation kinds: placed at a page point (their target anchor; for a linear dimension the dimension-line
     /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
-    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "center-mark", "datum-feature", "surface-finish"];
+    public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "radial-dimension", "center-mark", "datum-feature", "surface-finish"];
 
 
 
@@ -54,7 +55,7 @@ public static class DraftsmanDrawingCore
     /// within this distance as the same, so a re-plan after a snap is a no-op.</summary>
     public const double SnapDistanceMm = 0.5;
 
-    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm"];
+    private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
     public static JsonObject Normalize(JsonObject spec)
@@ -164,6 +165,17 @@ public static class DraftsmanDrawingCore
                     row["origin_mm"] = origin;
                     row["points_mm"] = list;
                 }
+                if (kind == "radial-dimension" || item["target_mm"] is not null || item["value"] is not null)
+                {
+                    // Altium collapses a leader shorter than 1.5 snap distances, so the text point is required.
+                    if (kind != "radial-dimension" || item["target_mm"] is null || row["at_mm"] is null)
+                        throw Invalid(where + ".target_mm (a point on a hole, round pad or arc edge) and .at_mm (the text point) are required for a radial-dimension, and target_mm only there.");
+                    var mode = item["value"] is null ? "radius" : Text(item["value"]);
+                    if (mode is not ("radius" or "diameter"))
+                        throw Invalid(where + ".value of a radial-dimension is \"radius\" or \"diameter\".");
+                    row["target_mm"] = Pair(item["target_mm"], where + ".target_mm", allowNegative: true);
+                    row["value"] = mode;
+                }
                 outItems.Add(row);
             }
             var outPage = new JsonObject();
@@ -253,7 +265,7 @@ public static class DraftsmanDrawingCore
         if (field == "points_mm")
             return have is JsonArray points && points.Count == want.AsArray().Count && points.Zip(want.AsArray()).All(pair => Same("start_mm", pair.Second!, pair.First, kind));
         // Snapping moves an ordinate's origin, and with it the text line, by up to the snap distance.
-        if (field is "origin_mm" || (field == "at_mm" && kind == "ordinate-dimension"))
+        if (field is "origin_mm" or "target_mm" || (field == "at_mm" && kind == "ordinate-dimension"))
             return Same("start_mm", want, have, kind);
         if (field == "width_mm")
             return have is JsonValue value && value.TryGetValue<double>(out var number) && Math.Abs(number - want.GetValue<double>()) < 0.001;
