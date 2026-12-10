@@ -286,7 +286,7 @@ internal static class DraftsmanDrawingActions
         EnsureDraftsmanAssembly(client);
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
-        if (!path.EndsWith(".PcbDwf", StringComparison.OrdinalIgnoreCase) || !File.Exists(path))
+        if (!(path.EndsWith(".PcbDwf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".HarDwf", StringComparison.OrdinalIgnoreCase)) || !File.Exists(path))
             throw new ApiException(404, "DRAFTSMAN_DOCUMENT_NOT_FOUND", path);
         var pdfPath = config.RequireAllowedPath(JsonFields.String(parameters, "pdf_path") ?? throw new ApiException(400, "FIELD_REQUIRED", "pdf_path"));
         if (!pdfPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
@@ -306,7 +306,13 @@ internal static class DraftsmanDrawingActions
 
     // ---- desired spec -------------------------------------------------------------------------------------------
 
-    internal sealed record Input(string Path, JsonObject Desired, string DesiredHash, string? ProjectPath, string? PcbPath);
+    /// <summary><paramref name="DrawingKind"/>: <see cref="DraftsmanDrawingCore.PcbDrawing"/> or
+    /// <see cref="DraftsmanDrawingCore.HarnessDrawing"/> (by extension); a harness drawing has no PcbPath and binds to
+    /// its harness project (ProjectPath, a .PrjHar).</summary>
+    internal sealed record Input(string Path, JsonObject Desired, string DesiredHash, string? ProjectPath, string? PcbPath, string DrawingKind = DraftsmanDrawingCore.PcbDrawing)
+    {
+        internal bool Harness => DrawingKind == DraftsmanDrawingCore.HarnessDrawing;
+    }
 
     private static void RequireTypedRoute()
     {
@@ -336,30 +342,41 @@ internal static class DraftsmanDrawingActions
     {
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
-        if (!path.EndsWith(".PcbDwf", StringComparison.OrdinalIgnoreCase))
-            throw new ApiException(400, "DRAFTSMAN_EXTENSION_REQUIRED", "A Draftsman document is a .PcbDwf file.", new { path });
+        string drawingKind;
+        try { drawingKind = DraftsmanDrawingCore.DrawingKindOf(path); }
+        catch (DraftsmanDrawingRefusal refusal) { throw new ApiException(refusal.Code == "DRAFTSMAN_MULTIBOARD_UNSUPPORTED" ? 409 : 400, refusal.Code, refusal.Message, new { path }); }
         if (!parameters.TryGetProperty("desired", out var desiredElement) || desiredElement.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "FIELD_REQUIRED", "desired");
         JsonObject desired;
-        try { desired = DraftsmanDrawingCore.Normalize(JsonNode.Parse(desiredElement.GetRawText())!.AsObject()); }
+        try { desired = DraftsmanDrawingCore.Normalize(JsonNode.Parse(desiredElement.GetRawText())!.AsObject(), drawingKind); }
         catch (DraftsmanDrawingRefusal refusal) { throw new ApiException(422, refusal.Code, refusal.Message); }
         catch (InvalidDataException error) { throw new ApiException(400, "DRAFTSMAN_DRAWING_SPEC_INVALID", error.Message); }
         var project = JsonFields.String(parameters, "project_path") is { } projectPath ? config.RequireAllowedPath(projectPath) : null;
         var pcb = JsonFields.String(parameters, "pcb_path") is { } pcbPath ? config.RequireAllowedPath(pcbPath) : null;
-        if (!File.Exists(path) && (project is null || pcb is null))
+        if (drawingKind == DraftsmanDrawingCore.HarnessDrawing)
+        {
+            // A harness drawing binds to its harness project, never to a PcbDoc.
+            if (pcb is not null)
+                throw new ApiException(400, "DRAFTSMAN_HARNESS_PCB_PATH_REFUSED", "A harness drawing binds to its harness project (project_path, a .PrjHar), not to pcb_path.", new { path, pcb_path = pcb });
+            if (project is not null && !project.EndsWith(".PrjHar", StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(400, "DRAFTSMAN_HARNESS_PROJECT_REQUIRED", "A harness drawing's project_path is its harness project (.PrjHar).", new { path, project_path = project });
+            if (!File.Exists(path) && project is null)
+                throw new ApiException(400, "DRAFTSMAN_CREATE_INPUTS_REQUIRED", "A new harness drawing needs project_path (its .PrjHar).", new { path });
+        }
+        else if (!File.Exists(path) && (project is null || pcb is null))
             throw new ApiException(400, "DRAFTSMAN_CREATE_INPUTS_REQUIRED", "A new Draftsman document needs project_path and pcb_path.", new { path });
         if (pcb is not null && (!File.Exists(pcb) || !pcb.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase)))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", pcb);
         if (project is not null && !File.Exists(project))
             throw new ApiException(404, "PROJECT_NOT_FOUND", project);
-        return new(path, desired, ProviderDocuments.QualifiedHash(desired), project, pcb);
+        return new(path, desired, ProviderDocuments.QualifiedHash(desired), project, pcb, drawingKind);
     }
 
     private static JsonObject BuildPlan(IClient client, Input input)
     {
         var exists = File.Exists(input.Path);
         var observed = exists ? Read(client, input.Path) : null;
-        return DraftsmanDrawingCore.Plan(input.Path, input.Desired, input.DesiredHash, exists ? QualifiedHash(input.Path) : null, observed, input.ProjectPath, input.PcbPath);
+        return DraftsmanDrawingCore.Plan(input.Path, input.Desired, input.DesiredHash, exists ? QualifiedHash(input.Path) : null, observed, input.ProjectPath, input.PcbPath, input.DrawingKind);
     }
 
     // ---- typed model --------------------------------------------------------------------------------------------
@@ -460,7 +477,15 @@ internal static class DraftsmanDrawingActions
                 }
                 pages.Add(new JsonObject { { "index", index }, { "caption", page.GetCaption() }, { "sheet_template", page.SheetProperties.TemplateFileName is { Length: > 0 } sheetTemplate ? sheetTemplate : null }, { "sheet_size_mm", Mm(page.SheetProperties.Size.Width, page.SheetProperties.Size.Height) }, { "template_items", fromTemplate }, { "items", items } });
             }
-            return new JsonObject { { "source_pcb", model.Document.SourceDocumentName }, { "max_item_id", model.Document.MaxItemId }, { "pages", pages }, { "modified_by_read", !wasModified && model.ServerDocument.GetModified() } };
+            var readback = new JsonObject { { "source_pcb", model.Document.SourceDocumentName }, { "max_item_id", model.Document.MaxItemId }, { "pages", pages }, { "modified_by_read", !wasModified && model.ServerDocument.GetModified() } };
+            // A harness drawing also reports its Draftsman kind and the board reference name (the harness it binds to);
+            // a PCB drawing's readback is unchanged.
+            if (IsHarness(model.Document))
+            {
+                readback["document_kind"] = model.Document.DocumentKind.ToString();
+                readback["board_reference"] = model.Document.BoardReference?.ToString();
+            }
+            return readback;
         }
         finally
         {
@@ -776,7 +801,11 @@ internal static class DraftsmanDrawingActions
         var count = 0;
         foreach (var operation in operations.OfType<JsonObject>().Where(value => value["op"]!.GetValue<string>() == "create_document"))
         {
-            ProjectScaffoldActions.CreateNativeDocument(client, "PcbDrawing", "PcbDrawing", input.Path);
+            // A harness drawing is the HarnessDrawing document kind of the same Draftsman server (PcbDrawing).
+            if (input.Harness)
+                ProjectScaffoldActions.CreateNativeDocument(client, "HarnessDrawing", "PcbDrawing", input.Path);
+            else
+                ProjectScaffoldActions.CreateNativeDocument(client, "PcbDrawing", "PcbDrawing", input.Path);
             var projectPath = operation["project_path"]!.GetValue<string>();
             OutJobActions.AddDocuments(client, JsonSerializer.SerializeToElement(new { project_path = projectPath, paths = new[] { input.Path }, expected_project_sha256 = FileSha256.Hex(projectPath) }, JsonOptions.Default));
             applied.Add(new JsonObject { { "op", "create_document" } });
@@ -784,6 +813,9 @@ internal static class DraftsmanDrawingActions
         }
         Step("open", "opening the drawing");
         var model = Open(client, input.Path);
+        // The extension names the kind the plan was made for; the document's own DocumentKind must agree (by name).
+        if (input.Harness != IsHarness(model.Document))
+            throw new ApiException(422, "DRAFTSMAN_DOCUMENT_KIND_MISMATCH", "The document's Draftsman kind does not match its extension.", new { path = input.Path, document_kind = model.Document.DocumentKind.ToString(), drawing_kind = input.DrawingKind });
         var added = new List<(DrawingDocumentItem Item, JsonObject Entry)>();
         var dimensions = new List<(DrawingDocumentPage Page, LinearDimensionDocumentItem Item, System.Windows.Point? At)>();
         var ordinates = new List<(DrawingDocumentPage Page, OrdinateDimensionsItem Item, System.Windows.Point? At, System.Windows.Point? Origin)>();
@@ -797,6 +829,17 @@ internal static class DraftsmanDrawingActions
             {
                 case "create_document":
                     continue;
+                case "bind_source" when input.Harness:
+                {
+                    // A harness drawing's source is its harness project: name it and let Altium build the board
+                    // reference (the harness) the wiring list and connection table bind to.
+                    var harnessSource = operation["source_path"]!.GetValue<string>();
+                    model.Document.SourceDocumentName = harnessSource;
+                    model.Actions.UpdateBoard();
+                    if (model.Document.BoardReference is null)
+                        throw new ApiException(422, "DRAFTSMAN_HARNESS_SOURCE_UNBOUND", "UpdateBoard left no harness reference.", new { source = harnessSource });
+                    break;
+                }
                 case "bind_source":
                 {
                     var pcb = operation["pcb_path"]!.GetValue<string>();
@@ -1056,9 +1099,15 @@ internal static class DraftsmanDrawingActions
         System.Windows.Forms.Application.DoEvents();
     }
 
+    /// <summary>HarnessDocument or HarnessDocumentTemplate, by the runtime enum name (never a baked number).</summary>
+    private static bool IsHarness(DrawingDocument document) => document.DocumentKind.ToString().StartsWith("HarnessDocument", StringComparison.Ordinal);
+
     private static DrawingDocumentItem Construct(DrawingDocument document, string kind)
     {
         var board = document.BoardReference;
+        // The harness tables bind to a harness through the board reference: only a harness drawing has one.
+        if (kind is "wiring-list" or "connection-table" && !IsHarness(document))
+            throw new ApiException(422, "DRAFTSMAN_KIND_NOT_IN_PCB_DRAWING", "A wiring-list or connection-table needs a harness drawing (.HarDwf).", new { kind });
         if (kind is not ("note" or "table") && !DraftsmanDrawingCore.Annotations.Contains(kind) && board is null)
             throw new ApiException(422, "DRAFTSMAN_BOARD_REFERENCE_UNAVAILABLE", "A board view needs a bound source PCB.", new { kind });
         DrawingDocumentItem item = kind switch

@@ -43,6 +43,28 @@ public static class DraftsmanDrawingCore
         ["fcf"] = [],
     };
 
+    /// <summary>Drawing kinds by extension: a PCB drawing (.PcbDwf) and a harness drawing (.HarDwf, Altium's
+    /// HarnessDocument kind of the same Draftsman document). A multi-board drawing (.MbDwf) is refused by name.</summary>
+    public const string PcbDrawing = "pcb";
+    public const string HarnessDrawing = "harness";
+
+    /// <summary>Kinds a harness drawing takes: the harness tables (bound to the harness through the document's board
+    /// reference) plus the board-free note and table. Board views and annotations need a PCB.</summary>
+    public static readonly IReadOnlyCollection<string> HarnessKinds = ["wiring-list", "connection-table", "note", "table"];
+
+    /// <summary>The drawing kind of <paramref name="path"/> by its extension, or a refusal.</summary>
+    public static string DrawingKindOf(string path)
+    {
+        var extension = System.IO.Path.GetExtension(path);
+        if (extension.Equals(".PcbDwf", StringComparison.OrdinalIgnoreCase))
+            return PcbDrawing;
+        if (extension.Equals(".HarDwf", StringComparison.OrdinalIgnoreCase))
+            return HarnessDrawing;
+        if (extension.Equals(".MbDwf", StringComparison.OrdinalIgnoreCase))
+            throw new DraftsmanDrawingRefusal("DRAFTSMAN_MULTIBOARD_UNSUPPORTED", "A multi-board drawing (.MbDwf) is not planned by this route yet; use a .PcbDwf or .HarDwf.");
+        throw new DraftsmanDrawingRefusal("DRAFTSMAN_EXTENSION_REQUIRED", "A Draftsman document is a .PcbDwf or .HarDwf file.");
+    }
+
     /// <summary>Annotation kinds: placed at a page point (their target anchor; for a linear dimension the dimension-line
     /// reference point between two page-point anchors) and sized by Altium from their style, so size_mm is not managed.</summary>
     public static readonly IReadOnlyCollection<string> Annotations = ["linear-dimension", "ordinate-dimension", "radial-dimension", "angular-dimension", "center-mark", "datum-feature", "surface-finish", "callout", "fcf"];
@@ -87,8 +109,14 @@ public static class DraftsmanDrawingCore
     private static readonly string[] ItemFields = ["kind", "side", "at_mm", "size_mm", "width_mm", "lines", "rows", "designator", "label", "start_mm", "end_mm", "origin_mm", "points_mm", "target_mm", "value", "line1_mm", "line2_mm", "text"];
 
     /// <summary>Validates the spec and returns its canonical form (fields in a fixed order, numbers rounded).</summary>
-    public static JsonObject Normalize(JsonObject spec)
+    public static JsonObject Normalize(JsonObject spec) => Normalize(spec, PcbDrawing);
+
+    /// <summary>As <see cref="Normalize(JsonObject)"/> for a drawing of <paramref name="drawingKind"/>: a harness drawing
+    /// takes <see cref="HarnessKinds"/> only, and there the harness tables are offered.</summary>
+    public static JsonObject Normalize(JsonObject spec, string drawingKind)
     {
+        if (drawingKind is not (PcbDrawing or HarnessDrawing))
+            throw Invalid($"drawing kind '{drawingKind}' is not one of {PcbDrawing}, {HarnessDrawing}.");
         Only(spec, "desired", "schema", "version", "pages");
         if (Text(spec["schema"]) != SpecSchema || Text(spec["version"]) != Version)
             throw Invalid($"desired.schema must be {SpecSchema} and desired.version {Version}.");
@@ -120,7 +148,9 @@ public static class DraftsmanDrawingCore
                     throw new DraftsmanDrawingRefusal(noConstructor.Code, $"{where}: {noConstructor.Reason}");
                 if (!Kinds.TryGetValue(kind, out var sides))
                     throw Invalid($"{where}.kind '{kind}' is not one of {string.Join(", ", Kinds.Keys)}.");
-                if (NotOffered.TryGetValue(kind, out var notOffered))
+                if (drawingKind == HarnessDrawing && !HarnessKinds.Contains(kind))
+                    throw new DraftsmanDrawingRefusal("DRAFTSMAN_KIND_NOT_IN_HARNESS_DRAWING", $"{where}: a harness drawing takes {string.Join(", ", HarnessKinds)}; '{kind}' needs a PCB drawing.");
+                if (drawingKind == PcbDrawing && NotOffered.TryGetValue(kind, out var notOffered))
                     throw new DraftsmanDrawingRefusal(notOffered.Code, $"{where}: {notOffered.Reason}");
                 var row = new JsonObject { ["kind"] = kind };
                 if (item["side"] is not null)
@@ -284,14 +314,26 @@ public static class DraftsmanDrawingCore
 
     /// <summary>The plan. <paramref name="observed"/> is the typed readback ({source_pcb, pages: [{items: [{id, kind,
     /// side?, at_mm, size_mm, lines?}]}]}) or null for a document that does not exist yet.</summary>
-    public static JsonObject Plan(string path, JsonObject desired, string desiredHash, string? nativeSha256, JsonObject? observed, string? projectPath, string? pcbPath)
+    public static JsonObject Plan(string path, JsonObject desired, string desiredHash, string? nativeSha256, JsonObject? observed, string? projectPath, string? pcbPath) =>
+        Plan(path, desired, desiredHash, nativeSha256, observed, projectPath, pcbPath, PcbDrawing);
+
+    /// <summary>As the PCB plan; a harness drawing binds to its harness project (<paramref name="projectPath"/>, the
+    /// .PrjHar) instead of a PcbDoc: create_document carries document_kind harness and bind_source names source_path.</summary>
+    public static JsonObject Plan(string path, JsonObject desired, string desiredHash, string? nativeSha256, JsonObject? observed, string? projectPath, string? pcbPath, string drawingKind)
     {
+        var harness = drawingKind == HarnessDrawing;
+        if (harness && pcbPath is not null)
+            throw Invalid("a harness drawing binds to its harness project, not to pcb_path.");
+        var sourcePath = harness ? projectPath : pcbPath;
+        var sourceKey = harness ? "source_path" : "pcb_path";
         var operations = new JsonArray();
         if (observed is null)
-            operations.Add(new JsonObject { ["op"] = "create_document", ["project_path"] = projectPath, ["pcb_path"] = pcbPath });
+            operations.Add(harness
+                ? new JsonObject { ["op"] = "create_document", ["document_kind"] = HarnessDrawing, ["project_path"] = projectPath, ["source_path"] = sourcePath }
+                : new JsonObject { ["op"] = "create_document", ["project_path"] = projectPath, ["pcb_path"] = pcbPath });
         var source = Text(observed?["source_pcb"]);
-        if (pcbPath is not null && !string.Equals(source, pcbPath, StringComparison.OrdinalIgnoreCase))
-            operations.Add(new JsonObject { ["op"] = "bind_source", ["pcb_path"] = pcbPath });
+        if (sourcePath is not null && !string.Equals(source, sourcePath, StringComparison.OrdinalIgnoreCase))
+            operations.Add(new JsonObject { ["op"] = "bind_source", [sourceKey] = sourcePath });
         var observedPages = observed?["pages"] as JsonArray ?? new JsonArray();
         var desiredPages = desired["pages"]!.AsArray();
         for (var p = observedPages.Count; p < desiredPages.Count; p++)
@@ -345,7 +387,7 @@ public static class DraftsmanDrawingCore
             ["path"] = path,
             ["desired_hash"] = desiredHash,
             ["native_sha256"] = nativeSha256,
-            ["source_pcb_path"] = pcbPath ?? source,
+            ["source_pcb_path"] = harness ? null : pcbPath ?? source,
             ["operations"] = operations,
             ["observed"] = observed?.DeepClone(),
             ["summary"] = new JsonObject
@@ -355,6 +397,8 @@ public static class DraftsmanDrawingCore
                 ["updates"] = operations.Count(value => Text(value!["op"]) is "update_item" or "bind_source" or "set_sheet_template"),
             },
         };
+        if (harness)
+            plan["document_kind"] = HarnessDrawing;
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         return plan;
     }

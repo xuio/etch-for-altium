@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `design.draftsman.drawing.plan/apply/export` handle harness drawings (DR6-HAR): a `.HarDwf` is created as Altium's
+  HarnessDocument kind bound to its `.PrjHar` (`project_path`), takes wiring-list, connection-table, note and table
+  items, and reads back `document_kind` and `board_reference`; wiring-list and connection-table are refused in a
+  `.PcbDwf`, a `.MbDwf` with 409 `DRAFTSMAN_MULTIBOARD_UNSUPPORTED`. `design.draftsman.pull` refuses an existing
+  `.HarDwf`/`.MbDwf` with 409 `DRAFTSMAN_PULL_KIND_UNSUPPORTED` (was 404); `project.add_document` accepts `.HarDwf`.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

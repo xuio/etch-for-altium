@@ -16,6 +16,10 @@ internal static class DraftsmanMirrorActions
         JsonFields.Require(parameters, "path", "output_directory");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
+        // The mirror codec is the PCB drawing's (drill topology, board views). A harness or multi-board drawing is refused
+        // by kind with a pointer to the typed route that reads it (design.draftsman.drawing.plan reads a .HarDwf).
+        if (File.Exists(path) && (path.EndsWith(".HarDwf", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".MbDwf", StringComparison.OrdinalIgnoreCase)))
+            throw new ApiException(409, "DRAFTSMAN_PULL_KIND_UNSUPPORTED", "design.draftsman.pull mirrors a .PCBDwf; read a .HarDwf with design.draftsman.drawing.plan.", new { path, extension = Path.GetExtension(path) });
         if (!File.Exists(path) || !path.EndsWith(".PCBDwf", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "DRAFTSMAN_NOT_FOUND", path);
         var output = config.RequireAllowedPath(Required(parameters, "output_directory"));

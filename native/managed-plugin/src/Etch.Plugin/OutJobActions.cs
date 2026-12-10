@@ -493,7 +493,7 @@ internal static class OutJobActions
         catch (Exception error) { try { WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); File.Copy(backup, projectPath, true); _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default)); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "OutJob attach and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "OUTJOB_ATTACH_ROLLED_BACK", "OutJob project attach failed; original project restored.", new { error = error.Message, code = (error as ApiException)?.Code, backup }); }
     }
 
-    private static readonly HashSet<string> AddableDocumentKinds = new(StringComparer.OrdinalIgnoreCase) { ".PcbDoc", ".OutJob", ".SchDoc", ".Harness", ".PcbDwf", ".WirDoc", ".LdrDoc", ".SchLib", ".PcbLib", ".IntLib", ".DbLib", ".SvnDbLib" };
+    private static readonly HashSet<string> AddableDocumentKinds = new(StringComparer.OrdinalIgnoreCase) { ".PcbDoc", ".OutJob", ".SchDoc", ".Harness", ".PcbDwf", ".HarDwf", ".WirDoc", ".LdrDoc", ".SchLib", ".PcbLib", ".IntLib", ".DbLib", ".SvnDbLib" };
     // A library that is a project member is a "project library" (Components panel, compile and ECO resolve it);
     // installed libraries are a workspace preference and library search paths a project option, both separate.
     private static readonly HashSet<string> LibraryDocumentKinds = new(StringComparer.OrdinalIgnoreCase) { ".SchLib", ".PcbLib", ".IntLib", ".DbLib", ".SvnDbLib" };

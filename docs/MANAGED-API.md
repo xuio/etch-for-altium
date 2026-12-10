@@ -2106,6 +2106,23 @@ widen what a request may do.
   any failure restores the file bytes (a created document is removed from the
   project and deleted). The applied operations (in the result and the receipt)
   list the public properties of each new item that were still unset.
+  A harness drawing (`.HarDwf`, Altium's HarnessDocument kind of the same
+  Draftsman document) uses the same plan/apply/export route: it binds to its
+  harness project (`project_path`, a `.PrjHar`; 400
+  `DRAFTSMAN_HARNESS_PROJECT_REQUIRED`, and `pcb_path` is refused with 400
+  `DRAFTSMAN_HARNESS_PCB_PATH_REFUSED`), takes only wiring-list,
+  connection-table, note and table items (others: 422
+  `DRAFTSMAN_KIND_NOT_IN_HARNESS_DRAWING`), and readback reports
+  `document_kind` and `board_reference`. wiring-list and connection-table are
+  refused in a `.PcbDwf` (422 `DRAFTSMAN_KIND_NOT_IN_PCB_DRAWING`); a document
+  whose Draftsman kind does not match its extension fails with 422
+  `DRAFTSMAN_DOCUMENT_KIND_MISMATCH`, and a harness binding that leaves no
+  reference after `UpdateBoard` with 422 `DRAFTSMAN_HARNESS_SOURCE_UNBOUND`. A
+  multi-board drawing (`.MbDwf`) is refused with 409
+  `DRAFTSMAN_MULTIBOARD_UNSUPPORTED`. `design.draftsman.pull` mirrors only a
+  `.PCBDwf`: an existing `.HarDwf` or `.MbDwf` is refused with 409
+  `DRAFTSMAN_PULL_KIND_UNSUPPORTED` (read a `.HarDwf` with
+  `design.draftsman.drawing.plan`). `project.add_document` accepts `.HarDwf`.
   `design.draftsman.drawing.export` writes every sheet of a saved drawing to one
   PDF through the typed `IDrawingDocumentActions.ExportDocumentToPdfSilent` (no
   dialog, no OutJob); the drawing bytes must stay unchanged and a document or

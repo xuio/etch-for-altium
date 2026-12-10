@@ -610,3 +610,64 @@ def test_fcf_plans_rows_and_frame_point_and_converges():
 def test_callout_and_fcf_spec_errors(item):
     result = _plan(desired={**SPEC, "pages": [{"items": [item]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
     assert result.get("code") == "DRAFTSMAN_DRAWING_SPEC_INVALID" or "error" in result, result
+
+
+# ---- harness drawings (.HarDwf, DR6-HAR1) -------------------------------------------------------------------------
+
+HARNESS_PATH = "C:\\work\\Harness Drawing1.HarDwf"
+HARNESS_PROJECT = "C:\\work\\Harness_Demo_Prj.PrjHar"
+HARNESS_SPEC = {"schema": "org.etch.draftsman-drawing", "version": "1.0.0", "pages": [
+    {"items": [{"kind": "wiring-list", "at_mm": [20, 180]}, {"kind": "connection-table", "at_mm": [20, 100]},
+               {"kind": "note", "lines": ["HARNESS NOTES"]}]}]}
+
+
+def test_new_harness_drawing_plans_creation_binding_to_its_harness_project_and_tables():
+    plan = _plan(path=HARNESS_PATH, desired=HARNESS_SPEC, project_path=HARNESS_PROJECT)
+    ops = [(op["op"], op.get("page"), op.get("kind")) for op in plan["operations"]]
+    assert ops == [("create_document", None, None), ("bind_source", None, None), ("add_page", 1, None),
+                   ("add_item", 1, "wiring-list"), ("add_item", 1, "connection-table"), ("add_item", 1, "note")]
+    assert plan["operations"][0] == {"op": "create_document", "document_kind": "harness", "project_path": HARNESS_PROJECT, "source_path": HARNESS_PROJECT}
+    assert plan["operations"][1] == {"op": "bind_source", "source_path": HARNESS_PROJECT}
+    assert plan["document_kind"] == "harness" and plan["source_pcb_path"] is None and plan["path"] == HARNESS_PATH
+
+
+def test_bound_harness_drawing_with_its_tables_converges():
+    observed = {"source_pcb": HARNESS_PROJECT, "document_kind": "HarnessDocument", "pages": [{"index": 1, "items": [
+        {"id": 3, "kind": "wiring-list", "at_mm": [20.0, 180.0], "size_mm": [120.0, 40.0]},
+        {"id": 4, "kind": "connection-table", "at_mm": [20.0, 100.0], "size_mm": [120.0, 40.0]},
+        {"id": 5, "kind": "note", "at_mm": [200.0, 20.0], "size_mm": [60.0, 10.0], "lines": ["HARNESS NOTES"]}]}]}
+    plan = _plan(path=HARNESS_PATH, desired=HARNESS_SPEC, observed=observed, native_sha256="sha256:" + "0" * 64, project_path=HARNESS_PROJECT)
+    assert plan["operations"] == [], plan["operations"]
+
+
+def test_harness_drawing_refuses_board_kinds_and_pcb_drawing_still_refuses_harness_tables():
+    for kind in ("assembly-view", "bom", "drill-table", "linear-dimension"):
+        result = _plan(path=HARNESS_PATH, desired={**HARNESS_SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path=HARNESS_PROJECT)
+        assert result.get("code") == "DRAFTSMAN_KIND_NOT_IN_HARNESS_DRAWING", (kind, result)
+    for kind in ("wiring-list", "connection-table"):
+        result = _plan(desired={**SPEC, "pages": [{"items": [{"kind": kind}]}]}, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+        assert result.get("code") == "DRAFTSMAN_VIEW_KIND_UNSUPPORTED", (kind, result)
+    assert "error" in _plan(path=HARNESS_PATH, desired=HARNESS_SPEC, project_path=HARNESS_PROJECT, pcb_path="C:\\work\\Board.PcbDoc")
+
+
+def test_multiboard_and_unknown_drawing_extensions_are_refused_by_name():
+    assert _plan(path="C:\\work\\Assembly.MbDwf", desired=SPEC).get("code") == "DRAFTSMAN_MULTIBOARD_UNSUPPORTED"
+    assert _plan(path="C:\\work\\Drawing.DwfDot", desired=SPEC).get("code") == "DRAFTSMAN_EXTENSION_REQUIRED"
+
+
+def test_pcb_drawing_plan_is_unchanged_by_the_harness_kind():
+    plan = _plan(desired=SPEC, project_path="C:\\work\\Board.PrjPcb", pcb_path="C:\\work\\Board.PcbDoc")
+    assert "document_kind" not in plan and plan["source_pcb_path"] == "C:\\work\\Board.PcbDoc"
+    assert plan["operations"][0] == {"op": "create_document", "project_path": "C:\\work\\Board.PrjPcb", "pcb_path": "C:\\work\\Board.PcbDoc"}
+
+
+def test_harness_route_is_typed_and_guarded_in_the_actions():
+    mirror = (NATIVE / "src/Etch.Plugin/DraftsmanMirrorActions.cs").read_text()
+    outjob = (NATIVE / "src/Etch.Plugin/OutJobActions.cs").read_text()
+    for required in ('ProjectScaffoldActions.CreateNativeDocument(client, "HarnessDrawing", "PcbDrawing", input.Path)',
+                     "DraftsmanDrawingCore.DrawingKindOf(path)", "DRAFTSMAN_HARNESS_PCB_PATH_REFUSED", "DRAFTSMAN_HARNESS_PROJECT_REQUIRED",
+                     "DRAFTSMAN_HARNESS_SOURCE_UNBOUND", "DRAFTSMAN_DOCUMENT_KIND_MISMATCH", "DRAFTSMAN_KIND_NOT_IN_PCB_DRAWING",
+                     'StartsWith("HarnessDocument", StringComparison.Ordinal)', "new WiringList(document, board!)",
+                     "new ConnectionTable(document, board!)", 'readback["document_kind"]'):
+        assert required in ACTIONS, required
+    assert "DRAFTSMAN_PULL_KIND_UNSUPPORTED" in mirror and '".HarDwf"' in outjob
