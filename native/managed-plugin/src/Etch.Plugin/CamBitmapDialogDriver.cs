@@ -8,24 +8,48 @@ namespace Etch.Plugin;
 internal sealed class CamBitmapDialogDriver : IDisposable
 {
     private const uint WmClose = 0x0010;
+    private const long WsCaption = 0x00C00000;
+    private const int CensusFingerprintCap = 4;
     private readonly CancellationTokenSource stop = new();
-    private readonly Task<CamDialogProbeResult> task;
+    private readonly Task<CamDialogProbeResult>? task;
+    private readonly Task<CamDialogCensusResult>? censusTask;
     private readonly HashSet<nint> initialWindows;
+    private readonly Func<OwnedWindow, bool> candidate;
     private nint observed;
 
-    private CamBitmapDialogDriver(TimeSpan timeout)
+    private CamBitmapDialogDriver(TimeSpan timeout, bool census)
     {
         initialWindows = OwnedTopLevelWindows().Select(row => row.Handle).ToHashSet();
-        task = Task.Run(() => Observe(timeout));
+        candidate = census ? IsNewCaptionedWindow : row => LooksCamExportRelated(row.Title);
+        if (census)
+            censusTask = Task.Run(() => Census(timeout));
+        else
+            task = Task.Run(() => Observe(timeout));
     }
 
-    internal static CamBitmapDialogDriver ObserveAndDismiss(TimeSpan timeout) => new(timeout);
+    internal static CamBitmapDialogDriver ObserveAndDismiss(TimeSpan timeout) => new(timeout, census: false);
+
+    /// <summary>Census mode for one allow-listed CAMtastic command: every NEW visible captioned process-owned
+    /// top-level window is fingerprinted (class, title, controls) and closed with WM_CLOSE, the Cancel
+    /// equivalent, until the command has returned. Unknown dialogs are closed too (fail closed); OK/Save is
+    /// never pressed and no input, focus or coordinates are used.</summary>
+    internal static CamBitmapDialogDriver CensusAndDismiss(TimeSpan timeout) => new(timeout, census: true);
+
+    /// <summary>Called after the command returned: a short grace for a late dialog, then the census ends.</summary>
+    internal CamDialogCensusResult CompleteCensus(TimeSpan grace)
+    {
+        Thread.Sleep(grace);
+        stop.Cancel();
+        if (!censusTask!.Wait(TimeSpan.FromSeconds(5)))
+            throw new ApiException(504, "CAM_DIALOG_CENSUS_TIMEOUT", "The CAMtastic dialog census did not finish after the command returned.");
+        return censusTask.GetAwaiter().GetResult();
+    }
 
     internal CamDialogProbeResult Complete(TimeSpan timeout)
     {
         try
         {
-            if (Task.WhenAny(task, Task.Delay(timeout)).GetAwaiter().GetResult() != task)
+            if (Task.WhenAny(task!, Task.Delay(timeout)).GetAwaiter().GetResult() != task)
             {
                 stop.Cancel();
                 DismissAnyObserved();
@@ -38,14 +62,14 @@ internal sealed class CamBitmapDialogDriver : IDisposable
             DismissAnyObserved();
             throw;
         }
-        return task.GetAwaiter().GetResult();
+        return task!.GetAwaiter().GetResult();
     }
 
     internal void DismissAnyObserved()
     {
         if (observed != IntPtr.Zero && IsWindow(observed))
             _ = PostMessage(observed, WmClose, IntPtr.Zero, IntPtr.Zero);
-        foreach (var row in OwnedTopLevelWindows().Where(row => !initialWindows.Contains(row.Handle) && LooksCamExportRelated(row.Title)))
+        foreach (var row in OwnedTopLevelWindows().Where(row => !initialWindows.Contains(row.Handle) && candidate(row)))
             _ = PostMessage(row.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
     }
 
@@ -72,6 +96,49 @@ internal sealed class CamBitmapDialogDriver : IDisposable
         }
         throw new ApiException(504, "CAM_DIALOG_NOT_FOUND", "No new process-owned CAMtastic dialog was observed.");
     }
+
+    private async Task<CamDialogCensusResult> Census(TimeSpan timeout)
+    {
+        var deadline = DateTimeOffset.UtcNow + timeout;
+        var handled = new HashSet<nint>();
+        var dialogs = new List<CamWindowFingerprint>();
+        var remainedOpen = 0;
+        var signIn = false;
+        var deadlineReached = false;
+        while (!stop.IsCancellationRequested)
+        {
+            deadlineReached = DateTimeOffset.UtcNow >= deadline;
+            // At the deadline every new visible window is closed, captioned or not (fail closed).
+            foreach (var row in OwnedTopLevelWindows().Where(row => !initialWindows.Contains(row.Handle) && !handled.Contains(row.Handle) && row.Visible && (deadlineReached || candidate(row))))
+            {
+                handled.Add(row.Handle);
+                observed = row.Handle;
+                signIn |= row.Title.Contains("Sign in", StringComparison.OrdinalIgnoreCase) || row.Title.Contains("Sign-in", StringComparison.OrdinalIgnoreCase);
+                if (dialogs.Count < CensusFingerprintCap)
+                    dialogs.Add(Fingerprint(row.Handle));
+                _ = PostMessage(row.Handle, WmClose, IntPtr.Zero, IntPtr.Zero);
+                var closeDeadline = DateTimeOffset.UtcNow.AddSeconds(3);
+                while (IsWindow(row.Handle) && DateTimeOffset.UtcNow < closeDeadline)
+                    await Task.Delay(20).ConfigureAwait(false);
+                if (IsWindow(row.Handle) && IsWindowVisible(row.Handle))
+                    remainedOpen++;
+            }
+            if (deadlineReached)
+                break;
+            try
+            {
+                await Task.Delay(15, stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+        }
+        return new CamDialogCensusResult(dialogs, handled.Count, signIn, remainedOpen, deadlineReached, "WM_CLOSE");
+    }
+
+    private static bool IsNewCaptionedWindow(OwnedWindow row) =>
+        row.Visible && (Style(row.Handle) & WsCaption) == WsCaption;
 
     internal static CamWindowFingerprint Fingerprint(IntPtr window)
     {
@@ -136,7 +203,7 @@ internal sealed class CamBitmapDialogDriver : IDisposable
         DismissAnyObserved();
         try
         {
-            task.Wait(500);
+            ((Task?)task ?? censusTask)?.Wait(500);
         }
         catch { }
         stop.Dispose();
@@ -160,6 +227,7 @@ internal sealed class CamBitmapDialogDriver : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 }
 
+internal sealed record CamDialogCensusResult(IReadOnlyList<CamWindowFingerprint> Dialogs, int DialogCount, bool SignInObserved, int RemainedOpen, bool DeadlineReached, string Dismissal);
 internal sealed record CamDialogProbeResult(CamWindowFingerprint Dialog, string Dismissal, DateTimeOffset CompletedUtc, long ForegroundWindow, long AltiumMainWindow);
 internal sealed record CamWindowFingerprint(string Class, string Title, int ControlId, long Style, long ExtendedStyle, bool Visible, bool Enabled, IReadOnlyList<CamControlFingerprint> Controls);
 internal sealed record CamControlFingerprint(string Path, string Class, string Text, int ControlId, long Style, long ExtendedStyle, bool Visible, bool Enabled);

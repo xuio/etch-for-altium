@@ -450,6 +450,20 @@ widen what a request may do.
   leaves the typed gate passed. This is explicit evidence degradation, not a
   bitmap success claim or a weaker gate. See
   `etch-operations-m17-native-cam-verification.json`.
+- `cam.verify.dialog_probe` takes `command` (default `FileSaveBitmap`). The
+  closed allow-list adds the five CAMtastic export commands `GerberWrite`,
+  `DrillSave`, `FileExportODB`, `FileExportIPCD356A` and `FileExportNetList`
+  (dialog census, main grant H88); any other value is refused with 400
+  `CAM_DIALOG_COMMAND_NOT_ALLOWED` before a document is opened. A census call
+  opens the CAM copy, runs the one command and, inside the same job,
+  fingerprints every new visible captioned process-owned window (class, title,
+  controls; non-button text withheld; at most 4 fingerprints, `dialog_count`
+  counts all) and closes it with `WM_CLOSE`, the Cancel equivalent. OK/Save is
+  never pressed. The reply carries `status` (`observed-and-dismissed`,
+  `no-dialog-observed` or `dismissal-incomplete`), `dialogs`, `dialog_count`,
+  `sign_in_observed`, `remained_open`, `deadline_reached` and `dismissal`. At
+  `timeout_ms` every new visible window is closed (fail closed). Run it on a
+  copy only: a command that writes without a dialog is not detected.
 - `system.worker.status` / `system.worker.reload`: inspect and atomically
   activate a hash-bound action DLL without changing the X2 PID. Reload refuses
   while an asynchronous native operation owns Altium. Altium pins assemblies

@@ -11,7 +11,13 @@ def cam_verify_capture(*, path: str, artifact_path: str = ..., expected_sha256: 
 
 
 # cam.verify.dialog_probe  effect=read
-def cam_verify_dialog_probe(*, path: str, expected_sha256: str = ..., timeout_ms: int = 15000) -> dict[str, Any]:
+def cam_verify_dialog_probe(
+    *,
+    path: str,
+    command: str = ...,
+    expected_sha256: str = ...,
+    timeout_ms: int = 15000,
+) -> dict[str, Any]:
     """Candidate-only census and guaranteed dismissal of the CAMtastic bitmap-export dialog for exact build-bound control..."""
 
 

@@ -75,7 +75,16 @@ internal static partial class CamVerificationActions
 
     internal static object ProbeDialog(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "cam.verify.dialog_probe params", "path", "expected_sha256", "timeout_ms");
+        JsonFields.Only(parameters, "cam.verify.dialog_probe params", "path", "expected_sha256", "timeout_ms", "command");
+        // Main grant H88 (O06): the five CAMtastic export commands may be opened once per call on a copy, read and
+        // cancelled. The allow-list is closed; anything else is refused before a document is opened.
+        var command = JsonFields.String(parameters, "command") ?? "FileSaveBitmap";
+        if (command is not ("FileSaveBitmap" or "GerberWrite" or "DrillSave" or "FileExportODB" or "FileExportIPCD356A" or "FileExportNetList"))
+            throw new ApiException(400, "CAM_DIALOG_COMMAND_NOT_ALLOWED", "cam.verify.dialog_probe runs only FileSaveBitmap or one of the granted CAMtastic export commands.", new
+            {
+                command,
+                allowed = DialogProbeCommands
+            });
         var path = RequiredPath(parameters);
         var expected = JsonFields.String(parameters, "expected_sha256");
         var sourceHash = HashFile(path);
@@ -88,7 +97,49 @@ internal static partial class CamVerificationActions
         var timeout = Math.Clamp(JsonFields.Int(parameters, "timeout_ms", 15000), 1000, 30000);
         _ = OpenFresh(client, path);
         Pump();
+        if (command == "FileSaveBitmap")
+            return ProbeBitmapDialog(client, path, sourceHash, timeout);
+        return CensusCommandDialogs(client, command, path, sourceHash, timeout);
+    }
 
+    internal static readonly string[] DialogProbeCommands =
+        ["FileSaveBitmap", "GerberWrite", "DrillSave", "FileExportODB", "FileExportIPCD356A", "FileExportNetList"];
+
+    private static object CensusCommandDialogs(IClient client, string command, string path, string sourceHash, int timeout)
+    {
+        using var driver = CamBitmapDialogDriver.CensusAndDismiss(TimeSpan.FromMilliseconds(timeout));
+        try
+        {
+            Run(client, "CAMTASTIC:" + command, "");
+            Pump();
+            var census = driver.CompleteCensus(TimeSpan.FromMilliseconds(500));
+            return new
+            {
+                schema = "org.etch.cam-dialog-probe",
+                version = "0.2.0",
+                status = census.DialogCount == 0 ? "no-dialog-observed" : census.RemainedOpen == 0 ? "observed-and-dismissed" : "dismissal-incomplete",
+                command,
+                path,
+                source_sha256 = sourceHash,
+                camdxp_sha256 = ReOverlay.Current?.Cam?.ModuleHash,
+                camdxp_sha256_unavailable = ReOverlay.Current?.Cam is null ? "CAM structure reader not in this build (public build, re_overlay absent)" : null,
+                dialogs = census.Dialogs,
+                dialog_count = census.DialogCount,
+                sign_in_observed = census.SignInObserved,
+                remained_open = census.RemainedOpen,
+                deadline_reached = census.DeadlineReached,
+                dismissal = census.Dismissal,
+                authority = "candidate-only: one allow-listed CAMtastic command on a caller copy; every new process-owned captioned window is enumerated (class, title, controls; non-button text withheld) and closed with WM_CLOSE (Cancel); OK/Save never pressed; no global input, coordinates, pixels, clipboard or focus"
+            };
+        }
+        finally
+        {
+            driver.DismissAnyObserved();
+        }
+    }
+
+    private static object ProbeBitmapDialog(IClient client, string path, string sourceHash, int timeout)
+    {
         using var driver = CamBitmapDialogDriver.ObserveAndDismiss(TimeSpan.FromMilliseconds(timeout));
         try
         {
@@ -102,6 +153,7 @@ internal static partial class CamVerificationActions
                 schema = "org.etch.cam-dialog-probe",
                 version = "0.1.0",
                 status = "observed-and-dismissed",
+                command = "FileSaveBitmap",
                 path,
                 source_sha256 = sourceHash,
                 camdxp_sha256 = ReOverlay.Current?.Cam?.ModuleHash,

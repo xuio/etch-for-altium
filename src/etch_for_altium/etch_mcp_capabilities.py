@@ -122,7 +122,7 @@ ACTIONS: dict[str, dict] = {
     'cam.verify.capture': _d('read', {
         "artifact_path": "output-path", "expected_sha256": "handle", "path": "design-doc",
     }),
-    'cam.verify.dialog_probe': _d('read', {"expected_sha256": "handle", "path": "design-doc", "timeout_ms": "value"}),
+    'cam.verify.dialog_probe': _d('read', {"command": "value", "expected_sha256": "handle", "path": "design-doc", "timeout_ms": "value"}),
     'cam.verify.inspect': _d('read', {
         "artifact_path": "output-path", "expected_sha256": "handle", "path": "design-doc",
     }),

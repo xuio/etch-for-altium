@@ -89,6 +89,10 @@ which always share one version number.
   hash-bound (SDK-free `RotationCore`, ProviderDataCli `components-rotation-plan`); apply checks the plan and file
   hashes, refuses locked parts, writes all rotations in one native transaction, safe-saves, reopens, reads every
   pose back and returns a before/after receipt; any failure restores the file byte for byte. Live proof pending.
+- `cam.verify.dialog_probe` gains `command` (O06-DIALOG2): default `FileSaveBitmap`; the closed allow-list adds
+  `GerberWrite`, `DrillSave`, `FileExportODB`, `FileExportIPCD356A` and `FileExportNetList` for a dialog census
+  (open the CAM copy, run the command, fingerprint every new captioned dialog, close it with `WM_CLOSE`, all in one
+  job; OK/Save never pressed). Other values: 400 `CAM_DIALOG_COMMAND_NOT_ALLOWED` before any document is opened.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
