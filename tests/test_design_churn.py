@@ -317,7 +317,7 @@ def test_padnet_pure_re_id_is_expected_and_listed(tmp_path):
             item["id"] = "s-board-re"
     out = padnet_churn(tmp_path, before, after)
     assert out["unrelated"] == [] and out["expected"] == [ROUTE]
-    assert out["pad_net_changes"] == [{"address": ROUTE, "net_name": "GND", "reidentified": 2, "added": 0, "removed": 0}]
+    assert out["pad_net_changes"] == [{"address": ROUTE, "net_name": "GND", "reidentified": 2, "added": 0, "removed": 0, "collinear": 0}]
 
 
 def test_padnet_dragged_track_touching_the_moved_pad_is_expected(tmp_path):
@@ -368,3 +368,76 @@ def test_plugin_captures_moved_pads_and_lists_pad_net_changes_in_the_receipt():
     text = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
     assert "CaptureMovedPads(" in text and "movedPads" in text
     assert '["pad_net_changes"]' in text
+
+
+# CHURN-2: Altium re-splits board tracks on a moved part's pad net at points on the same line (BUILD5F: three GND
+# spokes of the U1 star split near GND vias, far from the moved C14). Same layer, width and covered copper = re-ID;
+# a split point off the line beyond 0.01 mm, a width or layer change or a missing piece stays churn.
+STAR = [29_499_999, 14_499_999]
+SPOKES = [("s-106efc9d", [27_249_999, 16_999_999], STAR, [27_988_397, 16_179_559]),
+          ("s-e2ece1d5", STAR, [31_750_000, 11_999_999], [31_011_602, 12_820_442]),
+          ("s-7418943e", STAR, [31_999_999, 16_750_000], [31_179_557, 16_011_601])]
+
+
+def spoke_boards(pieces=None) -> tuple[dict, dict]:
+    before = with_segments(board(), *[segment(sid, start, end) for sid, start, end, _ in SPOKES])
+    if pieces is None:
+        pieces = []
+        for index, (sid, start, end, split) in enumerate(SPOKES):
+            first, second = segment(sid + "-a", start, split), segment(sid + "-b", split, end)
+            if index == 1:  # Altium may also flip a piece
+                second = segment(sid + "-b", end, split)
+            pieces += [first, second]
+    return before, with_segments(board(dx=10_000_000), *pieces)
+
+
+def test_padnet_collinear_resplit_of_the_build5f_spokes_is_expected(tmp_path):
+    before, after = spoke_boards()
+    out = padnet_churn(tmp_path, before, after)
+    assert out["unrelated"] == [] and out["expected"] == [ROUTE]
+    change = out["pad_net_changes"][0]
+    assert change["added"] == 6 and change["removed"] == 3 and change["collinear"] == 9
+
+
+def test_padnet_resplit_that_moves_copper_or_drops_a_piece_is_churn(tmp_path):
+    before, after = spoke_boards()
+    pieces = [item for item in after[ROUTE]["segments"] if item["id"].startswith("s-") and item["id"][-2:] in ("-a", "-b")]
+    def variant(change) -> dict:
+        rows = copy.deepcopy(pieces)
+        change(rows)
+        return spoke_boards(rows)[1]
+    def off_line(rows):  # split point 50 um off the spoke line (both pieces follow it)
+        rows[0]["end_nm"] = [27_988_397 + 50_000, 16_179_559 + 50_000]
+        rows[1]["start_nm"] = [27_988_397 + 50_000, 16_179_559 + 50_000]
+    def width(rows):
+        rows[2]["width_nm"] = 300_000
+    def layer(rows):
+        rows[3]["layer"] = "Bottom Layer"
+    def dropped(rows):
+        del rows[5]
+    for change in (off_line, width, layer, dropped):
+        out = padnet_churn(tmp_path, before, variant(change))
+        assert out["unrelated"] == [ROUTE], change.__name__
+    # 5 um off the line is inside the 0.01 mm tolerance.
+    def near(rows):
+        rows[0]["end_nm"] = [27_988_397 + 3_500, 16_179_559 + 3_500]
+        rows[1]["start_nm"] = [27_988_397 + 3_500, 16_179_559 + 3_500]
+    assert padnet_churn(tmp_path, before, variant(near))["unrelated"] == []
+
+
+def test_churn_detail_counts_hidden_pointers_and_addresses(tmp_path):
+    before, after = {}, {}
+    for index in range(100):
+        address = f"pcb/rule/r-{index:03d}"
+        before[address] = {"address": address, "resource_type": "rule", "spec": {f"f{field:02d}": 1 for field in range(9)}}
+        after[address] = {"address": address, "resource_type": "rule", "spec": {f"f{field:02d}": 2 for field in range(9)}}
+    detail = churn(tmp_path, before, after, operations=())["detail"]
+    row = detail["changes"][0]
+    assert row["pointers_total"] == 9 and len(row["pointers"]) == 8 and row["pointers_more"] == 1
+    assert len(detail["more_addresses"]) == 64 and detail["addresses_more"] == 20
+
+
+def test_unrelated_churn_message_counts_the_rest():
+    text = (NATIVE / "Etch.Plugin/DesignPcbStateActions.cs").read_text(encoding="utf-8")
+    message = text.split('"UNRELATED_BOARD_CHURN"', 1)[1][:400]
+    assert '", ..."' not in message and "more" in message and "unrelated.Length - 3" in message

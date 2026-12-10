@@ -414,7 +414,7 @@ internal static class DesignPcbStateActions
             var footprintChanges = classified.Where(address => !padNetAddresses.Contains(address)).ToArray();
             if (unrelated.Length != 0)
                 throw new ApiException(422, "UNRELATED_BOARD_CHURN", $"PcbDoc board-setup apply changed {unrelated.Length} unrelated IR resource(s): "
-                    + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? ", ..." : "") + ".",
+                    + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? $" and {unrelated.Length - 3} more" : "") + " (detail: pointers_total / pointers_more per change).",
                     DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash));
 
             var stateHash = ProjectStateCore.Hash(stateAfter);
