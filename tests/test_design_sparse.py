@@ -494,6 +494,19 @@ def test_component_patch_field_errors_are_named(tmp_path, edit, code):
     assert caught.value.code == code
 
 
+def test_primitive_lock_alone_does_not_block_a_component_move(tmp_path):
+    # BUILD5D: Altium's "Lock Primitives" is on by default and only stops a component's own primitives from moving
+    # one by one; it is not a position lock. Only `locked` (position lock) refuses the move.
+    c14 = _component("C14", "K14", (23_500_001, 14_499_999))
+    c14["primitive_lock"] = True
+    root = _board_with_parts(tmp_path / "board.observed", [c14])
+    patch_file = tmp_path / "c14.patch.json"
+    design_sparse.pull_extras(root, ["C14"], patch_file)
+    _move(patch_file)
+    desired, _named = design_sparse.resolve(patch_file)
+    assert desired
+
+
 def test_locked_component_and_unknown_or_ambiguous_designators_are_refused(tmp_path):
     root = _board_with_parts(tmp_path / "board.observed")
     patch_file = tmp_path / "c15.patch.json"

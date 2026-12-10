@@ -14,6 +14,8 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Sparse component patch: only the position lock (`locked`) refuses a move with `PATCH_COMPONENT_LOCKED`; Altium's
+  "Lock Primitives" (`primitive_lock`, on by default) no longer blocks moving a placed component (BUILD5D).
 - Copper apply via tenting persists (TENT-FIX1B/1C): Altium takes via tenting from the Solder Mask Expansion rule
   while a via is in Rule mask mode, so a via with `tent_top`/`tent_bottom` now gets the rule's current expansion as
   a manual value (same mask opening), Manual mask mode, then tenting. Such a via no longer follows later rule changes.

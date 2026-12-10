@@ -111,7 +111,7 @@ internal static class PcbCopperApplyActions
                         var family = Kind(member)!;
                         var created = RoomActions.CreateGeometry(context.Server, context.Board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), Props(member, plan.Net), nets);
                         bool? top = member.TryGetProperty("tent_top", out var t) ? t.GetBoolean() : null, bottom = member.TryGetProperty("tent_bottom", out var b) ? b.GetBoolean() : null;
-                        var tented = created is PCB.IPCB_Via v && (top is not null || bottom is not null) ? v : null;
+                        var tented = family == "via" && created is PCB.IPCB_Via v && (top is not null || bottom is not null) ? v : null; // kind fixed by the member kind: CreateGeometry("via") makes a via
                         var stages = new JsonArray();
                         if (tented is not null)
                             stages.Add(RoomActions.ViaTentState(tented, "configured"));
