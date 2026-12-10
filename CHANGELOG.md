@@ -59,6 +59,9 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check` classifies a track's layer for per-layer Width values by its stack position (first signal
+  layer TOPLAYER, last BOTTOMLAYER, n-th inner MIDLAYERn), not by the names "Top Layer"/"Bottom Layer"/"Mid-Layer n"
+  (LAYERKEY): boards with user-named signal layers no longer shift every inner index by one.
 - `etch copper check`: pads known only as context obstacle rows (not in the pads block) are no longer judged for
   Clearance by their bounding box when that box is not their copper (Multi-Layer pads, NPTH holes, single-layer pads of
   unknown shape); `notes` names them. Single-layer obstacle pads of known shape are still judged. On a 4-layer test

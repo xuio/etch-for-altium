@@ -118,6 +118,34 @@ def test_width_judged_per_layer_from_the_layer_values(tmp_path):
         ("GND_L03", "min", 0.21), ("Mid-Layer 1", "max", 0.12), ("Top Layer", "min", 0.3)]
 
 
+
+PER_LAYER = rec("Width", "W", MINLIMIT="0.01mm", MAXLIMIT="1mm", TOPLAYER_MINWIDTH="0.3mm", TOPLAYER_MAXWIDTH="1mm",
+                MIDLAYER1_MINWIDTH="0.01mm", MIDLAYER1_MAXWIDTH="0.11mm", MIDLAYER2_MINWIDTH="0.01mm",
+                MIDLAYER2_MAXWIDTH="0.12mm", BOTTOMLAYER_MINWIDTH="0.01mm", BOTTOMLAYER_MAXWIDTH="0.13mm")
+
+
+def stack_width_rows(tmp_path, stack, name):
+    """Width rows (stack position, limit, required) of one 0.2 mm track per signal layer of `stack`."""
+    nets = {f"N{i}": [tr((0, 2 * i), (5, 2 * i), w=0.2, layer=layer)] for i, layer in enumerate(stack)}
+    cp, xp = write(tmp_path, nets, CLEAN_PADS, name=name)
+    ctx = json.loads(open(xp).read())
+    ctx["layers"]["rows"] = [[layer, "signal"] for layer in stack]
+    open(xp, "w").write(json.dumps(ctx))
+    out = tmp_path / f"{name}.json"
+    copper_check.check_files([cp], [xp], rules=rul(tmp_path, *BASE, PER_LAYER, name=f"{name}.rul"), out=str(out))
+    rows = [r for r in json.loads(out.read_text())["rows"] if r["class"] == "Width"]
+    return sorted((stack.index(r["layer"]), r["limit"], r["required_mm"]) for r in rows)
+
+
+def test_width_layer_class_follows_stack_position_not_layer_names(tmp_path):
+    # first signal layer = TOPLAYER, last = BOTTOMLAYER, the n-th inner one = MIDLAYERn, whatever the names say:
+    # user-named top/bottom (MiniPC 1_Top/16_Bottom) and an inner name that disagrees with its stack position
+    default = stack_width_rows(tmp_path, ["Top Layer", "Mid-Layer 1", "Mid-Layer 2", "Bottom Layer"], "default")
+    assert default == [(0, "min", 0.3), (1, "max", 0.11), (2, "max", 0.12), (3, "max", 0.13)]
+    assert stack_width_rows(tmp_path, ["1_Top", "2_int1_(sign)", "3_int2_(sign)", "4_Bottom"], "user") == default
+    assert stack_width_rows(tmp_path, ["1_Top", "Mid-Layer 2", "Mid-Layer 1", "16_Bottom"], "swapped") == default
+    assert stack_width_rows(tmp_path, ["Bottom Layer", "Mid-Layer 1", "Mid-Layer 2", "Top Layer"], "flipped") == default
+
 def test_width_object_under_unsupported_higher_priority_rule_is_left_to_native(tmp_path):
     region = rec("Width", "WR", "InNet('A') And InRegion(0, 0, 400, 400)", priority=1, MINLIMIT="0.05mm",
                  MAXLIMIT="1mm")
