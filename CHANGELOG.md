@@ -68,6 +68,12 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `schematic.apply` harness connectors now place their type label (the harness type text) instead of
+  leaving it at the sheet origin (0,0): an explicit `type_label_at_internal` wins; an `update` keeps the
+  placed label's offset from the connector (and the connector location when it names none); otherwise the
+  label sits 10 mil above the connector's top-left corner with native autoposition on. A label stranded at
+  the origin by older applies is re-placed by the next update. The readback reports
+  `type_label: {location, autoposition}`.
 - `pcb.routing.context` pad rows report slot and square holes again (PADHOLE-FIX2): `hole_shape` came from
   the text of `Internal_GetState_HoleType()`, which is a number, so every hole read as `round` with
   `hole_width_mm` null and `copper_check` missed HoleToHoleClearance violations next to slots. The shape now comes
