@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Fixed
+- Board setup lengths (U3, H170): `etch board apply` refuses a bare number in every length of
+  `<PcbDoc>.board-setup.json` (35 rule properties, `trace_width`/`trace_gap`, `copper_thickness`, dielectric
+  `thickness`) with `BARE_LENGTH` naming the field (`rules[0].properties.gap (rule 'C')`) instead of reading it
+  as mm; unit text goes through the shared length parser (whole nm, else `QUANTITY_PRECISION`), then snaps to
+  Altium's grid as before. `*_nm` integer fields are unchanged.
 - Rule scopes in Altium's query unit (B17FIX3, B21): Altium reads bare query numbers as mil on every board, so a
   scope like `InRegion(25.4mm, ...)` on an mm board was stored as `InRegion(25.4, ...)` and meant 25.4 mil.
   `pcb.rules.apply` (and the other Configure sites) now store every unit-suffixed length as bare mil at Altium's

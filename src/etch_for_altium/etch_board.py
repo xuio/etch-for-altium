@@ -28,8 +28,8 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
-from . import etch_daily
-from .library_form import FormError, coords_to_mm, length_to_coords
+from . import etch_daily, etch_lengths
+from .library_form import FormError, coords_to_mm
 from .managed_bridge import ManagedBridge
 
 SCHEMA = "org.etch.board-setup"
@@ -90,7 +90,16 @@ def _length_out(nm: Any) -> str | None:
 
 
 def _length_in(value: Any, field: str) -> int:
-    return coords_to_nm(length_to_coords(value, field))
+    """A book length (``"0.2mm"``, ``"8mil"``) in nm on Altium's grid; a bare number is refused (H170).
+
+    Any JSON number (``0.2``, ``35``) or unitless text (``"0.2"``) is ``BARE_LENGTH``; other text goes through
+    :func:`etch_lengths.parse_length` (whole nm or refused), then snaps to the nearest Altium coordinate, as the
+    host stores it.
+    """
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        raise etch_lengths.LengthError("BARE_LENGTH", f"{field}: {value!r} has no unit; write e.g. '{value}mm' "
+                                       "(the book takes lengths as strings with a unit)")
+    return coords_to_nm(nm_to_coords(etch_lengths.parse_length(value, field)))
 
 
 def _lengths_out(row: dict, names: frozenset[str], *, drop_null: bool = False) -> dict:
@@ -106,13 +115,13 @@ def _lengths_out(row: dict, names: frozenset[str], *, drop_null: bool = False) -
     return out
 
 
-def _lengths_in(row: dict, names: frozenset[str], where: str) -> dict:
+def _lengths_in(row: dict, names: frozenset[str], where: str, *, label: str = "") -> dict:
     out: dict = {}
     for key, value in row.items():
         if key in names:
             if key + "_nm" in row:
-                raise FormError("FIELD_DUPLICATE", f"{where}: both {key} and {key}_nm are set; keep one")
-            out[key + "_nm"] = None if value is None else _length_in(value, f"{where}.{key}")
+                raise FormError("FIELD_DUPLICATE", f"{where}{label}: both {key} and {key}_nm are set; keep one")
+            out[key + "_nm"] = None if value is None else _length_in(value, f"{where}.{key}{label}")
         else:
             out[key] = value
     return out
@@ -198,7 +207,8 @@ def expand(document: dict, current: dict | None = None) -> dict:
         for key, value in RULE_DEFAULTS.items():
             rule.setdefault(key, value)
         if isinstance(rule.get("properties"), dict):
-            rule["properties"] = _lengths_in(rule["properties"], _RULE_LENGTHS, f"rules[{index}] {rule.get('name')}")
+            rule["properties"] = _lengths_in(rule["properties"], _RULE_LENGTHS, f"rules[{index}].properties",
+                                             label=f" (rule {rule.get('name')!r})")
     kinds = {short: writer for writer, short in CLASS_KINDS.items()}
     for row in result.get("classes") or []:
         if isinstance(row, dict) and isinstance(row.get("kind"), str):

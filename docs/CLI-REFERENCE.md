@@ -762,7 +762,8 @@ native creation covers schematic harness connectivity and graphics.
   `pcb.connectivity.apply`, `pcb.impedance.apply`, `pcb.drill_pairs.apply`) in a short form: stackup
   rows name a layer by `name` (the board fills in `layer_id` and the Altium member name `layer_kind`; a
   long-form `layer_id` without `layer_kind` is deprecated), lengths
-  with a unit (`"copper_thickness": "0.03556mm"`, `"gap": "0.1778mm"`; `mil`/`in` accepted), the
+  with a unit (`"copper_thickness": "0.03556mm"`, `"gap": "0.1778mm"`; `mil`/`in`/`um`/`nm` accepted; a bare number such as `0.2` or `"0.2"` is
+  refused with `BARE_LENGTH` naming the field, text that is not a whole nm with `QUANTITY_PRECISION`), the
   dielectric `thickness` and `dielectric_constant` as in Altium's Layer Stack Manager, rule kinds with
   Altium's names (`Clearance`, `MaxMinHoleSize`), class kinds `net`/`component`, and no defaults
   (`scope1`/`scope2` `All`, `enabled` true, empty `comment`, `inverted` false, the one substack of a
