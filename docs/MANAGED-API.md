@@ -3354,8 +3354,10 @@ and `native.counterhole_list_from`.
 `pcb.embedded_components.inspect` (read-only, `path`) reads embedded-component data: per
 signal layer the stack `component_placement` (None/BodyUp/BodyDown) and whether it is an
 inner layer, regions of kind Cavity (board-level and footprint-owned: `unique_id`,
-`owner_designator`, `layer`, `cavity_height_mm`, `is_embedded_component_cavity`) and the
-components placed on inner signal layers. Bytes and the modified flag are guarded
+`owner_designator`, `owner_source_designator`, `layer`, `cavity_height_mm`,
+`is_embedded_component_cavity`) and the components placed on inner signal layers
+(`designator` = the component's own designator text, unique per channel;
+`source_designator` = the schematic source designator, repeated on multi-channel parts). Bytes and the modified flag are guarded
 (`EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE`).
 
 `pcb.board_regions.inspect` reads rigid-flex board regions (name, layer sub-stack,

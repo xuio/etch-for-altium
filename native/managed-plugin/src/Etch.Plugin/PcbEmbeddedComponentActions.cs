@@ -32,19 +32,20 @@ internal static class PcbEmbeddedComponentActions
         var cavities = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var component in components)
             foreach (var child in Children(component).Where(value => value.Internal_GetState_ObjectID() == regionKind))
-                AddCavity(board, (PCB.IPCB_Region)child, component.GetState_SourceDesignator(), cavities);
+                AddCavity(board, (PCB.IPCB_Region)child, Designator(component), component.GetState_SourceDesignator(), cavities);
         foreach (var value in objects.Where(value => value.Internal_GetState_ObjectID() == regionKind))
-            AddCavity(board, (PCB.IPCB_Region)value, null, cavities);
+            AddCavity(board, (PCB.IPCB_Region)value, null, null, cavities);
         var embedded = components
-            .Select(component => (Designator: component.GetState_SourceDesignator() ?? "", Layer: RoomActions.LayerName(board, component) ?? ""))
+            .Select(component => (Designator: Designator(component), Source: component.GetState_SourceDesignator() ?? "", Layer: RoomActions.LayerName(board, component) ?? ""))
             .Where(value => inner.Contains(value.Layer))
             .OrderBy(value => value.Designator, StringComparer.OrdinalIgnoreCase)
-            .Select(value => new { designator = value.Designator, layer = value.Layer })
+            .ThenBy(value => value.Layer, StringComparer.OrdinalIgnoreCase)
+            .Select(value => new { designator = value.Designator, source_designator = value.Source, layer = value.Layer })
             .ToArray();
         return guard.Seal(new
         {
             schema = "org.etch.pcb-embedded-components",
-            version = "1.0.0",
+            version = "1.1.0",
             path = context.Path,
             sha256 = PcbTopologyActions.Hash(context.Path),
             signal_layers = signal.Select(value => new { layer_id = value.Id, name = value.Name, component_placement = value.Placement, inner = inner.Contains(value.Name) }).ToArray(),
@@ -56,7 +57,10 @@ internal static class PcbEmbeddedComponentActions
         });
     }
 
-    static void AddCavity(PCB.IPCB_Board board, PCB.IPCB_Region region, string? owner, Dictionary<string, object> cavities)
+    static string Designator(PCB.IPCB_Component component) =>
+        PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? component.GetState_SourceDesignator() ?? "";
+
+    static void AddCavity(PCB.IPCB_Board board, PCB.IPCB_Region region, string? owner, string? ownerSource, Dictionary<string, object> cavities)
     {
         if ((int)region.Internal_GetState_Kind() != (int)AltiumEnum.Value<PCB.TRegionKind>("eRegionKind_Cavity"))
             return;
@@ -67,6 +71,7 @@ internal static class PcbEmbeddedComponentActions
         {
             unique_id = id,
             owner_designator = owner,
+            owner_source_designator = ownerSource,
             layer = RoomActions.LayerName(board, region),
             cavity_height_mm = NativeUnits.CoordToMillimeters(region.GetState_CavityHeight()),
             is_embedded_component_cavity = ((PCB.IPCB_Primitive2)region).GetState_IsEmbeddedComponentCavity()

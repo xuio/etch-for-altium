@@ -39,3 +39,11 @@ def test_param_example_mcp_docs_changelog_and_codes():
     errors = (ROOT / "src/etch_for_altium/etch_errors.py").read_text()
     for code in ("EMBEDDED_COMPONENTS_INSPECT_MUTATED_FILE", "LAYER_STACK_UNAVAILABLE", "COMPONENT_ITERATOR_UNAVAILABLE"):
         assert f'"{code}"' in errors
+
+
+def test_designator_is_component_name_with_source_designator_field():
+    # X03-DESIGNATOR-DUP: multi-channel parts repeat the source designator (LED1 x6).
+    assert "PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text()" in ACTION
+    assert "designator = value.Designator, source_designator = value.Source" in ACTION
+    assert "owner_source_designator" in ACTION
+    assert "AddCavity(board, (PCB.IPCB_Region)child, component.GetState_SourceDesignator()" not in ACTION

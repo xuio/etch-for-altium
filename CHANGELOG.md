@@ -9,6 +9,8 @@ which always share one version number.
 
 - `pcb.embedded_components.inspect` (X03, read-only): signal-layer component placement, Cavity
   regions (height, layer, owner, embedded-cavity flag) and components on inner signal layers.
+  Designators are the component's own (unique per channel) with `source_designator` beside them
+  (X03-DESIGNATOR-DUP, result 1.1.0).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns
