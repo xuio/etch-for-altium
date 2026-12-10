@@ -2550,10 +2550,18 @@ widen what a request may do.
   `COMPARE_SAME_PROJECT_UNSUPPORTED`, because Altium's comparator raises a modal
   error on its main thread there and never returns. To compare two versions of
   one board, copy the project folder and pass the copy as `second_project_path`.
-  Route: compile both projects, then
-  `IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2,
-  eCompareOnly)`; the Show Physical Differences chooser is never opened and no
-  ECO is created. Sides: `first` is the name of object1 (present in the first
+  Route: compile both projects, then `IWSM_ProjectHelper.DoCompare`. `mode`
+  `physical` (default) passes null projects and `eCompareOnlyPhysical`, so
+  Altium compares the two documents themselves (any object: net labels,
+  overlay text); `logical` passes both projects and `eCompareOnly`, Altium's
+  project-vs-project netlist compare, which ignores the documents (a floating
+  net label or an overlay text gives 0 differences). The result names
+  `compare_mode`. `identical` comes only from the difference count;
+  `comparison_returned` is the raw return value (true only after edit/ECO
+  steps, false for a normal compare). Altium writes the report only when
+  differences exist; differences without a report fail with 500
+  `COMPARE_REPORT_MISSING`. The Show Physical Differences chooser is never
+  opened and no ECO is created. Sides: `first` is the name of object1 (present in the first
   document), `second` of object2. Compact rows `[id, kind, first, second,
   descriptor]` with `by_kind` counts and `max_rows` (default 200, `truncated`
   when cut); `detail=true` gives the typed records of `pcb.eco.preview`.

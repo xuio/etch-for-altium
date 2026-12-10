@@ -159,6 +159,7 @@ def project_documents_compare(
     second_path: str,
     detail: bool = False,
     max_rows: int = 200,
+    mode: str = ...,
     report_path: str = ...,
     second_project_path: str = ...,
 ) -> dict[str, Any]:

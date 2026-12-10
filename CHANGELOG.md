@@ -201,6 +201,12 @@ which always share one version number.
 
 ### Fixed
 
+- `project.documents.compare` false "identical" (P09-COMPARE-FALSEID1): etch passed both projects with `eCompareOnly`,
+  so Altium ran its project netlist compare and ignored the two documents (live: a floating net label and an overlay
+  text gave 0 differences). New `mode` parameter: `physical` (default) passes null projects and `eCompareOnlyPhysical`
+  (document comparators), `logical` keeps the netlist compare; result field `compare_mode`. `identical` comes only from
+  the difference count (`comparison_returned` stays a raw field); differences without a report fail with 500
+  `COMPARE_REPORT_MISSING`, a missing report with 0 differences is normal.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

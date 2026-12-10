@@ -1047,7 +1047,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'project.documents.compare': _d('read', {
         "detail": "value", "first_path": "design-doc", "first_project_path": "design-doc", "max_rows": "value",
-        "report_path": "output-path", "second_path": "design-doc", "second_project_path": "design-doc",
+        "mode": "value", "report_path": "output-path", "second_path": "design-doc", "second_project_path": "design-doc",
     }),
     'project.semantic_diff': _d('read', {
         "after_path": "input-path", "artifact_path": "output-path", "before_path": "input-path",
