@@ -399,3 +399,74 @@ def test_nested_fields_reach_the_json_schema() -> None:
     assert plan["required"] == ["plan_hash"]
     assert plan["properties"]["operations"]["items"]["required"] == ["instance_id"]
     assert "additionalProperties" not in plan
+
+
+def test_a_local_whose_emptiness_is_one_disjunct_of_a_400_throw_is_required(tmp_path: Path) -> None:
+    params = _describe(tmp_path, '''
+    internal static object Plan(JsonElement parameters)
+    {
+        var components = parameters.TryGetProperty("components", out var c) && c.ValueKind == JsonValueKind.Array ? JsonFields.Strings(parameters, "components").ToArray() : [];
+        if (components.Length is < 1 or > 16 || components.Any(string.IsNullOrWhiteSpace) || components.Distinct(StringComparer.OrdinalIgnoreCase).Count() != components.Length)
+            throw new ApiException(400, "FANOUT_COMPONENTS_REQUIRED", "components: 1..16.");
+        var nets = JsonFields.Strings(parameters, "nets").ToArray();
+        if (nets.Length > 4 || nets.Length == 0 && components.Length > 2)
+            throw new ApiException(400, "NETS_INVALID", "nets");
+        return components;
+    }
+''')
+    assert params["components"].get("required") is True
+    assert not params["nets"].get("required")     # its emptiness only throws together with another conjunct
+
+
+def test_a_getter_with_a_presence_and_kind_throw_is_required_and_typed(tmp_path: Path) -> None:
+    params = _describe(tmp_path, '''
+    internal static object Plan(JsonElement parameters)
+    {
+        var first = TargetField(parameters, "first");
+        return first;
+    }
+
+    private static JsonElement TargetField(JsonElement parameters, string field)
+    {
+        if (!parameters.TryGetProperty(field, out var target) || target.ValueKind != JsonValueKind.Object)
+            throw new ApiException(400, "DISTANCE_TARGET_REQUIRED", $"params.{field} must be an object.");
+        return target;
+    }
+''')
+    assert params["first"] == {"type": "object", "required": True}
+
+
+def test_a_getter_with_leading_arguments_and_a_suffix_check_gives_type_and_suffix(tmp_path: Path) -> None:
+    params = _describe(tmp_path, '''
+    internal static object Plan(JsonElement parameters)
+    {
+        var config = ServerConfig.Load();
+        var report = JsonPath(config, parameters, "design_report_path");
+        return report;
+    }
+
+    private static string JsonPath(ServerConfig config, JsonElement value, string name)
+    {
+        var path = config.RequireAllowedPath(Required(value, name));
+        if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new ApiException(400, "REVIEW_JSON_EXTENSION_REQUIRED", name);
+        return path;
+    }
+
+    private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var field) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
+''')
+    assert params["design_report_path"] == {"type": "string", "suffix": ".json", "required": True}
+
+
+def test_a_bool_handler_parameter_bound_by_a_dispatch_literal_resolves_a_local_condition() -> None:
+    signature = "IClient client, JsonElement parameters, bool apply"
+    plan = {"expected_sha256": {"type": "string", "required_if": "apply (local)"},
+            "other": {"required_if": 'apply (local) && mode is "x" || keep (local)'}}
+    action_params.bind_literals(plan, signature, ["client", "parameters", "false"])
+    assert "required_if" not in plan["expected_sha256"] and not plan["expected_sha256"].get("required")
+    assert plan["other"]["required_if"] == "keep (local)"
+    apply = {"expected_sha256": {"type": "string", "required_if": "apply (local)"},
+             "other": {"required_if": 'apply (local) && mode is "x"'}}
+    action_params.bind_literals(apply, signature, ["client", "parameters", "true"])
+    assert apply["expected_sha256"] == {"type": "string", "required": True}
+    assert apply["other"]["required_if"] == 'mode is "x"'

@@ -37,6 +37,8 @@ def _field(spec: dict[str, Any]) -> dict[str, Any]:
         out["enum"] = list(spec["enum"])
     if "default" in spec:
         out["default"] = spec["default"]
+    if spec.get("suffix"):                             # an EndsWith(.., OrdinalIgnoreCase) check in the reader
+        out["pattern"] = _ci(spec["suffix"]) + "$"
     # Nested fields of an object param (or of an array's items) read by a validator: listed and their required ones
     # required, but other keys stay allowed (the plugin does not refuse them).
     if spec.get("properties"):

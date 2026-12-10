@@ -321,12 +321,12 @@ def pcb_footprints_update_plan(
 # pcb.geometry.distance  effect=read
 def pcb_geometry_distance(
     *,
+    first: dict[str, Any],
     path: str,
-    first: Any = ...,
+    second: dict[str, Any],
     full: bool = False,
     method: str = ...,
     rule_check: bool = False,
-    second: Any = ...,
 ) -> dict[str, Any]:
     """Read-only copper-edge distance between two PCB primitives via IPCB_Board.PrimPrimDistance; F3-proven track/track and..."""
 

@@ -107,7 +107,7 @@ def workspace_open_project(*, project_path: str, compile: bool = True) -> dict[s
 
 
 # workspace.save_manually_edited_sheet  effect=write-design
-def workspace_save_manually_edited_sheet(*, expected_disk_sha256: str = ..., path: str = ...) -> dict[str, Any]:
+def workspace_save_manually_edited_sheet(*, expected_disk_sha256: str, path: str) -> dict[str, Any]:
     """Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with..."""
 
 

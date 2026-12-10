@@ -289,6 +289,19 @@ Case("bom_csv_export_hash_is_file_bytes", () =>
     return BomFileHash.Sha256(path) == BytesSha256(path);
 });
 
+// --- Build identity (WORKER-BUILD-SHA): the stamp BuildIdentity.targets writes reads back without git ---
+Case("build_identity_reads_stamped_metadata", () =>
+{
+    var identity = BuildIdentity.Read(typeof(BuildIdentity).Assembly);
+    return identity.commit == "0123456789abcdef0123456789abcdef01234567" && identity.dirty == true
+        && identity.kind == "dev-reload" && DateTimeOffset.TryParse(identity.built_at, out _);
+});
+Case("build_identity_unstamped_assembly_is_unknown", () =>
+{
+    var identity = BuildIdentity.Read(typeof(object).Assembly);
+    return identity.commit is null && identity.dirty is null && identity.kind == "unknown";
+});
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

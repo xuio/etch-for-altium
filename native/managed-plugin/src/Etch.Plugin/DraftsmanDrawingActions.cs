@@ -391,6 +391,8 @@ internal static class DraftsmanDrawingActions
         ("center-mark", "CenterMark"),
         ("datum-feature", "DatumFeature"),
         ("surface-finish", "SurfaceFinish"),
+        ("callout", "Callout"),
+        ("fcf", "FeatureControlFrame"),
     ];
 
     /// <summary>The live model through the server document's own editor view: no focus, no current view. A document
@@ -533,7 +535,35 @@ internal static class DraftsmanDrawingActions
                 row["at_mm"] = Mm(finishAt.X, finishAt.Y);
                 row["label"] = finish.FirstRequirement ?? "";
                 break;
+            case CalloutDocumentItem callout when callout.TargetAnchors is { Count: > 0 } calloutTargets:
+                // The tag sits at the target's point plus the leader (Altium's CalloutDrawingItemCreator).
+                var calloutTarget = calloutTargets.GetAnchor(0).AnchorPoint;
+                row["target_mm"] = Mm(calloutTarget.X, calloutTarget.Y);
+                row["at_mm"] = Mm(calloutTarget.X + callout.Leader.X, calloutTarget.Y + callout.Leader.Y);
+                row["text"] = calloutTargets.GetSource(0)?.CustomText ?? "";
+                break;
+            case FeatureControlFrameDocumentItem frame:
+                // The frame sits at the target's point (FreePoint when the anchor is gone) shifted by FrameShift.
+                var frameTarget = frame.TargetAnchor is { } frameAnchor ? frameAnchor.AnchorPoint : frame.FreePoint;
+                row["target_mm"] = Mm(frameTarget.X, frameTarget.Y);
+                row["at_mm"] = Mm(frameTarget.X + frame.FrameShift.X, frameTarget.Y + frame.FrameShift.Y);
+                row["rows"] = new JsonArray(frame.Rows.Select(frameRow => (JsonNode?)new JsonObject
+                {
+                    ["symbol"] = FcfSymbolName(frameRow.Symbol),
+                    ["tolerance"] = frameRow.Tolerance ?? "",
+                    ["datum1"] = frameRow.Datum1 ?? "",
+                    ["datum2"] = frameRow.Datum2 ?? "",
+                    ["datum3"] = frameRow.Datum3 ?? "",
+                }).ToArray());
+                break;
         }
+    }
+
+    /// <summary>A feature control frame symbol's spec name (DraftsmanDrawingCore.FcfSymbols), else Altium's name.</summary>
+    private static string FcfSymbolName(ControlFrameSymbol symbol)
+    {
+        var name = symbol.ToString();
+        return DraftsmanDrawingCore.FcfSymbols.FirstOrDefault(entry => entry.Altium == name).Name ?? name;
     }
 
     /// <summary>An anchor's page point: a snapped anchor through its target view's renderer (the point follows the view),
@@ -1054,6 +1084,8 @@ internal static class DraftsmanDrawingActions
             "center-mark" => new CenterMarkDocumentItem(document),
             "datum-feature" => new DatumFeatureDocumentItem(document),
             "surface-finish" => new SurfaceFinishDocumentItem(document),
+            "callout" => new CalloutDocumentItem(document),
+            "fcf" => new FeatureControlFrameDocumentItem(document),
             _ => throw new ApiException(422, "DRAFTSMAN_ITEM_KIND_UNSUPPORTED", kind)
         };
         Defaults(document, item);
@@ -1141,6 +1173,24 @@ internal static class DraftsmanDrawingActions
                 finish.UseDocumentFontForText = true;
                 if (finish.TextColor == default)
                     finish.TextColor = System.Windows.Media.Colors.Black;
+                break;
+            case CalloutDocumentItem callout:
+                callout.LineStyle ??= DefaultLine(document);
+                callout.BorderLineStyle ??= DefaultLine(document);
+                callout.ArrowStyle ??= DefaultArrow();
+                callout.FontStyle ??= document.DocumentOptions.FontStyle;
+                callout.UseDocumentFont = true;
+                if (callout.TextColor == default)
+                    callout.TextColor = System.Windows.Media.Colors.Black;
+                break;
+            case FeatureControlFrameDocumentItem frame:
+                frame.SymbolLineStyle ??= DefaultLine(document);
+                frame.ExtensionLineStyle ??= DefaultLine(document);
+                frame.ArrowStyle ??= DefaultArrow();
+                frame.Font ??= document.DocumentOptions.FontStyle;
+                frame.UseDocumentFontForText = true;
+                if (frame.TextColor == default)
+                    frame.TextColor = System.Windows.Media.Colors.Black;
                 break;
             case BoardFabricationView fabrication:
                 fabrication.BoardShapeLineStyle ??= DefaultLine(document);
@@ -1268,7 +1318,20 @@ internal static class DraftsmanDrawingActions
             foreach (var line in lines)
                 note.Elements.Add(new NoteElementItem { Id = (++index).ToString(System.Globalization.CultureInfo.InvariantCulture), Text = line!.GetValue<string>() });
         }
-        if (values["rows"] is JsonArray rows)
+        if (values["rows"] is JsonArray frameRows && item is FeatureControlFrameDocumentItem frame)
+        {
+            frame.Rows.Clear();
+            foreach (var frameRow in frameRows.OfType<JsonObject>())
+                frame.Rows.Add(new FeatureControlFrameRow(frame)
+                {
+                    Symbol = FcfSymbol(frameRow["symbol"]!.GetValue<string>()),
+                    Tolerance = frameRow["tolerance"]!.GetValue<string>(),
+                    Datum1 = frameRow["datum1"]?.GetValue<string>() ?? "",
+                    Datum2 = frameRow["datum2"]?.GetValue<string>() ?? "",
+                    Datum3 = frameRow["datum3"]?.GetValue<string>() ?? "",
+                });
+        }
+        else if (values["rows"] is JsonArray rows)
         {
             if (item is not TableItem table)
                 throw new ApiException(422, "DRAFTSMAN_ROWS_UNSUPPORTED", item.ItemType.ToString());
@@ -1304,7 +1367,28 @@ internal static class DraftsmanDrawingActions
             foreach (var point in points.OfType<JsonArray>())
                 ordinate.AddAnchor(PagePoint(point));
         }
-        if (values["target_mm"] is JsonArray targetAt)
+        if (item is CalloutDocumentItem callout && (values["target_mm"] is not null || values["text"] is not null))
+        {
+            // Altium's callout keeps target anchors with their text sources; a new one-target set is assigned so the item
+            // notices (the drawing places one custom-text target per callout).
+            var existing = callout.TargetAnchors is { Count: > 0 } current ? current : null;
+            var anchor = values["target_mm"] is JsonArray calloutAt ? PagePoint(calloutAt) : existing?.GetAnchor(0)
+                ?? throw new ApiException(422, "DRAFTSMAN_ANCHOR_NOT_FOUND", "A callout needs target_mm.", new { item = item.Id });
+            var source = new CalloutSource
+            {
+                SourceType = AltiumEnum.Value<CalloutSourceType>("CustomText"),
+                CustomText = values["text"]?.GetValue<string>() ?? existing?.GetSource(0)?.CustomText ?? "",
+            };
+            var targets = new CalloutTargets();
+            targets.AddAnchor(anchor, source);
+            callout.TargetAnchors = targets;
+        }
+        else if (item is FeatureControlFrameDocumentItem targetFrame && values["target_mm"] is JsonArray frameAt)
+        {
+            targetFrame.TargetAnchor = PagePoint(frameAt);
+            targetFrame.FreePoint = targetFrame.TargetAnchor.AnchorPoint;
+        }
+        else if (values["target_mm"] is JsonArray targetAt)
             ((RadialDimensionDocumentItem)item).TargetAnchor = PagePoint(targetAt);
         if (values["line1_mm"] is JsonArray line1At)
             ((AngularDimensionDocumentItem)item).LineAnchor1 = PagePoint(line1At);
@@ -1328,6 +1412,20 @@ internal static class DraftsmanDrawingActions
                 case CenterMarkDocumentItem mark: mark.TargetAnchor = PagePoint(anchorAt); return;
                 case DatumFeatureDocumentItem datumAt: datumAt.TargetAnchor = PagePoint(anchorAt); datumAt.FreePoint = datumAt.TargetAnchor.AnchorPoint; return;
                 case SurfaceFinishDocumentItem finishAt: finishAt.TargetAnchor = PagePoint(anchorAt); finishAt.FreePoint = finishAt.TargetAnchor.AnchorPoint; return;
+                case CalloutDocumentItem calloutAt when calloutAt.TargetAnchors is { Count: > 0 } calloutTargets:
+                {
+                    // Altium's CalloutDrawingItemCreator: leader = tag point - anchor point, elbow on the side it points to.
+                    var calloutTarget = calloutTargets.GetAnchor(0).AnchorPoint;
+                    calloutAt.Leader = new System.Windows.Vector(Dip(anchorAt[0]!) - calloutTarget.X, Dip(anchorAt[1]!) - calloutTarget.Y);
+                    calloutAt.ElbowPosition = calloutAt.Leader.X < 0 ? AltiumEnum.Value<CalloutElbowPosition>("Left") : AltiumEnum.Value<CalloutElbowPosition>("Right");
+                    return;
+                }
+                case FeatureControlFrameDocumentItem frameAtItem:
+                {
+                    var frameTarget = frameAtItem.TargetAnchor is { } frameAnchor ? frameAnchor.AnchorPoint : frameAtItem.FreePoint;
+                    frameAtItem.FrameShift = new System.Windows.Vector(Dip(anchorAt[0]!) - frameTarget.X, Dip(anchorAt[1]!) - frameTarget.Y);
+                    return;
+                }
             }
         }
         if (values["size_mm"] is JsonArray size)
@@ -1335,6 +1433,27 @@ internal static class DraftsmanDrawingActions
         if (values["at_mm"] is JsonArray at)
             item.Location = new System.Windows.Point(Dip(at[0]!), Dip(at[1]!));
     }
+
+    /// <summary>Altium's ControlFrameSymbol for a spec name (DraftsmanDrawingCore.FcfSymbols).</summary>
+    [AltiumSurface("ControlFrameSymbol", "Straightness")]
+    [AltiumSurface("ControlFrameSymbol", "Flatness")]
+    [AltiumSurface("ControlFrameSymbol", "CircularityRoundness")]
+    [AltiumSurface("ControlFrameSymbol", "Cylindricity")]
+    [AltiumSurface("ControlFrameSymbol", "ProfileOfALine")]
+    [AltiumSurface("ControlFrameSymbol", "ProfileOfASurface")]
+    [AltiumSurface("ControlFrameSymbol", "Angularity")]
+    [AltiumSurface("ControlFrameSymbol", "Perpendicularity")]
+    [AltiumSurface("ControlFrameSymbol", "Parallelism")]
+    [AltiumSurface("ControlFrameSymbol", "Position")]
+    [AltiumSurface("ControlFrameSymbol", "Concentricity")]
+    [AltiumSurface("ControlFrameSymbol", "Symmetry")]
+    [AltiumSurface("ControlFrameSymbol", "CircularRunout")]
+    [AltiumSurface("ControlFrameSymbol", "TotalRunout")]
+    [AltiumSurface("CalloutSourceType", "CustomText")]
+    [AltiumSurface("CalloutElbowPosition", "Left")]
+    [AltiumSurface("CalloutElbowPosition", "Right")]
+    private static ControlFrameSymbol FcfSymbol(string name) =>
+        AltiumEnum.Value<ControlFrameSymbol>(DraftsmanDrawingCore.FcfSymbols.First(entry => entry.Name == name).Altium);
 
     /// <summary>Undoes a created drawing; returns the rollback path that restored the project:
     /// native_remove (DM_RemoveSourceDocument + save reproduced the bytes) or backup_restore (byte-exact copy).</summary>

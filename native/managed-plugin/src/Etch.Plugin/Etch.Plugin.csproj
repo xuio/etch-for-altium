@@ -102,5 +102,6 @@
   </ItemGroup>
   <Import Project="..\EtchReOverlay.targets" />
   <Import Project="..\NativeBuildStamp.targets" />
+  <Import Project="..\BuildIdentity.targets" />
   <Import Project="..\AltiumSurface.targets" />
 </Project>

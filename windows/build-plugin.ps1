@@ -16,7 +16,12 @@ param(
     [switch]$Release,
     # Where the full dotnet output is kept. Default: $env:ETCH_BUILD_LOG (the dev install/reload scripts point it
     # at their admin-only receipts folder, which outlives the staged tree), else the plugin's obj\build-plugin.log.
-    [string]$BuildLog = $env:ETCH_BUILD_LOG
+    [string]$BuildLog = $env:ETCH_BUILD_LOG,
+    # Build identity stamped into the plugin and worker (system.ping / /v1/health worker.build): the kind
+    # (dev-reload, host-install, release; default $env:ETCH_BUILD_KIND, else ci under GitHub Actions, else unknown).
+    # The commit and dirty flag come from etch-build-identity.json in SourceRoot (written by `etch dev` from the
+    # developer's checkout), else from git when SourceRoot is a checkout, else unknown.
+    [ValidateSet('', 'dev-reload', 'host-install', 'ci', 'release', 'unknown')][string]$BuildKind = $env:ETCH_BUILD_KIND
 )
 $ErrorActionPreference = 'Stop'
 if ($DotnetCliHome) { $env:DOTNET_CLI_HOME = $DotnetCliHome }
@@ -84,7 +89,22 @@ if (-not (Test-Path -LiteralPath $project)) { throw "Project not found: $project
 if (-not $BuildLog) { $BuildLog = Join-Path (Split-Path -Parent $project) 'obj\build-plugin.log' }
 $buildLogFolder = Split-Path -Parent $BuildLog
 if ($buildLogFolder -and -not (Test-Path -LiteralPath $buildLogFolder)) { New-Item -ItemType Directory -Path $buildLogFolder | Out-Null }
-& $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs | Tee-Object -FilePath $BuildLog
+if (-not $BuildKind) { $BuildKind = if ($env:GITHUB_ACTIONS -eq 'true') { 'ci' } else { 'unknown' } }
+$buildCommit = 'unknown'; $buildDirty = 'unknown'
+$identityFile = Join-Path $SourceRoot 'etch-build-identity.json'
+if (Test-Path -LiteralPath $identityFile) {
+    $identity = Get-Content -LiteralPath $identityFile -Raw | ConvertFrom-Json
+    if ("$($identity.commit)" -match '^[0-9a-f]{40}$') { $buildCommit = "$($identity.commit)" }
+    if ($identity.dirty -is [bool]) { $buildDirty = "$($identity.dirty)".ToLowerInvariant() }
+} elseif ((Test-Path -LiteralPath (Join-Path $SourceRoot '.git')) -and (Get-Command git.exe -ErrorAction SilentlyContinue)) {
+    $head = (& git.exe -C $SourceRoot rev-parse HEAD 2>$null | Select-Object -First 1)
+    if ("$head" -match '^[0-9a-f]{40}$') {
+        $buildCommit = "$head"
+        $buildDirty = if (@(& git.exe -C $SourceRoot status --porcelain 2>$null).Count -gt 0) { 'true' } else { 'false' }
+    }
+}
+$identityArgs = @("-p:EtchBuildCommit=$buildCommit", "-p:EtchBuildDirty=$buildDirty", "-p:EtchBuildKind=$BuildKind")
+& $Dotnet build $project -c Release --no-incremental --disable-build-servers -m:1 -p:UseSharedCompilation=false -p:AltiumSystem=$AltiumSystem -p:RestoreIgnoreFailedSources=true "-p:EtchReleaseBuild=$(if($Release){'true'}else{'false'})" @draftsmanArgs @identityArgs | Tee-Object -FilePath $BuildLog
 $buildExit = $LASTEXITCODE
 if ($buildExit -ne 0) {
     # Callers capture or drop this script's output (dev install: | Out-Null; dev reload: @(...)), so the first
