@@ -13,7 +13,7 @@ from .design_merkle import VERSION, qualified_hash, read_collections, verify_bun
 PLAN_SCHEMA = "org.etch.design-plan"
 APPROVAL_REQUEST_SCHEMA = "org.etch.design-approval-request"
 APPROVAL_LEDGER_SCHEMA = "org.etch.design-approval-ledger"
-PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "document", "grid", "guide", "layer-set"}
+PROMOTED = {"layer-stack", "rule", "class", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"}
 PROMOTED_RULE_KINDS = {
     "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
     "eRule_MaxMinLength", "eRule_MatchedLengths", "eRule_DaisyChainStubLength", "eRule_PolygonConnectStyle",
@@ -51,8 +51,14 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
                 and not after.get("spec", {}).get("order", [])):
             continue
         changes = _changes(before, after)
-        if not changes:
+        # observe -> managed with nothing else changed is an adopt (ADOPT-NOOP; the C# twin DesignPlanCore agrees).
+        # A declared-ownership family (component, polygon, polygon-manager) is never an adopt: its "managed" only authorizes this plan's writes.
+        adopt = (not changes and before is not None and before.get("ownership") != "managed"
+                 and after.get("resource_type", "") not in DECLARED_OWNERSHIP)
+        if not changes and not adopt:
             continue
+        if adopt:
+            changes.append({"path": "/ownership", "before": before.get("ownership"), "after": "managed"})
         before_hash = qualified_hash(before) if before is not None else None
         after_hash = qualified_hash(after)
         risk = _risk(after.get("resource_type", ""))
@@ -61,7 +67,7 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         resource_type = after.get("resource_type", "")
         operation = {
             "address": address,
-            "action": "create" if before is None else "update",
+            "action": "adopt" if adopt else "create" if before is None else "update",
             "before_hash": before_hash,
             "after_hash": after_hash,
             "risk": risk,
@@ -72,21 +78,33 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
         if approved:
             approvals.append(deepcopy(approval))
         promoted = _is_promoted(after, resource_type)
-        if not promoted or not approved:
+        unwritable = (f"ADOPT_NOT_STORABLE: ownership of resource_type={resource_type} cannot be stored by the writer: "
+                      "the family has no native per-object field for the etch ownership key (only text, fill, region, "
+                      "keepout and dimension do); change the resource or leave it observe"
+                      if adopt and resource_type not in ADOPTABLE else _unwritable_change(resource_type, changes))
+        code = None
+        if unwritable is None and _sets_unreadable_active_layer(after):
+            code, unwritable = "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ACTIVE_LAYER_UNREADABLE
+        if not promoted or not approved or unwritable is not None:
             blocker = deepcopy(operation)
             blocker["action"] = "blocked"
-            blocker["reason"] = (f"writer not promoted for resource_type={resource_type}"
-                                 if not promoted else "exact approval tuple is absent")
+            blocker["reason"] = unwritable or (f"writer not promoted for resource_type={resource_type}"
+                                               if not promoted else "exact approval tuple is absent")
+            if code is not None:
+                blocker["code"] = code
             blockers.append(blocker)
     replace_collections = {resource.get("resource_type") for resource in desired.values()
-                           if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout"}}
+                           if resource.get("ownership") == "managed" and resource.get("resource_type") in {"grid", "guide", "layer-set", "keepout", "dimension"}}
     if any(resource.get("ownership") == "managed" and resource.get("resource_type") == "polygon-manager"
            for resource in desired.values()):
         replace_collections.add("polygon")
     for address in sorted(observed):
         before = observed[address]; resource_type = before.get("resource_type", "")
-        managed_polygon = resource_type == "polygon" and before.get("ownership") == "managed"
-        if (resource_type not in replace_collections and not managed_polygon) or address in desired:
+        managed_owned = resource_type in {"polygon", "keepout", "dimension", "text", "fill", "region"} and before.get("ownership") == "managed"
+        if (resource_type not in replace_collections and not managed_owned) or address in desired:
+            continue
+        # A footprint's own keepout belongs to its component; the keepout writer never removes it.
+        if resource_type in {"keepout", "dimension"} and before.get("altium", {}).get("component_key") is not None:
             continue
         before_hash = qualified_hash(before); risk = _risk(resource_type)
         approval = _approval(address, risk, before_hash, None); approved = _approval_key(approval) in granted
@@ -119,6 +137,11 @@ def build_pcb_plan(desired_root: Path, observed_root: Path, migration_fingerprin
             "affected_addresses": sorted(row["address"] for row in operations),
         },
     }
+    # Stable codes of coded blockers (e.g. PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE), so a compact reply names the cause;
+    # absent when no blocker has one, so every existing plan keeps its hash.
+    codes = sorted({row["code"] for row in blockers if "code" in row})
+    if codes:
+        plan["summary"]["blocker_codes"] = codes
     plan["content_hash"] = qualified_hash(plan)
     return plan
 
@@ -181,8 +204,73 @@ def _index(collections: dict[str, list[dict[str, Any]]]) -> dict[str, dict[str, 
     return result
 
 
+ACTIVE_LAYER_UNREADABLE = ("Altium reads no per-set active layer back, so it cannot be a desired value; drop "
+                           "active_layer_id from the layer-set spec")
+LOSS_TANGENT_UNWRITABLE = ("loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss "
+                           "tangent); keep the observed value and set it in Altium's Layer Stack Manager")
+
+
+def _layer_loss_tangents(node: Any) -> dict[int, int]:
+    values: dict[int, int] = {}
+
+    def visit(value: Any) -> None:
+        if isinstance(value, dict):
+            dielectric = value.get("dielectric")
+            if isinstance(value.get("layer_id"), int) and isinstance(dielectric, dict) \
+                    and isinstance(dielectric.get("loss_tangent_ppb"), int):
+                values[value["layer_id"]] = dielectric["loss_tangent_ppb"]
+            for child in value.values():
+                visit(child)
+        elif isinstance(value, list):
+            for child in value:
+                visit(child)
+    visit(node)
+    return values
+
+
+def _sets_unreadable_active_layer(resource: dict[str, Any]) -> bool:
+    """A layer-set spec that sets active_layer_id (twin of DesignPlanCore.SetsUnreadableActiveLayer): Altium's
+    IPCB_BoardLayerSet exposes no per-set active layer read, so the value could never converge on re-plan; blocked at
+    plan time instead of the host's apply-time refusal (PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE, rolled back)."""
+    return resource.get("resource_type") == "layer-set" and "active_layer_id" in (resource.get("spec") or {})
+
+
+def _unwritable_change(resource_type: str, changes: list[dict[str, Any]]) -> str | None:
+    """A change no native setter can make (twin of DesignPlanCore.UnwritableChange): Altium 26.12 keeps a dielectric's
+    loss tangent after IPCB_DielectricLayer.SetState_DielectricLossTangent, so a desired loss_tangent_ppb that differs
+    from the observed one (0 for a new layer) never converges."""
+    if resource_type != "layer-stack":
+        return None
+    for change in changes:
+        if change["path"].endswith("/loss_tangent_ppb"):
+            return LOSS_TANGENT_UNWRITABLE
+        before = _layer_loss_tangents(change.get("before"))
+        if any(value != before.get(layer, 0) for layer, value in _layer_loss_tangents(change.get("after")).items()):
+            return LOSS_TANGENT_UNWRITABLE
+    return None
+
+
+# Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.
+ADOPTABLE = frozenset({"text", "fill", "region", "keepout", "dimension"})
+# Families whose ownership is declared by the desired state and never stored: the pull reads every component, polygon
+# and the polygon manager as observe, so "managed" on one only lets the writer change it; with nothing else changed it
+# is converged, not an adopt.
+DECLARED_OWNERSHIP = frozenset({"component", "polygon", "polygon-manager"})
+
+
 def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[str, Any]]:
     ignored = set(after.get("ignore_changes", []))
+    # A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
+    # address and never reads it, so a difference there is no change (the C# twin DesignPlanCore agrees).
+    # The keepout layer is named by /spec/layer_name (compared, so a real layer move is still a change); layer_id and
+    # its derived layer_kind are readback only (layer_id is optional, deprecated and never used by the writer), so a
+    # desired keepout that omits them or carries a stale number converges.
+    if after.get("resource_type") == "keepout":
+        ignored.update({"/altium/properties", "/spec/layer_id", "/spec/layer_kind"})
+    # A dimension's native identity (UnionIndex/UniqueID provenance) is provider-owned like a keepout's.
+    # Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
+    if after.get("resource_type") in {"dimension", "text", "fill", "region"}:
+        ignored.add("/altium/properties")
     changes: list[dict[str, Any]] = []
     _walk("/spec", None if before is None else before.get("spec"), after.get("spec"), ignored, changes)
     _walk("/altium", None if before is None else before.get("altium"), after.get("altium"), ignored, changes)
@@ -192,7 +280,7 @@ def _changes(before: dict[str, Any] | None, after: dict[str, Any]) -> list[dict[
 def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[dict[str, Any]]) -> None:
     if any(path == value or path.startswith(value + "/") for value in ignored):
         return
-    if before == after or _same_native_length(path, before, after):
+    if before == after or _same_native_length(path, before, after) or _same_layer_name(path, before, after):
         return
     if isinstance(before, dict) and isinstance(after, dict):
         for key in sorted(set(before) | set(after)):
@@ -203,6 +291,18 @@ def _walk(path: str, before: Any, after: Any, ignored: set[str], changes: list[d
             _walk(path + f"/{index}", left, right, ignored, changes)
         return
     changes.append({"path": path, "before": deepcopy(before), "after": deepcopy(after)})
+
+
+def _layer_name_key(layer: str) -> str:
+    return layer.replace(" ", "").replace("-", "").lower()
+
+
+# A layer is named in desired state (keepout and polygon layer_name). Altium spells it its own way on readback
+# ("Keep-Out Layer", "Multi-Layer"); a desired "Keep Out Layer" or "Multi Layer" names the same layer: spaces and '-'
+# ignored, case-insensitive, '_' significant (the C# twin DesignPlanCore.SameLayerName / PcbLayerNames agrees).
+def _same_layer_name(path: str, before: Any, after: Any) -> bool:
+    return (path.endswith("/layer_name") and isinstance(before, str) and isinstance(after, str)
+            and _layer_name_key(before) == _layer_name_key(after))
 
 
 # Altium stores lengths in 1e-7 inch units (2.54 nm). A millimetre value off that grid reads back as the nearest unit,
@@ -238,12 +338,12 @@ def _approval_key(value: dict[str, Any]) -> str:
 def _risk(resource_type: str) -> str:
     if resource_type in {"layer-stack", "via-profile", "impedance-profile"}:
         return "top"
-    if resource_type in {"rule", "class", "differential-pair", "xsignal", "polygon", "polygon-manager", "keepout"}:
+    if resource_type in {"rule", "class", "differential-pair", "from-to", "xsignal", "polygon", "polygon-manager", "keepout", "fill", "region"}:
         return "electrical-risk"
     if resource_type == "room":
         return "layout-risk"
-    if resource_type in {"document", "grid", "guide", "layer-set"}:
-        return "low"
+    if resource_type in {"document", "grid", "guide", "layer-set", "dimension", "text"}:
+        return "low-risk"
     return "observe"
 
 
@@ -255,7 +355,7 @@ def _is_promoted(resource: dict[str, Any], resource_type: str) -> bool:
         return spec.get("rule_kind") in PROMOTED_RULE_KINDS
     if resource_type == "class":
         return not spec.get("generated", False) and spec.get("class_kind") in {
-            "net", "component", "differential-pair", "xsignal",
+            "net", "component", "differential-pair", "from-to", "xsignal",
         }
     return True
 

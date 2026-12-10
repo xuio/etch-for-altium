@@ -1,4 +1,4 @@
-"""The via mask/tenting seed is made in memory; the embedded seed library is only a fallback."""
+"""The via mask/tenting seed is made in memory; no seed library is embedded or read any more."""
 
 import re
 from pathlib import Path
@@ -16,11 +16,14 @@ def _body(text: str, signature: str) -> str:
     raise AssertionError(f"unterminated body: {signature}")
 
 
-def test_capture_via_seeds_synthesizes_before_the_embedded_library():
-    capture = _body(SOURCE.read_text(encoding="utf-8"), "CaptureViaSeeds(PCB.IPCB_ServerInterface server")
-    synthesize = capture.index("SynthesizeViaSeed(server, required)")
-    embedded = capture.index("GetManifestResourceStream(ProviderViaSeedResource)")
-    assert synthesize < embedded
+def test_capture_via_seeds_synthesizes_and_never_reads_a_seed_library():
+    text = SOURCE.read_text(encoding="utf-8")
+    capture = _body(text, "CaptureViaSeeds(PCB.IPCB_ServerInterface server")
+    assert capture.index("SynthesizeViaSeed(server, required)") < capture.index("PROVIDER_VIA_SEED_SYNTHESIS_FAILED")
+    assert "GetManifestResourceStream" not in capture and "LoadPCBLibraryFromFile" not in capture
+    assert "ProviderViaMaskSeeds" not in text and "ProviderViaSeedSha256" not in text
+    worker = (SOURCE.parents[1] / "Etch.Worker/Etch.Worker.csproj").read_text(encoding="utf-8")
+    assert "provider-via-mask-seeds" not in worker
 
 
 def test_synthesized_seed_writes_the_cache_before_the_modes_and_verifies_the_key():

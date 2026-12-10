@@ -8,8 +8,9 @@ using DXP;
 namespace Etch.Plugin;
 
 /// <summary>Shared read-only guard (ReadOnlyGuardCore decides). Begin before the read, then Seal/Verify before the result
-/// is returned or written as an artifact. The modified flag is never reset: a flag set during the call fails the action
-/// with the caller's *_MUTATED_* code and stays set in Altium. The failure factory is passed by the caller so each
+/// is returned or written as an artifact. A flag set during the call is cleared only when the file on disk and the in-memory
+/// design fingerprint (ReadOnlyJobFlags) are both unchanged, so the read leaves the document as it found it; any other change
+/// fails the action with the caller's *_MUTATED_* code and the flag stays set in Altium. The failure factory is passed by the caller so each
 /// action keeps its own literal error code (the catalogue derives errors from ApiException literals).</summary>
 internal sealed class ReadOnlyDocumentGuard
 {
@@ -27,7 +28,10 @@ internal sealed class ReadOnlyDocumentGuard
         this.fail = fail;
         InitiallyModified = document.GetModified();
         HashBefore = Hash(path);
+        fingerprintBefore = InitiallyModified ? null : ReadOnlyJobFlags.Fingerprint(path);
     }
+
+    private readonly string? fingerprintBefore;
 
     internal bool InitiallyModified { get; }
 
@@ -47,6 +51,12 @@ internal sealed class ReadOnlyDocumentGuard
     {
         var after = Hash(path);
         var modifiedAfter = document.GetModified();
+        // Only Altium's flag changed (e.g. a connectivity refresh): restore it, nothing was saved or edited.
+        if (!InitiallyModified && modifiedAfter && ReadOnlyJobFlags.TryRestore(document, path, HashBefore, after, fingerprintBefore))
+        {
+            modifiedAfter = false;
+            evidence["modified_flag_restored"] = true;
+        }
         var verdict = ReadOnlyGuardCore.Evaluate(InitiallyModified, modifiedAfter, HashBefore, after);
         if (verdict.Mutated)
         {
@@ -90,34 +100,38 @@ internal sealed class ReadOnlyDocumentGuard
     }
 }
 
-/// <summary>Job documents that Altium marked modified by the open call itself (SCH-REFRESH-TITLE). The worker records
-/// them here at the open site, with the on-disk hash taken BEFORE the open and a read-only in-memory fingerprint taken
-/// right AFTER it, and <see cref="ManagedActions.Execute"/> reports them as resource_actuals.opened_modified_documents
+/// <summary>Job documents that this job's own open call brought up (SCH-REFRESH-TITLE). Altium may set the modified flag
+/// during the open itself or only later, while it finishes loading the document after the action returned (live
+/// 2026-12-08: a sheet etch had written earlier opened unmodified and was modified by the time the job ended). The worker
+/// therefore records EVERY document its open call loaded, with the on-disk hash taken BEFORE the open, a read-only
+/// in-memory fingerprint taken right AFTER it and whether the flag was already set then, and <see cref="ManagedActions.Execute"/> reports them as resource_actuals.opened_modified_documents
 /// (always overwritten from this record, never taken from an action result). The host lifecycle may then close such a
 /// document without saving (DocumentLifecycleCore.OpenedModifiedRefusal decides); nothing here clears a flag or saves.</summary>
 internal static class OpenedModifiedDocuments
 {
     internal const string ResultKey = "opened_modified_documents";
-    internal sealed record Entry(string Sha256BeforeOpen, string? FingerprintAtOpen);
+    internal sealed record Entry(string Sha256BeforeOpen, string? FingerprintAtOpen, bool ModifiedAtOpen = true);
     [ThreadStatic] private static Dictionary<string, Entry>? entries;
     [ThreadStatic] private static int depth;
 
-    /// <summary>Return the open document, or open it and record it when the open itself set the modified flag.</summary>
+    /// <summary>Return the open document, or open it and record it (whether or not the open already set the modified
+    /// flag: Altium can set it after the action returned). The record only lets the host lifecycle close the document
+    /// without saving when it is modified at the end of a read-only job AND hash and fingerprint are unchanged.</summary>
     internal static IServerDocument? Open(IClient client, string kind, string path)
     {
         if (IClientHelper.GetDocumentByPath(client, path) is { } existing)
             return existing;
         var before = DocumentLifecycleCore.TryFileSha256(path);
         var document = IClientHelper.OpenDocument(client, kind, path);
-        if (document is not null && before is not null && document.GetModified())
-            Record(path, before, InMemoryFingerprint(path));
+        if (document is not null && before is not null)
+            Record(path, before, InMemoryFingerprint(path), document.GetModified());
         return document;
     }
 
-    internal static void Record(string path, string sha256Before, string? fingerprintAtOpen)
+    internal static void Record(string path, string sha256Before, string? fingerprintAtOpen, bool modifiedAtOpen = true)
     {
         if (depth > 0)
-            (entries ??= new(StringComparer.OrdinalIgnoreCase))[Path.GetFullPath(path)] = new(sha256Before, fingerprintAtOpen);
+            (entries ??= new(StringComparer.OrdinalIgnoreCase))[Path.GetFullPath(path)] = new(sha256Before, fingerprintAtOpen, modifiedAtOpen);
     }
 
     /// <summary>Read-only fingerprint of a loaded SchDoc's in-memory primitives: count plus SHA-256 over object id,
@@ -143,8 +157,15 @@ internal static class OpenedModifiedDocuments
                     text.Append(value.Internal_GetState_ObjectId()).Append('|').Append(value.GetState_UniqueId()).Append('|');
                     if (value is SCH.ISch_GraphicalObject graphical)
                     {
-                        var box = SCH.ISch_GraphicalObjectHelper.BoundingRectangle(graphical);
-                        text.Append(box.X1).Append(',').Append(box.Y1).Append(',').Append(box.X2).Append(',').Append(box.Y2);
+                        // Some primitives have no bounding rectangle (BoundingRectangle throws "Interface not supported",
+                        // live 2026-12-07 on a repeated-channel project); a fixed marker keeps the fingerprint
+                        // deterministic instead of making the whole document unverifiable.
+                        try
+                        {
+                            var box = SCH.ISch_GraphicalObjectHelper.BoundingRectangle(graphical);
+                            text.Append(box.X1).Append(',').Append(box.Y1).Append(',').Append(box.X2).Append(',').Append(box.Y2);
+                        }
+                        catch (System.Runtime.InteropServices.COMException) { text.Append("no-bounds"); }
                     }
                     text.Append('\n');
                 }
@@ -201,7 +222,7 @@ internal static class OpenedModifiedDocuments
         }
         actuals ??= new JsonObject();
         actuals[ResultKey] = new JsonArray(recorded!.OrderBy(item => item.Key, StringComparer.OrdinalIgnoreCase)
-            .Select(item => (JsonNode?)new JsonObject { ["path"] = item.Key, ["sha256_before_open"] = item.Value.Sha256BeforeOpen, ["fingerprint_at_open"] = item.Value.FingerprintAtOpen }).ToArray());
+            .Select(item => (JsonNode?)new JsonObject { ["path"] = item.Key, ["sha256_before_open"] = item.Value.Sha256BeforeOpen, ["fingerprint_at_open"] = item.Value.FingerprintAtOpen, ["modified_at_open"] = item.Value.ModifiedAtOpen }).ToArray());
         node["resource_actuals"] = actuals;
         return node;
     }

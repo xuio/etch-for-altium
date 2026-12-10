@@ -191,7 +191,7 @@ internal static class SymbolPlacementActions
         return value;
     }
 
-    private static string NormalizeHash(string value) => value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? value[7..] : value;
+    private static string NormalizeHash(string value) => Etch.ProviderData.FileSha256.Bare(value);
 
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
 }

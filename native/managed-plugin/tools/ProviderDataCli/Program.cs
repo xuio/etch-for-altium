@@ -18,6 +18,15 @@ static JsonArray BrokenExporterChecks(JsonArray? rows)
     return results;
 }
 
+static JsonObject GerberCheck(string record, long[] copper)
+{
+    var result = OutputerGenerationCore.GerberRecordWithCopper(record, copper);
+    var plotted = new JsonArray();
+    foreach (var id in result is null ? [] : OutputerGenerationCore.GerberPlottedLayers(result))
+        plotted.Add((JsonNode?)id);
+    return new JsonObject { ["record"] = result, ["plotted"] = plotted };
+}
+
 static int Run(string[] args)
 {
     try
@@ -27,6 +36,255 @@ static int Run(string[] args)
         if (OleStreamCommands.TryRun(args[0], options, out var oleExit)) return oleExit;
         switch (args[0])
         {
+            case "plan-handle":
+            {
+                // PlanHandleCore (plan_id handles of the IR plan/apply triads) for one JSON spec {op, ...}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonNode? output;
+                try
+                {
+                    output = spec["op"]!.GetValue<string>() switch
+                    {
+                        "families" => new JsonArray(PlanHandleCore.Families.Select(f => (JsonNode?)new JsonObject
+                        {
+                            ["prefix"] = f.Prefix, ["plan"] = f.PlanAction, ["apply"] = f.ApplyAction, ["pull"] = f.PullAction,
+                            ["path_key"] = f.PathKey, ["bundles"] = f.Bundles,
+                            ["apply_keys"] = new JsonArray(f.ApplyKeys.Select(k => (JsonNode?)k).ToArray())
+                        }).ToArray()),
+                        "id" => new JsonObject
+                        {
+                            ["plan_id"] = PlanHandleCore.NewId(PlanHandleCore.ForPlan(spec["plan_action"]!.GetValue<string>())!,
+                                DateTime.Parse(spec["utc"]!.GetValue<string>(), null, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal),
+                                Convert.FromHexString(spec["random_hex"]!.GetValue<string>()))
+                        },
+                        "family_of" => new JsonObject { ["apply"] = PlanHandleCore.FamilyOf(spec["plan_id"]!.GetValue<string>()).ApplyAction },
+                        "summary" => PlanHandleCore.Summary(spec["plan"]!.AsObject(), spec["plan_hash"]?.GetValue<string>()),
+                        "scope" => ScopeOutput(spec),
+                        "resolve" => PlanHandleCore.ResolveApply(PlanHandleCore.ForApply(spec["apply_action"]!.GetValue<string>())!,
+                            spec["handle"]!.AsObject(), spec["explicit"]?.AsObject() ?? [], spec["handle_dir"]!.GetValue<string>(),
+                            path => (spec["existing"]?.AsArray() ?? []).Any(e => e!.GetValue<string>() == path)),
+                        var other => throw new ArgumentException($"unknown plan-handle op {other}")
+                    };
+                }
+                catch (PlanHandleCore.HandleException error)
+                {
+                    output = new JsonObject { ["error"] = error.Code, ["details"] = error.Details?.DeepClone() };
+                }
+                Console.WriteLine(output!.ToJsonString()); return 0;
+
+                static JsonObject ScopeOutput(JsonObject spec)
+                {
+                    var plan = spec["plan"]!.AsObject();
+                    var scope = PlanHandleCore.ScopeAddresses(plan, spec["desired"] as JsonObject);
+                    return new JsonObject
+                    {
+                        ["addresses"] = new JsonArray(scope.Select(a => (JsonNode?)a).ToArray()),
+                        ["scope_hash"] = PlanHandleCore.ScopeHash(scope, spec["observed"] as JsonObject),
+                        ["operations_hash"] = PlanHandleCore.OperationsHash(plan)
+                    };
+                }
+            }
+            case "diff-pairs-plan":
+            {
+                // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)DiffPairCore.ToJson(DiffPairCore.Compute(DiffPairCore.FromJson(item!.AsObject()))));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "parameter-bulk":
+            {
+                // ParameterBulkCore (bom.plan bulk rules) for {rules, components:[{source_path, unique_id, designator,
+                // library_reference, parameters}]}: expanded edits with changed rows, or {error, code}.
+                using var spec = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "spec")));
+                try
+                {
+                    var rules = ParameterBulkCore.ParseRules(spec.RootElement.GetProperty("rules"));
+                    var components = spec.RootElement.GetProperty("components").EnumerateArray().Select(c => new ParameterBulkCore.Component(
+                        c.GetProperty("source_path").GetString()!, c.GetProperty("unique_id").GetString()!, c.GetProperty("designator").GetString()!,
+                        c.GetProperty("library_reference").GetString()!,
+                        new SortedDictionary<string, string>(c.GetProperty("parameters").EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!), StringComparer.OrdinalIgnoreCase))).ToArray();
+                    var edits = new JsonArray();
+                    foreach (var edit in ParameterBulkCore.Expand(rules, components))
+                    {
+                        var (effective, rows) = ParameterBulkCore.Diff(edit, components.First(c => c.UniqueId == edit.UniqueId).Parameters);
+                        edits.Add(new JsonObject
+                        {
+                            ["unique_id"] = effective.UniqueId, ["designator"] = effective.Designator, ["changed"] = ParameterBulkCore.HasChanges(effective),
+                            ["rows"] = new JsonArray(rows.Select(r => (JsonNode)new JsonObject { ["sheet"] = r.Sheet, ["op"] = r.Op, ["parameter"] = r.Parameter, ["old"] = r.Old, ["new"] = r.New }).ToArray())
+                        });
+                    }
+                    Console.WriteLine(new JsonObject { ["edits"] = edits }.ToJsonString());
+                }
+                catch (ParameterBulkCore.BulkError error) { Console.WriteLine(new JsonObject { ["code"] = error.Code, ["error"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
+            case "template-resolve":
+            {
+                // TemplatePathCore.Resolve over --spec {template_root, allowed_roots[], values[]} (allowed = prefix check):
+                // per value {resolved, template_root} or {code: SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS, reason, resolved}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var templateRoot = spec["template_root"]!.GetValue<string>();
+                var allowedRoots = (spec["allowed_roots"] as JsonArray ?? []).Select(item => item!.GetValue<string>()).ToArray();
+                var results = new JsonArray();
+                foreach (var item in spec["values"] as JsonArray ?? [])
+                {
+                    try
+                    {
+                        var resolved = TemplatePathCore.Resolve(item!.GetValue<string>(), templateRoot,
+                            candidate => allowedRoots.Any(root => candidate.StartsWith(root, StringComparison.OrdinalIgnoreCase)));
+                        results.Add(resolved is null ? new JsonObject { ["resolved"] = null }
+                            : new JsonObject { ["resolved"] = resolved.Path, ["template_root"] = resolved.InTemplateRoot });
+                    }
+                    catch (TemplatePathCore.Refused refused)
+                    {
+                        results.Add(new JsonObject { ["code"] = "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS", ["reason"] = refused.Message, ["resolved"] = refused.Resolved });
+                    }
+                }
+                Console.WriteLine(new JsonObject { ["results"] = results }.ToJsonString());
+                return 0;
+            }
+            case "declared-path-guard":
+            {
+                // DeclaredPathKeys.GuardedPaths (host document lease) over --params with a prefix root check (--root):
+                // the checked paths, or the first refusal as PATH_NOT_ALLOWED.
+                using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Required(options, "params")));
+                var root = Required(options, "root");
+                var action = Values(options, "action").FirstOrDefault();
+                try
+                {
+                    var paths = new JsonArray();
+                    // --walk lifecycle: the job lifecycle's start-snapshot walk (DeclaredPathKeys.LifecycleDocumentPaths).
+                    Func<string, string> check = supplied =>
+                        supplied.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? supplied : throw new InvalidOperationException(supplied);
+                    var walked = Values(options, "walk").FirstOrDefault() == "lifecycle"
+                        ? DeclaredPathKeys.LifecycleDocumentPaths(document.RootElement, action, null, check)
+                        : DeclaredPathKeys.GuardedPaths(document.RootElement, action, null, check);
+                    foreach (var path in walked)
+                        paths.Add((JsonNode?)path);
+                    Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
+                }
+                catch (InvalidOperationException refused)
+                {
+                    Console.WriteLine(new JsonObject { ["error"] = "PATH_NOT_ALLOWED", ["path"] = refused.Message }.ToJsonString());
+                }
+                return 0;
+            }
+            case "close-decision":
+            {
+                // LifecycleRecovery.CloseDecision for --modified, --stale, --force (true/false).
+                bool B(string name) => Required(options, name) == "true";
+                Console.WriteLine(new JsonObject { ["decision"] = LifecycleRecovery.CloseDecision(B("modified"), B("stale"), B("force")) }.ToJsonString());
+                return 0;
+            }
+            case "job-admission":
+            {
+                // JobAdmission.Check (submit and replay): --action --maturity [--mutating true] [--multiboard-writes true] [--canary a..] [--owner a..].
+                bool Flag(string key) => options.TryGetValue(key, out var values) && values.Contains("true");
+                var refusal = JobAdmission.Check(Required(options, "action"), Flag("mutating"), Required(options, "maturity"),
+                    Flag("multiboard-writes"), options.TryGetValue("canary", out var canary) ? canary : [],
+                    options.TryGetValue("owner", out var owner) ? owner : []);
+                Console.WriteLine(new JsonObject { ["status"] = refusal?.Status, ["code"] = refusal?.Code }.ToJsonString());
+                return 0;
+            }
+            case "review-rules":
+            {
+                // Pure rules behind finalize_focused (FocusedLibrarySource), close_documents (LifecycleRecovery.CloseDecision) and
+                // design.show (ShowTargetKinds): --focused/--library, --stale/--modified/--force (true|false), --path.
+                string? One(string key) => options.TryGetValue(key, out var values) && values.Count > 0 ? values[0] : null;
+                var kind = One("path") is { } showPath ? ShowTargetKinds.DocumentKind(showPath) : null;
+                var allowed = new JsonArray();
+                foreach (var item in kind is null ? [] : ShowTargetKinds.Allowed(kind)) allowed.Add((JsonNode?)item);
+                Console.WriteLine(new JsonObject
+                {
+                    ["library_problem"] = options.ContainsKey("focused") || options.ContainsKey("library") ? FocusedLibrarySource.Problem(One("focused"), One("library")) : null,
+                    ["close"] = options.ContainsKey("modified") ? LifecycleRecovery.CloseDecision(One("modified") == "true", One("stale") == "true", One("force") == "true") : null,
+                    ["show_kind"] = kind,
+                    ["show_allowed"] = allowed,
+                }.ToJsonString());
+                return 0;
+            }
+            case "lifecycle-recovery":
+            {
+                // LifecycleRecovery.Blocks: does the preflight --finding refuse --action?
+                Console.WriteLine(new JsonObject { ["blocks"] = LifecycleRecovery.Blocks(Required(options, "finding"), Required(options, "action")) }.ToJsonString());
+                return 0;
+            }
+            case "collision-waiver-ids":
+            {
+                // CollisionWaiverIds: --record (ids from a validation) then --request (waiver ids) for --root/--hash.
+                var root = Required(options, "root"); var hash = Required(options, "hash");
+                if (options.TryGetValue("record", out var recorded)) CollisionWaiverIds.Record(root, hash, recorded);
+                var unknown = CollisionWaiverIds.UnknownIndexes(root, hash, options.TryGetValue("request", out var requested) ? requested : []);
+                var indexes = new JsonArray();
+                foreach (var index in unknown ?? []) indexes.Add((JsonNode?)index);
+                Console.WriteLine(new JsonObject { ["validated"] = unknown is not null, ["unknown"] = indexes }.ToJsonString());
+                return 0;
+            }
+            case "owner-approved-action":
+            {
+                // OwnerApprovedActions: the host refusal for --action against server.json ownerApprovedActions (--enabled ...).
+                var enabled = options.TryGetValue("enabled", out var on) ? on : [];
+                var action = Required(options, "action");
+                Console.WriteLine(new JsonObject
+                {
+                    ["guarded"] = OwnerApprovedActions.IsGuarded(action),
+                    ["refusal"] = OwnerApprovedActions.Refusal(action, enabled),
+                    ["config_problem"] = OwnerApprovedActions.ConfigProblem(enabled),
+                    ["code"] = OwnerApprovedActions.Code,
+                }.ToJsonString());
+                return 0;
+            }
+            case "work-root-contains":
+            {
+                // EtchPaths.IsInWorkRoot: which --path entries lie below one of the --root entries (workspace.inspect filter).
+                var roots = options.TryGetValue("root", out var containRoots) ? containRoots : [];
+                var inside = new JsonObject();
+                foreach (var path in options.TryGetValue("path", out var paths) ? paths : [])
+                    inside[path] = Etch.EtchPaths.IsInWorkRoot(path, roots);
+                Console.WriteLine(new JsonObject { ["inside"] = inside }.ToJsonString());
+                return 0;
+            }
+            case "outside-project-handle":
+            {
+                // OutsideProjectHandle.Of: the opaque workspace.inspect handle of a project outside the work roots.
+                var salt = Convert.FromHexString(options["salt-hex"][0]);
+                var handle = Etch.OutsideProjectHandle.Of(int.Parse(options["ordinal"][0]), options["path"][0], salt);
+                Console.WriteLine(new JsonObject { ["handle"] = handle }.ToJsonString());
+                return 0;
+            }
+            case "outside-receipt-path":
+            {
+                // OutsideProjectHandle.ReceiptPath: inside the --root(s) the path, else outside:<salted hash>.
+                var salt = Convert.FromHexString(options["salt-hex"][0]);
+                var paths = new JsonObject();
+                foreach (var path in options.TryGetValue("path", out var values) ? values : [])
+                    paths[path] = Etch.OutsideProjectHandle.ReceiptPath(path, options["root"], salt);
+                Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
+                return 0;
+            }
+            case "outside-project-handle-parse":
+            {
+                // OutsideProjectHandle.TryParse: the hash part of a well-formed handle, else null.
+                var parsed = new JsonObject();
+                foreach (var handle in options.TryGetValue("handle", out var handles) ? handles : [])
+                    parsed[handle] = Etch.OutsideProjectHandle.TryParse(handle);
+                Console.WriteLine(new JsonObject { ["parsed"] = parsed }.ToJsonString());
+                return 0;
+            }
+            case "work-roots-partition":
+            {
+                // server.json additionalWorkRoots against allowedRoots (EtchPaths.PartitionWorkRoots): kept + ignored.
+                var (kept, ignored) = Etch.EtchPaths.PartitionWorkRoots(
+                    options.TryGetValue("root", out var workRoots) ? workRoots : [],
+                    options.TryGetValue("allowed", out var allowedRoots) ? allowedRoots : []);
+                var keptJson = new JsonArray();
+                foreach (var root in kept) keptJson.Add((JsonNode?)root);
+                var ignoredJson = new JsonArray();
+                foreach (var (root, reason) in ignored) ignoredJson.Add((JsonNode?)new JsonObject { ["root"] = root, ["reason"] = reason });
+                Console.WriteLine(new JsonObject { ["kept"] = keptJson, ["ignored"] = ignoredJson }.ToJsonString());
+                return 0;
+            }
             case "etch-path-check":
             {
                 // Path-guard facts for one path (anchored root guards).
@@ -37,6 +295,12 @@ static int Run(string[] args)
                     ["canaries"] = Etch.EtchPaths.HasRootSegment(path, "canaries"),
                     ["candidates"] = Etch.EtchPaths.HasRootSegment(path, "candidates"),
                     ["test_host_canary"] = TestHostApprovalCore.IsCanaryPath(path),
+                    // Governed interactive candidate below the caller's own <work root>\canaries; --own-work-root
+                    // is the calling instance's work root, --reparse-at simulates a junction/symlink segment.
+                    ["own_instance_canary"] = Etch.EtchPaths.IsOwnInstanceCanary(path,
+                        options.TryGetValue("own-work-root", out var ownRoots) && ownRoots.Count == 1 ? ownRoots[0] : null,
+                        segment => options.TryGetValue("reparse-at", out var ownLinks) && ownLinks.Any(l => string.Equals(l, segment, StringComparison.OrdinalIgnoreCase))
+                            ? FileAttributes.Directory | FileAttributes.ReparsePoint : FileAttributes.Directory),
                     ["design_file"] = OutputFolderCore.IsDesignFile(path),
                     // Candidate-target rule (sheet book, sheet plan, design.pcb.apply without approval).
                     ["candidate_target"] = Etch.EtchPaths.IsCandidateTarget(path,
@@ -91,6 +355,26 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "draftsman-drawing-plan":
+            {
+                // DraftsmanDrawingCore for a JSON array of cases {desired, observed?, native_sha256?, project_path?, pcb_path?, converged?}
+                // -> the plan, or {error} when the spec is invalid.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    try
+                    {
+                        var desired = Etch.ProviderData.DraftsmanDrawingCore.Normalize(item!["desired"]!.AsObject());
+                        if (item["converged"]?.GetValue<bool>() == true)
+                            desired = Etch.ProviderData.DraftsmanDrawingCore.Converged(desired);
+                        results.Add(Etch.ProviderData.DraftsmanDrawingCore.Plan("C:\\work\\Drawing.PcbDwf", desired, Etch.ProviderData.ProviderDocuments.QualifiedHash(desired),
+                            item["native_sha256"]?.GetValue<string>(), item["observed"]?.DeepClone() as JsonObject, item["project_path"]?.GetValue<string>(), item["pcb_path"]?.GetValue<string>()));
+                    }
+                    catch (Etch.ProviderData.DraftsmanDrawingRefusal refusal) { results.Add(new JsonObject { ["error"] = refusal.Message, ["code"] = refusal.Code }); }
+                    catch (InvalidDataException error) { results.Add(new JsonObject { ["error"] = error.Message }); }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "schlib-placeholder-check":
             {
                 // SchLibPlaceholderCore for a JSON array of cases: {initialized: [{name, spec}]} -> {initialized, placeholder};
@@ -110,6 +394,46 @@ static int Run(string[] args)
                             replace["native_count"]!.GetValue<int>(), replace["desired_creates"]!.GetValue<bool>()));
                     }
                 }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "library-compare":
+            {
+                // LibraryCompare for a JSON array of {rotation: [a, b]} -> {equivalent, normalized_a} or {pad: expected, readback} -> bool.
+                static string Hash(JsonNode spec) => spec.ToJsonString();
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    if (item!["rotation"] is JsonArray pair)
+                        results.Add(new JsonObject { ["equivalent"] = Etch.LibraryCompare.CompareEquivalent(pair[0]!, pair[1]!, Hash), ["normalized_a"] = Etch.LibraryCompare.CompareNormalized(pair[0]!) });
+                    else
+                        results.Add((JsonNode?)Etch.LibraryCompare.CustomShapesMatch(System.Text.Json.JsonDocument.Parse(item["pad"]!.ToJsonString()).RootElement, System.Text.Json.JsonDocument.Parse(item["readback"]!.ToJsonString()).RootElement));
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "primitive-kind-diff":
+            {
+                // PrimitiveKindDiff for a JSON array of {expected: [kind], actual: [kind]} -> {rows, expected (counts)}.
+                static IEnumerable<string?> Kinds(JsonNode? list) => list!.AsArray().Select(value => value?.GetValue<string>());
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    var expected = Etch.PrimitiveKindDiff.Count(Kinds(item!["expected"]));
+                    var counts = new JsonObject();
+                    foreach (var pair in expected) counts[pair.Key] = pair.Value;
+                    results.Add(new JsonObject { ["rows"] = Etch.PrimitiveKindDiff.Diff(expected, Etch.PrimitiveKindDiff.Count(Kinds(item["actual"]))), ["expected"] = counts });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "library-untouched-guard":
+            {
+                // LibraryApplyGuards.UntouchedChanges for a JSON array of {before: [resource], after: [resource], changes: [plan op]};
+                // both hashes are SHA-256 of the compact spec JSON here (the plugin passes its canonical/effective hashes).
+                static string Hash(JsonNode spec) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(spec.ToJsonString()))).ToLowerInvariant();
+                static Dictionary<string, JsonObject> Index(JsonNode? list) => list!.AsArray().OfType<JsonObject>().ToDictionary(value => value["address"]!.GetValue<string>(), value => value, StringComparer.Ordinal);
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add(Etch.LibraryApplyGuards.UntouchedChanges(Index(item!["before"]), Index(item["after"]), item["changes"]!.AsArray(),
+                        (before, _) => Hash(before["spec"]!), Hash));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
             case "work-result-slot":
@@ -133,6 +457,39 @@ static int Run(string[] args)
                             item["work_root"]?.GetValue<string>())));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "project-package":
+            {
+                // ProjectPackageCore for the release-bundle tests: a JSON array of {op, ...} steps, one result per step
+                // ({"error": code} for a refusal).
+                var results = new JsonArray();
+                foreach (var step in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    try
+                    {
+                        results.Add((JsonNode?)(step!["op"]!.GetValue<string>() switch
+                        {
+                            "build" => Etch.ProviderData.ProjectPackageCore.Build(step["project"]!.GetValue<string>(),
+                                step["members"]!.AsArray().Select(m => new Etch.ProviderData.ProjectPackageMember(m!["path"]!.GetValue<string>(), m["role"]!.GetValue<string>(), m["kind"]!.GetValue<string>())).ToArray(),
+                                step["outputs"]?.GetValue<string>(), step["archive"]!.GetValue<string>()),
+                            "verify" => Etch.ProviderData.ProjectPackageCore.Verify(step["archive"]!.GetValue<string>()),
+                            "unpack" => Etch.ProviderData.ProjectPackageCore.Unpack(step["archive"]!.GetValue<string>(), step["destination"]!.GetValue<string>()),
+                            "entry" => JsonValue.Create(Etch.ProviderData.ProjectPackageCore.EntryName(step["name"]!.GetValue<string>())),
+                            var other => throw new ArgumentException(other)
+                        }));
+                    }
+                    catch (Etch.ProviderData.ProjectPackageException error) { results.Add((JsonNode?)new JsonObject { ["error"] = error.Code }); }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "node-hash":
+            {
+                // ProviderDocuments.QualifiedNodeHash (per-family before/after hashes of a settings plan) for a JSON
+                // array of nodes; tests pin that objects and arrays hash (project.options.plan with a changed family).
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)Etch.ProviderData.ProviderDocuments.QualifiedNodeHash(item ?? JsonValue.Create((string?)null)!));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "step-semantic-hash":
             {
                 // StepSemanticIdentity.HashFile (the provider's STEP model identity) for a JSON array of file paths;
@@ -141,6 +498,129 @@ static int Run(string[] args)
                 foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
                     results.Add((JsonNode?)Etch.Plugin.StepSemanticIdentity.HashFile(item!.GetValue<string>()));
                 Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "channel-plan":
+            {
+                // ChannelPlanCore (schematic.channels.plan) for {"desired":{...},"observed":{...},"parse":[designators]}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var (operations, blockers) = Etch.ProviderData.ChannelPlanCore.Diff(spec["desired"]!.AsObject(), spec["observed"]!.AsObject());
+                var parsed = new JsonArray((spec["parse"] as JsonArray ?? []).Select(item => Etch.ProviderData.ChannelPlanCore.ParseRepeat(item?.GetValue<string>()) is { } repeat
+                    ? (JsonNode?)new JsonObject { { "name", repeat.Name }, { "first", repeat.First }, { "last", repeat.Last }, { "count", repeat.Count }, { "text", repeat.Text } } : null).ToArray());
+                Console.WriteLine(new JsonObject { { "operations", operations }, { "blockers", blockers }, { "parsed", parsed } }.ToJsonString()); return 0;
+            }
+            case "output-family-check":
+            {
+                // OutputFamilyCore (OutJob output families: members, typed settings to record fields, record patch and
+                // drift) and OutputFolderCore.ResolveBase (container output folders) for the tests.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var members = new JsonArray(OutputFamilyCore.Members.Select(member => (JsonNode?)new JsonObject
+                {
+                    ["family"] = member.Family, ["type"] = member.Type, ["category"] = member.Category, ["generator"] = member.Generator, ["view"] = member.View,
+                    ["source"] = member.Source, ["medium_kind"] = member.MediumKind, ["medium"] = member.Medium, ["record"] = member.Record,
+                    ["aliases"] = new JsonArray((member.Aliases ?? []).Select(alias => (JsonNode?)alias).ToArray()),
+                    ["writes"] = new JsonArray((member.Writes ?? []).Select(ext => (JsonNode?)ext).ToArray()),
+                    ["settings"] = new JsonArray((member.Settings ?? []).Select(setting => (JsonNode?)new JsonObject { ["name"] = setting.Name, ["multi"] = setting.Multi, ["values"] = new JsonArray(setting.Values.Keys.Select(key => (JsonNode?)key).ToArray()) }).ToArray()),
+                }).ToArray());
+                var cases = new JsonArray();
+                foreach (var item in spec["cases"] as JsonArray ?? [])
+                {
+                    var (member, error, supported) = OutputFamilyCore.Resolve(item!["family"]!.GetValue<string>(), item["type"]?.GetValue<string>());
+                    var row = new JsonObject { ["error"] = error, ["supported"] = new JsonArray(supported.Select(value => (JsonNode?)value).ToArray()) };
+                    if (member is not null)
+                    {
+                        var settings = new Dictionary<string, object>(StringComparer.Ordinal);
+                        foreach (var (name, value) in item["settings"] as JsonObject ?? [])
+                            settings[name] = value is JsonArray list ? list.Select(entry => entry!.GetValue<string>()).ToArray() : value!.GetValue<string>();
+                        var (fields, fieldError, message) = OutputFamilyCore.Fields(member, settings);
+                        row["error"] = fieldError;
+                        row["message"] = message;
+                        row["fields"] = new JsonObject(fields.Select(pair => KeyValuePair.Create(pair.Key, (JsonNode?)pair.Value)));
+                        if (fieldError is null && member.Record is { } record)
+                        {
+                            var patched = OutputFamilyCore.Patch(item["record"]?.GetValue<string>() ?? record, fields);
+                            row["record"] = patched;
+                            row["drift_before"] = OutputFamilyCore.Drift(item["record"]?.GetValue<string>() ?? record, fields).Length;
+                            row["drift_after"] = OutputFamilyCore.Drift(patched, fields).Length;
+                        }
+                        row["same_generator"] = new JsonArray((item["natives"] as JsonArray ?? []).Select(native => (JsonNode?)OutputFamilyCore.SameGenerator(member, native!.GetValue<string>())).ToArray());
+                    }
+                    cases.Add(row);
+                }
+                var folders = new JsonArray((spec["folders"] as JsonArray ?? []).Select(item =>
+                {
+                    try { return (JsonNode?)OutputFolderCore.ResolveBase(item!["project_folder"]!.GetValue<string>(), item["requested"]!.GetValue<string>()); }
+                    catch (ApprovalInputException error)
+                    {
+                        var refused = new JsonObject { ["error"] = error.Code };
+                        if (error.Details is JsonObject details && details["project_folder"] is { } folder)
+                        {
+                            refused["project_folder"] = folder.DeepClone();
+                            if (details["reason"] is { } reason) refused["reason"] = reason.DeepClone();
+                        }
+                        return refused;
+                    }
+                }).ToArray());
+                // OutputFamilyCore.BlockedInMedium: the not-runnable outputs a container of a saved OutJob text holds.
+                var blocked = new JsonArray((spec["blocked"] as JsonArray ?? []).Select(item => (JsonNode?)new JsonArray(
+                    OutputFamilyCore.BlockedInMedium(item!["text"]!.GetValue<string>(), item["medium"]!.GetValue<string>())
+                        .Select(found => (JsonNode?)new JsonObject { ["index"] = found.Index, ["name"] = found.Name, ["native_type"] = found.NativeType, ["type"] = found.Type }).ToArray())).ToArray());
+                // OutputFolderCore.LeftToAction: which (action, field, value) the host's declared-path walk leaves to the action.
+                var leftToAction = new JsonArray((spec["left_to_action"] as JsonArray ?? []).Select(item =>
+                    (JsonNode?)OutputFolderCore.LeftToAction(item!["action"]!.GetValue<string>(), item["key"]!.GetValue<string>(), item["value"]!.GetValue<string>())).ToArray());
+                // OutputFolderCore.StoredBase: what a container's OutputBasePath stores for a resolved folder.
+                var stored = new JsonArray((spec["stored"] as JsonArray ?? []).Select(item =>
+                    (JsonNode?)OutputFolderCore.StoredBase(item!["project_folder"]!.GetValue<string>(), item["resolved"]!.GetValue<string>())).ToArray());
+                Console.WriteLine(new JsonObject { ["members"] = members, ["cases"] = cases, ["folders"] = folders, ["left_to_action"] = leftToAction, ["blocked"] = blocked, ["stored"] = stored }.ToJsonString()); return 0;
+            }
+            case "library-output-rules-check":
+            {
+                // BomReportCore (report parameters, drift and patch of an existing report) and SchLibNameRules
+                // (storage keys, record values, IEEE glyph numbers, alias conflicts) for the tests.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var result = new JsonObject();
+                if (spec["bom"] is JsonArray bom)
+                {
+                    var rows = new JsonArray();
+                    foreach (var item in bom)
+                    {
+                        var batch = item!["batch_mode"]!.GetValue<int>();
+                        var general = item["general"]?.GetValue<string>();
+                        var parameters = new JsonObject();
+                        foreach (var (name, value) in BomReportCore.Parameters(batch)) parameters[name] = value;
+                        var drift = new JsonArray();
+                        foreach (var (field, expected, actual) in BomReportCore.GeneralDrift(general, batch))
+                            drift.Add(new JsonObject { ["field"] = field, ["expected"] = expected, ["actual"] = actual });
+                        var patched = BomReportCore.PatchGeneral(general, batch);
+                        rows.Add(new JsonObject { ["parameters"] = parameters, ["drift"] = drift, ["patched"] = patched, ["patched_drift"] = BomReportCore.GeneralDrift(patched, batch).Length });
+                    }
+                    result["bom"] = rows;
+                }
+                if (spec["names"] is JsonArray names)
+                {
+                    var rows = new JsonArray();
+                    foreach (var item in names)
+                    {
+                        var value = item!.GetValue<string>();
+                        rows.Add(new JsonObject { ["value"] = value, ["storage_key"] = SchLibNameRules.IsStorageKey(value), ["record_text"] = SchLibNameRules.IsRecordText(value) });
+                    }
+                    result["names"] = rows;
+                }
+                if (spec["glyphs"] is JsonArray glyphs)
+                    result["glyphs"] = new JsonArray(glyphs.Select(item => (JsonNode?)SchLibNameRules.IsIeeeSymbol(item!.GetValue<int>())).ToArray());
+                if (spec["aliases"] is JsonArray aliasCases)
+                {
+                    var rows = new JsonArray();
+                    foreach (var item in aliasCases)
+                    {
+                        var conflicts = SchLibNameRules.AliasConflicts(item!["name"]!.GetValue<string>(),
+                            item["aliases"]!.AsArray().Select(value => value!.GetValue<string>()).ToArray(),
+                            (item["others"]?.AsArray() ?? []).Select(value => value!.GetValue<string>()));
+                        rows.Add(new JsonArray(conflicts.Select(row => (JsonNode?)new JsonObject { ["alias"] = row.Alias, ["code"] = row.Code }).ToArray()));
+                    }
+                    result["aliases"] = rows;
+                }
+                Console.WriteLine(result.ToJsonString());
+                return 0;
             }
             case "outputer-generation-check":
             {
@@ -166,7 +646,12 @@ static int Run(string[] args)
                         ["wide_other_shape"] = OutputerGenerationCore.Route(typeof(IWideOtherShapeOutputerSample))
                     },
                     ["records"] = records,
-                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray())
+                    ["broken_exporter"] = BrokenExporterChecks(spec["failures"]?.AsArray()),
+                    ["gerber"] = spec["gerber"] is JsonObject gerber
+                        ? GerberCheck(gerber["record"]!.GetValue<string>(), gerber["copper"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray())
+                        : null,
+                    ["odb_empty_by_design"] = new JsonArray((spec["odb_paths"]?.AsArray() ?? []).Select(value => (JsonNode?)OutputerGenerationCore.IsOdbEmptyByDesign(value!.GetValue<string>())).ToArray()),
+                    ["gerber_layer_ids"] = new JsonArray((spec["v6_layers"]?.AsArray() ?? []).Select(value => (JsonNode?)OutputerGenerationCore.GerberLayerId(value!["v6"]!.GetValue<int>(), 1, 32, 39, value["native"]?.GetValue<long>())).ToArray())
                 }.ToJsonString()); return 0;
             }
             case "process-parameter-check":
@@ -183,6 +668,52 @@ static int Run(string[] args)
                 var projected = DesignMerkle.IrNumbers(JsonNode.Parse(File.ReadAllText(Required(options, "spec"))));
                 Console.WriteLine(new JsonObject { ["value"] = projected, ["content_hash"] = DesignMerkle.QualifiedHash(projected!) }.ToJsonString()); return 0;
             }
+            case "board-sweep-core":
+            {
+                // BoardSweepCore rules for {"op": "key-match"|"fresh-dxf"|"dxf-content"|"native-teardrops", ...}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonNode result = spec["op"]!.GetValue<string>() switch
+                {
+                    "key-match" => KeyMatch(spec),
+                    "fresh-dxf" => new JsonArray(BoardSweepCore.FreshDxfFiles(
+                        spec["before"]!.AsObject().ToDictionary(pair => pair.Key, pair => (pair.Value!["sha256"]!.GetValue<string>(), pair.Value!["ticks"]!.GetValue<long>()), StringComparer.OrdinalIgnoreCase),
+                        spec["after"]!.AsArray().Select(file => (file!["path"]!.GetValue<string>(), file!["sha256"]!.GetValue<string>(), file!["ticks"]!.GetValue<long>())))
+                        .Select(path => (JsonNode?)JsonValue.Create(path)).ToArray()),
+                    "dxf-content" => JsonValue.Create(BoardSweepCore.DxfHasContent(spec["layers"]!.AsArray().Select(layer => layer!.GetValue<string>()).ToArray(), spec["entities"]!.GetValue<int>())),
+                    "native-teardrops" => new JsonArray(BoardSweepCore.NativeTeardrops(spec["flags"]!.AsArray().Select(flag => flag!.GetValue<bool>()).ToArray(),
+                        spec["managed"]!.AsArray().Select(index => index!.GetValue<int>()).ToHashSet()).Select(index => (JsonNode?)JsonValue.Create(index)).ToArray()),
+                    var op => throw new InvalidDataException("unknown op " + op)
+                };
+                Console.WriteLine(new JsonObject { ["result"] = result }.ToJsonString()); return 0;
+
+                static JsonNode KeyMatch(JsonObject spec)
+                {
+                    var matches = BoardSweepCore.KeyMatches(spec["candidates"]!.AsArray().Select(item => (item!["kind"]!.GetValue<string>(), item!["fingerprint"]!.GetValue<string>())).ToArray(),
+                        spec["kind"]?.GetValue<string>(), spec["key"]!.GetValue<string>());
+                    return new JsonObject { ["outcome"] = BoardSweepCore.KeyMatchOutcome(matches.Length), ["matches"] = new JsonArray(matches.Select(index => (JsonNode?)JsonValue.Create(index)).ToArray()) };
+                }
+            }
+            case "panel-layout":
+            {
+                // PanelLayoutCore for {"panel": {...}, "board_size_nm": [w, h]}; layout errors print {"error": code}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var size = spec["board_size_nm"]!.AsArray();
+                // Optional "parts": [{"designator", "rect_nm": [x1, y1, x2, y2]}] adds the part overhang report.
+                try
+                {
+                    var computed = PanelLayoutCore.Compute(spec["panel"]!.AsObject(), size[0]!.GetValue<long>(), size[1]!.GetValue<long>());
+                    var json = PanelLayoutCore.ToJson(computed);
+                    if (spec["parts"] is JsonArray parts)
+                        json["part_overhang"] = PanelLayoutCore.OverhangReport(computed, parts.Select(part =>
+                        {
+                            var rect = part!["rect_nm"]!.AsArray().Select(value => value!.GetValue<long>()).ToArray();
+                            return new PanelLayoutCore.PartExtent(part["designator"]!.GetValue<string>(), rect[0], rect[1], rect[2], rect[3]);
+                        }));
+                    Console.WriteLine(json.ToJsonString());
+                }
+                catch (PanelLayoutException error) { Console.WriteLine(new JsonObject { ["error"] = error.Code, ["message"] = error.Message }.ToJsonString()); }
+                return 0;
+            }
             case "maintenance-selection":
             {
                 // MaintenanceSelection policy for {"operation","requested":[ids],"found":[ids]}.
@@ -190,6 +721,31 @@ static int Run(string[] args)
                 var found = spec["found"]!.AsArray().Select(item => item!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);
                 var missing = MaintenanceSelection.Missing(spec["requested"]!.AsArray().Select(item => item!.GetValue<string>()), found);
                 Console.WriteLine(new JsonObject { ["needed"] = MaintenanceSelection.Needed(spec["operation"]!.GetValue<string>()), ["missing"] = new JsonArray(missing.Select(value => (JsonNode?)value).ToArray()) }.ToJsonString()); return 0;
+            }
+            case "fpga-pins-compare":
+            {
+                // FpgaPinCompareCore: --constraint FILE [--format F] --spec {"designator","pins":[...],"net_map":{}}; --spec omitted prints the parse.
+                var constraintPath = Required(options, "constraint");
+                var format = FpgaPinCompareCore.FormatFor(constraintPath, options.TryGetValue("format", out var formats) ? formats[0] : null)
+                    ?? throw new ArgumentException("Unknown constraint format.");
+                var parsed = FpgaPinCompareCore.Parse(File.ReadAllText(constraintPath), format);
+                if (!options.ContainsKey("spec")) { Console.WriteLine(parsed.ToJsonString()); return 0; }
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                Console.WriteLine(FpgaPinCompareCore.Compare(spec["designator"]!.GetValue<string>(), parsed, spec["pins"]!.AsArray(), spec["net_map"] as JsonObject).ToJsonString()); return 0;
+            }
+            case "script-receipt-diff":
+            {
+                // system.script.apply Pull rows + Diff (ScriptReceiptCore) for {before|after: [{path, sha256, modified, primitives?: [key] | sch_objects?: [{object_id, unique_id, x, y, identifier, raw_text, vertices?: [[x, y]], scalars?: [n]}]}]}.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                JsonArray Rows(string side) => new(spec[side]!.AsArray().Select(r => (JsonNode?)Etch.ProviderData.ScriptReceiptCore.Row(
+                    r!["path"]!.GetValue<string>(), r["sha256"]?.GetValue<string>(), r["modified"]?.GetValue<bool>() == true,
+                    r["primitives"] is JsonArray keys ? keys.Select(k => k!.GetValue<string>()).ToArray()
+                    : r["sch_objects"] is JsonArray objects ? objects.Select(o => Etch.ProviderData.ScriptReceiptCore.SchKey(o!["object_id"]!.GetValue<string>(),
+                        o["unique_id"]!.GetValue<string>(), o["x"]!.GetValue<int>(), o["y"]!.GetValue<int>(), o["identifier"]?.GetValue<string>(), o["raw_text"]?.GetValue<string>(),
+                        o["vertices"] is JsonArray vs ? Etch.ProviderData.ScriptReceiptCore.SchGeometry(vs.Select(v => (v![0]!.GetValue<int>(), v[1]!.GetValue<int>())),
+                            o["scalars"] is JsonArray ss ? ss.Select(s => s!.GetValue<double>()).ToArray() : []) : null)).ToArray()
+                    : null)).ToArray());
+                Console.WriteLine(Etch.ProviderData.ScriptReceiptCore.Diff(Rows("before"), Rows("after")).ToJsonString()); return 0;
             }
             case "config-fingerprint":
             {
@@ -427,11 +983,272 @@ static int Run(string[] args)
                 }
                 Console.WriteLine(new JsonObject { ["enabled"] = setting.Enabled, ["source"] = setting.Source, ["fallback"] = ExportOnSaveCore.IsFallback(setting.Source), ["written"] = written, ["write_error"] = writeError, ["log"] = log }.ToJsonString()); return 0;
             }
+            case "schematic-annotate-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var parts=(raw["parts"] as JsonArray??throw new ArgumentException("parts required")).Select(v=>new SchematicAnnotationCore.Part(v!["stable_id"]!.GetValue<string>(),v["sheet"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["locked"]?.GetValue<bool>()??false,v["x"]?.GetValue<long>()??0,v["y"]?.GetValue<long>()??0,v["part_id"]?.GetValue<int>()??1,v["part_count"]?.GetValue<int>()??1,v["lib_reference"]?.GetValue<string>()??"")).ToList();
+                try
+                {
+                    var plan=SchematicAnnotationCore.Plan(parts,raw["mode"]?.GetValue<string>()??"annotate",raw["order"]?.GetValue<string>()??"across-then-down",raw["start_index"]?.GetValue<int>()??1,raw["renumber"]?.GetValue<bool>()??true);
+                    Console.WriteLine(new JsonObject{{"changes",new JsonArray(plan.Changes.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"before",c.Before},{"after",c.After}}).ToArray())},{"skipped",new JsonArray(plan.Skipped.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"reason",c.Reason}}).ToArray())},{"duplicates_before",plan.DuplicatesBefore},{"duplicates_after",plan.DuplicatesAfter}}.ToJsonString());return 0;
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
+                return 0;
+            }
+            case "pcb-reannotate-plan":
+            {
+                // Input: {"pcb":[{stable_id,designator,side?,x?,y?,source_unique_id?}],"schematic":[{stable_id,designator,sheet?,part_id?,part_count?,lib_reference?}]|null,"order"?,"start_index"?}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var pcb=(raw["pcb"] as JsonArray??throw new ArgumentException("pcb required")).Select(v=>new ReannotateCore.PcbPart(v!["stable_id"]!.GetValue<string>(),v["side"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["x"]?.GetValue<long>()??0,v["y"]?.GetValue<long>()??0,v["source_unique_id"]?.GetValue<string>()??"")).ToList();
+                var sch=(raw["schematic"] as JsonArray)?.Select(v=>new ReannotateCore.SchPart(v!["stable_id"]!.GetValue<string>(),v["sheet"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["part_id"]?.GetValue<int>()??1,v["part_count"]?.GetValue<int>()??1,v["lib_reference"]?.GetValue<string>()??"")).ToList();
+                try
+                {
+                    var plan=ReannotateCore.Plan(pcb,sch,raw["order"]?.GetValue<string>()??"across-then-down",raw["start_index"]?.GetValue<int>()??1);
+                    Console.WriteLine(new JsonObject{{"changes",new JsonArray(plan.Pcb.Changes.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"before",c.Before},{"after",c.After}}).ToArray())},{"schematic_changes",new JsonArray(plan.Schematic.Select(c=>(JsonNode?)new JsonObject{{"stable_id",c.StableId},{"before",c.Before},{"after",c.After},{"link",c.Link}}).ToArray())},{"unmatched",new JsonArray(plan.Unmatched.Select(u=>(JsonNode?)u).ToArray())}}.ToJsonString());
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
+                return 0;
+            }
+            case "annotate-scope":
+            {
+                // Input: {"paths":[...]} or {"project_path":"..."}; prints the validated sheets or the refusal code.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try { Console.WriteLine(new JsonObject{{"sheets",new JsonArray(ReannotateCore.Sheets((raw["paths"] as JsonArray)?.Select(v=>v!.GetValue<string>()).ToList(),raw["project_path"]?.GetValue<string>()).Select(v=>(JsonNode?)v).ToArray())}}.ToJsonString()); }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status}}.ToJsonString()); }
+                return 0;
+            }
+            case "reannotate-project":
+            {
+                // Input: {"project_path":"..."}; prints the project's SchDocs or the refusal code.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var project=raw["project_path"]!.GetValue<string>();
+                try { Console.WriteLine(new JsonObject{{"sheets",new JsonArray(ReannotateCore.ReannotateProjectSheets(project).Select(v=>(JsonNode?)v).ToArray())}}.ToJsonString()); }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status}}.ToJsonString()); }
+                return 0;
+            }
+            case "annotate-readback":
+            {
+                // Input: {"planned":{"id":"after"},"now":{"id":"designator"}}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var now=(raw["now"] as JsonObject??[]).ToDictionary(p=>p.Key,p=>p.Value!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
+                var mismatches=ReannotateCore.ReadbackMismatches((raw["planned"] as JsonObject??[]).Select(p=>(p.Key,p.Value!.GetValue<string>())),now);
+                Console.WriteLine(new JsonObject{{"mismatches",new JsonArray(mismatches.Select(m=>(JsonNode?)new JsonObject{{"stable_id",m.StableId},{"expected",m.Expected},{"actual",m.Actual}}).ToArray())}}.ToJsonString());return 0;
+            }
+            case "annotate-restore":
+            {
+                // Input: {"files":[...],"backups":{"file":"backup"},"hashes":{"file":"sha256"}}; restores byte-exactly or reports the failure.
+                // Optional "open_before":[...] and "open_fail":[...]: then the rollback's reopen step runs (open_fail files fail to open).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                List<string> List(string name)=>(raw[name] as JsonArray??[]).Select(v=>v!.GetValue<string>()).ToList();
+                var files=List("files");
+                Dictionary<string,string> Map(string name)=>(raw[name] as JsonObject??[]).ToDictionary(p=>p.Key,p=>p.Value!.GetValue<string>(),StringComparer.OrdinalIgnoreCase);
+                JsonObject output;
+                List<string> restored;
+                try { restored=ReannotateCore.Restore(files,Map("backups"),Map("hashes")); output=new JsonObject(); }
+                catch (IOException error) { restored=[.. (string[])error.Data["restored"]!]; output=new JsonObject{{"error",error.Message},{"failed",System.Text.Json.JsonSerializer.SerializeToNode(error.Data["failed"])}}; }
+                output["restored"]=new JsonArray(restored.Select(v=>(JsonNode?)v).ToArray());
+                if (raw["open_before"] is not null)
+                {
+                    var openFail=List("open_fail").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var (reopened,reopenFailed)=AnnotateApply.ReopenRestored(files,restored,List("open_before").ToHashSet(StringComparer.OrdinalIgnoreCase),file=>{ if (openFail.Contains(file)) throw new IOException("open failed: "+file); });
+                    output["reopened"]=new JsonArray(reopened.Select(v=>(JsonNode?)v).ToArray());
+                    output["reopen_failed"]=new JsonArray(reopenFailed.Select(v=>(JsonNode?)v.Path).ToArray());
+                }
+                Console.WriteLine(output.ToJsonString());
+                return 0;
+            }
+            case "pcb-reannotate-apply-report":
+            {
+                // Same input as pcb-reannotate-plan. Plans, writes the planned designators into the input (the apply's
+                // write), re-plans and prints what the apply reports (ReannotateCore.ApplyReport).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var pcb=(raw["pcb"] as JsonArray??throw new ArgumentException("pcb required")).Select(v=>new ReannotateCore.PcbPart(v!["stable_id"]!.GetValue<string>(),v["side"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["x"]?.GetValue<long>()??0,v["y"]?.GetValue<long>()??0,v["source_unique_id"]?.GetValue<string>()??"")).ToList();
+                var sch=(raw["schematic"] as JsonArray)?.Select(v=>new ReannotateCore.SchPart(v!["stable_id"]!.GetValue<string>(),v["sheet"]?.GetValue<int>()??0,v["designator"]!.GetValue<string>(),v["part_id"]?.GetValue<int>()??1,v["part_count"]?.GetValue<int>()??1,v["lib_reference"]?.GetValue<string>()??"")).ToList();
+                var order=raw["order"]?.GetValue<string>()??"across-then-down"; var start=raw["start_index"]?.GetValue<int>()??1;
+                try
+                {
+                    var planned=ReannotateCore.Plan(pcb,sch,order,start);
+                    var pcbAfter=planned.Pcb.Changes.ToDictionary(c=>c.StableId,c=>c.After,StringComparer.Ordinal);
+                    var schAfter=planned.Schematic.ToDictionary(c=>(c.StableId,c.Sheet),c=>c.After);
+                    var second=ReannotateCore.Plan([.. pcb.Select(p=>pcbAfter.TryGetValue(p.StableId,out var a)?p with{Designator=a}:p)],sch?.Select(p=>schAfter.TryGetValue((p.StableId,p.Sheet),out var a)?p with{Designator=a}:p).ToList(),order,start);
+                    var report=ReannotateCore.ApplyReport(planned,second);
+                    Console.WriteLine(new JsonObject{{"applied_count",planned.Pcb.Changes.Count},{"schematic_applied_count",planned.Schematic.Count},{"schematic_unmatched",new JsonArray(report.SchematicUnmatched.Select(u=>(JsonNode?)u).ToArray())},{"second_plan_empty",report.SecondPlanEmpty},{"second_unmatched",new JsonArray(second.Unmatched.Select(u=>(JsonNode?)u).ToArray())}}.ToJsonString());
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status}}.ToJsonString()); }
+                return 0;
+            }
+            case "annotate-apply-step":
+            {
+                // The shared apply decisions (AnnotateApply). Input: {"step":"candidate-gate","files":[...],"candidates":[...],"in_composite"?,"code"}
+                // | {"step":"open-before","documents":[{path,open,modified}]} | {"step":"plan-hash","expected","actual","code"}
+                // | {"step":"warnings","add":[{code,path,error}],"details"?}. Prints the result or the refusal (code, status, details).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                List<string> Strings(string name)=>(raw[name] as JsonArray??[]).Select(v=>v!.GetValue<string>()).ToList();
+                try
+                {
+                    switch (raw["step"]!.GetValue<string>())
+                    {
+                        case "candidate-gate":
+                            var candidates=Strings("candidates").ToHashSet(StringComparer.OrdinalIgnoreCase);
+                            AnnotateApply.RequireCandidateTargets(Strings("files"),candidates.Contains,raw["in_composite"]?.GetValue<bool>()??false,raw["code"]!.GetValue<string>());
+                            Console.WriteLine(new JsonObject{{"allowed",true}}.ToJsonString()); break;
+                        case "open-before":
+                            var open=AnnotateApply.OpenBefore((raw["documents"] as JsonArray??[]).Select(v=>(v!["path"]!.GetValue<string>(),v["open"]?.GetValue<bool>()??false,v["modified"]?.GetValue<bool>()??false)),"unsaved changes");
+                            Console.WriteLine(new JsonObject{{"open_before",new JsonArray(open.Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray())}}.ToJsonString()); break;
+                        case "plan-hash":
+                            AnnotateApply.RequirePlanHash(raw["expected"]!.GetValue<string>(),raw["actual"]!.GetValue<string>(),raw["code"]!.GetValue<string>(),"stale plan");
+                            Console.WriteLine(new JsonObject{{"allowed",true}}.ToJsonString()); break;
+                        case "warnings":
+                            var warnings=new AnnotateApply.Warnings();
+                            foreach (var item in raw["add"] as JsonArray??[]) warnings.Add(item!["code"]!.GetValue<string>(),item["path"]!.GetValue<string>(),item["error"]!.GetValue<string>());
+                            Console.WriteLine(new JsonObject{{"value",System.Text.Json.JsonSerializer.SerializeToNode(warnings.AttachTo(raw["details"]?.DeepClone()))}}.ToJsonString()); break;
+                        default: throw new ArgumentException("unknown step");
+                    }
+                }
+                catch (AnnotateRefusal refusal) { Console.WriteLine(new JsonObject{{"refusal",refusal.Code},{"status",refusal.Status},{"details",System.Text.Json.JsonSerializer.SerializeToNode(refusal.Details)}}.ToJsonString()); }
+                return 0;
+            }
+            case "lifecycle-job-end":
+            {
+                // The job-end route of one open document: queued-job handoff candidate, opened-modified rule (with its verdict) or neither.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                bool Flag(string name)=>raw[name]?.GetValue<bool>()??throw new ArgumentException(name+" required");
+                var recorded=Flag("recorded_open"); var modified=Flag("modified_now");
+                var rule=DocumentLifecycleCore.ToOpenedModifiedRule(recorded,modified);
+                var refusal=rule?DocumentLifecycleCore.OpenedModifiedRefusal(false,raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>()):null;
+                Console.WriteLine(new JsonObject{{"handoff_candidate",DocumentLifecycleCore.HandoffCandidate(Flag("owned"),recorded,modified,Flag("file_backed"))},{"opened_modified_rule",rule},{"close_without_saving",rule&&refusal is null},{"refusal",refusal}}.ToJsonString());return 0;
+            }
             case "lifecycle-opened-modified":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 var refusal=DocumentLifecycleCore.OpenedModifiedRefusal(raw["open_at_job_start"]?.GetValue<bool>()??throw new ArgumentException("open_at_job_start required"),raw["action_mutating"]?.GetValue<bool?>(),raw["hash_at_open"]?.GetValue<string>(),raw["hash_now"]?.GetValue<string>(),raw["fingerprint_at_open"]?.GetValue<string>(),raw["fingerprint_now"]?.GetValue<string>());
                 Console.WriteLine(new JsonObject{{"close_without_saving",refusal is null},{"refusal",refusal},{"ownership",refusal is null?DocumentLifecycleCore.OpenedModifiedDiscarded:null}}.ToJsonString());return 0;
+            }
+            case "validation-findings":
+            {
+                // Input: {action, action_result, new_error_count, truncated, new_errors:[{message_class,source,text,document,callback_process?}],
+                // project_text (the .PrjPcb text), project_path (its full path)}. Output: {run_fails, reason, result (with validation_findings when kept)}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var errors=(raw["new_errors"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new ValidationFindingsCore.NativeError(item["message_class"]?.GetValue<string>()??"",item["source"]?.GetValue<string>()??"",item["text"]?.GetValue<string>()??"",item["document"]?.GetValue<string>()??"",item["callback_process"]?.GetValue<string>()??"")).ToArray();
+                var capture=new ValidationFindingsCore.Capture(raw["new_error_count"]?.GetValue<int>()??0,raw["truncated"]?.GetValue<bool>()??false,errors);
+                var result=raw["action_result"]?.DeepClone() as JsonObject;
+                var reason=ValidationFindingsCore.Apply(raw["action"]?.GetValue<string>()??"",result,capture,ValidationFindingsCore.ProjectDocuments(raw["project_text"]?.GetValue<string>()??"",raw["project_path"]?.GetValue<string>()??""));
+                Console.WriteLine(new JsonObject{{"run_fails",reason is not null},{"reason",reason},{"result",result}}.ToJsonString());return 0;
+            }
+            case "outjob-plan-rules":
+            {
+                // --spec: {existing:[container], wanted:[container], validation:[{container, output, identity?}], files:[...]}.
+                var raw=ProviderDocuments.Read(Required(options,"spec"));
+                static string[] Names(JsonNode? node)=>(node as JsonArray??[]).Select(item=>item!.GetValue<string>()).ToArray();
+                var add=OutJobOutputPlanCore.ContainersToAdd(Names(raw["existing"]),Names(raw["wanted"]));
+                var shared=OutJobOutputPlanCore.SharedValidationContainers((raw["validation"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>())));
+                var sharedNode=new JsonObject();foreach(var (key,value) in shared) sharedNode[key]=new JsonArray(value.Select(name=>(JsonNode?)name).ToArray());
+                // files:[{container, output, identity?, writes:[ext]}] -> shared_output_files {container:{EXT:[output]}}.
+                var files=OutJobOutputPlanCore.SharedOutputFiles((raw["files"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(item["container"]!.GetValue<string>(),item["output"]!.GetValue<string>(),item["identity"]?.GetValue<string>(),(IReadOnlyList<string>)Names(item["writes"]))));
+                var filesNode=new JsonObject();foreach(var (key,value) in files){var exts=new JsonObject();foreach(var (ext,names) in value) exts[ext]=new JsonArray(names.Select(name=>(JsonNode?)name).ToArray());filesNode[key]=exts;}
+                Console.WriteLine(new JsonObject{{"add_containers",new JsonArray(add.Select(name=>(JsonNode?)name).ToArray())},{"shared_validation_containers",sharedNode},{"shared_output_files",filesNode}}.ToJsonString());return 0;
+            }
+            case "restart-rollback":
+            {
+                // Input: {ledger, records:[{path,backup,pre_sha256,post_sha256}]}: append the records, then run the host's restart restore.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var ledger=raw["ledger"]!.GetValue<string>();
+                foreach(var item in (raw["records"] as JsonArray??[]).OfType<JsonObject>())
+                    RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(item["path"]!.GetValue<string>(),item["backup"]!.GetValue<string>(),item["pre_sha256"]?.GetValue<string>(),item["post_sha256"]!.GetValue<string>()));
+                Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
+            }
+            case "restart-rollback-summary":
+                Console.WriteLine(RestartRollbackCore.Summary(ProviderDocuments.Read(Required(options,"input"))).ToJsonString());return 0;
+            case "restart-rollback-track":
+            {
+                // Input: {ledger, steps:[{op:"track",path,backup}|{op:"write",path,text}|{op:"seal"}|{op:"sealed",saved}]}: replay an action's
+                // backup-then-save sequence through Track/SealSaved with a ledger recorder attached, then run the restart restore.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var ledger=raw["ledger"]!.GetValue<string>();
+                RestartRollbackCore.Attach((path,backup,pre,post)=>RestartRollbackCore.Append(ledger,new RestartRollbackCore.Entry(path,backup,pre,post)));
+                try
+                {
+                    foreach(var step in (raw["steps"] as JsonArray??[]).OfType<JsonObject>())
+                    {
+                        switch(step["op"]!.GetValue<string>())
+                        {
+                            case "track": File.Copy(step["path"]!.GetValue<string>(),step["backup"]!.GetValue<string>(),false);RestartRollbackCore.Track(step["path"]!.GetValue<string>(),step["backup"]!.GetValue<string>());break;
+                            case "write": File.WriteAllText(step["path"]!.GetValue<string>(),step["text"]!.GetValue<string>());break;
+                            case "seal": RestartRollbackCore.SealSaved();break;
+                            case "sealed": RestartRollbackCore.Sealed(step["saved"]!.GetValue<bool>());break;
+                            default: throw new ArgumentException("unknown op");
+                        }
+                    }
+                }
+                finally { RestartRollbackCore.Attach(null); }
+                Console.WriteLine(RestartRollbackCore.Restore(ledger).ToJsonString());return 0;
+            }
+            case "post-job-outcome":
+            {
+                // Input: {action, check_details, action_result, result_spilled, starts:[{path,existed,length,last_write_utc}],
+                // nows:[{path,exists,length,last_write_utc,sha256}], mutating, action_returned, journal:{resources:[{path,existed,sha256}]}}.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var starts=(raw["starts"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileAtStart(item["path"]!.GetValue<string>(),item["existed"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default)).ToArray();
+                var nows=(raw["nows"] as JsonArray??[]).OfType<JsonObject>().Select(item=>new PostJobOutcomeCore.FileNow(item["path"]!.GetValue<string>(),item["exists"]!.GetValue<bool>(),item["length"]?.GetValue<long>()??0,item["last_write_utc"]?.GetValue<DateTime>()??default,item["sha256"]?.GetValue<string>())).ToArray();
+                var applies=PostJobOutcomeCore.Applies(raw["mutating"]?.GetValue<bool?>(),raw["action_returned"]?.GetValue<bool>()??false);
+                var result=raw["action_result"];
+                Console.WriteLine(new JsonObject{{"applies",applies},{"details",applies?PostJobOutcomeCore.Details(raw["action"]?.GetValue<string>()??"",raw["check_details"],result,raw["result_spilled"]?.GetValue<bool>()??false,result,starts,nows,PostJobOutcomeCore.JournalFiles(raw["journal"])):null}}.ToJsonString());return 0;
+            }
+            case "host-pin-resolve":
+            {
+                // Input: {instance_id, pin_root, build_root} -> {state:"none"} | {state:"pinned", release_id, folder} | {error}:
+                // the pin + build checks (links, missing files, SHA-256) the registered build runs before loading a pinned build.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string Text(string key)=>raw[key]?.GetValue<string>()??"";
+                try{var resolved=HostPinCore.Resolve(Text("instance_id"),Text("pin_root"),Text("build_root"));
+                    Console.WriteLine((resolved is null?new JsonObject{{"state","none"}}:new JsonObject{{"state","pinned"},{"release_id",resolved.Pin.ReleaseId},{"folder",resolved.Folder}}).ToJsonString());}
+                catch(Exception ex) when(ex is InvalidDataException or IOException or UnauthorizedAccessException){Console.WriteLine(new JsonObject{{"error",ex.Message}}.ToJsonString());}
+                return 0;
+            }
+            case "host-pin-context":
+            {
+                // Input: {context, is_default} -> {redirect, source}: only the etch-host-pin context is the pinned copy (HOSTPIN-NONDEFAULT).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var context=raw["context"]?.GetValue<string>();
+                Console.WriteLine(new JsonObject{{"redirect",HostPinCore.ShouldRedirect(context)},{"source",HostPinCore.HostSource(context)}}.ToJsonString());
+                return 0;
+            }
+            case "host-pin-worker-resolve":
+            {
+                // Input: {name, host_context, host_is_default} -> {source}: shadow | default | host (HOSTPIN-FIX3 worker context rule).
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Console.WriteLine(new JsonObject{{"source",HostPinCore.WorkerResolve(raw["name"]?.GetValue<string>(),raw["host_is_default"]?.GetValue<bool>()??false)}}.ToJsonString());
+                return 0;
+            }
+            case "host-pin-state":
+            {
+                // Input: {own_pin, loaded_release, context, error} -> {loaded, error}: host_build.pin, never not-loaded without an error.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string? Value(string key)=>raw[key]?.GetValue<string>();
+                var (loaded,error)=HostPinCore.PinState(Value("own_pin"),Value("loaded_release"),Value("context"),Value("error"));
+                Console.WriteLine(new JsonObject{{"loaded",loaded},{"error",error}}.ToJsonString());
+                return 0;
+            }
+            case "host-pin-parse":
+            {
+                // Input: {instance_id, pin:{...}} -> {release_id} or {error}; the rule the registered build applies at Altium start.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{var pin=HostPinCore.Parse(raw["instance_id"]?.GetValue<string>()??"",System.Text.Encoding.UTF8.GetBytes(raw["pin"]?.ToJsonString()??"null"));
+                    Console.WriteLine(new JsonObject{{"release_id",pin.ReleaseId},{"host_sha256",pin.HostSha256}}.ToJsonString());}
+                catch(InvalidDataException ex){Console.WriteLine(new JsonObject{{"error",ex.Message}}.ToJsonString());}
+                return 0;
+            }
+            case "dialog-registry-locate":
+            {
+                // Input: {loaded:[{name,location,context?}], existing:[paths], refused_roots?:[paths], pin_active?} -> {path}.
+                // context = the assembly load context name; a host-pin copy wins only when pin_active (its start succeeded), else it never counts.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var rows=(raw["loaded"] as JsonArray??[]).OfType<JsonObject>().Select(item=>(Name:item["name"]?.GetValue<string>(),Location:item["location"]?.GetValue<string>(),Context:item["context"]?.GetValue<string>())).ToArray();
+                var hosts=HostPinCore.ActiveHosts(rows,item=>item.Name,item=>item.Context,raw["pin_active"]?.GetValue<bool>()??false);
+                var loaded=rows.Where(item=>item.Name!=DialogRegistryLocator.HostAssemblyName||hosts.Contains(item)).Select(item=>(item.Name,item.Location)).ToArray();
+                var existing=new HashSet<string>((raw["existing"] as JsonArray??[]).Select(item=>item!.GetValue<string>()),StringComparer.OrdinalIgnoreCase);
+                var refused=raw["refused_roots"] is JsonArray roots?roots.Select(item=>item!.GetValue<string>()).ToArray():null;
+                Console.WriteLine(new JsonObject{{"path",DialogRegistryLocator.Resolve(loaded,existing.Contains,refused)}}.ToJsonString());return 0;
             }
             case "lifecycle-try-hash":
             {
@@ -479,6 +1296,68 @@ static int Run(string[] args)
                 if(raw["region_frame"] is JsonObject f){long[] L(string k)=>f[k]!.AsArray().Select(v=>v!.GetValue<long>()).ToArray();output["looks_absolute"]=RegionFrameCore.LooksAbsolute(L("region_nm"),L("origin_nm"),L("board_bounds_nm"));}
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "pcb-primitives":
+            {
+                // AssemblyDesignatorFit + PrimitiveKeyLedger (pure): {"op": "fit"|"ledger", ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var output=new JsonObject();
+                switch(raw["op"]?.GetValue<string>())
+                {
+                    case "fit":
+                    {
+                        long N(string k)=>raw[k]!.GetValue<long>();
+                        var h=AssemblyDesignatorFit.Height(N("long_nm"),N("short_nm"),raw["chars"]!.GetValue<int>());
+                        output["height_nm"]=h;output["stroke_nm"]=AssemblyDesignatorFit.Stroke(h);
+                        if(raw["expected"] is JsonArray e&&raw["actual"] is JsonArray a)
+                            output["matches"]=AssemblyDesignatorFit.Matches(e[0]!.GetValue<long>(),e[1]!.GetValue<long>(),e[2]!.GetValue<long>(),e[3]!.GetValue<double>(),a[0]!.GetValue<long>(),a[1]!.GetValue<long>(),a[2]!.GetValue<long>(),a[3]!.GetValue<double>());
+                        break;
+                    }
+                    case "ledger":
+                    {
+                        // Sequence of runs against one ledger file: each run {"place":[{index,key,kind}], "remove":[index], "existing":{index:count}} -> decisions, ledger written on success only.
+                        var ledgerFile=PrimitiveKeyLedger.PathFor(Required(options,"board"));
+                        var runs=new JsonArray();
+                        foreach(var run in raw["runs"]!.AsArray())
+                        {
+                            var ledger=PrimitiveKeyLedger.Parse(File.Exists(ledgerFile)?File.ReadAllText(ledgerFile):null);
+                            var existing=run!["existing"] as JsonObject??new JsonObject();
+                            var decisions=new JsonArray();var ok=true;
+                            var placed=new List<(int,string,string)>();
+                            foreach(var item in run["place"]?.AsArray()??[])
+                            {
+                                var index=item!["index"]!.GetValue<int>();var key=item["key"]!.GetValue<string>();
+                                var d=PrimitiveKeyLedger.Check(ledger,index,key,existing[index.ToString(System.Globalization.CultureInfo.InvariantCulture)]?.GetValue<int>()??0);
+                                decisions.Add(d);ok&=d is "free" or "proven";placed.Add((index,key,item["kind"]?.GetValue<string>()??""));
+                            }
+                            if(ok)
+                            {
+                                Directory.CreateDirectory(Path.GetDirectoryName(ledgerFile)!);
+                                File.WriteAllText(ledgerFile,PrimitiveKeyLedger.Serialize(PrimitiveKeyLedger.Update(ledger,placed,(run["remove"]?.AsArray()??[]).Select(n=>n!.GetValue<int>()))));
+                            }
+                            runs.Add(new JsonObject{{"decisions",decisions},{"written",ok}});
+                        }
+                        output["runs"]=runs;output["ledger_path"]=ledgerFile;output["sidecar"]=Etch.EtchSidecars.IsSidecarName(Etch.EtchSidecars.PrimitiveKeys);
+                        break;
+                    }
+                    case var op: throw new ArgumentException("unknown op "+op);
+                }
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "dfm-fix":
+            {
+                // DfmFixCore (pure): {"op": "plan"|"gate"|"simulate", "snapshot": {...}, "plan": {...}, ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var snapshot=raw["snapshot"] as JsonObject??new JsonObject();
+                string[]? Ids(string k)=>raw[k] is JsonArray a?a.Select(n=>n!.GetValue<string>()).ToArray():null;
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "plan"=>DfmFixCore.Plan(snapshot),
+                    "gate"=>DfmFixCore.ApplyGate(raw["allow_copper_changes"]?.GetValue<bool>(),raw["expected_plan_sha256"]?.GetValue<string>(),DfmFixCore.Plan(snapshot),Ids("fixes")) is var g?new JsonObject{{"status",g.Status},{"code",g.Code},{"selected",new JsonArray(g.Selected.Select(x=>(JsonNode?)x).ToArray())}}:new JsonObject(),
+                    "simulate"=>DfmFixCore.Simulate(snapshot,DfmFixCore.Plan(snapshot),Ids("fixes")??[]),
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "plugin-reliability":
             {
                 // PluginReliabilityCore, FileSha256 and AtomicDiagnosticFile; input {"op": "...", ...}
@@ -490,6 +1369,7 @@ static int Run(string[] args)
                     "bom-template"=>new JsonObject{{"resolved",PluginReliabilityCore.ResolveBomTemplate(S("project")!,S("template"))}},
                     "track-length"=>PluginReliabilityCore.TrackLength(raw["mm"]!.GetValue<double>(),raw["unreadable"]!.GetValue<int>()) is var (mm,why)?new JsonObject{{"mm",mm},{"reason",why}}:new JsonObject(),
                     "file-sha256"=>new JsonObject{{"hex",FileSha256.Hex(S("path")!)},{"prefixed",FileSha256.Prefixed(S("path")!)}},
+                    "sha256-matches"=>new JsonObject{{"matches",FileSha256.Matches(S("expected"),S("actual"))}},
                     "diagnostic-write"=>new JsonObject{{"written",AtomicDiagnosticFile.Write(S("folder")!,S("name")!,S("content")!)}},
                     var op=>throw new ArgumentException("unknown op "+op)
                 };
@@ -513,11 +1393,148 @@ static int Run(string[] args)
                 };
                 Console.WriteLine(output.ToJsonString());return 0;
             }
+            case "copper-net-flood":
+            {
+                // CopperNetFloodCore (pure); input {"shapes": [{id, kind, layer, multi, net, x1, y1, x2, y2, hw, rect}], "only": [nets]?}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                var shapes=raw["shapes"]!.AsArray().Select(v=>new CopperNetFloodCore.Shape(v!["id"]!.GetValue<string>(),v["kind"]!.GetValue<string>(),v["layer"]!.GetValue<int>(),v["multi"]?.GetValue<bool>()??false,v["net"]?.GetValue<string>(),v["x1"]!.GetValue<double>(),v["y1"]!.GetValue<double>(),v["x2"]!.GetValue<double>(),v["y2"]!.GetValue<double>(),v["hw"]?.GetValue<double>()??0,v["rect"]?.GetValue<bool>()??false)).ToArray();
+                var only=raw["only"]?.AsArray().Select(v=>v!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var result=CopperNetFloodCore.Flood(shapes,only);
+                var output=new JsonObject{{"assignments",new JsonArray(result.Assignments.Select(v=>(JsonNode)new JsonArray(v.Id,v.Net)).ToArray())},{"conflicts",new JsonArray(result.Conflicts.Select(v=>(JsonNode)new JsonObject{{"ids",new JsonArray(v.Ids.Select(i=>(JsonNode)i).ToArray())},{"nets",new JsonArray(v.Nets.Select(i=>(JsonNode)i).ToArray())}}).ToArray())},{"free_unreached",result.FreeUnreached}};
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "net-edit-rules":
+            {
+                // NetEditRulesCore (pure); input {"op": "source", "unique_id"?, "guid"?} | {"op": "member-key", ...}
+                //   | {"op": "replan", "from_present", "into", "former_members"?, "nets": {key: net}}
+                //   | {"op": "convert-replan", "applied_geometry"?, "replacement_object_id", "matches"}
+                //   | {"op": "via-mask", "mode", "expansion_nm"?, "tenting_top", "tenting_bottom", "from_hole_edge"?}
+                //   | {"op": "no-change", "kind", "already_applied"?, "assignment_count"?, "net_count"?}
+                //   | {"op": "assign-supported", "family"}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                string? S(string k)=>raw[k]?.GetValue<string>();
+                JsonObject output;
+                try
+                {
+                    output=(raw["op"]?.GetValue<string>()) switch
+                    {
+                        "source"=>NetEditRulesCore.Source(S("unique_id"),S("guid"),S("fingerprint")) is var s?new JsonObject{{"field",s.Field},{"value",s.Value},{"key",s.Key}}:new JsonObject(),
+                        "member-key"=>new JsonObject{{"key",NetEditRulesCore.MemberKey(S("unique_id"),S("geometry_key"))}},
+                        "replan"=>new JsonObject{{"decision",NetEditRulesCore.Replan(raw["from_present"]!.GetValue<bool>(),S("into")!,raw["former_members"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray(),k=>raw["nets"]?[k]?.GetValue<string>()).ToString()}},
+                        "convert-replan"=>new JsonObject{{"decision",NetEditRulesCore.ConvertReplanDecision(S("applied_geometry"),raw["replacement_object_id"]!.GetValue<int>(),raw["matches"]!.GetValue<int>()).ToString()}},
+                        "via-mask"=>NetEditRulesCore.ParseViaMask(S("mode"),raw["expansion_nm"]?.GetValue<long>(),raw["tenting_top"]?.GetValue<bool>(),raw["tenting_bottom"]?.GetValue<bool>(),raw["from_hole_edge"]?.GetValue<bool>()) is var m?new JsonObject{{"mode",m.Mode},{"expansion_nm",m.ExpansionNm},{"tenting_top",m.TentingTop},{"tenting_bottom",m.TentingBottom},{"from_hole_edge",m.FromHoleEdge}}:new JsonObject(),
+                        "shape-match"=>NetEditRulesCore.ShapeGeometry(S("id")!) is { } g?new JsonObject{{"family",g.Family},{"layer",g.Layer},{"matches",NetEditRulesCore.ShapeMatches(g,S("family")!,raw["layer"]!.GetValue<int>(),raw["x1"]!.GetValue<long>(),raw["y1"]!.GetValue<long>(),raw["x2"]!.GetValue<long>(),raw["y2"]!.GetValue<long>())}}:new JsonObject{{"geometry",false}},
+                        "assign-supported"=>new JsonObject{{"supported",NetEditRulesCore.AssignSupported(S("family")!)}},
+                        "no-change"=>new JsonObject{{"no_change",NetEditRulesCore.NoChange(S("kind")!,raw["already_applied"]?.GetValue<bool>()??false,raw["assignment_count"]?.GetValue<int>(),raw["net_count"]?.GetValue<int>())}},
+                        var op=>throw new ArgumentException("unknown op "+op)
+                    };
+                }
+                catch(NetEditRulesCore.RuleException error){output=new JsonObject{{"error",error.Code}};}
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "pad-copper-contact":
+            {
+                // PadCopperContactCore (pure); input {"op": "track"|"via"|"rects"|"layers"|"summary", ...}
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                double D(string k)=>raw[k]!.GetValue<double>();int I(string k)=>raw[k]!.GetValue<int>();
+                double[] R(string k)=>raw[k]!.AsArray().Select(v=>v!.GetValue<double>()).ToArray();
+                JsonObject output=(raw["op"]?.GetValue<string>()) switch
+                {
+                    "track"=>R("pad") is var p?new JsonObject{{"touches",PadCopperContactCore.TrackTouches(D("ax"),D("ay"),D("bx"),D("by"),D("width"),p[0],p[1],p[2],p[3])},{"distance",PadCopperContactCore.SegmentRectDistance(D("ax"),D("ay"),D("bx"),D("by"),p[0],p[1],p[2],p[3])}}:new JsonObject(),
+                    "via"=>R("pad") is var p?new JsonObject{{"touches",PadCopperContactCore.ViaTouches(D("cx"),D("cy"),D("diameter"),p[0],p[1],p[2],p[3])}}:new JsonObject(),
+                    "rects"=>(R("a"),R("b")) is var (a,b)?new JsonObject{{"touches",PadCopperContactCore.RectsTouch(a[0],a[1],a[2],a[3],b[0],b[1],b[2],b[3])}}:new JsonObject(),
+                    "layers"=>new JsonObject{{"share",PadCopperContactCore.LayersShare(I("pad"),I("copper"),I("multi"))}},
+                    "summary"=>PadCopperContactCore.Summary(raw["hits"]!.AsArray().Select(v=>(v![0]!.GetValue<string>(),v[1]?.GetValue<string>()))),
+                    var op=>throw new ArgumentException("unknown op "+op)
+                };
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
+            case "design-churn":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                Dictionary<string,JsonObject> Map(string key)=>(raw[key]?.AsObject()??new JsonObject()).ToDictionary(pair=>pair.Key,pair=>pair.Value!.AsObject(),StringComparer.Ordinal);
+                var before=Map("before");var after=Map("after");
+                var operations=(raw["operations"]?.AsArray()??[]).Select(v=>v!.GetValue<string>()).ToArray();
+                var affected=operations.ToHashSet(StringComparer.Ordinal);
+                var keys=DesignChurnCore.OperationComponentKeys(before,operations);
+                var (expected,unrelated)=DesignChurnCore.Classify(before,after,affected,keys,DesignMerkle.QualifiedHash);
+                Console.WriteLine(new JsonObject{
+                    ["component_keys"]=new JsonArray(keys.Order(StringComparer.Ordinal).Select(v=>(JsonNode?)v).ToArray()),
+                    ["expected"]=new JsonArray(expected.Select(v=>(JsonNode?)v).ToArray()),
+                    ["unrelated"]=new JsonArray(unrelated.Select(v=>(JsonNode?)v).ToArray()),
+                    ["detail"]=DesignChurnCore.Describe(unrelated,before,after,DesignMerkle.QualifiedHash)}.ToJsonString());
+                return 0;
+            }
+            case "meander-plan":
+            {
+                // MeanderCore.Plan (pcb.routing.tuning geometry) for a JSON array of requests; one result object per request.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                    results.Add((JsonNode?)MeanderCore.ToJson(MeanderCore.Plan(MeanderCore.FromJson(item!.AsObject()))));
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "copper-shape":
             {
                 var raw=ProviderDocuments.Read(Required(options,"input"));
                 try{var result=CopperGeometryCore.Build(raw,CopperGeometryCore.ParseFilter(raw["filter"]?.AsObject()??new JsonObject()));Console.WriteLine(result.ToJsonString());return 0;}
                 catch(CopperGeometryCore.FilterException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "silk-place":
+            case "silk-check":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{JsonNode result=args[0]=="silk-place"?SilkPlacementCore.Place(raw):SilkPlacementCore.Check(raw);Console.WriteLine(result.ToJsonString());return 0;}
+                catch(SilkPlacementCore.InputException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "read-flags-check":
+            {
+                // ReadOnlyFlagsCore / PadModeCore / SilkPlacementCore.SizeClasses for a JSON array of {kind, ...} cases.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray())
+                {
+                    var c = item!.AsObject();
+                    string? S(string name) => c[name]?.GetValue<string>();
+                    System.Text.Json.JsonElement E(string name) => System.Text.Json.JsonDocument.Parse(c[name]!.ToJsonString()).RootElement;
+                    results.Add(S("kind") switch
+                    {
+                        "refusal" => (JsonNode?)ReadOnlyFlagsCore.Refusal(S("hash_before"), S("hash_after"), S("fingerprint_before"), S("fingerprint_after")),
+                        "restore_allowed" => ReadOnlyFlagsCore.RestoreAllowed(S("action")),
+                        "without_derived_extent" => ReadOnlyFlagsCore.WithoutDerivedExtent(S("line")!),
+                        "drc_read_flag" => ReadOnlyFlagsCore.DrcReadFlagOutcome(c["initially_modified"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>(),
+                            c["opened_by_action"]!.GetValue<bool>(), S("refusal")),
+                        "failed_read" => ReadOnlyFlagsCore.FailedReadOutcome(c["opened_by_action"]!.GetValue<bool>(), c["still_open"]!.GetValue<bool>(), S("hash_at_start"), S("hash_now")),
+                        "quoted_path" => ReadOnlyFlagsCore.QuotedPath(S("message")!),
+                        "declared_paths" => new JsonArray(ReadOnlyFlagsCore.DeclaredPaths(E("params"), (c["extensions"] as JsonArray ?? []).Select(v => v!.GetValue<string>()).ToArray()).Select(v => (JsonNode?)v).ToArray()),
+                        "missing_declared" => ReadOnlyFlagsCore.MissingIsDeclared(c["read"]!.GetValue<bool>(), S("missing"), c["declared"]!.AsArray().Select(v => v!.GetValue<string>())),
+                        "pad_simple" => PadModeCore.SwitchBackToSimple(E("item")),
+                        "change_set_decide" => ChangeSetEndCore.Decide(c["open_before"]!.GetValue<bool>(), S("resource_kind")!, c["rolled_back"]!.GetValue<bool>()) is var d
+                            ? new JsonObject { ["reopen"] = d.Reopen, ["close"] = d.Close, ["open_kind"] = d.OpenKind, ["unavailable_state"] = d.UnavailableState, ["keep_open_through_verify"] = ChangeSetEndCore.KeepOpenThroughVerify(c["open_before"]!.GetValue<bool>(), S("resource_kind")!) } : null,
+                        "change_set_end" => ChangeSetEndCore.State(c["open_before"]!.GetValue<bool>(), c["open_now"]!.GetValue<bool>(), c["modified_now"]!.GetValue<bool>()),
+                        "silk_size_classes" => new JsonArray(SilkPlacementCore.SizeClasses(c["parts"]!.AsArray().Select(v => (v![0]!.GetValue<string>(), v[1]!.GetValue<long>(), v[2]!.GetValue<long>())))
+                            .Select(v => (JsonNode?)new JsonObject { ["text_height_nm"] = v.TextHeightNm, ["stroke_width_nm"] = v.StrokeWidthNm, ["designators"] = new JsonArray(v.Designators.Select(d => (JsonNode?)d).ToArray()), ["changes"] = new JsonArray(v.Changes.Select(x => (JsonNode?)x.DeepClone()).ToArray()) }).ToArray()),
+                        var other => throw new InvalidDataException("unknown kind " + other)
+                    });
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
+            case "groups-derive":
+            case "groups-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine((args[0]=="groups-derive"?GroupsCore.Derive(raw):GroupsCore.Plan(raw)).ToJsonString());return 0;}
+                catch(GroupsCore.GroupsException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "room-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(RoomPlanCore.Build(raw).ToJsonString());return 0;}
+                catch(RoomPlanCore.PlanException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
+            case "placement-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(PlacementPlanCore.Build(raw).ToJsonString());return 0;}
+                catch(PlacementPlanCore.PlanException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
             case "status":
             {
@@ -774,6 +1791,29 @@ static int Run(string[] args)
                 }.ToJsonString());
                 return 0;
             }
+            case "compiled-identity-census":
+            {
+                // VariantMirrorCodec.CompiledIdentities over {variant_names, rows} (the H4 multipart guard in design.variant.pull).
+                var census = ProviderDocuments.Read(Required(options, "census"));
+                var names = census["variant_names"]!.AsArray().Select(value => value!.GetValue<string>());
+                var rows = census["rows"]!.AsArray().Select(value => value!.AsObject());
+                var identities = new JsonArray();
+                foreach (var identity in VariantMirrorCodec.CompiledIdentities(rows, names))
+                    identities.Add(identity);
+                Console.WriteLine(new JsonObject { ["identities"] = identities }.ToJsonString());
+                return 0;
+            }
+            case "project-variant-snapshot":
+            {
+                // Altium-free projection of a design.variant.pull native snapshot; prints the loss blockers.
+                var projection = VariantMirrorCodec.Project(ProviderDocuments.Read(Required(options, "snapshot")));
+                var loss = projection.BundleInput["loss_report"]!.AsObject();
+                if (options.ContainsKey("output"))
+                    _ = DesignMerkle.BuildBundle(projection.BundleInput, Required(options, "output"));
+                Console.WriteLine(new JsonObject { ["status"] = "projected", ["complete"] = loss["complete"]?.DeepClone(),
+                    ["blockers"] = loss["blockers"]?.DeepClone(), ["resources"] = projection.BundleInput["collections"]?["resources"]?.DeepClone() }.ToJsonString());
+                return 0;
+            }
             case "project-mba-snapshot":
             {
                 var snapshot = ProviderDocuments.Read(Required(options, "snapshot"));
@@ -803,6 +1843,15 @@ static int Run(string[] args)
                 var result = DesignMerkle.DiffBundles(Required(options, "before-manifest"), Required(options, "before-objects"), Required(options, "after-manifest"), Required(options, "after-objects"));
                 if (options.ContainsKey("output")) ProviderDocuments.Write(Required(options, "output"), result);
                 Console.WriteLine(result.ToJsonString());
+                return 0;
+            }
+            case "plan-variants":
+            {
+                // Altium-free project-variants plan (the same core design.variant.plan and the post-apply convergence check use).
+                var plan = VariantPlanCore.Build(Required(options, "desired-manifest"), Required(options, "desired-objects"),
+                    Required(options, "observed-manifest"), Required(options, "observed-objects"));
+                Console.WriteLine(new JsonObject { ["status"] = "planned", ["operations"] = plan["operations"]?.DeepClone(),
+                    ["blockers"] = plan["blockers"]?.DeepClone() }.ToJsonString());
                 return 0;
             }
             case "approve-variant-plan":
@@ -918,6 +1967,58 @@ static int Run(string[] args)
                 return 0;
             }
 #endif
+            case "annotation-swap-pad-owner-selftest":
+            {
+                // AnnotationSwapPadOwnerCore: single-walk pad ownership rows vs the former per-component scan on a synthetic board.
+                var result = AnnotationSwapPadOwnerCore.SelfTest(int.Parse(Required(options, "components")), int.Parse(Required(options, "pads-per-component")), int.Parse(Required(options, "seed")));
+                Console.WriteLine(result.ToJsonString());
+                return result["identical"]!.GetValue<bool>() && result["eligible"]!.GetValue<bool>() ? 0 : 3;
+            }
+            case "annotation-link-sibling":
+            {
+                // The plugin's LinkState multipart check: --uid <schematic UID> --part uid=designator,part_id,max_part_count ...
+                // --pcb <schematic-key UID>=<PCB designator> ...
+                var parts = (options.TryGetValue("part", out var partValues) ? partValues : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    var fields = split < 0 ? [] : value[(split + 1)..].Split(',');
+                    return fields.Length == 3 ? new AnnotationLinkCore.SchematicPart(value[..split], fields[0], int.Parse(fields[1]), int.Parse(fields[2])) : throw new ArgumentException("--part must be uid=designator,part_id,max_part_count");
+                }).ToArray();
+                var pcb = (options.TryGetValue("pcb", out var pcbRows) ? pcbRows : []).Select(value =>
+                {
+                    var split = value.IndexOf('=');
+                    return split < 0 ? throw new ArgumentException("--pcb must be uid=designator") : (Uid: value[..split], Designator: value[(split + 1)..]);
+                }).ToDictionary(row => row.Uid, row => row.Designator, StringComparer.OrdinalIgnoreCase);
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["linked"] = AnnotationLinkCore.LinkedThroughSibling(Required(options, "uid"), parts, pcb) }.ToJsonString());
+                return 0;
+            }
+            case "annotation-link-keys":
+            {
+                // The plugin's PCB-to-schematic UID mapping: --pcb <PCB source UID> ... --schematic <schematic UID> ...
+                var keys = AnnotationLinkCore.SchematicKeys(options.TryGetValue("pcb", out var pcbValues) ? pcbValues : [], options.TryGetValue("schematic", out var schematicValues) ? schematicValues : []);
+                var body = new JsonObject();
+                foreach (var pair in keys.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    body[pair.Key] = pair.Value;
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["keys"] = body }.ToJsonString());
+                return 0;
+            }
+            case "annotation-link-target":
+            {
+                // The plugin's CompiledNetTopology target test: --target <schematic UID> --pin <compiled pin part UID> ... --schematic <schematic UID> ...
+                var pins = (options.TryGetValue("pin", out var pinValues) ? pinValues : []).ToArray();
+                var flags = AnnotationLinkCore.TargetPins(pins, Required(options, "target"), options.TryGetValue("schematic", out var schematicUids) ? schematicUids : []);
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["target"] = new JsonArray(flags.Select(flag => (JsonNode?)flag).ToArray()) }.ToJsonString());
+                return 0;
+            }
+            case "reverse-sync-blocking":
+            {
+                // The plugin's Update Schematics refusal under keep-unrelated: --row id,unsupported,connectivity ... --preflight id,valid_update_source ...
+                static bool Flag(string value) => value.Trim() == "1";
+                var rows = (options.TryGetValue("row", out var rowValues) ? rowValues : []).Select(value => value.Split(',')).Select(parts => new ReverseSyncKeepCore.Row(parts[0], Flag(parts[1]), Flag(parts[2]))).ToArray();
+                var preexisting = ReverseSyncKeepCore.PreexistingTargetOnly((options.TryGetValue("preflight", out var preflightValues) ? preflightValues : []).Select(value => value.Split(',')).Select(parts => (parts[0], Flag(parts[1]))));
+                Console.WriteLine(new JsonObject { ["status"] = "ok", ["blocking"] = new JsonArray(ReverseSyncKeepCore.Blocking(rows, preexisting).Select(index => (JsonNode?)index).ToArray()) }.ToJsonString());
+                return 0;
+            }
             case "annotation-link-verify":
             {
                 // The plugin's VerifyLinks comparison: --before/--after uid=schematic,pcb and --annotate uid=from,to.
@@ -1344,12 +2445,15 @@ static int Run(string[] args)
                 var mode = options.TryGetValue("mode", out var modes) && modes.Count == 1 ? modes[0] : "stream";
                 if (mode is not "stream" and not "legacy") throw new ArgumentException("--mode must be stream or legacy.");
                 var compareLegacy = options.ContainsKey("compare-legacy") && bool.TryParse(Required(options, "compare-legacy"), out var flag) && flag;
+                var libraryNumbers = options.ContainsKey("library-numbers") && bool.TryParse(Required(options, "library-numbers"), out var numbersFlag) && numbersFlag;
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
                 GC.WaitForPendingFinalizers();
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true);
                 var process = Process.GetCurrentProcess();
                 var timer = Stopwatch.StartNew();
                 var document = ProviderDocuments.Read(path);
+                if (libraryNumbers)
+                    ProviderDocuments.NormalizeIntegralNumbers(document); // the library.state read path (F05G)
                 var parseMs = timer.ElapsedMilliseconds;
                 process.Refresh();
                 var afterParse = process.WorkingSet64;
@@ -1487,6 +2591,10 @@ static void RestoreOptional(string path,byte[]? before){if(before is null){if(Fi
 static int Usage(int code)
 {
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
+    Console.Error.WriteLine("etch work-root-contains [--path PATH ...] [--root DIR ...]");
+    Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
+    Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
+    Console.Error.WriteLine("etch output-family-check --spec JSON");
     Console.Error.WriteLine("etch evidence-plan --baseline DIR --pcblib-state JSON --schlib-state JSON --control-count N --output JSON");
     Console.Error.WriteLine("etch evidence-build --request JSON --output DIR");
     Console.Error.WriteLine("etch evidence-lock-build --request JSON --repo-root DIR --output JSON");
@@ -1553,7 +2661,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch state-set-prevent-destroy --state STATE --output STATE --address ADDRESS --value true|false");
     Console.Error.WriteLine("etch verify-closure --closure JSON --summary JSON --summary JSON --second-summary JSON --second-summary JSON [--output JSON]");
     Console.Error.WriteLine("etch migrate-ir --input JSON --output JSON [--desired-hash HASH] [--prior-state-hash HASH]");
-    Console.Error.WriteLine("etch hash-document --input JSON [--mode stream|legacy] [--compare-legacy true]");
+    Console.Error.WriteLine("etch hash-document --input JSON [--mode stream|legacy] [--compare-legacy true] [--library-numbers true]");
     Console.Error.WriteLine("etch assemble-bundle --output JSON --fields JSON [--resource JSON]...");
     Console.Error.WriteLine("etch patch-bundle-description --input BUNDLE --output BUNDLE --name NAME --description TEXT|--suffix TEXT");
     return code;

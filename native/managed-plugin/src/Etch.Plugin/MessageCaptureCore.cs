@@ -222,6 +222,12 @@ internal static class MessageCaptureCore
         return changed && large;
     }
 
+    /// <summary>True when the job's messages were not all captured: added rows beyond the read window, or severity/current
+    /// counts from a truncated panel read. <see cref="MessageDelta.AddedTruncated"/> is not used: it is also set when every
+    /// added row was captured but more than <c>InlineDeltaSample</c> rows were added (only the inline sample is cut).</summary>
+    internal static bool CaptureIncomplete(MessageDelta delta) =>
+        delta.AddedCount > delta.AddedCapturedCount || delta.SeverityCountsTruncated || delta.CurrentCountsTruncated;
+
     internal static NativeMessage[] Sample(IEnumerable<NativeMessage> values, int limit) => values.TakeLast(limit).ToArray();
 
     internal static NativeMessage Message(int index, string messageClass, string text, string source, string document, int imageIndex, string callbackProcess, string callbackParameters)

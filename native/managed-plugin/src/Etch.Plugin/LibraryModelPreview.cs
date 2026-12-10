@@ -26,7 +26,7 @@ internal static partial class LibraryModelActions
         var config = ServerConfig.Load();
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
-        if (Hash(path) != expected)
+        if (!FileSha256.Matches(expected, Hash(path)))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed before preview.", new { expected, actual = Hash(path) });
         var component = Required(parameters, "component");
         var output = config.RequireAllowedPath(Required(parameters, "output_directory"));
@@ -52,11 +52,14 @@ internal static partial class LibraryModelActions
         var source = InspectComponent(client, copy, component, Hash(copy));
         var body = SelectBody(source, JsonFields.String(parameters, "body_unique_id"));
         var bodyId = body["body_unique_id"]!.GetValue<string>();
-        var sourceTransform = body["transform"]!.DeepClone();
         var padCenter = PadCenter(source);
         // Live preview: the copy stays open in the editor and each candidate is written in memory
         // only (renders show the open document); nothing is saved, the copy is discarded afterwards.
         var live = OpenLive(client, copy, component, bodyId);
+        // The current transform is read in the frame apply compares in (footprint on the editor board, board-origin
+        // relative). Inspect's off-board row can hold a different model origin for the same body (a model whose stored
+        // origin is not the footprint origin reads [0,0] off the board), which made every apply refuse as stale.
+        JsonNode sourceTransform = ShiftOrigin(Transform(live.Model, live.Body), -live.Dx, -live.Dy);
         var previews = new JsonArray();
         double[]? extents = null;
         try
@@ -111,7 +114,7 @@ internal static partial class LibraryModelActions
         var boardOrigin = new JsonArray(live.Dx, live.Dy);
         using (Prof.Span("model.close"))
             Close(client, copy);
-        if (Hash(path) != expected)
+        if (!FileSha256.Matches(expected, Hash(path)))
             throw new ApiException(422, "PREVIEW_SOURCE_CHURN", "Preview changed the source library.", path);
         var receipt = new JsonObject
         {
@@ -149,7 +152,7 @@ internal static partial class LibraryModelActions
         var config = ServerConfig.Load();
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
-        if (Hash(path) != expected)
+        if (!FileSha256.Matches(expected, Hash(path)))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed before apply.", new { expected, actual = Hash(path) });
         var pairs = new List<(string Receipt, string Id)>();
         if (parameters.TryGetProperty("items", out var items))
@@ -173,7 +176,7 @@ internal static partial class LibraryModelActions
             try { ProviderDocuments.RequireStamped(receipt, PreviewReceiptSchema); }
             catch (InvalidDataException error) { throw new ApiException(409, "PREVIEW_RECEIPT_INVALID", error.Message, receiptPath); }
             if (!string.Equals(Path.GetFullPath(receipt["source"]!["path"]!.GetValue<string>()), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase)
-                || receipt["source"]!["sha256"]!.GetValue<string>() != expected)
+                || !FileSha256.Matches(expected, receipt["source"]!["sha256"]!.GetValue<string>()))
                 throw new ApiException(409, "PREVIEW_SOURCE_STALE", "A preview was rendered on other bytes than the library now holds; preview again.", new { receipt = receiptPath, expected, previewed = receipt["source"]!["sha256"]!.GetValue<string>() });
             var preview = receipt["previews"]!.AsArray().OfType<JsonObject>().SingleOrDefault(value => value["id"]?.GetValue<string>() == id)
                 ?? throw new ApiException(404, "PREVIEW_ID_NOT_FOUND", id, receiptPath);
@@ -206,7 +209,8 @@ internal static partial class LibraryModelActions
             ["changes"] = entries,
             ["native_sha256_before"] = expected,
             ["native_sha256_after"] = result["output_sha256"]!.DeepClone(),
-            ["backup"] = result["backup"]!.DeepClone(),
+            ["status"] = result["status"]!.DeepClone(),   // "applied", or "unchanged" when every body already held its transform
+            ["backup"] = result["backup"]?.DeepClone(),
             ["authority"] = "stamped preview receipts on the exact source bytes -> one backup-first typed IPCB_Model write -> safe-save/close/reopen exact readback"
         };
         receiptOut["content_hash"] = ProviderDocuments.QualifiedHash(receiptOut);
@@ -254,6 +258,7 @@ internal static partial class LibraryModelActions
         library.SetBoardToComponentByName(component);   // footprint on the editor board: absolute coordinates
         var body = FindBody(footprint, bodyId);
         var model = PCB.IPCB_ComponentBodyHelper.GetModel(body) ?? throw new ApiException(422, "COMPONENT_BODY_MODEL_UNAVAILABLE", component);
+        RequireStepModel(model, component, bodyId);
         var board = PCB.IPCB_LibraryHelper.GetState_Board(library) ?? throw new ApiException(422, "PCBLIB_BOARD_UNAVAILABLE", path);
         return new LiveBodyState(document, server, footprint, body, model, board.GetState_XOrigin(), board.GetState_YOrigin());
     }

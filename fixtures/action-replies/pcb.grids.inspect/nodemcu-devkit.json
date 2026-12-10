@@ -1,0 +1,76 @@
+{
+ "_recording": {
+  "action": "pcb.grids.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "6db12ddcec6e42b495d3bba3eb556748",
+  "action": "pcb.grids.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:44.5715968+00:00",
+  "completedUtc": "2026-12-09T16:23:49.0247045+00:00",
+  "result": {
+   "status": "succeeded",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "units": "mil",
+   "snap_grid_nm": 25400,
+   "visible_grid_nm": 0,
+   "track_grid_nm": 508000,
+   "via_grid_nm": 508000,
+   "component_grid_nm": 25400,
+   "custom_grid_count": 1,
+   "custom_grids": [
+    {
+     "type": "cartesian",
+     "common": {
+      "name": "Global Board Snap Grid",
+      "enabled": true,
+      "component_grid": true,
+      "priority": 50,
+      "is_default": true,
+      "origin_nm": [
+       78230999,
+       89492501
+      ],
+      "units": "eImperial"
+     },
+     "step_x_nm": 25400,
+     "step_y_nm": 25400,
+     "rotation_deg": 0
+    }
+   ],
+   "authority": "AD26 typed IPCB_Board/IPCB_GridManager readback"
+  },
+  "resultBytes": 643,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 535.836,
+   "lifecycle_initial_census": 1.14,
+   "queue_wait": 54.654,
+   "dispatch_preflight": 16.467,
+   "native_action": 3889.167,
+   "main_thread_total": 4451.373,
+   "messages_after_and_diff": 0.335,
+   "lifecycle_finish_receipt": 3.023,
+   "lifecycle_finish": 544.661,
+   "lifecycle_finish_census_before_close": 5.714,
+   "messages_before": 0.236,
+   "action_total": 4451.373
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

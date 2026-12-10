@@ -21,9 +21,19 @@ internal static class RenderLayerResolver
 
     internal static string Key(string value) => Regex.Replace(value, @"[\s\-_]", "").ToLowerInvariant();
 
+    /// <summary>The one spelling rule for a PCB layer name a writer takes: spaces and '-' ignored, case-insensitive ('_' is
+    /// significant), so "Multi Layer", "Multi-Layer" and "multilayer" are one layer. Writers use it for the input lookup
+    /// (RoomActions.SetLayer) and for the readback compare (SameLayerName); results keep Altium's own spelling. The rule
+    /// itself lives in Etch.ProviderData.PcbLayerNames so the board planner compares with it too.</summary>
+    internal static string NameKey(string layer) => Etch.ProviderData.PcbLayerNames.Key(layer);
+
+    /// <summary>True when a requested layer name and a native readback name spell the same layer (NameKey).</summary>
+    internal static bool SameLayerName(string? requested, string? actual) =>
+        Etch.ProviderData.PcbLayerNames.Same(requested, actual);
+
     /// <summary>The fixed display-layer name a request spells (spaces and '-' ignored, case-insensitive;
     /// '_' is NOT a separator here), or null. RenderActions.CanonicalLayer throws UNKNOWN_LAYER on null.</summary>
-    internal static string? FixedName(string layer) => layer.Replace(" ", "").Replace("-", "").ToLowerInvariant() switch { "toplayer" => "Top Layer", "bottomlayer" => "Bottom Layer", "multilayer" => "Multi-Layer", "topoverlay" => "Top Overlay", "bottomoverlay" => "Bottom Overlay", "toppaste" => "Top Paste", "bottompaste" => "Bottom Paste", "topsolder" => "Top Solder", "bottomsolder" => "Bottom Solder", "mechanical9" => "Mechanical 9", "mechanical11" => "Mechanical 11", "mechanical13" => "Mechanical 13", "mechanical15" => "Mechanical 15", "mechanical16" => "Mechanical 16", _ => null };
+    internal static string? FixedName(string layer) => NameKey(layer) switch { "toplayer" => "Top Layer", "bottomlayer" => "Bottom Layer", "multilayer" => "Multi-Layer", "topoverlay" => "Top Overlay", "bottomoverlay" => "Bottom Overlay", "toppaste" => "Top Paste", "bottompaste" => "Bottom Paste", "topsolder" => "Top Solder", "bottomsolder" => "Bottom Solder", "mechanical9" => "Mechanical 9", "mechanical11" => "Mechanical 11", "mechanical13" => "Mechanical 13", "mechanical15" => "Mechanical 15", "mechanical16" => "Mechanical 16", _ => null };
 
     /// <summary>Every rule is evaluated (fixed display name, stack name with case and separators
     /// ignored, Mid-Layer n / Internal Plane n, L&lt;n&gt;). All rules that match must agree on one
@@ -61,6 +71,40 @@ internal static class RenderLayerResolver
             _ => new([], "AMBIGUOUS_LAYER", requested, [.. found])
         };
     }
+
+    /// <summary>One layer of the board's V7 stack walk (top to bottom, every layer object): Index = walk index, LayerId =
+    /// the TV6_Layer id, Kind "signal", "plane" or "other" (non-copper), Generic = n of Mid-Layer n / Internal Plane n.</summary>
+    internal sealed record StackLayerRow(int Index, int LayerId, string Name, string Kind, int? Generic);
+
+    /// <summary>The stack layer a writer's layer name means (via spans, drill pairs, plane layers). The board's own name wins
+    /// (exact, then the NameKey spelling rule); then the V6 names by layer id: Top Layer / Bottom Layer (topId / bottomId),
+    /// Mid-Layer n and Internal Plane n. So the "Top Layer"/"Bottom Layer" default via span and V6 names work on boards whose
+    /// layers are user-renamed. Unlike ResolveOne there is no L&lt;n&gt; position rule (a layer named L3 stays L3). Null = no layer.</summary>
+    internal static StackLayerRow? StackLayer(string requested, IReadOnlyList<StackLayerRow> stack, int topId, int bottomId)
+    {
+        var hit = stack.FirstOrDefault(row => string.Equals(row.Name, requested, StringComparison.OrdinalIgnoreCase))
+            ?? stack.FirstOrDefault(row => SameLayerName(requested, row.Name));
+        if (hit is not null)
+            return hit;
+        var key = NameKey(requested);
+        if (key is "toplayer" or "bottomlayer")
+            return stack.FirstOrDefault(row => row.LayerId == (key == "toplayer" ? topId : bottomId));
+        var generic = Regex.Match(Key(requested), @"^(midlayer|internalplane)(\d{1,3})$");
+        if (!generic.Success)
+            return null;
+        var kind = generic.Groups[1].Value == "midlayer" ? "signal" : "plane";
+        var n = int.Parse(generic.Groups[2].Value);
+        return stack.FirstOrDefault(row => row.Kind == kind && row.Generic == n);
+    }
+
+    /// <summary>Stack-row kind by TV6 layer id (Altium answers every interface type test with yes, so no `is` check):
+    /// Internal Plane range = plane; Top, Bottom and the Mid-Layer range = signal; everything else = other.</summary>
+    internal static string StackKind(int id, int top, int bottom, int mid1, int mid30, int plane1, int plane16) =>
+        id >= plane1 && id <= plane16 ? "plane" : id == top || id == bottom || (id >= mid1 && id <= mid30) ? "signal" : "other";
+
+    /// <summary>PCB_LAYER_NOT_FOUND message: the request plus the board's real copper layer names, top to bottom.</summary>
+    internal static string StackLayerNotFound(string requested, IReadOnlyList<StackLayerRow> stack) =>
+        $"{requested} (board copper layers: {string.Join(", ", stack.Where(row => row.Kind != "other").Select(row => row.Name))})";
 
     /// <summary>The layer token of capture file names and cache keys. Board-stack layers carry their
     /// copper position (L&lt;n&gt;) because distinct stack names can slug alike (GND/PWR vs GND PWR);

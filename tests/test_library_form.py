@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from copy import deepcopy
@@ -166,6 +167,27 @@ def test_default_values_are_left_out_and_read_back():
     assert short["solder_mask_expansion"] == "0.1mm" and short["locked"] is True
 
 
+def test_pad_stack_offsets_and_bottom_solder_mask_take_short_length_names():
+    # F05-PADS: plan accepted "solder_mask_bottom_expansion": "0.12mm" but the converge rolled back with
+    # UNKNOWN_FIELD, because these pad lengths had no short (suffix-free) form.
+    full = _full("relay.observed.json")
+    short = library_form.compact(full)
+    pad = _pad(short, "1")
+    pad.update(pad_mode=1, solder_mask_expansion_mode="manual", solder_mask_bottom_expansion="0.12mm",
+               offset_x="0.5mm", offset_y="-0.25mm", mid_offset_x="0.1mm", mid_offset_y="0mm",
+               bottom_offset_x="-0.5mm", bottom_offset_y="0.25mm")
+    expanded = _pad(library_form.expand(short), "1")
+    assert expanded["solder_mask_bottom_expansion_internal"] == 47244
+    assert (expanded["offset_x_internal"], expanded["offset_y_internal"]) == (196850, -98425)
+    assert (expanded["mid_offset_x_internal"], expanded["mid_offset_y_internal"]) == (39370, 0)
+    assert (expanded["bottom_offset_x_internal"], expanded["bottom_offset_y_internal"]) == (-196850, 98425)
+    for name in ("solder_mask_bottom_expansion", "offset_x", "offset_y", "mid_offset_x", "bottom_offset_x"):
+        assert name not in expanded
+    back = _pad(library_form.compact(library_form.expand(short)), "1")
+    assert back["solder_mask_bottom_expansion"] == "0.12mm" and back["bottom_offset_y"] == "0.25mm"
+    assert "offset_x_internal" not in back
+
+
 def test_lengths_take_mm_mil_in_and_old_integers_and_write_the_shortest_exact_mm():
     rng = random.Random(23)
     values = [0, 1, -1, 2, 314961, 846457, 19685, 2147483647, -2147483648, 393701, 10000] + \
@@ -301,3 +323,81 @@ def test_layers_are_written_with_altium_ui_names_and_both_spellings_read():
             if p.get("layer"):
                 p["layer"] = library_form.layer_id_name(p["layer"])
     assert library_state.content_hash(short) == library_state.content_hash(id_spelled) == library_state.content_hash(full)
+
+
+def test_ieee_symbol_glyph_round_trips_with_ui_names_and_mil():
+    full = {"kind": "ieee-symbol", "unique_id": "sch-000003", "part": 1, "display_mode": 0, "at_internal": [2800000, -2400000],
+            "color": 8388608, "area_color": 12632256, "symbol": 3, "orientation": 1, "mirrored": False, "line_width": 1,
+            "size_internal": 1000000}
+    short = library_form.compact_primitive(full, "SchLib")
+    assert short["symbol"] == "Clock" and short["orientation"] == "90 Degrees" and short["size"] == "100mil"
+    assert "mirrored" not in short and "part" not in short
+    assert library_form.expand_primitive(short, "SchLib") == full
+    assert library_form.expand_primitive({**short, "symbol": "schmitt"}, "SchLib")["symbol"] == 13
+    assert library_form.expand_primitive({**short, "symbol": 36}, "SchLib")["symbol"] == 36
+    with pytest.raises(library_form.FormError):
+        library_form.expand_primitive({**short, "symbol": "Spiral"}, "SchLib")
+
+
+def test_symbol_aliases_are_carried_and_absent_when_empty():
+    spec = {"description": "", "part_count": 1, "display_mode_count": 1, "show_hidden_pins": False, "implementations": [],
+            "aliases": ["ALT-NAME"], "primitives": []}
+    bundle = {"schema": "org.etch.library-bundle", "library_kind": "SchLib",
+              "resources": [{"address": "schlib.symbol.a", "kind": "symbol", "name": "A", "ownership": "managed", "spec": spec}]}
+    assert library_form.expand(library_form.compact(bundle))["resources"][0]["spec"]["aliases"] == ["ALT-NAME"]
+    plain = deepcopy(bundle)
+    del plain["resources"][0]["spec"]["aliases"]
+    assert "aliases" not in library_form.expand(library_form.compact(plain))["resources"][0]["spec"]
+
+
+CUSTOM_PAD = ROOT / "tests" / "fixtures" / "library_compare" / "custom_pad_resave.json"
+
+
+def _with_custom_pad() -> dict:
+    """relay.observed.json with pad 1 replaced by a custom-shape pad as the plugin pulled it."""
+    full = _full("relay.observed.json")
+    written = json.loads(CUSTOM_PAD.read_text(encoding="utf-8"))["written"]
+    pad = _pad(full, "1")
+    pad.clear()
+    pad.update(deepcopy(written), designator="1")
+    return full
+
+
+def test_a_pulled_custom_shape_pad_expands_and_hashes_like_the_plugin():
+    # A bundle with a custom pad used to fail PAD_SHAPE_INVALID in content_hash/expand. The plugin hashes the
+    # pulled bundle's canonical bytes; Python must give the same hash and keep the pad (shape, sizes, outline).
+    full = _with_custom_pad()
+    expected = "sha256:" + hashlib.sha256(library_state.canonical_bytes(full)).hexdigest()
+    assert library_state.content_hash(full) == expected
+    short = library_form.compact(full)
+    assert library_state.content_hash(short) == expected
+    pad = _pad(library_form.expand(short), "1")
+    written = json.loads(CUSTOM_PAD.read_text(encoding="utf-8"))["written"]
+    assert pad["shape"] == pad["top_shape"] == "customshape"
+    assert pad["custom_shapes"] == written["custom_shapes"]
+    assert pad["x_size_internal"] == written["x_size_internal"]
+
+
+@pytest.mark.parametrize("spelling", ["customshape", "custom", "eCustomShape", "Custom-Shape", "custom_shape"])
+def test_custom_shape_spellings_match_the_plugin(spelling):
+    assert library_form.canonical_shape(spelling) == "customshape"
+
+
+def test_an_unknown_pad_shape_is_still_refused():
+    with pytest.raises(library_form.FormError) as caught:
+        library_form.canonical_shape("triangle")
+    assert caught.value.code == "PAD_SHAPE_INVALID" and "customshape" in str(caught.value)
+
+
+def test_pin_ieee_symbols_use_glyph_names_and_drop_no_symbol():
+    full = {"kind": "pin", "unique_id": "sch-000001", "part": 1, "display_mode": 0, "at_internal": [0, 0], "color": 0,
+            "area_color": 12632256, "name": "CLK", "designator": "1", "orientation": 2, "electrical": 0,
+            "length_internal": 2000000, "show_name": True, "show_designator": True, "hidden": False, "symbol_line_width": 0,
+            "symbol_inner": 3, "symbol_outer_edge": 1}
+    short = library_form.compact_primitive(full, "SchLib")
+    assert short["symbol_inner"] == "Clock" and short["symbol_outer_edge"] == "Dot" and "symbol_outer" not in short
+    assert library_form.expand_primitive(short, "SchLib") == full
+    assert "symbol_outer" not in library_form.expand_primitive({**short, "symbol_outer": "No Symbol"}, "SchLib")
+    assert library_form.expand_primitive({**short, "symbol_inner_edge": "active low input"}, "SchLib")["symbol_inner_edge"] == 4
+    with pytest.raises(library_form.FormError):
+        library_form.expand_primitive({**short, "symbol_inner": "Spiral"}, "SchLib")

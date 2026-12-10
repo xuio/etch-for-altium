@@ -77,11 +77,13 @@ config). `--root <dir>`
 re-running merges them. Without `--root` the current folder (or `--project`)
 is written when it is a project folder; otherwise none, with a one-line hint.
 Claude Desktop starts servers in `/` or the home folder, which never count as
-a root, so give it `--root`. `etch doctor` lists the effective roots
+a root, so give it `--root`. `ETCH_CLAUDE_DESKTOP_CONFIG=<file>` points
+`--client claude-desktop` and `mcp roots` at another Desktop config file. `etch doctor` lists the effective roots
 (`mcp roots`).
 
 ```sh
-etch-mcp                 # hybrid surface (default)
+etch-mcp                 # hybrid surface plus etch_code (default profile hybrid+code)
+etch-mcp --profile hybrid  # hybrid surface without etch_code (also ETCH_MCP_PROFILE=hybrid)
 etch-mcp --all-tools     # the full legacy tool list (also ETCH_MCP_PROFILE=all)
 ```
 
@@ -105,30 +107,94 @@ Without these variables the server uses the same etch configuration as the CLI
 (local mode: the plugin's own `server.json`), for the direct tools and the raw
 host tools alike.
 
-The default **hybrid** surface lists 13 tools (about 1.5k tokens of tool
-definitions instead of about 13k):
+The default **hybrid** surface lists 16 tools (about 2.2k tokens of tool
+definitions instead of about 14.7k for the full set; `test_mcp_hybrid_surface.py`
+keeps these figures within 10 % of the measured size):
 
 - Direct daily tools, each the twin of a CLI verb with a compact JSON result and
   `exit_code`: `etch_status`, `etch_pull`, `etch_apply`, `etch_check`,
   `etch_render` (libraries, and SchDoc/PcbDoc/PrjPcb documents), `etch_find`,
   `etch_show`, `etch_plan`, `etch_review`.
-- `etch_search {query, read_only?, kind?}`: one catalog over the client verbs
+- `etch_summary` (read-only, allowed in read-only mode; call it first for any
+  question about a project's design): sheets, counts, part kinds, rails, classes,
+  pairs, variants, parameter names, compile state, ERC counts.
+- The other compiled-design questions are catalog verbs, not direct tools, to keep
+  the default surface small: `etch_exec_read {name: "ask", params: {source, where,
+  select, group_by, variant, limit}}` (declarative filters over nets, pins, parts,
+  classes, diff pairs, sheets and variants; results are truncated with a refine
+  hint) and `etch_exec_read {name: "erc-config", params: {project}}` (ERC levels and
+  the connection matrix, no compile). With `--all-tools` they are the direct tools
+  `etch_ask` and `etch_erc_config`.
+- Long calls: every tool call accepts `wait_seconds` (default 25, `0` = answer at
+  once, at most 600). A call still running after that answers
+  `{job_id, status: "running", eta_s?, progress?, elapsed_s, next}` and keeps
+  running in the server; `job_status: "queued"` says the host has not started it.
+  `etch_job {job_id, wait_seconds?}` follows it: once the call has finished it
+  returns the call's own reply (the same shape and the same inline cap as a
+  synchronous reply), before that the running handle again (`wait_seconds`
+  defaults to 0 here: look, do not wait). `job_id` is the host job id when the
+  call has submitted one (so `etch job <id> --wait` works from a shell too),
+  else the call's own id. `etch_job` also reads any host job (with
+  `wait_seconds`, it waits for it). `etch_cancel` (`{job_id}`) cancels a queued job,
+  also behind a handle; a running native call is not cancelled (the host fails
+  the cancel closed), and a handle without a host job (a client-side step is
+  running) refuses with `JOB_NOT_CANCELLABLE`. Writes keep their approvals and
+  receipts: the call runs exactly as it would synchronously.
+- `etch_search {query, read_only?, kind?, limit?, include_legacy?, include_hidden?}`: one catalog over the client verbs
   (`sync`, `eco`, `islands`, `pcb gaps`, `model preview`, `board pull`, ...), the
   native actions and the raw host tools (health, activity, submit, cancel,
   replay, artifacts, UI captures). Rows are name, kind (`verb`, `action`, `tool`),
-  read-only flag and a one-line summary.
-- `etch_describe {name}`: parameters (type, required, default, choices) and an
+  read-only flag, `sig` (name and required params) and a summary of at most 120
+  characters; 12 rows unless `limit` says otherwise. A pull/plan/apply set is one
+  row with `members` (`pull(path)`, `plan(...)`, `apply(...)`); call
+  `<name>.<member>` (verbs `<name> <member>`). Rows not callable here (not
+  promoted, or needing the private overlay) and legacy aliases are left out and
+  counted per reason in `hidden` (`not_promoted`, `overlay_absent`, `legacy`);
+  `include_legacy` shows the legacy aliases, `include_hidden` every row. A legacy
+  alias (`outjob.apply`, `variant.apply`, `draftsman.apply`, `library.plan`) still
+  runs for one release; its reply starts `warnings` with `{code: ACTION_DEPRECATED,
+  replacement, removal, next: {mcp, cli}}` and `etch_describe` shows `deprecated`. Rows beyond the 32 KiB reply cap count in `truncated`.
+  Every query word must appear in the name, summary, description or option help,
+  or a listed synonym of it (`gerber` also matches `outputs`, `graph` matches
+  `netlist`, `place` matches `placement`); rows with the words in their name come
+  first. When no row holds every word, the rows holding the most words come back
+  with `match: "partial"`; with none at all the reply carries a `hint`.
+- `etch_describe {name | names, sections?, verbose?}`: parameters (type, required, default, choices) and an
   example call. Verb parameters come from the `etch` argument parser, action
   parameters from the generated action catalogue, tool parameters from the tool
-  schema, so they cannot drift.
-- `etch_exec_read {name, params}` (read-only) and `etch_exec {name, params,
-  idempotency_key?}` (may change documents). The server classifies every name:
+  schema, so they cannot drift. The example names `etch_exec` whenever the
+  example call itself writes a file (a required output path). An action's static
+  notes (`source`, `guarantees`, `errors`) and full texts come only with `verbose: true`
+  (the short form clips descriptions and param help to 120 characters; the shared
+  note on how action params are derived is in the MCP instructions). A verbose entry
+  over about 4 KB drops its largest sections and names them in `omitted`;
+  `sections: [...]` keeps only those keys. `names: [...]` describes several names in
+  one reply (`{count, results}`; an unknown name is an error entry), and a set's
+  prefix (`design.pcb`) describes its members.
+  Actions whose parameters are nested recipes carry a worked `recipe` (for example
+  `symbol.placement.apply`, which places a SchLib symbol on a sheet). A direct
+  tool (`etch_pull`, `etch_check`, ...) is described too, as `kind: "direct-tool"`.
+  `sections: ["stub"]` adds the action's typed Python stub (see "Typed stubs (preview)").
+- `etch_exec_read {name, params, fields?, verbose?, wait_seconds?}` (read-only) and `etch_exec {name, params,
+  idempotency_key?, fields?, verbose?, wait_seconds?}` (may change documents). Replies are compact by
+  default: a native action's job reply leaves out host bookkeeping (`instance_id`,
+  `process_id`, start/end times, timings, result size) and lists it in `omitted`; a
+  verb's file lists longer than 8 entries become `{count, dir, bytes, first}` and
+  live progress lines are dropped. `verbose: true` returns the full reply as before.
+  `fields` keeps only the named result keys and lists the rest in `fields_omitted`;
+  it never removes outcome, partial-success, approval-prompt (`command`,
+  `user_step`, `reason`, `risk*`), receipt, backup or hash keys. Raw host tools run
+  through `etch_exec` reply in full and say so in `ignored`. Known host errors carry
+  a `hint` (for a stale hash: re-read or re-plan, then pass the new hash; for a
+  missing field, the field). A call refused
+  because it would write a design file names the user's own command in `command`.
+  The server classifies every name:
   `etch_exec_read` refuses a mutating name and points to `etch_exec`. Verbs run
   as the `etch` command in a child process (same configuration, `--json`
   output, stderr lines in `log`); native actions run on the daily client and
   keep the idempotency key; `model preview` returns its contact sheet as image
   content. A verb run is capped at `ETCH_MCP_EXEC_TIMEOUT` seconds (default 3600).
-- Large replies: no tool reply is sent inline above 16 MiB (a large board's
+- Large replies: no tool reply is sent inline above 32 KiB (`ETCH_REPLY_INLINE_MAX_BYTES`; a large board's
   `etch_export`, `etch_exec_read` of a big inspection, a job result the host
   wrote to a file). Such a reply is written once to
   `<state dir>/results/mcp/<sha256 prefix>.json` and the tool returns
@@ -138,7 +204,22 @@ definitions instead of about 13k):
   the file for the full reply. If the file cannot be written, the tool fails
   with `RESULT_TOO_LARGE` instead of sending the reply inline. `etch_call`
   results of very large inspections come back the same way
-  (`result_file.local_path`).
+  (`result_file.local_path`). Page through such a file with
+  `etch_exec_read name=result` (`path` = `result_file.local_path`, optional
+  `key`, `cursor`, `limit`): each page carries `total`, `offset` and
+  `next_cursor` (null on the last page; `CURSOR_STALE` once the file changed).
+  `path` may only point into the etch results folder (`PATH_NOT_ALLOWED`
+  otherwise); that folder is not an MCP root for any other tool.
+- Paging and rows: the native reads that page take `limit` and `page` (0-based) and return `paging` (`limit`,
+  `page`, `truncated`, `next_page`, `hint`); the old native names stay accepted for one release. The compact reply
+  of the largest multi-row reads (`pcb.query`, `sch.query`, `altium.selection.get`, `project.compile`,
+  `project.compile_diagnostics`, `pcb.routing.paths.check`) lists rows as `{columns, rows}`, without object
+  locators unless `fields` names `locator`; `verbose` keeps the row objects. `etch` verbs print the same capped
+  reply as MCP (`etch --inline` prints in full).
+- Plan handles: a plan reply (`etch_plan`, `etch release plan`) carries `plan_id` and a compact `plan_summary`; the
+  plan files stay on the host. Pass the id alone to apply (`etch_apply` `plan_id`, `etch release apply --plan-id`)
+  or review (`etch_review_plan` `plan_id`, `etch release review-plan --plan-id`): no client-side paths. `strict` binds
+  to the whole document; otherwise an edit outside the plan's scope rebases it (see MANAGED-API "Plan handles").
 - Agent access has three modes. **Full (the default):** an agent may run every
   catalogued action, including `approve`/`reject`, electrical-risk rows,
   `convergence apply`, `release apply`, `model apply`, the raw library converge
@@ -236,6 +317,50 @@ definitions instead of about 13k):
 - Only the listed tools can be called directly; in the hybrid profile every
   other name goes through `etch_exec`, with the same checks.
 
+### Action and param names
+
+Native actions have one canonical name each. A canonical name ends with one of the verbs `inspect`, `pull`, `plan`,
+`apply`, `check`, `run`, `export`, `import` or `query`, and uses one word per domain (`schematic`, not `sch`;
+`render`, not `visual`; `multiboard`, not `mba`; `room`, not `rooms`). Path params use `path`, `project`, `out_dir`
+and `if_hash`; any other `<role>_directory` becomes `<role>_dir`. The rules and the full table live in
+`src/etch_for_altium/etch_naming.py`; `generated/action-aliases.json` is generated from it
+(`scripts/generate_api_surface.py --check` fails when the table is stale or a new name breaks the rules).
+
+Search and describe show the canonical names. The old names stay as aliases until the next minor release. They are
+hidden in search like other legacy aliases (`include_legacy` shows them), and they keep working on every call path
+(`etch_exec`, `etch_exec_read`, `etch_call` and `etch call`):
+
+| Old name | Canonical name |
+| --- | --- |
+| `altium.selection.get` / `.validate` | `altium.selection.inspect` / `.check` |
+| `bom.validate`, `outjob.validate`, `library.template.validate` | `bom.check`, `outjob.check`, `library.template.check` |
+| `multiboard.assembly.validate`, `pcb.mechanical.validate`, `pcb.testpoints.validate` | `...check` |
+| `schematic.sheet_plan.validate`, `pcb.room.verify`, `state.moves.verify` | `...check` |
+| `bulk.execute` | `bulk.run` |
+| `design.mba.pull` | `design.multiboard.pull` |
+| `design.pcb.census`, `work.inventory` | `design.pcb.inspect`, `work.inspect` |
+| `pcb.eco.describe`, `pcb.exchange.discover` | `pcb.eco.inspect`, `pcb.exchange.inspect` |
+| `system.native_bindings.status`, `system.upgrade_gate.status`, `system.worker.status` | `...inspect` |
+| `draftsman.export_pdf`, `pcb.mcad.export_step` | `draftsman.pdf.export`, `pcb.mcad.step.export` |
+| `pcb.drc` | `pcb.drc.check` |
+| `sch.query`, `visual.inspect` | `schematic.query`, `render.inspect` |
+
+| Old param | Canonical param |
+| --- | --- |
+| `project_path` | `project` |
+| `pcb_path`, `board_path`, `document_path` | `path` |
+| `output_directory` | `out_dir` |
+| `expected_plan_hash`, `plan_hash` | `if_hash` |
+| `<role>_directory` (for example `scratch_directory`) | `<role>_dir` |
+
+A call by an old action name runs and its reply starts `warnings` with `{code: ACTION_DEPRECATED, replacement,
+removal}`. A call with an old param name runs and carries `{code: PARAM_DEPRECATED, param, replacement, removal}`.
+`etch call` also prints both warnings on stderr. Passing a param under both its old and canonical names is
+refused (`INVALID_PARAMS` on `etch_exec` and `etch_exec_read`, `INVALID` on `etch_call`, `ARGUMENT_INVALID`
+on the CLI). `etch_describe` of an action lists its params under the
+canonical names and names the old spellings in `aliases` (`name`, `params`). Names that are off the rules but have
+no rename yet are listed in `pending_actions` / `pending_params` of the generated table and keep their names.
+
 ### How the checks are declared
 
 Every name MCP can reach declares its capabilities in one table,
@@ -274,7 +399,8 @@ refused in every mode (`UNDECLARED`).**
 
 Every refusal has the same shape on every route:
 `{"error": {"code": "<CODE>", "message": "..."}, "exit_code": 2}` (a
-`USER_STEP` exits 3 and adds `command`). The code is only in `code`. Codes:
+`USER_STEP` exits 3 and adds `command`). The code is only in `code`; `retryable` and `next` (the follow-up
+call as MCP and CLI, see [ERROR-CODES.md](ERROR-CODES.md)) are added to every error object. Codes:
 `UNDECLARED`, `INVALID`, `TEST_ONLY`, `NOT_PROMOTED`, `READ_ONLY`,
 `NOT_READ_ONLY`, `USER_STEP`, `DESIGN_FILE`, `PATH_OUTSIDE_ROOTS`. The `command` of a
 `USER_STEP` is quoted for the shell of the machine that runs etch-mcp (double quotes on Windows, which
@@ -303,6 +429,95 @@ code (`etch_exec_read` name `describe-warning`). The plugin remains the
 security and capability authority; MCP exposes no shell or filesystem bypass.
 Agents should read before they write, keep idempotency keys for mutations, and
 inspect job messages and artifacts before accepting a result.
+
+### Typed stubs (preview)
+
+`generated/etch_api/<family>.pyi` holds one typed, keyword-only Python function
+per catalogue action, grouped by family (`pcb.pyi`, `library_state.pyi`, ...).
+Action `design.pcb.pull` becomes `design_pcb_pull(...)`; the comment above each
+function names the action and its effect. Param types, defaults and choices come
+from the same handler-derived hints as `etch_describe`; results are
+`dict[str, Any]` until actions carry result schemas. Legacy aliases and
+test-only params are left out. The files are generated with the catalogue
+(`scripts/generate_api_surface.py`, `--check` fails on drift).
+
+- One stub: `etch_describe {name, sections: ["stub"]}`, or `etch describe <name> --stub`
+  (text; add `--json` for the MCP reply).
+- All stubs: `etch api stubs --out <dir>` writes `<dir>/etch_api/`.
+
+The stubs describe the API only: there is no script runner yet, and calls still go
+through `etch_exec` / `etch call`. Load the stub of the names you need, not the whole package.
+
+### Code mode
+
+The default profile `hybrid+code` lists one tool in addition to every hybrid tool: `etch_code {script, max_calls?, session?, fingerprint?}` (CLI twin:
+`etch run <script|-> [--max-calls N] [--json]`). The script is Python run in Pyodide on Deno with no network, file,
+process or environment access; `etch_api` is pre-bound (no import needed) and
+`etch_api.<family>.<function>(**params)` (the names of the typed stubs, canonical param names accepted) runs one
+read-only catalogue action and returns its compact reply in full: a large reply is never replaced by a
+`result_file` inside the sandbox; only the script's own reply follows the normal inline cap. A refused or failed
+call raises `etch_api.EtchCallError` with the etch code. Set `result` to answer. Write effects are refused (`CODE_WRITE_REFUSED`); writes stay direct
+plan/apply calls. Caps: `max_calls` (default 64, max 200), 120 s wall clock, 64 KB script and output. The reply is
+`{ok, result, stdout, error, calls, trace, safety?}`.
+
+Finding actions inside the script (no extra tool call): `etch_api.search(query, family=None, limit=5,
+detail="desc")` matches the words against action names, descriptions and parameter names and returns up to `limit`
+rows (max 50): `detail="name"` gives `{name, kind}`, `"desc"` adds `summary`, `"full"` adds `signature` and
+`returns`. `etch_api.help(name)` (a `<family>.<function>` path, the catalogue name or the function itself) returns
+the full doc: signature, kind (`read`, `plan`, `apply`, `write`; code mode calls only `read` and `plan`), return
+format and description. Both are local lookups: no host call, not counted against `max_calls`. Every function
+also carries `__signature__` and `__doc__`. All of it is generated from the action catalogue and the
+handler-derived parameter hints (the same rules as the typed stubs); return formats come from the action result
+schemas where an action has one, otherwise the doc says there is none yet. An unknown function names the three
+closest actions; a bad-argument error (`UNKNOWN_FIELD`, `FIELD_REQUIRED`, `INVALID_PARAMS`, `INVALID_FIELD_TYPE`)
+adds the expected signature and the closest parameter names.
+
+When to use which: use `etch_code` for three or more etch calls, for filtering or aggregating large replies and for
+loops; use a normal tool for a single lookup or a single change (writes always go through the normal plan/apply
+tools). `etch-mcp --profile hybrid` (or `ETCH_MCP_PROFILE=hybrid`) lists the plain hybrid set without `etch_code`.
+
+The runtime is optional and not part of the package: install Deno (PATH or `ETCH_DENO`) and point `ETCH_PYODIDE_DIR`
+at a Pyodide 0.28 dist folder (`pyodide.mjs`, `pyodide.asm.js`, `pyodide.asm.wasm`, `python_stdlib.zip`,
+`pyodide-lock.json`, `package.json`; about 12 MB). Without it `etch_code` answers `CODE_RUNTIME_MISSING`.
+
+Start-up: the first run makes a Pyodide memory snapshot (about 2 s once, 21 MB in `~/.cache/etch/code-sandbox/`,
+taken before any user code); every runner then starts from it. The MCP server also keeps one pre-started,
+never-used runner after its first `etch_code` call. Runners stay one-use. `ETCH_CODE_SNAPSHOT=0` turns the snapshot
+off. The envelope's `runner` says `warm` or `cold`.
+
+REPL sessions: over MCP every `etch_code` run is a step of a session (`session`, default `"default"`). The MCP
+server process keeps the variables, top-level `def`/`class`/`import` statements and read data of the run
+(pickled inside the sandbox, opaque to the host) and restores them into the next run's fresh runner. Names that
+cannot be pickled are listed in `session.skipped`; `result` is never kept. The state is cleared on every etch job
+whose declared effect is not `read` (any route of this server), when the `workspace.inspect` fingerprint of the open
+projects and documents changed, after 30 min idle, by LRU above 8 sessions, and not kept above 8 MB. The envelope's
+`session` block ({name, run, kept, skipped, bytes, cleared, note}) says when and why the state was cleared
+(`write`, `fingerprint`, `idle`, `evicted`, `reset`, `too_large`). In a script, `etch_api.session.reset()` clears it
+now and `etch_api.session.info()` returns the block plus the limits. Limit: a write by another client that keeps
+the workspace counts unchanged is not seen. The CLI twin is `etch run SCRIPT --session NAME`
+(name: letters, digits, `.`, `_`, `-`): the same rules, kept in files under the etch cache (`code-sessions/`) so
+that separate `etch` processes share them; every `etch` client on the machine (CLI and MCP host) clears them on a
+non-read job. `etch run --session NAME --info` prints the block's counters and limits, `--reset` forgets the
+session (alone, or before a run).
+
+Fingerprint mode: `fingerprint` (MCP) / `--fingerprint` (CLI) is `"workspace"` by default (read `workspace.inspect`
+before each session run, as above). `"off"` never reads it, for an instance with a project the caller did not open:
+the state is then not cleared on a change of the open documents, but still on every etch write, idle and eviction.
+
+Saved skills: `etch_api.skills.save(name, code, doc)` stores a snippet on the host (`code-skills/<name>.py` under the
+etch cache, first line `# skill: <doc>`; one store per machine user, shared by MCP and `etch run`). Name: a Python
+identifier of at most 64 characters; code at most 16 KB, syntax-checked with `compile()` and never run on save; doc
+one line of at most 200 characters; at most 200 skills. `etch_api.skills.run(name, **values)` runs it inside the
+current script (same call cap, read-only rule and timeout; a fresh namespace with `etch_api` and `values`) and
+returns its `result`; `load(name)` -> {name, doc, code}, `list()` -> [{name, doc, bytes}], `delete(name)`.
+`etch_api.search()` and `help()` list saved skills under the family `skills` (kind `skill`, summary = the doc line).
+Skill operations are answered by the host store, never sent to Altium, and do not count against `max_calls`.
+Each `save` and `delete` (a host-store write) appears in the run's `trace` as a host event
+`{host: "skills.save"|"skills.delete", skill, bytes, sha256, after}` (`sha256` of the code, never the code body;
+`after` = etch calls made before it; a `delete` of a missing skill has `deleted: false` and no hash). The calls a
+skill makes through `run` are traced like any other etch call. Host events do not count in `calls`.
+Errors: `CODE_SKILL_NAME`, `CODE_SKILL_BAD`, `CODE_SKILL_TOO_LARGE`, `CODE_SKILL_SYNTAX`, `CODE_SKILL_LIMIT`,
+`CODE_SKILL_UNKNOWN`, `CODE_SKILL_IO`.
 
 ## Agent skills
 

@@ -1,0 +1,55 @@
+{
+  "_note": "Trimmed host replies of a live preview -> apply -> re-preview -> repeat apply round trip (STEP body, 90 deg model rotation), names neutralised; fields as the host returns them.",
+  "preview_before": {
+    "schema": "org.etch.model-preview-receipt",
+    "version": "1.0.0",
+    "source": {"path": "C:\\Etch\\canary\\f04\\XFORM.PcbLib", "sha256": "597e6e32953bb0d23f61eaa82d60d91e929b8e7c8812e3589cfe74ee408937f6"},
+    "component": "CONN-3P",
+    "body_unique_id": "model:CONN-3P-STEP:0000",
+    "current_transform": {"origin_internal": [0, 5118], "origin_mm": [0, 0.01299972], "rotation_deg": 0, "model_rotation_deg": [0, 0, 0], "model_dz_internal": 0, "model_dz_mm": 0, "standoff_height_internal": 0, "standoff_height_mm": 0},
+    "board_origin_internal": [500000000, 500000000],
+    "previews": [{"id": "rot90", "transform": {"origin_internal": [0, 5118], "rotation_deg": 0, "model_rotation_deg": [0, 0, 90], "model_dz_internal": 0, "standoff_height_internal": 0}, "captures": []}],
+    "content_hash": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+    "receipt_path": "C:\\Etch\\canary\\f04\\p1\\preview-receipt.json"
+  },
+  "apply_applied": {
+    "schema": "org.etch.model-preview-apply-receipt",
+    "version": "1.1.0",
+    "path": "C:\\Etch\\canary\\f04\\XFORM.PcbLib",
+    "changes": [{"component": "CONN-3P", "body_unique_id": "model:CONN-3P-STEP:0000", "preview_receipt": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "preview_id": "rot90", "captures": [],
+                 "before_transform": {"origin_internal": [0, 5118], "origin_mm": [0, 0.01299972], "rotation_deg": 0, "model_rotation_deg": [0, 0, 0], "model_dz_internal": 0, "model_dz_mm": 0, "standoff_height_internal": 0, "standoff_height_mm": 0},
+                 "after_transform": {"origin_internal": [0, 5118], "origin_mm": [0, 0.01299972], "rotation_deg": 0, "model_rotation_deg": [0, 0, 90], "model_dz_internal": 0, "model_dz_mm": 0, "standoff_height_internal": 0, "standoff_height_mm": 0}}],
+    "native_sha256_before": "597e6e32953bb0d23f61eaa82d60d91e929b8e7c8812e3589cfe74ee408937f6",
+    "native_sha256_after": "cf9f6acc55231e17fbdca37f6395670845f7fc3366bf40c034d44e67951c6916",
+    "status": "applied",
+    "backup": "C:\\Etch\\canary\\f04\\.etch-backups\\XFORM.PcbLib.20261208223224834.model-align.bak",
+    "content_hash": "sha256:729dc601b1b2b85d01ad0f01edc2d8cae50a554230f425aa1ce2373c68fc7fa7",
+    "receipt_path": "C:\\Etch\\canary\\f04\\.etch-backups\\model-apply-20261208223227760.json"
+  },
+  "preview_after": {
+    "schema": "org.etch.model-preview-receipt",
+    "version": "1.0.0",
+    "source": {"path": "C:\\Etch\\canary\\f04\\XFORM.PcbLib", "sha256": "cf9f6acc55231e17fbdca37f6395670845f7fc3366bf40c034d44e67951c6916"},
+    "component": "CONN-3P",
+    "body_unique_id": "model:CONN-3P-STEP:0000",
+    "current_transform": {"origin_internal": [0, 5118], "origin_mm": [0, 0.01299972], "rotation_deg": 0, "model_rotation_deg": [0, 0, 90], "model_dz_internal": 0, "model_dz_mm": 0, "standoff_height_internal": 0, "standoff_height_mm": 0},
+    "board_origin_internal": [500000000, 500000000],
+    "previews": [{"id": "rot90", "transform": {"origin_internal": [0, 5118], "rotation_deg": 0, "model_rotation_deg": [0, 0, 90], "model_dz_internal": 0, "standoff_height_internal": 0}, "captures": []}],
+    "content_hash": "sha256:f06f4a8d2a3e6904ecf8e0931662b0dd852811783027c1199b980aafa4dda048",
+    "receipt_path": "C:\\Etch\\canary\\f04\\p3\\preview-receipt.json"
+  },
+  "apply_unchanged": {
+    "schema": "org.etch.model-preview-apply-receipt",
+    "version": "1.1.0",
+    "path": "C:\\Etch\\canary\\f04\\XFORM.PcbLib",
+    "changes": [{"component": "CONN-3P", "body_unique_id": "model:CONN-3P-STEP:0000", "preview_receipt": "sha256:f06f4a8d2a3e6904ecf8e0931662b0dd852811783027c1199b980aafa4dda048", "preview_id": "rot90", "captures": [],
+                 "before_transform": {"origin_internal": [0, 5118], "origin_mm": [0, 0.01299972], "rotation_deg": 0, "model_rotation_deg": [0, 0, 90], "model_dz_internal": 0, "model_dz_mm": 0, "standoff_height_internal": 0, "standoff_height_mm": 0},
+                 "after_transform": {"origin_internal": [0, 5118], "origin_mm": [0, 0.01299972], "rotation_deg": 0, "model_rotation_deg": [0, 0, 90], "model_dz_internal": 0, "model_dz_mm": 0, "standoff_height_internal": 0, "standoff_height_mm": 0}}],
+    "native_sha256_before": "cf9f6acc55231e17fbdca37f6395670845f7fc3366bf40c034d44e67951c6916",
+    "native_sha256_after": "cf9f6acc55231e17fbdca37f6395670845f7fc3366bf40c034d44e67951c6916",
+    "status": "unchanged",
+    "backup": null,
+    "content_hash": "sha256:bbf0625ebd5ced7869bbb30b2198f62d3feec073fe33116324c5c9a805aa8583",
+    "receipt_path": "C:\\Etch\\canary\\f04\\.etch-backups\\model-apply-20261208223235365.json"
+  }
+}

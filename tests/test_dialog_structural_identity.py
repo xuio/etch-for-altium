@@ -58,7 +58,7 @@ def test_shared_driver_keeps_window_lease_and_complete_audit():
     assert "Leases.TryRemove(completed.Key" in source
     assert "ContentFingerprint = content" in source
     assert "StructuralIdentitySha256" in source
-    assert "value.ClassName == controlClass && value.Text == controlText" in source
+    assert "DialogStructuralIdentity.SameControlClass(value.ClassName, controlClass) && value.Text == controlText" in source
     assert "root.GetProperty(\"allowed_controls\")" in source
     assert "GetAncestor(window, 2) != window" in source
 
@@ -69,7 +69,9 @@ def test_host_raw_deny_precedes_any_structural_match_and_delegation():
     deny = source.index("DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)", start)
     match = source.index("var structuralPolicies", start)
     delegated = source.index("TryDelegateExpectedActionDialog(window", start)
-    assert deny < match < delegated
+    # An action-declared window is acknowledged on its first matching capture, before the registry
+    # loop (an action delegation already won over a registry policy); the raw deny still comes first.
+    assert deny < match and deny < delegated
     assert "structural_identity_sha256 = match.Identity.Sha256" in source
     assert "allowed_controls = matches.Select" in source
     assert "fingerprint_sha256 = \"sha256:\" + fingerprintHash" in source
@@ -118,7 +120,7 @@ def test_wpf_buttons_are_pressed_only_through_a_unique_uia_invoke_route():
     source = (POC / "ActionDialogPolicy.cs").read_text()
     assert "UiaInvoke" in source and "InvokePattern.Pattern" in source
     resolve = source[source.index("private static DeclaredControl? NamedControl("):source.index("/// <summary>Wait for <see cref=\"DialogPolicyMonitor\"/>")]
-    assert "DialogStructuralIdentity.IsUiaInvokeTarget(windowClass, type)) && kind == controlClass && name == controlText" in resolve
+    assert "DialogStructuralIdentity.IsUiaInvokeTarget(windowClass, type)) && DialogStructuralIdentity.SameControlClass(kind, controlClass) && name == controlText" in resolve
     assert "!= 1" in resolve and "live.Length == 1" in resolve
     monitor = (POC / "DialogPolicyMonitor.cs").read_text()
     assert 'route is "UiaInvoke" or "MenuItemMouse"' in monitor
@@ -168,6 +170,16 @@ def test_popup_menu_shadow_windows_are_decoration_only_while_a_menu_is_open(matc
     observe = source[source.index("private async Task Observe()"):source.index("private async Task HandleSafe(")]
     assert observe.index("DialogStructuralIdentity.MenuShadow(") < observe.index("handlers[window.Handle] = HandleSafe(window.Handle)")
     assert 'classification = "popup-menu-shadow", controls_pressed = false' in observe
+
+
+def test_heads_up_info_overlay_is_passive_only_without_controls(matcher_cases):
+    """H88-B14C: the control-less TForm_HeadsUpInfoTranslucent overlay is neither clicked nor closed."""
+    assert {"heads_up_overlay_without_controls_is_passive", "heads_up_overlay_with_controls_fails_closed",
+            "heads_up_overlay_class_is_exact", "heads_up_overlay_deny_first"} <= matcher_cases
+    source = (POC / "ActionDialogPolicy.cs").read_text()
+    observe = source[source.index("private async Task Observe()"):source.index("private async Task HandleSafe(")]
+    assert observe.index("DialogStructuralIdentity.HeadsUpInfoOverlay(") < observe.index("handlers[window.Handle] = HandleSafe(window.Handle)")
+    assert 'classification = "passive-heads-up-overlay", grant = "H88-B14C", controls_pressed = false' in observe
 
 
 def test_menu_items_can_be_pressed_by_exact_item_messages(matcher_cases):
@@ -276,3 +288,20 @@ def test_driver_settle_is_declared_only_capture_only_and_recorded():
     assert "MonitorSettles[window] = monitorSettle.GetInt32();" in source
     rules = (POC / "PcbRuleImportActions.cs").read_text()
     assert rules.count("value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256") == 2
+
+
+def test_public_identity_withholds_window_text(matcher_cases):
+    assert {"privacy_identity_never_carries_window_text", "privacy_identity_keeps_structure", "privacy_title_path_redacted",
+            "privacy_text_keeps_labels", "privacy_text_redacts_paths_and_files", "privacy_menu_item_file_redacted"} <= matcher_cases
+
+
+def test_winforms_identity_rule_is_narrow():
+    identity = (ROOT / "native/managed-plugin/src/Etch.Plugin/DialogStructuralIdentity.cs").read_text()
+    # Only the exact WinForms class shape is rewritten; the settle is press-free and bounded.
+    assert r'^WindowsForms10\.(?<kind>[A-Za-z]+(?:\.[0-9a-f]+)?)\.app\.0\.[0-9a-f]+_r[0-9]+_ad[0-9]+$' in identity
+    assert "raw == declared || (IsWinFormsForm(raw) && CanonicalClass(raw) == declared)" in identity
+    settle = identity[identity.index("internal static class WinFormsSettle"):identity.index("internal sealed class DialogDeclaredSettle")]
+    assert "TimeSpan.FromMilliseconds(250)" in settle and "TimeSpan.FromSeconds(3)" in settle
+    assert not any(word in settle for word in ("PostMessage", "SendMessage", "BM_CLICK", "WM_CLOSE"))
+    monitor = (ROOT / "native/managed-plugin/src/Etch.Plugin/DialogPolicyMonitor.cs").read_text()
+    assert "DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName)" in monitor and "WinFormsSettle.Run<DialogWindowFingerprint>(" in monitor

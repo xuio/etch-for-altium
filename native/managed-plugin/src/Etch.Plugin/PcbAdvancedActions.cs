@@ -18,7 +18,7 @@ internal static class PcbAdvancedActions
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
         var expected = Required(parameters, "expected_sha256");
         var before = Hash(path);
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbDoc file hash changed.", new
             {
                 expected,
@@ -27,10 +27,10 @@ internal static class PcbAdvancedActions
         var operation = Required(parameters, "operation");
         if (operation == "teardrop-selected-pads")
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26's registered teardrop command does not expose durable typed save/reopen state. Use pcb.teardrops.apply with reviewed native copper contours.");
-        if (operation is not ("repour-all" or "reanalyze-nets" or "gloss-selected"))
+        if (operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers" or "gloss-selected"))
             throw new ApiException(400, "PCB_MAINTENANCE_OPERATION_INVALID", operation);
         var selected = parameters.TryGetProperty("selected_unique_ids", out _) ? JsonFields.Strings(parameters, "selected_unique_ids") : [];
-        if (operation is not ("repour-all" or "reanalyze-nets") && selected.Length == 0)
+        if (operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers") && selected.Length == 0)
             throw new ApiException(400, "SELECTION_REQUIRED", operation);
         JobProgress.Phase("Opening the PcbDoc");
         IServerDocument document;
@@ -70,7 +70,8 @@ internal static class PcbAdvancedActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
+        int? removedViolations = null;
         try
         {
             if (operation == "repour-all")
@@ -88,6 +89,18 @@ internal static class PcbAdvancedActions
                 using (Prof.Span("pcb.reanalyze_nets"))
                     foreach (var net in PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eNetObject")).Cast<PCB.IPCB_Net>().ToArray())
                         board.AnalyzeNet(net);
+            }
+            else if (operation == "reset-error-markers")
+            {
+                // What Altium's Tools > Reset Error Markers does, typed: every violation object on the board is removed
+                // (IPCB_Board.RemovePCBObject), then the native marker reset clears the drawn markers. A violation object
+                // that was saved with the file is otherwise copied with the board and drawn (green part, distance label).
+                JobProgress.Phase("Removing violation objects");
+                using (Prof.Span("pcb.reset_error_markers"))
+                {
+                    removedViolations = PcbActions.ClearTransientViolations(path);
+                    PcbActions.ResetErrorMarkers(client, path);
+                }
             }
             else
             {
@@ -115,7 +128,7 @@ internal static class PcbAdvancedActions
             using (Prof.Span("pcb.maintenance.save"))
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             JobProgress.Phase("Closing and reopening the PcbDoc");
             using (Prof.Span("pcb.maintenance.close"))
@@ -134,7 +147,9 @@ internal static class PcbAdvancedActions
                 after_sha256 = after,
                 changed = !before.Equals(after, StringComparison.OrdinalIgnoreCase),
                 selected_unique_ids = selected,
-                authority = operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
+                removed_violation_count = removedViolations,
+                remaining_violation_count = operation == "reset-error-markers" ? PcbRuleActions.ObjectsOfKind(PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path), AltiumEnum.Value<PCB.TObjectId>("eViolationObject")).Length : (int?)null,
+                authority = operation == "reset-error-markers" ? "AD26 IPCB_Board.RemovePCBObject for every eViolationObject plus PCB:ResetAllErrorMarkers, safe-save/close/reopen, violation count re-read" : operation == "repour-all" ? "AD26 IPCB_BoardEx2.RepourAllPolygons plus safe-save/close/reopen" : operation == "reanalyze-nets" ? "AD26 IPCB_Board.AnalyzeNet for every net plus safe-save/close/reopen" : "installed AD26 PCB server command plus exact native selection and safe-save/close/reopen"
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "PCB maintenance failed and rollback failed.", new { error = error.Message, rollback = rollback.Message, backup }); } throw new ApiException(422, "PCB_MAINTENANCE_ROLLED_BACK", "PCB maintenance failed; original file restored.", new { operation, error = error.Message, backup }); }
@@ -142,7 +157,7 @@ internal static class PcbAdvancedActions
 
     /// <summary>One fresh walk of the live board: selects exactly the objects whose UniqueId is in <paramref name="choose"/>,
     /// records the previously selected UniqueIds in <paramref name="before"/> when given, and returns the chosen ids found.</summary>
-    private static HashSet<string> SetSelection(PCB.IPCB_Board board, string path, IReadOnlySet<string> choose, HashSet<string>? before)
+    internal static HashSet<string> SetSelection(PCB.IPCB_Board board, string path, IReadOnlySet<string> choose, HashSet<string>? before)
     {
         var found = new HashSet<string>(StringComparer.Ordinal);
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
@@ -151,11 +166,14 @@ internal static class PcbAdvancedActions
             iterator.SetState_FilterAll();
             for (var primitive = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); primitive is not null; primitive = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
+                // Route copper often has no UniqueId: an empty id is never recorded or matched, so a restore cannot
+                // select every id-less primitive (they end up deselected instead).
                 var id = primitive.GetState_UniqueId();
+                var hasId = !string.IsNullOrEmpty(id);
                 var selectedNow = primitive.GetState_Selected();
-                if (before is not null && selectedNow)
+                if (before is not null && selectedNow && hasId)
                     before.Add(id);
-                var want = choose.Contains(id);
+                var want = hasId && choose.Contains(id);
                 if (want)
                     found.Add(id);
                 if (want != selectedNow)
@@ -426,7 +444,7 @@ internal static class PcbAdvancedActions
         if (project.DM_NeedsCompile())
         {
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before xSignal inspection.");
         }
         var flattened = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "");

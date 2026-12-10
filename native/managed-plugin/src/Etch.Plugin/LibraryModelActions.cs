@@ -231,7 +231,7 @@ internal static partial class LibraryModelActions
         if (!parameters.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array || changes.GetArrayLength() == 0)
             throw new ApiException(400, "MODEL_CHANGES_REQUIRED", "changes must be a non-empty array.");
         var actual = Hash(path);
-        if (actual != expected)
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed after model alignment planning.", new
             {
                 expected,
@@ -243,10 +243,11 @@ internal static partial class LibraryModelActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".model-align.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         PCB.IPCB_ServerInterface? server = null;
         var preprocessed = false;
         var applied = new List<object>();
+        var written = 0;
         try
         {
             var document = preexisting ?? IClientHelper.OpenDocument(client, "PCBLIB", path) ?? throw new ApiException(422, "PCBLIB_OPEN_FAILED", path);
@@ -267,6 +268,7 @@ internal static partial class LibraryModelActions
                     library.SetBoardToComponentByName(componentName);   // footprint on the editor board: absolute coordinates
                 var body = FindBody(component, bodyId);
                 var model = PCB.IPCB_ComponentBodyHelper.GetModel(body) ?? throw new ApiException(422, "COMPONENT_BODY_MODEL_UNAVAILABLE", componentName);
+                RequireStepModel(model, componentName, bodyId);
                 var before = ShiftOrigin(Transform(model, body), -dx, -dy);
                 var beforeJson = JsonSerializer.SerializeToElement(before, JsonOptions.Default);
                 var expectedTransform = change.GetProperty("expected_current_transform");
@@ -279,7 +281,13 @@ internal static partial class LibraryModelActions
                     });
                 var desired = change.GetProperty("desired_transform");
                 ValidateTransform(desired);
+                if (TransformMatches(beforeJson, desired))
+                {
+                    applied.Add(new { component = componentName, body_unique_id = bodyId, before, after = before, unchanged = true });
+                    continue;   // already as desired: no write
+                }
                 SetTransform(model, body, JsonSerializer.SerializeToElement(ShiftOrigin(desired, dx, dy), JsonOptions.Default));
+                written++;
                 var immediate = ShiftOrigin(Transform(model, body), -dx, -dy);
                 if (!TransformMatches(JsonSerializer.SerializeToElement(immediate, JsonOptions.Default), desired))
                     throw new ApiException(422, "MODEL_TRANSFORM_WRITE_MISMATCH", componentName, new
@@ -298,10 +306,33 @@ internal static partial class LibraryModelActions
             }
             server.PostProcess();
             preprocessed = false;
+            if (written == 0)
+            {
+                // Repeat run: every body already holds its desired transform. Nothing is saved; the file keeps its bytes.
+                document.SetModified(false);
+                if (preexisting is null)
+                    Close(client, path);
+                if (Hash(path) != actual)
+                    throw new ApiException(500, "MODEL_TRANSFORM_NOOP_CHANGED_FILE", path);
+                File.Delete(backup);
+                return new
+                {
+                    status = "unchanged",
+                    path,
+                    backup = (string?)null,
+                    input_sha256 = actual,
+                    output_sha256 = actual,
+                    plan_hash = planHash,
+                    reviewed = JsonFields.Bool(parameters, "reviewed", false),
+                    change_count = 0,
+                    applied,
+                    authority = "typed IPCB_Model transform readback equals the desired transform; nothing written"
+                };
+            }
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(path);
             Close(client, path);
@@ -335,7 +366,7 @@ internal static partial class LibraryModelActions
                 output_sha256 = Hash(path),
                 plan_hash = planHash,
                 reviewed = JsonFields.Bool(parameters, "reviewed", false),
-                change_count = applied.Count,
+                change_count = written,
                 applied,
                 authority = "backup-first typed IPCB_Model transform write plus safe-save/close/reopen exact readback"
             };
@@ -393,7 +424,7 @@ internal static partial class LibraryModelActions
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
         var before = Hash(path);
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed before transformed STEP export.", new
             {
                 expected,
@@ -504,12 +535,12 @@ internal static partial class LibraryModelActions
         JsonFields.Only(parameters, "library.model_transform.board_export_probe params", "project_path", "path", "expected_sha256", "component", "body_unique_id", "expected_current_transform", "desired_transform", "component_placement", "board_path", "board_expected_sha256", "clear_existing_board", "outjob_path", "outjob_expected_sha256", "output_path", "ipc2581_output_directory", "artifact_path");
         JsonFields.Require(parameters, "expected_sha256", "board_path", "output_path", "outjob_path", "board_expected_sha256", "outjob_expected_sha256");
         var project = WorkspaceActions.ResolveProject(parameters);
-        if (project.DM_NeedsCompile() && !project.DM_Compile())
+        if (project.DM_NeedsCompile() && !WorkspaceActions.CompileLeased(project, client))
             throw new ApiException(422, "MA2_PROJECT_COMPILE_FAILED", project.DM_ProjectFullPath());
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
         var libraryBefore = Hash(path);
-        if (libraryBefore != expected)
+        if (!FileSha256.Matches(expected, libraryBefore))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed before board-level STEP probe.", new
             {
                 expected,
@@ -557,7 +588,7 @@ internal static partial class LibraryModelActions
         var backupRoot = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(boardPath)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = System.IO.Path.Combine(backupRoot, System.IO.Path.GetFileName(boardPath) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".ma1.bak");
-        File.Copy(boardPath, backup, false);
+        { File.Copy(boardPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(boardPath, backup); }
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var preprocessed = false;
         var phase = "preflight";
@@ -691,12 +722,12 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                if (!document.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                     throw new ApiException(422, "MA2_SCRATCH_BOARD_SAVE_REJECTED", boardPath);
             }
             EtchSelfWriteGuard.Note(boardPath);
             phase = "project-recompile-after-scratch-stage";
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "MA2_PROJECT_RECOMPILE_FAILED", project.DM_ProjectFullPath());
             if (File.Exists(output))
                 File.Delete(output);
@@ -708,7 +739,7 @@ internal static partial class LibraryModelActions
             {
                 phase = "outjob-native-initialize";
                 outjobDocument.SetModified(true);
-                if (!outjobDocument.DoSafeFileSave(""))
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(outjobDocument.DoSafeFileSave("")))
                     throw new ApiException(422, "OUTJOB_SCRATCH_INITIALIZE_FAILED", outjobPath);
                 CloseDocument(client, outjobPath, "OUTJOB_CLOSE_FAILED");
                 outjobDocument = IClientHelper.OpenDocument(client, "OUTPUTJOB", outjobPath) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", outjobPath);
@@ -762,7 +793,7 @@ internal static partial class LibraryModelActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             EtchSelfWriteGuard.Note(boardPath);
             CloseDocument(client, boardPath, "PCBDOC_CLOSE_FAILED");
@@ -1030,7 +1061,7 @@ internal static partial class LibraryModelActions
         }
     }
 
-    private static PCB.IPCB_Component[] BoardComponents(PCB.IPCB_Board board)
+    internal static PCB.IPCB_Component[] BoardComponents(PCB.IPCB_Board board)
     {
         var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
         var values = new List<PCB.IPCB_Component>();
@@ -1285,18 +1316,26 @@ internal static partial class LibraryModelActions
     {
         JsonFields.Only(value, "model transform", "origin_internal", "origin_mm", "rotation_deg", "model_rotation_deg", "model_dz_internal", "model_dz_mm", "standoff_height_internal", "standoff_height_mm");
         if (!value.TryGetProperty("origin_internal", out var origin) || origin.ValueKind != JsonValueKind.Array || origin.GetArrayLength() != 2)
-            throw new ApiException(400, "MODEL_ORIGIN_INVALID", "");
+            throw new ApiException(400, "MODEL_ORIGIN_INVALID", "origin_internal must be an array of two integers [x, y] in Altium internal units.");
         if (!value.TryGetProperty("model_rotation_deg", out var rotations) || rotations.ValueKind != JsonValueKind.Array || rotations.GetArrayLength() != 3)
-            throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+            throw new ApiException(400, "MODEL_ROTATION_INVALID", "model_rotation_deg must be an array of three finite angles [x, y, z] in degrees.");
         foreach (var item in origin.EnumerateArray())
             item.GetInt32();
         foreach (var item in rotations.EnumerateArray())
             if (!double.IsFinite(item.GetDouble()))
-                throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+                throw new ApiException(400, "MODEL_ROTATION_INVALID", "model_rotation_deg must hold three finite angles in degrees.");
         if (!double.IsFinite(value.GetProperty("rotation_deg").GetDouble()))
-            throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+            throw new ApiException(400, "MODEL_ROTATION_INVALID", "rotation_deg must be a finite angle in degrees.");
         value.GetProperty("model_dz_internal").GetInt32();
         value.GetProperty("standoff_height_internal").GetInt32();
+    }
+    // Transforms move a STEP (generic) model. An extruded, cylinder or sphere body has no model rotation in Altium: the
+    // write reads back unrotated, so it is refused before anything is written.
+    private static void RequireStepModel(PCB.IPCB_Model model, string componentName, string bodyId)
+    {
+        var type = PCB.IPCB_ModelHelper.GetState_ModelType(model).ToString();
+        if (type != "e3DModelType_Generic")
+            throw new ApiException(422, "MODEL_TRANSFORM_NOT_STEP_BODY", $"{componentName} {bodyId} is a {type} body; model transforms apply to STEP bodies only.", new { component = componentName, body_unique_id = bodyId, model_type = type });
     }
     private static bool TransformMatches(JsonElement actual, JsonElement expected)
     {

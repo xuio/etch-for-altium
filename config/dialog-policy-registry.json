@@ -2576,6 +2576,440 @@
             "justification": "The stable exact titled fingerprint is actionable only during the armed candidate rule-check action. The driver captures only this HWND before interaction; unknown shapes stop and production content is prohibited.",
             "production_behavior": "stop"
         }
+    },
+    {
+        "id": "altium-constraint-manager-advanced-key-error-close",
+        "category": "constraint-manager-migration",
+        "fingerprint_sha256": "sha256:45cf2c943b64c448427e68f22e0cddccfafd5a2ce77bf17c955a2178284464dd",
+        "fingerprint": {
+            "class_name": "TShowException",
+            "title": "Error",
+            "control_id": 0,
+            "style": 382468096,
+            "extended_style": 65792,
+            "automation_status": "ok",
+            "automation_elements": [
+                {
+                    "path": "0",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "XPPanels.TXPExtPanel",
+                    "automation_id": "XPPanels.TXPExtPanel",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "1",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "Panel_Main",
+                    "automation_id": "Panel_Main",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "2",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPGroupBox",
+                    "name": "Information",
+                    "automation_id": "Group_Information",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "3",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TcxMemo",
+                    "name": "The given key 'Advanced' was not present in the dictionary.",
+                    "automation_id": "Memo_Information",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "4",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TcxControlScrollBar",
+                    "name": "",
+                    "automation_id": "",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "5",
+                    "control_type": "ControlType.Document",
+                    "class_name": "TcxCustomInnerMemo",
+                    "name": "The given key 'Advanced' was not present in the dictionary.",
+                    "automation_id": "",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "6",
+                    "control_type": "ControlType.ScrollBar",
+                    "class_name": "",
+                    "name": "Vertical Scroll Bar",
+                    "automation_id": "Vertical ScrollBar",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "7",
+                    "control_type": "ControlType.Button",
+                    "class_name": "",
+                    "name": "Back by small amount",
+                    "automation_id": "SmallDecrement",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "8",
+                    "control_type": "ControlType.Button",
+                    "class_name": "",
+                    "name": "Forward by small amount",
+                    "automation_id": "SmallIncrement",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "9",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "Panel_Buttons",
+                    "automation_id": "Panel_Buttons",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "10",
+                    "control_type": "ControlType.Button",
+                    "class_name": "TXPSplitButton",
+                    "name": "Close",
+                    "automation_id": "btnOk",
+                    "framework_id": "Win32"
+                }
+            ],
+            "controls": [
+                {
+                    "path": "0",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0/0",
+                    "class_name": "TXPGroupBox",
+                    "text": "Information",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0/0/0",
+                    "class_name": "TcxMemo",
+                    "text": "The given key 'Advanced' was not present in the dictionary.",
+                    "control_id": null,
+                    "style": 1442906112,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/0",
+                    "class_name": "TcxControlScrollBar",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1543503872,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/1",
+                    "class_name": "TcxSizeGrip",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1140850688,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/2",
+                    "class_name": "TcxControlScrollBar",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1275068416,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/3",
+                    "class_name": "TcxCustomInnerMemo",
+                    "text": "The given key 'Advanced' was not present in the dictionary.",
+                    "control_id": null,
+                    "style": 1411450948,
+                    "extended_style": 512
+                },
+                {
+                    "path": "1",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "1/0",
+                    "class_name": "TXPSplitButton",
+                    "text": "Close",
+                    "control_id": null,
+                    "style": 1409286144,
+                    "extended_style": 0
+                }
+            ]
+        },
+        "action": {
+            "kind": "delegate-active-action",
+            "control_path": "1/0",
+            "control_id": null,
+            "control_class": "TXPSplitButton",
+            "control_text": "Close",
+            "message": "BM_CLICK",
+            "fallback": "WM_CLOSE",
+            "timeout_ms": 3000
+        },
+        "context": {
+            "mode": "active-action",
+            "maximum_process_age_seconds": 0,
+            "require_dispatcher_idle": false,
+            "required_prior_watchdog_event": "",
+            "watchdog_state_path": "",
+            "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\constraint-board-migration-dialog.active",
+            "required_active_action": "project.constraint_manager.migrate|pcb.constraints.clearance.apply|pcb.constraints.rule.apply"
+        },
+        "daily_threshold": 20,
+        "operator_approval": {
+            "approved_date": "2026-12-07",
+            "ruling": "Operator ruling of 2026-12-07 [H67] (\"Admit, verify after\"): Altium's own error after a board's Constraint Manager document closes during project.constraint_manager.migrate scope=board is admitted on its exact class, title and full message text (this recorded fingerprint) and closed with its Close button only; the migration still succeeds only after the full fresh-reopen readback and the project save after reopen, otherwise the project folder is restored byte-exact from its backup. Extended 2026-12-09 under [H88] to pcb.constraints.clearance.apply, same scope and fingerprint only. Extended 2026-12-09 under [H88] (main grant after CMWRITE7) to pcb.constraints.rule.apply, same scope and fingerprint only: close only, verify after, else the project folder is restored from its backup.",
+            "approved_by": "operator"
+        },
+        "safety": {
+            "scope": "candidate-only",
+            "data_affecting": false,
+            "discarded_data": "none: the dialog only reports an Altium-internal error; Close dismisses it without choosing anything",
+            "justification": "Exact recorded fingerprint, one action (project.constraint_manager.migrate scope=board), only after etch starts closing the board's Constraint Manager document; every outcome is verified by a fresh reopen and readback, else rolled back byte-exact.",
+            "production_behavior": "stop"
+        }
+    },
+    {
+        "id": "altium-constraint-manager-advanced-key-error-send-variant-close",
+        "category": "constraint-manager-migration",
+        "fingerprint_sha256": "sha256:5d581130fb5c6782af4123509f41ae7015dc6b5e0a81f90b141747ea403e51e6",
+        "fingerprint": {
+            "class_name": "TShowException",
+            "title": "Error",
+            "control_id": 0,
+            "style": 382468096,
+            "extended_style": 65792,
+            "automation_status": "ok",
+            "automation_elements": [
+                {
+                    "path": "0",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "XPPanels.TXPExtPanel",
+                    "automation_id": "XPPanels.TXPExtPanel",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "1",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "Panel_Main",
+                    "automation_id": "Panel_Main",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "2",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPGroupBox",
+                    "name": "Information",
+                    "automation_id": "Group_Information",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "3",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TcxMemo",
+                    "name": "The given key 'Advanced' was not present in the dictionary.",
+                    "automation_id": "Memo_Information",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "4",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TcxControlScrollBar",
+                    "name": "",
+                    "automation_id": "",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "5",
+                    "control_type": "ControlType.Document",
+                    "class_name": "TcxCustomInnerMemo",
+                    "name": "The given key 'Advanced' was not present in the dictionary.",
+                    "automation_id": "",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "6",
+                    "control_type": "ControlType.ScrollBar",
+                    "class_name": "",
+                    "name": "Vertical Scroll Bar",
+                    "automation_id": "Vertical ScrollBar",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "7",
+                    "control_type": "ControlType.Button",
+                    "class_name": "",
+                    "name": "Back by small amount",
+                    "automation_id": "SmallDecrement",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "8",
+                    "control_type": "ControlType.Button",
+                    "class_name": "",
+                    "name": "Forward by small amount",
+                    "automation_id": "SmallIncrement",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "9",
+                    "control_type": "ControlType.Pane",
+                    "class_name": "TXPExtPanel",
+                    "name": "Panel_Buttons",
+                    "automation_id": "Panel_Buttons",
+                    "framework_id": "Win32"
+                },
+                {
+                    "path": "10",
+                    "control_type": "ControlType.Button",
+                    "class_name": "TXPSplitButton",
+                    "name": "Send and Close",
+                    "automation_id": "btnOk",
+                    "framework_id": "Win32"
+                }
+            ],
+            "controls": [
+                {
+                    "path": "0",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0/0",
+                    "class_name": "TXPGroupBox",
+                    "text": "Information",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "0/0/0/0",
+                    "class_name": "TcxMemo",
+                    "text": "The given key 'Advanced' was not present in the dictionary.",
+                    "control_id": null,
+                    "style": 1442906112,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/0",
+                    "class_name": "TcxControlScrollBar",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1543503872,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/1",
+                    "class_name": "TcxSizeGrip",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1140850688,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/2",
+                    "class_name": "TcxControlScrollBar",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1275068416,
+                    "extended_style": 0
+                },
+                {
+                    "path": "0/0/0/0/3",
+                    "class_name": "TcxCustomInnerMemo",
+                    "text": "The given key 'Advanced' was not present in the dictionary.",
+                    "control_id": null,
+                    "style": 1411450948,
+                    "extended_style": 512
+                },
+                {
+                    "path": "1",
+                    "class_name": "TXPExtPanel",
+                    "text": "",
+                    "control_id": null,
+                    "style": 1442840576,
+                    "extended_style": 65536
+                },
+                {
+                    "path": "1/0",
+                    "class_name": "TXPSplitButton",
+                    "text": "Send and Close",
+                    "control_id": null,
+                    "style": 1409286144,
+                    "extended_style": 0
+                }
+            ]
+        },
+        "action": {
+            "kind": "delegate-active-action",
+            "control_path": "1/0",
+            "control_id": null,
+            "control_class": "TXPSplitButton",
+            "control_text": "Send and Close",
+            "message": "WM_CLOSE",
+            "fallback": "WM_CLOSE",
+            "timeout_ms": 3000
+        },
+        "context": {
+            "mode": "active-action",
+            "maximum_process_age_seconds": 0,
+            "require_dispatcher_idle": false,
+            "required_prior_watchdog_event": "",
+            "watchdog_state_path": "",
+            "canary_active_marker": "C:\\ProgramData\\Etch\\Plugin\\constraint-board-migration-dialog.active",
+            "required_active_action": "project.constraint_manager.migrate|pcb.constraints.clearance.apply|pcb.constraints.rule.apply"
+        },
+        "daily_threshold": 20,
+        "operator_approval": {
+            "approved_date": "2026-12-07",
+            "ruling": "Operator ruling of 2026-12-07 [H87] (owner approval): the crash-report form of Altium's own error after a board's Constraint Manager document closes during project.constraint_manager.migrate scope=board (the H67 dialog whose only button is \"Send and Close\") is admitted on its exact class, title and full message text (this recorded fingerprint) and closed with WM_CLOSE to the window only; its Send and Close button is never pressed, so no report is sent. The migration still succeeds only after the full fresh-reopen readback and the project save after reopen, otherwise the project folder is restored byte-exact from its backup. Idle and every other action stay fail-fast. Extended 2026-12-09 under [H88] to pcb.constraints.clearance.apply, same scope and fingerprint only. Extended 2026-12-09 under [H88] (main grant after CMWRITE7) to pcb.constraints.rule.apply, same scope and fingerprint only: close only, verify after, else the project folder is restored from its backup.",
+            "approved_by": "operator"
+        },
+        "safety": {
+            "scope": "candidate-only",
+            "data_affecting": false,
+            "discarded_data": "none: the dialog only reports an Altium-internal error; WM_CLOSE dismisses it without choosing anything and without sending a report",
+            "justification": "Exact recorded fingerprint, one action (project.constraint_manager.migrate scope=board), only after etch starts closing the board's Constraint Manager document; every outcome is verified by a fresh reopen and readback, else rolled back byte-exact.",
+            "production_behavior": "stop"
+        }
     }
   ]
 }

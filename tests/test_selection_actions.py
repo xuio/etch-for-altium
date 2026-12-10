@@ -106,4 +106,5 @@ def test_validate_identity_branches():
     assert '409, "SELECTION_STALE"' in fresh
     resolve = _between(ACTIONS, "internal static Resolved[] Resolve(", "internal static Target[] ParseTargets(")
     assert '409, "DOCUMENT_NOT_OPEN"' in resolve
-    assert 'Identities = ["unique_id", "guid", "dimension_parent", "fingerprint_only"]' in ACTIONS
+    assert 'Identities = ["unique_id", "fingerprint", "guid", "dimension_parent", "fingerprint_only"]' in ACTIONS
+    assert '"fingerprint" => ByFingerprint.GetValueOrDefault(locator.fingerprint_sha256)' in ACTIONS

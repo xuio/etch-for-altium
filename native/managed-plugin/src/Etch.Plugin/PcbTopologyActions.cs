@@ -37,37 +37,108 @@ internal static class PcbTopologyActions
 
     internal static object RoutingApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect");
+        JsonFields.Only(parameters, "pcb.routing.topology.apply params", "path", "expected_sha256", "managed_prefix", "routes", "reconnect", "repour", "drc", "drc_allowed_new", "remove_unique_ids", "allow_stale_pour_rows");
+        // remove_unique_ids: compensation mode; removes exactly these primitives of the managed group (their native unique
+        // ids, as an earlier apply reported them on its create rows) and nothing else; routes and reconnect must be empty.
+        // repour: none (default) | touched (pours the written copper overlaps, on its layers) | all (whole board).
+        // drc: a before/after DRC inside the write; more new rows than drc_allowed_new (the violations the caller's plan
+        // declared) rolls the file back byte-exactly and refuses (ROUTING_DRC_REGRESSION).
+        var repourMode = JsonFields.String(parameters, "repour", "none")!;
+        if (repourMode is not ("none" or "touched" or "all"))
+            throw new ApiException(400, "ROUTE_REPOUR_INVALID", repourMode);
+        var checkDrc = JsonFields.Bool(parameters, "drc", false);
+        var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
+        // allow_stale_pour_rows: accept DRC rows the baseline repour of stale pours adds (default: refuse, STALE_POUR_DRC_ROWS).
+        var allowStale = JsonFields.Bool(parameters, "allow_stale_pour_rows", false);
+        if (allowedNew < 0)
+            throw new ApiException(400, "ROUTE_DRC_ALLOWED_INVALID", allowedNew.ToString());
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
         if (prefix.Length < 3)
             throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
         var specs = Array(parameters, "routes");
+        RejectZeroLengthTracks(specs);
         var reconnect = Array(parameters, "reconnect");
+        HashSet<string>? removeIds = null;
+        if (parameters.TryGetProperty("remove_unique_ids", out var removeField) && removeField.ValueKind != JsonValueKind.Null)
+        {
+            if (removeField.ValueKind != JsonValueKind.Array || removeField.EnumerateArray().Any(value => value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString())))
+                throw new ApiException(400, "ROUTE_REMOVE_IDS_INVALID", "remove_unique_ids must be an array of native unique id strings.");
+            removeIds = new HashSet<string>(removeField.EnumerateArray().Select(value => value.GetString()!), StringComparer.Ordinal);
+            if (removeIds.Count == 0 || specs.Length > 0 || reconnect.Length > 0)
+                throw new ApiException(400, "ROUTE_REMOVE_IDS_INVALID", "remove_unique_ids needs at least one id and no routes or reconnect.");
+        }
         var desired = new HashSet<int>();
+        var drcBefore = checkDrc ? DrcRows(client, context.Path, "before") : null;
+        int[]? baselinePours = null;
+        JsonObject? baselineInfo = null;
         var backup = Backup(context.Path);
         var changes = new List<object>();
+        var written = new List<RouteApplyGuard.Copper>();
+        void Touch(PCB.IPCB_Primitive value) => written.Add(new(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value)));
+        JsonObject? repourReceipt = null;
+        JsonObject? drcReceipt = null;
         try
         {
+            // Repoured baseline (as pcb.teardrops.apply): a repour refreshes every pour it touches, and a stale pour (poured
+            // under older rules) then shows violations the write did not cause. So the pours the write will touch (owned
+            // copper now + the planned copper) are repoured first and the DRC after the write is compared against that.
+            if (drcBefore is not null && repourMode != "none")
+            {
+                baselinePours = repourMode == "all" ? [] : TouchedPourIndexes(context, PlannedTouch(context, prefix, specs));
+                var baselineRepour = RepourForRoutes(context, repourMode, [], baselinePours);
+                var repoured = DrcRows(client, context.Path, "repoured-baseline");
+                var stale = RouteApplyGuard.Compare(drcBefore, repoured);
+                baselineInfo = new JsonObject
+                {
+                    ["violations_before"] = stale.Before, ["violations_repoured"] = stale.After, ["stale_pour_rows"] = stale.Added.Count,
+                    ["stale_by_rule"] = JsonSerializer.SerializeToNode(stale.AddedByRule), ["repoured_count"] = baselineRepour["repoured_count"]?.DeepClone()
+                };
+                baselineInfo["allow_stale_pour_rows"] = allowStale;
+                RefuseStalePourRows(stale.Added.Count, allowStale, new { repour = new { baseline = baselineInfo } });
+                drcBefore = repoured;
+            }
             var nets = Nets(context.Board);
             var initial = Objects(context.Board);
+            if (removeIds is not null)
+            {
+                var ownedIds = initial.Where(Route).Where(value => OwnedBy(value, prefix)).Select(value => value.GetState_UniqueId()).ToHashSet(StringComparer.Ordinal);
+                var foreign = removeIds.Where(id => !ownedIds.Contains(id)).OrderBy(id => id, StringComparer.Ordinal).ToArray();
+                if (foreign.Length > 0)
+                    throw new ApiException(409, "ROUTE_REMOVE_ID_NOT_OWNED", $"{foreign.Length} unique id(s) are not tracks/arcs/vias owned under {prefix}; nothing was removed.", new { unique_ids = foreign });
+            }
             context.Server.PreProcess();
             try
             {
                 MigrateLegacy(context.Board, initial, prefix, changes);
                 foreach (var spec in specs)
-                {
                     JsonFields.Only(spec, "route", "id", "family", "properties");
+                var owners = AssignOwnership(prefix, specs.Select(spec => Required(spec, "id")), "DUPLICATE_ROUTE_OWNERSHIP");
+                foreach (var spec in specs)
+                {
                     var id = Required(spec, "id");
-                    var ownership = OwnershipIndex(prefix, id);
-                    if (!desired.Add(ownership))
-                        throw new ApiException(400, "DUPLICATE_ROUTE_OWNERSHIP", id);
+                    var ownership = owners[id];
+                    desired.Add(ownership);
                     var family = Required(spec, "family");
                     if (family is not ("track" or "arc" or "via"))
                         throw new ApiException(400, "ROUTE_FAMILY_UNSUPPORTED", family);
                     var props = Object(spec, "properties");
-                    var existing = initial.FirstOrDefault(value => value.GetState_UnionIndex() == ownership);
+                    var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+                    // One id owning several primitives (a gloss/retrace split, or Altium splitting a track at a junction):
+                    // remove them all and create the desired primitive once, so no duplicate copper survives.
+                    if (owned.Length > 1)
+                    {
+                        if (owned.Any(value => !Route(value)))
+                            throw new ApiException(409, "ROUTE_OWNERSHIP_COLLISION", id);
+                        foreach (var value in owned)
+                        {
+                            Touch(value);
+                            context.Board.RemovePCBObject(value);
+                        }
+                        owned = [];
+                    }
+                    var existing = owned.FirstOrDefault();
                     var matches = existing is not null && RoomActions.Family(existing) == family && RoomActions.GeometryMatches(context.Board, existing, props) && MatchesPlacement(context.Board, existing, props);
                     if (matches)
                     {
@@ -83,21 +154,25 @@ internal static class PcbTopologyActions
                     {
                         if (!Route(existing))
                             throw new ApiException(409, "ROUTE_OWNERSHIP_COLLISION", id);
+                        Touch(existing);
                         context.Board.RemovePCBObject(existing);
                     }
                     var nativeId = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
                     var created = RoomActions.CreateGeometry(context.Server, context.Board, family, nativeId, props, nets);
                     created.SetState_UnionIndex(ownership);
                     context.Board.AddPCBObject(created);
+                    Touch(created);
                     changes.Add(new
                     {
                         op = existing is null ? "create" : "replace",
                         id,
+                        unique_id = nativeId,
                         ownership_index = ownership
                     });
                 }
-                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
+                foreach (var stale in initial.Where(Route).Where(value => OwnedBy(value, prefix) && (removeIds is null ? !desired.Contains(value.GetState_UnionIndex()) : removeIds.Contains(value.GetState_UniqueId()))))
                 {
+                    Touch(stale);
                     context.Board.RemovePCBObject(stale);
                     changes.Add(new
                     {
@@ -138,6 +213,12 @@ internal static class PcbTopologyActions
                 }
             }
             finally { context.Server.PostProcess(); }
+            if (repourMode != "none")
+            {
+                repourReceipt = RepourForRoutes(context, repourMode, written, baselinePours);
+                if (baselineInfo is not null)
+                    repourReceipt["baseline"] = baselineInfo;
+            }
             SaveReopen(client, context);
             var readback = RoutingInspect(client, JsonSerializer.SerializeToElement(new
             {
@@ -147,10 +228,11 @@ internal static class PcbTopologyActions
             var persistedBoard = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var persisted = Objects(persistedBoard);
             var differences = new List<object>();
+            var persistedOwners = AssignOwnership(prefix, specs.Select(spec => Required(spec, "id")), "DUPLICATE_ROUTE_OWNERSHIP");
             foreach (var spec in specs)
             {
                 var id = Required(spec, "id");
-                var ownership = OwnershipIndex(prefix, id);
+                var ownership = persistedOwners[id];
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                 if (owned.Length != 1)
                 {
@@ -189,6 +271,9 @@ internal static class PcbTopologyActions
                     });
             }
             var persistedById = persisted.Where(value => !string.IsNullOrWhiteSpace(value.GetState_UniqueId())).GroupBy(value => value.GetState_UniqueId(), StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+            foreach (var id in removeIds ?? [])
+                if (persistedById.ContainsKey(id))
+                    differences.Add(new { unique_id = id, code = "route-remove-survived" });
             var persistedByOwnership = persisted.Where(value => value.GetState_UnionIndex() != 0).GroupBy(value => value.GetState_UnionIndex()).ToDictionary(group => group.Key, group => group.ToArray());
             foreach (var spec in reconnect)
             {
@@ -215,6 +300,9 @@ internal static class PcbTopologyActions
                 {
                     differences
                 });
+            // DRC gate: more new violation rows than the plan declared rolls the file back (outer catch) and refuses.
+            if (drcBefore is not null)
+                drcReceipt = DrcGate(client, context.Path, drcBefore, allowedNew, repourReceipt, "ROUTING_DRC_REGRESSION", "routed board");
             return new
             {
                 status = "applied",
@@ -223,6 +311,8 @@ internal static class PcbTopologyActions
                 input_sha256 = Required(parameters, "expected_sha256"),
                 output_sha256 = Hash(context.Path),
                 changes,
+                repour = repourReceipt,
+                drc = drcReceipt,
                 readback,
                 authority = "AD26 typed route factories and net reconnects; unowned primitives preserved; exact safe-save close/reopen postconditions"
             };
@@ -251,11 +341,21 @@ internal static class PcbTopologyActions
 
     internal static object PlanesApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.planes.apply params", "path", "expected_sha256", "managed_prefix", "internal_planes", "split_planes", "teardrops");
+        JsonFields.Only(parameters, "pcb.planes.apply params", "path", "expected_sha256", "managed_prefix", "internal_planes", "split_planes", "split_region_nets", "teardrops");
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
         var requestedSplit = Array(parameters, "split_planes");
+        var regionNets = Array(parameters, "split_region_nets");
+        // Altium derives the split planes of an internal plane from the split lines (tracks) drawn on that plane layer and
+        // rebuilds them on every open: an IPCB_SplitPlane written directly is gone after save/reopen (proven on 26.12, also
+        // with a via of the split net inside it). Refused before anything is written; the lines plus split_region_nets
+        // are the native route.
+        if (requestedSplit.Length > 0)
+            throw new ApiException(409, "SPLIT_PLANE_NEEDS_SPLIT_LINES",
+                "Altium derives split planes from split lines on the plane layer and rebuilds them on open; a split plane written directly is not saved. " +
+                "Draw the split boundary as tracks on the plane layer (pcb.routing.topology.apply, layer = the plane, width = the split clearance), then set the net of the derived region with split_region_nets [{layer, at_nm, net_name}] (a point inside the region).",
+                new { split_planes = requestedSplit.Length, use = new[] { "pcb.routing.topology.apply", "pcb.planes.apply split_region_nets" } });
         if (Array(parameters, "teardrops").Length > 0)
             throw new ApiException(409, "USE_EXPLICIT_TEARDROP_TOPOLOGY", "AD26 does not persist direct TearDrop-bit mutation; use pcb.teardrops.apply with reviewed native copper contours.");
         var desired = new HashSet<int>();
@@ -346,6 +446,23 @@ internal static class PcbTopologyActions
                         ownership_index = ownership
                     });
                 }
+                foreach (var spec in regionNets)
+                {
+                    JsonFields.Only(spec, "split region net", "layer", "at_nm", "net_name");
+                    var region = SplitRegionAt(context.Board, Objects(context.Board), spec);
+                    var net = Required(spec, "net_name");
+                    if (!nets.TryGetValue(net, out var nativeNet))
+                        throw new ApiException(404, "PLANE_NET_NOT_FOUND", net);
+                    if (string.Equals(RoomActions.NetName(region), net, StringComparison.OrdinalIgnoreCase))
+                    {
+                        applied.Add(new { kind = "split-region-net", op = "noop", layer = Required(spec, "layer"), net_name = net });
+                        continue;
+                    }
+                    region.BeginModify();
+                    region.SetState_Net(nativeNet);
+                    region.EndModify();
+                    applied.Add(new { kind = "split-region-net", op = "assign", layer = Required(spec, "layer"), net_name = net });
+                }
                 foreach (var stale in initial.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix) && !desired.Contains(value.GetState_UnionIndex())))
                 {
                     context.Board.RemovePCBObject(stale);
@@ -386,7 +503,7 @@ internal static class PcbTopologyActions
                 var id = Required(spec, "id");
                 var ownership = OwnershipIndex(prefix, id);
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
-                if (owned.Length != 1 || owned[0] is not PCB.IPCB_SplitPlane plane || !SplitMatches(persistedBoard, plane, spec) || plane.GetState_AreaSize() <= 0)
+                if (owned.Length != 1 || AltiumCast.Pcb<PCB.IPCB_SplitPlane>(owned[0], "eSplitPlaneObject") is not { } plane || !SplitMatches(persistedBoard, plane, spec) || plane.GetState_AreaSize() <= 0)
                     differences.Add(new
                     {
                         kind = "split-plane",
@@ -395,6 +512,12 @@ internal static class PcbTopologyActions
                         code = "split-plane-readback-mismatch",
                         native_count = owned.Length
                     });
+            }
+            foreach (var spec in regionNets)
+            {
+                var region = SplitRegionAt(persistedBoard, persisted, spec);
+                if (!string.Equals(RoomActions.NetName(region), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
+                    differences.Add(new { kind = "split-region-net", layer = Required(spec, "layer"), expected = Required(spec, "net_name"), actual = RoomActions.NetName(region) });
             }
             var managedCount = persisted.Count(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject") && OwnedBy(value, prefix));
             if (managedCount != desired.Count)
@@ -431,7 +554,16 @@ internal static class PcbTopologyActions
         var prefix = JsonFields.String(parameters, "managed_prefix");
         var ownershipScope = prefix is null ? null : "teardrop:" + prefix;
         var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(context.Board);
-        var regions = Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope, nativeSmart) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        var all = Objects(context.Board);
+        var managed = all.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && !value.GetState_IsKeepout()).Cast<PCB.IPCB_Region>().Where(value => ownershipScope is not null ? OwnedBy(value, ownershipScope, nativeSmart) : (value.GetState_Name() ?? "").StartsWith("TEARDROP:", StringComparison.Ordinal)).ToArray();
+        var regions = managed.Select(value => RoomActions.PrimitiveDetail(context.Board, value)).ToArray();
+        // Teardrops Altium generated itself (Tools > Teardrops) carry the native TearDrop flag and are not etch-managed:
+        // counted separately so an etch-managed count of 0 is never read as "the board has no teardrops".
+        // managed is a subset of the same enumeration, so reference identity is exact here.
+        var managedIndexes = Enumerable.Range(0, all.Length).Where(index => managed.Any(owned => ReferenceEquals(owned, all[index]))).ToHashSet();
+        var native = Etch.ProviderData.BoardSweepCore.NativeTeardrops(all.Select(value => value.GetState_TearDrop()).ToArray(), managedIndexes).Select(index => all[index]).ToArray();
+        static object[] By(IEnumerable<string?> keys) => keys.GroupBy(key => key ?? "", StringComparer.Ordinal).OrderBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => (object)new { name = group.Key, count = group.Count() }).ToArray();
         return InspectionArtifacts.Complete(parameters, new
         {
             path = context.Path,
@@ -439,13 +571,27 @@ internal static class PcbTopologyActions
             managed_prefix = prefix,
             teardrop_count = regions.Length,
             teardrops = regions,
+            teardrop_scope = "etch_managed",
+            native_teardrop_count = native.Length,
+            native_teardrops = new
+            {
+                scope = "native_tear_drop_flag_not_etch_managed",
+                by_family = By(native.Select(RoomActions.Family)),
+                by_layer = By(native.Select(value => RoomActions.LayerName(context.Board, value))),
+                net_count = native.Select(RoomActions.NetName).Where(name => !string.IsNullOrEmpty(name)).Distinct(StringComparer.OrdinalIgnoreCase).Count()
+            },
             authority = "AD26 native ownership-scoped copper IPCB_Region topology; explicit reviewed contour, net and layer; no synthetic auto-generation"
         });
     }
 
     internal static object TeardropsApply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops");
+        JsonFields.Only(parameters, "pcb.teardrops.apply params", "path", "expected_sha256", "managed_prefix", "teardrops", "repour", "drc", "allow_stale_pour_rows");
+        var repour = JsonFields.String(parameters, "repour", "auto");
+        if (repour is not ("auto" or "never"))
+            throw new ApiException(400, "TEARDROP_REPOUR_INVALID", repour ?? "");
+        var checkDrc = JsonFields.Bool(parameters, "drc", true);
+        var allowStale = JsonFields.Bool(parameters, "allow_stale_pour_rows", false);
         var context = Open(client, parameters, true);
         GuardHash(context.Path, Required(parameters, "expected_sha256"));
         var prefix = Required(parameters, "managed_prefix");
@@ -453,24 +599,52 @@ internal static class PcbTopologyActions
             throw new ApiException(400, "MANAGED_PREFIX_TOO_SHORT", prefix);
         var scope = "teardrop:" + prefix;
         var specs = Array(parameters, "teardrops");
+        foreach (var spec in specs)
+            JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
+        // Every item already in place: nothing is written, the file keeps its hash (no save, no DRC run).
+        var unchanged = TeardropsUnchanged(context.Board, scope, specs);
+        if (unchanged is not null)
+            return new
+            {
+                status = "noop",
+                path = context.Path,
+                input_sha256 = Required(parameters, "expected_sha256"),
+                output_sha256 = Hash(context.Path),
+                changes = unchanged
+            };
+        var before = checkDrc ? PcbTuningActions.DrcCounts(client, context.Path, "before", "teardrops") : null;
         var desired = new HashSet<int>();
         var backup = Backup(context.Path);
         var changes = new List<object>();
+        // Touched layers, known before the write: each item's layer plus the layers of the owned regions it may replace
+        // or delete (a superset when an item is a noop). The same set drives the baseline repour and the repour after the write.
+        var touchedLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var spec in specs)
+            touchedLayers.Add(Required(spec, "layer"));
+        foreach (var value in Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") && OwnedBy(value, scope)))
+            touchedLayers.Add(RoomActions.LayerName(context.Board, value) ?? "");
+        string[] reanalyzedNets = [];
+        PcbTuningActions.DrcSummary? baseline = null;
         try
         {
+            if (before is not null && RepourTouched(context, repour, touchedLayers))
+            {
+                baseline = PcbTuningActions.DrcCounts(client, context.Path, "repoured-baseline", "teardrops");
+                RefuseStalePourRows(StaleRows(before, baseline), allowStale, new { drc = new { violations_before = before.Total, violations_repoured_baseline = baseline.Total,
+                    stale_pour_rows = StaleRows(before, baseline), stale_by_rule = PcbTuningActions.DrcDelta(before, baseline).Added } });
+            }
             var initial = Objects(context.Board);
             var nets = Nets(context.Board);
             context.Server.PreProcess();
             try
             {
                 MigrateLegacy(context.Board, initial, scope, changes);
+                var owners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
                 foreach (var spec in specs)
                 {
-                    JsonFields.Only(spec, "teardrop", "id", "layer", "net_name", "points_nm", "locked");
                     var id = Required(spec, "id");
-                    var ownership = OwnershipIndex(scope, id);
-                    if (!desired.Add(ownership))
-                        throw new ApiException(400, "DUPLICATE_TEARDROP_OWNERSHIP", id);
+                    var ownership = owners[id];
+                    desired.Add(ownership);
                     var props = TeardropProps(spec, id);
                     var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                     if (owned.Length > 1)
@@ -509,17 +683,26 @@ internal static class PcbTopologyActions
                         ownership_index = stale.GetState_UnionIndex()
                     });
                 }
-                context.Board.ConnectivelyValidateNets();
+                // New copper regions change connectivity; the validation materialises a connection object for every
+                // unrouted connection on the board, which the save would write and the next open would replace
+                // (PcbConnectionLines.ValidateNetsForSave analyses the nets that own one).
+                reanalyzedNets = PcbConnectionLines.ValidateNetsForSave(context.Board, []);
             }
             finally { context.Server.PostProcess(); }
+            // Pours on a touched layer are repoured so the DRC sees the real clearance. Only those: a whole-board
+            // repour would also refresh unrelated stale pours, save them, and let the DRC delta refuse for violations
+            // the teardrops did not cause.
+            var repourPolygons = TouchedPours(context, repour, touchedLayers);
+            var repoured = RepourTouched(context, repour, touchedLayers);
             SaveReopen(client, context);
             var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
             var persisted = Objects(reopened);
             var differences = new List<object>();
+            var persistedOwners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
             foreach (var spec in specs)
             {
                 var id = Required(spec, "id");
-                var ownership = OwnershipIndex(scope, id);
+                var ownership = persistedOwners[id];
                 var owned = persisted.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
                 var props = TeardropProps(spec, id);
                 if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject") || !RoomActions.GeometryMatches(reopened, owned[0], props) || !MatchesPlacement(reopened, owned[0], props))
@@ -544,6 +727,16 @@ internal static class PcbTopologyActions
                 {
                     differences
                 });
+            // DRC guard: any new violation (count or rule) rolls the file back and refuses.
+            JsonObject? drc = null;
+            if (before is not null)
+            {
+                var after = PcbTuningActions.DrcCounts(client, context.Path, "after", "teardrops");
+                var (added, regressed) = PcbTuningActions.DrcDelta(baseline ?? before, after);
+                drc = new JsonObject { ["violations_before"] = before.Total, ["violations_repoured_baseline"] = baseline?.Total, ["violations_after"] = after.Total, ["compared_against"] = baseline is null ? "before" : "repoured-baseline", ["stale_pour_rows"] = baseline is null ? null : StaleRows(before, baseline), ["allow_stale_pour_rows"] = allowStale, ["new_by_rule"] = JsonSerializer.SerializeToNode(added) };
+                if (regressed)
+                    throw new ApiException(422, "TEARDROP_DRC_REGRESSION", "The board with these teardrops has DRC violations the original did not have; the original was restored.", new { drc });
+            }
             var readback = TeardropsInspect(client, JsonSerializer.SerializeToElement(new
             {
                 path = context.Path,
@@ -558,6 +751,10 @@ internal static class PcbTopologyActions
                 output_sha256 = Hash(context.Path),
                 changes,
                 readback,
+                reanalyzed_nets = reanalyzedNets,
+                repoured,
+                repoured_polygons = repourPolygons.Count,
+                drc,
                 authority = "AD26 typed copper IPCB_Region desired state with durable UnionIndex ownership, net/layer binding and exact save/reopen postconditions"
             };
         }
@@ -622,17 +819,30 @@ internal static class PcbTopologyActions
         var assembly = JsonFields.Bool(parameters, "assembly", false);
         var candidates = Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").Where(value => allowComponent || PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).Select(value => new { value, net = RoomActions.NetName(value), diameter = Diameter(value), at = Location(value), top = SideAccessible(context.Board, value, true), bottom = SideAccessible(context.Board, value, false) }).Where(value => value.diameter >= minimum && value.net is not null && (side == "either" ? value.top || value.bottom : side == "top" ? value.top : value.bottom)).ToArray();
         var chosen = new List<TestpointChoice>();
+        var picks = names.Distinct(StringComparer.OrdinalIgnoreCase).Select(name =>
+        {
+            var candidate = candidates.Where(value => value.net!.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(value => value.diameter).ThenBy(value => value.at[0]).ThenBy(value => value.at[1]).ThenBy(value => value.value.GetState_UnionIndex()).FirstOrDefault() ?? throw new ApiException(422, "TESTPOINT_CANDIDATE_NOT_FOUND", name);
+            var top = side == "top" || (side == "either" && candidate.top);
+            var bottom = side == "bottom" || (side == "either" && !candidate.top && candidate.bottom);
+            return (name, candidate, top, bottom);
+        }).ToArray();
+        // Every chosen pad/via already carries exactly these flags: nothing is written, the file keeps its hash.
+        if (picks.All(pick => TestpointFlags(pick.candidate.value, assembly) == (pick.top, pick.bottom)))
+            return new
+            {
+                status = "noop",
+                path = context.Path,
+                output_sha256 = Hash(context.Path),
+                chosen = picks.Select(pick => new TestpointChoice(pick.name, pick.candidate.value.GetState_UniqueId(), pick.candidate.value.GetState_UnionIndex(), RoomActions.Family(pick.candidate.value), pick.candidate.at[0], pick.candidate.at[1], pick.top ? "top" : "bottom", pick.candidate.diameter, assembly)).ToArray()
+            };
         var backup = Backup(context.Path);
         try
         {
             context.Server.PreProcess();
             try
             {
-                foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
+                foreach (var (name, candidate, top, bottom) in picks)
                 {
-                    var candidate = candidates.Where(value => value.net!.Equals(name, StringComparison.OrdinalIgnoreCase)).OrderByDescending(value => value.diameter).ThenBy(value => value.at[0]).ThenBy(value => value.at[1]).ThenBy(value => value.value.GetState_UnionIndex()).FirstOrDefault() ?? throw new ApiException(422, "TESTPOINT_CANDIDATE_NOT_FOUND", name);
-                    var top = side == "top" || (side == "either" && candidate.top);
-                    var bottom = side == "bottom" || (side == "either" && !candidate.top && candidate.bottom);
                     if (assembly)
                     {
                         candidate.value.SetState_IsAssyTestPoint_Top(false);
@@ -691,6 +901,89 @@ internal static class PcbTopologyActions
             };
         }
         catch (Exception error) { Rollback(client, context.Path, backup, error, "TESTPOINT_ALLOCATION_ROLLED_BACK"); throw; }
+    }
+
+    /// <summary>RoomActions.Family names a flagged via "testpoint", so the family of an allocate row changes once its flag is
+    /// cleared; release compares the flag-independent kind (a repeat release is then a noop, not a refusal).</summary>
+    private static string FlagFreeFamily(PCB.IPCB_Primitive value) => FlagFreeFamily(RoomActions.Family(value));
+    private static string FlagFreeFamily(string family) => family.Equals("testpoint", StringComparison.OrdinalIgnoreCase) ? "via" : family;
+
+    private static (bool Top, bool Bottom) TestpointFlags(PCB.IPCB_Primitive value, bool assembly) => assembly
+        ? (value.GetState_IsAssyTestPoint_Top(), value.GetState_IsAssyTestPoint_Bottom())
+        : (value.GetState_IsTestPoint_Top(), value.GetState_IsTestPoint_Bottom());
+
+    /// <summary>
+    /// Clears testpoint flags that pcb.testpoints.allocate set: each item is a row of its <c>chosen</c> list. The pad or
+    /// via must still be at that point with that net and family; anything else is refused before a change. Items
+    /// whose flag is already clear are no-ops; when all are, nothing is saved.
+    /// </summary>
+    internal static object TestpointsRelease(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.testpoints.release params", "path", "expected_sha256", "testpoints");
+        var context = Open(client, parameters, true);
+        GuardHash(context.Path, Required(parameters, "expected_sha256"));
+        var items = Array(parameters, "testpoints");
+        if (items.Length == 0)
+            throw new ApiException(400, "TESTPOINTS_REQUIRED", "testpoints");
+        var objects = Objects(context.Board).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").ToArray();
+        var plan = new List<(string Net, long X, long Y, PCB.IPCB_Primitive Target, bool Assembly, string Side, bool Set)>();
+        var refused = new List<object>();
+        foreach (var item in items)
+        {
+            // Rows are taken as allocate returns them (its chosen list is camelCase: netName, xNm, ...) or in snake_case.
+            JsonFields.Only(item, "testpoint", "net_name", "unique_id", "ownership_index", "family", "x_nm", "y_nm", "side", "diameter_nm", "assembly",
+                "netName", "uniqueId", "ownershipIndex", "xNm", "yNm", "diameterNm");
+            static string Key(JsonElement row, string snake, string camel) => row.TryGetProperty(camel, out _) ? camel : snake;
+            var net = JsonFields.String(item, Key(item, "net_name", "netName")) ?? "";
+            var x = JsonFields.Long(item, Key(item, "x_nm", "xNm"), long.MinValue);
+            var y = JsonFields.Long(item, Key(item, "y_nm", "yNm"), long.MinValue);
+            var itemSide = (JsonFields.String(item, "side") ?? "").ToLowerInvariant();
+            var assembly = JsonFields.Bool(item, "assembly", false);
+            var family = JsonFields.String(item, "family");
+            var ownership = (int)JsonFields.Long(item, Key(item, "ownership_index", "ownershipIndex"), 0);
+            if (net.Length == 0 || itemSide is not ("top" or "bottom") || x == long.MinValue || y == long.MinValue)
+                throw new ApiException(400, "TESTPOINT_RELEASE_ITEM_INVALID", "Each item needs net_name, x_nm, y_nm (or netName, xNm, yNm) and side top|bottom: a row of the allocate result's chosen list.");
+            var matches = objects.Where(value => string.Equals(RoomActions.NetName(value), net, StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == x && at[1] == y
+                && (family is null || string.Equals(FlagFreeFamily(value), FlagFreeFamily(family), StringComparison.OrdinalIgnoreCase))
+                && (ownership == 0 || value.GetState_UnionIndex() == ownership)).ToArray();
+            if (matches.Length != 1)
+            {
+                refused.Add(new { net_name = net, x_nm = x, y_nm = y, side = itemSide, code = matches.Length == 0 ? "testpoint-not-found" : "testpoint-ambiguous", native_count = matches.Length });
+                continue;
+            }
+            var flags = TestpointFlags(matches[0], assembly);
+            plan.Add((net, x, y, matches[0], assembly, itemSide, itemSide == "top" ? flags.Top : flags.Bottom));
+        }
+        if (refused.Count > 0)
+            throw new ApiException(409, "TESTPOINT_RELEASE_REFUSED", "Only testpoints from a pcb.testpoints.allocate result can be released, at their allocated pad/via; nothing was changed.", new { refused });
+        var rows = plan.Select(step => new { op = step.Set ? "clear" : "noop", net_name = step.Net, x_nm = step.X, y_nm = step.Y, side = step.Side, assembly = step.Assembly }).ToArray();
+        if (plan.All(step => !step.Set))
+            return new { status = "noop", path = context.Path, output_sha256 = Hash(context.Path), changes = rows };
+        var backup = Backup(context.Path);
+        try
+        {
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var step in plan.Where(step => step.Set))
+                {
+                    if (step.Assembly && step.Side == "top") step.Target.SetState_IsAssyTestPoint_Top(false);
+                    else if (step.Assembly) step.Target.SetState_IsAssyTestPoint_Bottom(false);
+                    else if (step.Side == "top") step.Target.SetState_IsTestPoint_Top(false);
+                    else step.Target.SetState_IsTestPoint_Bottom(false);
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            SaveReopen(client, context);
+            var reopened = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var still = Objects(reopened).Where(value => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "ePadObject" or "eViaObject").Where(value =>
+                plan.Any(step => step.Set && string.Equals(RoomActions.NetName(value), step.Net, StringComparison.OrdinalIgnoreCase) && Location(value) is var at && at[0] == step.X && at[1] == step.Y
+                    && (step.Side == "top" ? TestpointFlags(value, step.Assembly).Top : TestpointFlags(value, step.Assembly).Bottom))).Count();
+            if (still > 0)
+                throw new ApiException(422, "TESTPOINT_RELEASE_READBACK_MISMATCH", "Released testpoint flags were still set after save/close/reopen.", new { still });
+            return new { status = "applied", path = context.Path, backup, output_sha256 = Hash(context.Path), changes = rows };
+        }
+        catch (Exception error) { Rollback(client, context.Path, backup, error, "TESTPOINT_RELEASE_ROLLED_BACK"); throw; }
     }
 
     internal static object TestpointsValidate(IClient client, JsonElement parameters)
@@ -841,6 +1134,8 @@ internal static class PcbTopologyActions
     // Altium's smart-union band; legacy objects are only recognised outside native smart unions and are migrated in
     // place on the next write.
     private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix) => OwnedBy(value, prefix, null);
+    /// <summary>True when the primitive carries the ownership namespace of <paramref name="prefix"/> (pcb.routing.paths.check ignore_prefix).</summary>
+    internal static bool IsOwnedBy(PCB.IPCB_Primitive value, string prefix) => OwnedBy(value, prefix, null);
     private static bool OwnedBy(PCB.IPCB_Primitive value, string prefix, HashSet<int>? nativeSmart)
     {
         var index = value.GetState_UnionIndex();
@@ -865,6 +1160,30 @@ internal static class PcbTopologyActions
             value = 1;
         return value << 16;
     }
+    /// <summary>Ownership indices for one apply: each id starts at its hashed item (<see cref="OwnershipIndex"/>) and, when
+    /// that item is already taken by an earlier id (ids in ordinal order), probes the next free item of the prefix's
+    /// 16-bit space. Collision-free ids keep exactly the index they always had (existing tags stay readable); thousands of
+    /// ids per prefix no longer fail on a 16-bit hash collision. A repeated id is refused with <paramref name="duplicateCode"/>.</summary>
+    internal static Dictionary<string, int> AssignOwnership(string prefix, IEnumerable<string> ids, string duplicateCode)
+    {
+        var list = ids.ToList();
+        var duplicate = list.GroupBy(id => id, StringComparer.Ordinal).FirstOrDefault(group => group.Count() > 1);
+        if (duplicate is not null)
+            throw new ApiException(400, duplicateCode, duplicate.Key);
+        if (list.Count > 0xFFFF)
+            throw new ApiException(400, "OWNERSHIP_SPACE_EXHAUSTED", prefix, new { ids = list.Count, capacity = 0xFFFF });
+        var space = OwnershipNamespace(prefix);
+        var used = new HashSet<int>();
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var id in list.Order(StringComparer.Ordinal))
+        {
+            var item = OwnershipIndex(prefix, id) & 0xFFFF;
+            while (!used.Add(item))
+                item = item == 0xFFFF ? 1 : item + 1;
+            result[id] = space | item;
+        }
+        return result;
+    }
     internal static int OwnershipIndex(string prefix, string id)
     {
         var bytes = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("pcb-topology-item:" + prefix + "\n" + id));
@@ -874,6 +1193,51 @@ internal static class PcbTopologyActions
         return OwnershipNamespace(prefix) | item;
     }
     /// <summary>Rewrites legacy-namespace objects of this prefix to the reserved band, keeping the item bits (same id).</summary>
+    /// <summary>The no-op rows when every teardrop is already in place (no legacy ownership to migrate, no stale
+    /// managed region); null when the apply has something to write.</summary>
+    private static object[]? TeardropsUnchanged(PCB.IPCB_Board board, string scope, JsonElement[] specs)
+    {
+        var initial = Objects(board);
+        var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(board);
+        if (initial.Any(value => IsLegacyOwned(value.GetState_UnionIndex(), scope, nativeSmart)))
+            return null;
+        var owners = AssignOwnership(scope, specs.Select(spec => Required(spec, "id")), "DUPLICATE_TEARDROP_OWNERSHIP");
+        var region = (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject");
+        var rows = new List<object>();
+        foreach (var spec in specs)
+        {
+            var id = Required(spec, "id");
+            var ownership = owners[id];
+            var props = TeardropProps(spec, id);
+            var owned = initial.Where(value => value.GetState_UnionIndex() == ownership).ToArray();
+            if (owned.Length != 1 || owned[0].Internal_GetState_ObjectID() != region || !RoomActions.GeometryMatches(board, owned[0], props) || !MatchesPlacement(board, owned[0], props))
+                return null;
+            rows.Add(new { op = "noop", id, ownership_index = ownership });
+        }
+        var desired = owners.Values.ToHashSet();
+        if (initial.Any(value => value.Internal_GetState_ObjectID() == region && OwnedBy(value, scope) && !desired.Contains(value.GetState_UnionIndex())))
+            return null;
+        return [.. rows];
+    }
+
+    // Pours on a touched layer (repour "auto"). Only those: a whole-board repour would also refresh unrelated stale pours,
+    // save them, and let the DRC delta refuse for violations the write did not cause.
+    static List<PCB.IPCB_Primitive> TouchedPours(Context context, string? repour, HashSet<string> layers) => repour == "auto"
+        ? Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") && layers.Any(layer => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(context.Board, value)))).ToList()
+        : [];
+
+    static bool RepourTouched(Context context, string? repour, HashSet<string> layers)
+    {
+        var pours = TouchedPours(context, repour, layers);
+        if (pours.Count == 0)
+            return false;
+        var list = ((RT_PCB.IPCB_ServerInterface)(object)context.Server).CreatePCBPrimitiveList();
+        foreach (var polygon in pours)
+            list.Add((RT_PCB.IPCB_Primitive)(object)polygon);
+        ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourPolygons(list);
+        return true;
+    }
+
     private static void MigrateLegacy(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Primitive> objects, string prefix, List<object> changes)
     {
         var nativeSmart = EtchOwnership.NativeSmartUnionIndexes(board);
@@ -889,7 +1253,7 @@ internal static class PcbTopologyActions
     {
         var layer = JsonFields.String(props, "layer");
         var net = JsonFields.String(props, "net_name");
-        return (layer is null || string.Equals(layer, RoomActions.LayerName(board, value), StringComparison.OrdinalIgnoreCase)) && (net is null || string.Equals(net, RoomActions.NetName(value), StringComparison.OrdinalIgnoreCase)) && value.GetState_Moveable() != JsonFields.Bool(props, "locked", false);
+        return (layer is null || RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(board, value))) && (net is null || string.Equals(net, RoomActions.NetName(value), StringComparison.OrdinalIgnoreCase)) && value.GetState_Moveable() != JsonFields.Bool(props, "locked", false);
     }
     private static object[] InternalPlanes(PCB.IPCB_Board board)
     {
@@ -912,21 +1276,48 @@ internal static class PcbTopologyActions
     }
     private static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string name, bool requirePlane)
     {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", name);
-        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_LayerObject legacy && legacy.GetState_LayerName()?.Equals(name, StringComparison.OrdinalIgnoreCase) == true)
-            {
-                var id = PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
-                if (requirePlane && (id < AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16")))
-                    throw new ApiException(400, "INTERNAL_PLANE_LAYER_REQUIRED", name);
-                return PCB.IPCB_LayerObjectHelper.V7_LayerID(legacy);
-            }
-        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", name);
+        var (layer, _, id) = RoomActions.StackLayer(board, name);
+        if (requirePlane && (id < (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") || id > (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16")))
+            throw new ApiException(400, "INTERNAL_PLANE_LAYER_REQUIRED", name);
+        return layer;
     }
     private static object SplitDetail(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value) => new { unique_id = value.GetState_UniqueId(), ownership_index = value.GetState_UnionIndex(), layer = RoomActions.LayerName(board, value), net_name = RoomActions.NetName(value), poured = value.GetState_AreaSize() > 0, points_nm = Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return new[] { NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy) }; }).ToArray() };
+    /// <summary>The smallest derived split region on the spec's plane layer whose outline contains at_nm.</summary>
+    private static PCB.IPCB_SplitPlane SplitRegionAt(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, JsonElement spec)
+    {
+        var layer = Required(spec, "layer");
+        _ = Layer(board, layer, true);
+        if (!spec.TryGetProperty("at_nm", out var at) || at.ValueKind != JsonValueKind.Array || at.GetArrayLength() != 2 || !at[0].TryGetInt64(out var x) || !at[1].TryGetInt64(out var y))
+            throw new ApiException(400, "INTEGER_POINT_REQUIRED", "at_nm");
+        var hits = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eSplitPlaneObject"))
+            .Select(value => AltiumCast.Pcb<PCB.IPCB_SplitPlane>(value, "eSplitPlaneObject"))
+            .OfType<PCB.IPCB_SplitPlane>()
+            .Where(value => RenderLayerResolver.SameLayerName(layer, RoomActions.LayerName(board, value)))
+            .Select(value => (Plane: value, Ring: Enumerable.Range(0, value.GetState_PointCount()).Select(index => { var segment = PCB.IPCB_SplitPlaneHelper.GetState_Segments(value, index); return (X: (double)NativeUnits.CoordToNanometers(segment.Vx), Y: (double)NativeUnits.CoordToNanometers(segment.Vy)); }).ToArray()))
+            .Where(value => value.Ring.Length >= 3 && Contains(value.Ring, x, y))
+            .OrderBy(value => Math.Abs(Area(value.Ring)))
+            .ToArray();
+        return hits.Length > 0 ? hits[0].Plane : throw new ApiException(404, "SPLIT_REGION_NOT_FOUND",
+            $"No split region on {layer} contains ({x}, {y}) nm. Draw the split lines on the plane layer first; Altium derives the regions from them.", new { layer, at_nm = new[] { x, y } });
+    }
+    private static bool Contains((double X, double Y)[] ring, double x, double y)
+    {
+        var inside = false;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            if ((ring[i].Y > y) != (ring[j].Y > y) && x < (ring[j].X - ring[i].X) * (y - ring[i].Y) / (ring[j].Y - ring[i].Y) + ring[i].X)
+                inside = !inside;
+        return inside;
+    }
+    private static double Area((double X, double Y)[] ring)
+    {
+        var sum = 0d;
+        for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
+            sum += (ring[j].X + ring[i].X) * (ring[j].Y - ring[i].Y);
+        return sum / 2;
+    }
     private static bool SplitMatches(PCB.IPCB_Board board, PCB.IPCB_SplitPlane value, JsonElement spec)
     {
-        if (!string.Equals(RoomActions.LayerName(board, value), Required(spec, "layer"), StringComparison.OrdinalIgnoreCase) || !string.Equals(RoomActions.NetName(value), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
+        if (!RenderLayerResolver.SameLayerName(Required(spec, "layer"), RoomActions.LayerName(board, value)) || !string.Equals(RoomActions.NetName(value), Required(spec, "net_name"), StringComparison.OrdinalIgnoreCase))
             return false;
         var expected = Points(spec, "points_nm");
         if (value.GetState_PointCount() != expected.Length)
@@ -975,13 +1366,13 @@ internal static class PcbTopologyActions
         {
             var low = PCB.IPCB_ViaHelper.GetState_LowLayer(via);
             var high = PCB.IPCB_ViaHelper.GetState_HighLayer(via);
-            var wanted = top ? "Top Layer" : "Bottom Layer";
+            var wanted = RoomActions.StackLayerName(board, top ? "Top Layer" : "Bottom Layer");
             return (low is not null && string.Equals(board.LayerName(low), wanted, StringComparison.OrdinalIgnoreCase)) || (high is not null && string.Equals(board.LayerName(high), wanted, StringComparison.OrdinalIgnoreCase));
         }
-        if (value is PCB.IPCB_Pad)
+        if (AltiumCast.IsPcb(value, "ePadObject"))
         {
             var layer = RoomActions.LayerName(board, value);
-            return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, top ? "Top Layer" : "Bottom Layer", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(layer, "Multi-Layer", StringComparison.OrdinalIgnoreCase) || string.Equals(layer, RoomActions.StackLayerName(board, top ? "Top Layer" : "Bottom Layer"), StringComparison.OrdinalIgnoreCase);
         }
         return false;
     }
@@ -990,6 +1381,37 @@ internal static class PcbTopologyActions
         if (!parent.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() < 3)
             throw new ApiException(400, "POLYGON_POINTS_REQUIRED", name);
         return value.EnumerateArray().Select(point => point.ValueKind == JsonValueKind.Array && point.GetArrayLength() == 2 && point[0].TryGetInt64(out var x) && point[1].TryGetInt64(out var y) ? new[] { x, y } : throw new ApiException(400, "INVALID_POINT", name)).ToArray();
+    }
+    /// <summary>Refuses every route track whose two ends land on the same native coordinate, before the backup and
+    /// before anything is written. Altium keeps such a track in memory but does not save it, so the apply used to fail
+    /// only after the save with ROUTING_READBACK_MISMATCH (route-missing). Malformed points are left to the normal
+    /// per-route validation.</summary>
+    internal static void RejectZeroLengthTracks(JsonElement[] specs)
+    {
+        var ids = new List<string>();
+        foreach (var spec in specs)
+        {
+            if (spec.ValueKind != JsonValueKind.Object || JsonFields.String(spec, "family") != "track"
+                || !spec.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Object
+                || !TryPoint(props, "start_nm", out var start) || !TryPoint(props, "end_nm", out var end))
+                continue;
+            if (NativeUnits.NanometersToCoord(start[0]) == NativeUnits.NanometersToCoord(end[0]) && NativeUnits.NanometersToCoord(start[1]) == NativeUnits.NanometersToCoord(end[1]))
+                ids.Add(JsonFields.String(spec, "id") ?? "");
+        }
+        if (ids.Count > 0)
+            throw new ApiException(400, "ZERO_LENGTH_TRACK", $"{ids.Count} route track(s) have the same start and end point; Altium does not save a zero-length track. Remove them or give them length.", new
+            {
+                route_ids = ids.Take(32).ToArray(),
+                count = ids.Count
+            });
+    }
+    private static bool TryPoint(JsonElement props, string name, out long[] point)
+    {
+        point = [];
+        if (!props.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.Array || value.GetArrayLength() != 2 || !value[0].TryGetInt64(out var x) || !value[1].TryGetInt64(out var y))
+            return false;
+        point = [x, y];
+        return true;
     }
     private static JsonElement Object(JsonElement parent, string name) => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : throw new ApiException(400, "OBJECT_REQUIRED", name); internal static JsonElement[] Array(JsonElement parent, string name)
     {
@@ -1014,18 +1436,120 @@ internal static class PcbTopologyActions
                 actual
             });
     }
+    /// <summary>Repour for a route write. touched: only the poured, unshelved pours the written copper overlaps (its
+    /// layer, or any layer for a Multi-Layer via; box + the board's largest clearance); all: the whole board. The
+    /// receipt lists what was repoured and what was skipped, so "nothing touched, no repour" is visible.</summary>
+    static PCB.IPCB_Primitive[] Polygons(Context context) =>
+        Objects(context.Board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")).ToArray();
+
+    internal static int[] TouchedPourIndexes(Context context, IReadOnlyList<RouteApplyGuard.Copper> copper, PCB.IPCB_Primitive[]? polygons = null)
+    {
+        polygons ??= Polygons(context);
+        var pours = polygons.Select((value, index) => new RouteApplyGuard.Pour(index, RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToArray();
+        return RouteApplyGuard.PoursToRepour(pours, copper, PcbRoutingPathActions.MaxClearanceNm(context.Board), RenderLayerResolver.SameLayerName);
+    }
+
+    // Copper a route write touches, known before the write: the prefix's owned route copper (kept, replaced or removed)
+    // plus every route spec's planned copper. A superset of what the write touches, so the baseline repours no fewer pours.
+    static List<RouteApplyGuard.Copper> PlannedTouch(Context context, string prefix, IEnumerable<JsonElement> specs)
+    {
+        var copper = Objects(context.Board).Where(value => Route(value) && OwnedBy(value, prefix))
+            .Select(value => new RouteApplyGuard.Copper(RoomActions.NetName(value), RoomActions.LayerName(context.Board, value), PcbRoutingPathActions.Box(value))).ToList();
+        foreach (var spec in specs)
+            if (RouteApplyGuard.PlannedCopper(JsonFields.String(spec, "family"), spec.TryGetProperty("properties", out var props) ? props : default) is { } piece)
+                copper.Add(piece);
+        return copper;
+    }
+
+    // also: pour indexes repoured as well (the repoured baseline's set), so the DRC after the write sees the same pours refreshed.
+    internal static JsonObject RepourForRoutes(Context context, string mode, IReadOnlyList<RouteApplyGuard.Copper> written, int[]? also = null)
+    {
+        var polygons = Polygons(context);
+        object Row(PCB.IPCB_Primitive value, string? reason = null) => new { name = ((PCB.IPCB_Polygon)value).GetState_Name(), net = RoomActions.NetName(value), layer = RoomActions.LayerName(context.Board, value), reason };
+        if (mode == "all")
+        {
+            ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourAllPolygons();
+            return new JsonObject { ["mode"] = "all", ["repoured_count"] = polygons.Length };
+        }
+        var hit = TouchedPourIndexes(context, written, polygons);
+        if (also is not null)
+            hit = hit.Union(also.Where(index => index >= 0 && index < polygons.Length)).OrderBy(index => index).ToArray();
+        var repour = new List<PCB.IPCB_Primitive>();
+        var skipped = new List<object>();
+        foreach (var value in hit.Select(index => polygons[index]))
+        {
+            var polygon = (PCB.IPCB_Polygon)value;
+            if (PcbPolygonNative.IsShelved(polygon))
+                skipped.Add(Row(value, "shelved"));
+            else if (!polygon.GetState_Poured())
+                skipped.Add(Row(value, "not poured"));
+            else
+                repour.Add(value);
+        }
+        if (repour.Count > 0)
+        {
+            var list = ((RT_PCB.IPCB_ServerInterface)(object)context.Server).CreatePCBPrimitiveList();
+            foreach (var value in repour)
+                list.Add((RT_PCB.IPCB_Primitive)(object)value);
+            ((RT_PCB.IPCB_BoardEx2)(object)context.Board).RepourPolygons(list);
+        }
+        return new JsonObject
+        {
+            ["mode"] = "touched",
+            ["repoured_count"] = repour.Count,
+            ["repoured"] = JsonSerializer.SerializeToNode(repour.Select(value => Row(value)).ToArray()),
+            ["skipped"] = JsonSerializer.SerializeToNode(skipped),
+            ["untouched_count"] = polygons.Length - hit.Length,
+            ["note"] = repour.Count == 0 ? "no pour overlaps the written copper: nothing repoured" : null
+        };
+    }
+
+    /// <summary>DRC gate of a guarded write (routes, via fences, stitching): compare the after-write DRC with the
+    /// pre-write rows; more new rows than allowedNew throws `code` inside the caller's try, so its catch restores the
+    /// action's byte backup. Returns the receipt otherwise.</summary>
+    internal static JsonObject DrcGate(IClient client, string path, List<RouteApplyGuard.DrcRow> before, int allowedNew, JsonObject? repour, string code, string what)
+    {
+        var delta = RouteApplyGuard.Compare(before, DrcRows(client, path, "after"));
+        var receipt = new JsonObject
+        {
+            ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
+            ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
+            ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text })),
+            ["unrouted_total"] = new JsonArray(delta.UnroutedBefore, delta.UnroutedAfter)
+        };
+        if (RouteApplyGuard.Refuses(delta, allowedNew))
+            throw new ApiException(422, code, $"The {what} has {delta.Added.Count} DRC violation(s) the original did not have (the plan declared {allowedNew}); the original was restored.", new { drc = receipt, repour });
+        return receipt;
+    }
+
+    /// <summary>Rule name + short descriptor of every violation of one native DRC run (report next to the PcbDoc).</summary>
+    internal static List<RouteApplyGuard.DrcRow> DrcRows(IClient client, string path, string tag)
+    {
+        var report = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileNameWithoutExtension(path) + "-route-drc-" + tag + ".html");
+        var result = JsonSerializer.SerializeToElement(PcbActions.RunDrc(client, JsonSerializer.SerializeToElement(new { path, report_path = report, collision_check = false }, JsonOptions.Default)), JsonOptions.Default);
+        var rows = new List<RouteApplyGuard.DrcRow>();
+        if (result.TryGetProperty("violations", out var violations) && violations.ValueKind == JsonValueKind.Array)
+            foreach (var violation in violations.EnumerateArray())
+            {
+                string? Text(JsonElement owner, string name) => owner.ValueKind == JsonValueKind.Object && owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+                var rule = violation.TryGetProperty("rule", out var ruleValue) ? (ruleValue.ValueKind == JsonValueKind.String ? ruleValue.GetString() : Text(ruleValue, "name")) : null;
+                rows.Add(new(rule, Text(violation, "short_descriptor") ?? Text(violation, "description")));
+            }
+        return rows;
+    }
+
     internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     internal static void SaveReopen(IClient client, Context context)
     {
         context.Document.SetModified(true);
-        context.Document.DoSafeFileSave("");
+        { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         Close(client, context.Path);
         if (IClientHelper.OpenDocument(client, "PCB", context.Path) is null)
             throw new ApiException(422, "PCBDOC_REOPEN_FAILED", context.Path);
@@ -1042,6 +1566,17 @@ internal static class PcbTopologyActions
         }
         throw new ApiException(422, "DOCUMENT_CLOSE_FAILED", path);
     }
+    /// <summary>Shared stale-pour gate of the route and teardrop applies (RouteApplyGuard.StalePourRefusal): throws
+    /// STALE_POUR_DRC_ROWS (409) inside the caller's try, so its catch restores the original byte-exactly.</summary>
+    static void RefuseStalePourRows(int staleRows, bool allowed, object detail)
+    {
+        if (RouteApplyGuard.StalePourRefusal(staleRows, allowed) is { } message)
+            throw new ApiException(409, "STALE_POUR_DRC_ROWS", message, detail);
+    }
+
+    /// <summary>DRC rows a repoured baseline has beyond the board before (per rule growth, summed).</summary>
+    static int StaleRows(PcbTuningActions.DrcSummary before, PcbTuningActions.DrcSummary baseline) => PcbTuningActions.DrcDelta(before, baseline).Added.Values.Sum();
+
     internal static void Rollback(IClient client, string path, string backup, Exception error, string code)
     {
         try

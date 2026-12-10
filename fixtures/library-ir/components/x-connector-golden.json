@@ -1,0 +1,61 @@
+{
+  "category": "connector",
+  "content_hash": "sha256:af168a238da2d06860570b133bcf319b1ec96a7620519af4c52b59db819d6b7c",
+  "description": "Boxed connector with intact differential interface",
+  "designator_prefix": "X",
+  "footprints": [
+    {
+      "content_hash": "sha256:e2ed819559d793274e3836eac16dc2974ac2d905f10359e896ad8febd9a1409e",
+      "default": true,
+      "id": "default",
+      "name": "USB-C-24-IR-GOLDEN",
+      "path": "footprint-ir/usb-c-24.json"
+    }
+  ],
+  "id": "x-connector-golden",
+  "lifecycle": "acceptance-fixture",
+  "manufacturer": "GENERIC",
+  "mpn": "GOLDEN-X",
+  "name": "X-CONNECTOR-GOLDEN",
+  "parameters": {},
+  "pin_map": [
+    {
+      "footprint_pad": "25",
+      "symbol_pin": "1"
+    },
+    {
+      "footprint_pad": "26",
+      "symbol_pin": "2"
+    },
+    {
+      "footprint_pad": "27",
+      "symbol_pin": "3"
+    },
+    {
+      "footprint_pad": "28",
+      "symbol_pin": "4"
+    }
+  ],
+  "production_approved": false,
+  "provenance": {
+    "classification": "GENERIC",
+    "rules_source": "docs/SYMBOL-STYLE.md"
+  },
+  "schema": "org.etch.component",
+  "sourcing": [
+    {
+      "channel": "jlc-global",
+      "checked_date": "2026-08-12",
+      "id": "jlc-global-fixture",
+      "status": "qualified",
+      "supplier": "DigiKey",
+      "supplier_sku": "FIXTURE-ONLY",
+      "url": "https://example.invalid/fixture"
+    }
+  ],
+  "symbol": {
+    "content_hash": "sha256:a41dc5b4414cffd04f664d9f787f3b84afc97bac7d3b43feb71540eaf413e1c5",
+    "path": "library-ir/symbols/x-connector-golden.json"
+  },
+  "version": "0.1.0"
+}

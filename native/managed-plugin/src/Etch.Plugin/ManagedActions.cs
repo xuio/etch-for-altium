@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -22,16 +24,61 @@ internal static class ManagedActions
             RenderActions.ResetDisplayRestoreFailure();
         object result;
         var walkSharing = BoardWalkCache.Enter(action);
-        try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }
+        // Read actions leave the modified flags of the open documents they read as they found them (ReadOnlyJobFlags).
+        ReadOnlyJobFlags? readOnlyFlags = null;
+        JsonObject? readOnlyReport = null;
+        try
+        {
+            if (outermost)
+                ReadOnlyJobFlags.CurrentAction = action;
+            readOnlyFlags = outermost ? ReadOnlyJobFlags.Begin(client, action, parameters) : null;
+            result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>
+            {
+                // A plan handle resolves paths and sidecars server-side: check the resolved call again.
+                OutputFolders.RefuseDesignOutputs(inner, innerParameters);
+                return Dispatch(client, inner, innerParameters);
+            }));
+        }
+        catch (Exception error) when (outermost && MissingFile(error, action, parameters) is { } missing)
+        {
+            throw missing;
+        }
         finally
         {
             _executeDepth--;
             BoardWalkCache.Exit(walkSharing, outermost);
+            // A COM error while restoring a flag must not replace the action's own result or error.
+            try { readOnlyReport = readOnlyFlags?.Finish(); }
+            catch (Exception error) when (error is not OutOfMemoryException) { readOnlyReport = new JsonObject { ["restore_error"] = error.Message }; }
+            if (outermost)
+                ReadOnlyJobFlags.CurrentAction = null;
         }
         if (outermost)
             RenderActions.ThrowIfDisplayRestoreFailed();
-        return result;
+        return ReadOnlyJobFlags.Attach(result, readOnlyReport);
     }
+
+    /// <summary>A missing input file the caller declared, in a read action, is the caller's bad path: 404 FILE_NOT_FOUND
+    /// naming the path, with the original exception kept as the inner exception (also when a native wrapper carries the
+    /// .NET exception as its inner exception). Any other missing file stays the action's own failure.</summary>
+    internal static ApiException? MissingFile(Exception error, string action, JsonElement parameters)
+    {
+        for (var current = error; current is not null; current = current.InnerException)
+        {
+            if (current is ApiException)
+                return null;
+            if (current is FileNotFoundException or DirectoryNotFoundException)
+            {
+                var path = (current as FileNotFoundException)?.FileName ?? ReadOnlyFlagsCore.QuotedPath(current.Message);
+                var read = CapabilityCatalog.Find(action) is { Mutating: false };
+                return ReadOnlyFlagsCore.MissingIsDeclared(read, path, ReadOnlyFlagsCore.DeclaredPaths(parameters))
+                    ? new ApiException(404, "FILE_NOT_FOUND", current.Message, new { path }, error)
+                    : null;
+            }
+        }
+        return null;
+    }
+
     [ThreadStatic] private static int _executeDepth;
 
     private static object Dispatch(IClient client, string action, JsonElement parameters) => action switch
@@ -43,7 +90,8 @@ internal static class ManagedActions
             process_name = Environment.ProcessPath is null ? "X2" : Path.GetFileNameWithoutExtension(Environment.ProcessPath),
             ui_thread_id = Environment.CurrentManagedThreadId,
             timestamp_utc = DateTimeOffset.UtcNow,
-            native_units = NativeUnits.Contract()
+            native_units = NativeUnits.Contract(),
+            worker = new { build = BuildIdentity.Read(typeof(ManagedActions).Assembly) }
         }),
         "system.fault_canary" => NoParams(parameters, "system.fault_canary", () => throw new InvalidOperationException("Deliberate managed HTTP fault-containment canary.")),
         "system.messages_canary" => WorkspaceActions.MessagesCanary(parameters),
@@ -92,8 +140,13 @@ internal static class ManagedActions
         "design.variant.plan" => VariantStateActions.Plan(parameters),
         "design.variant.apply" => VariantStateActions.Apply(client, parameters),
         "design.variant.delete" => VariantDeleteActions.Delete(client, parameters),
+        "system.script.apply" => SystemScriptActions.Apply(client, parameters),
+        "system.script.plan" => SystemScriptActions.Plan(client, parameters),
         "design.variant.delete_plan" => VariantDeleteActions.Plan(client, parameters),
         "variant.apply" => VariantActions.Apply(parameters),
+        "bom.activebom.inspect" => ActiveBomActions.Inspect(client, parameters),
+        "bom.activebom.plan" => ActiveBomActions.Plan(client, parameters),
+        "bom.activebom.apply" => ActiveBomActions.Apply(client, parameters),
         "bom.inspect" => BomActions.Inspect(parameters),
         "bom.diff" => BomActions.Diff(parameters),
         "bom.plan" => BomActions.Plan(client, parameters),
@@ -106,7 +159,11 @@ internal static class ManagedActions
         "project.save_probe" => ProjectSave.Probe(client, parameters),
         "multiboard.apply" => MultiBoardActions.Apply(client, parameters),
         "multiboard.project.create" => MultiBoardProjectActions.Create(client, parameters),
+        "project.import" => ProjectImportActions.Import(client, parameters),
         "multiboard.import_children" => MultiBoardProjectActions.ImportChildren(client, parameters),
+        "multiboard.system.plan" => MultiBoardActions.SystemPlan(client, parameters),
+        "multiboard.system.apply" => MultiBoardActions.SystemApply(client, parameters),
+        "multiboard.erc.check" => MultiBoardActions.Erc(client, parameters),
         "multiboard.reconcile" => ReOverlay.Action("multiboard.reconcile", client, parameters),
         "multiboard.author" => ReOverlay.Action("multiboard.author", client, parameters),
         "multiboard.assembly.inspect" => MultiBoardAssemblyActions.Inspect(client, parameters),
@@ -122,6 +179,7 @@ internal static class ManagedActions
         "library.inspect" => LibraryActions.Inspect(client, parameters),
         "library.schdoc_symbols.inspect" => LibraryActions.InspectSchDocSymbols(client, parameters),
         "library.model_transform.inspect" => LibraryModelActions.Inspect(client, parameters),
+        "library.cmplib.inspect" => CmpLibActions.Inspect(parameters),
         "library.model_transform.export_probe" => LibraryModelActions.ExportProbe(client, parameters),
         "library.model_transform.board_export_probe" => LibraryModelActions.BoardExportProbe(client, parameters),
         "library.model_transform.preview" => LibraryModelActions.Preview(client, parameters),
@@ -146,7 +204,10 @@ internal static class ManagedActions
         "library.transfer.plan" => LibraryTransferActions.Plan(client, parameters),
         "library.transfer.apply" => LibraryTransferActions.Apply(client, parameters),
         "library.package.compile" => LibraryPackageActions.Compile(parameters),
+        "dblib.inspect" => DbLibActions.Inspect(parameters),
         "library.component_rule_check" => LibraryRuleCheckActions.Run(client, parameters),
+        "library.report" => LibraryProcessActions.Report(client, parameters),
+        "library.make_from_board" => LibraryProcessActions.MakeFromBoard(client, parameters),
         "library.template.validate" => LibrarySchemaActions.ValidateTemplate(parameters),
         "library.template.plan" => LibrarySchemaActions.PlanTemplate(parameters),
         "library.template.apply" => LibrarySchemaActions.ApplyTemplate(parameters),
@@ -165,6 +226,7 @@ internal static class ManagedActions
         "outjob.inspect" => OutJobActions.Inspect(client, parameters),
         "outjob.validate" => OutJobActions.Validate(client, parameters),
         "outjob.compatibility_probe" => OutJobActions.CompatibilityProbe(client, parameters),
+        "pcb.movie3d.probe" => Movie3dProbeActions.Probe(client, parameters),
         "outjob.activebom.create" => OutJobActions.CreateActiveBom(client, parameters),
         "outjob.attach" => OutJobActions.Attach(client, parameters),
         "outjob.outputs.plan" => OutJobOutputsActions.Plan(client, parameters),
@@ -179,6 +241,8 @@ internal static class ManagedActions
         "outjob.run" => OutJobActions.Run(client, parameters),
         "si_pi.carriers.capture" => SiPiCarrierActions.Capture(client, parameters),
         "release.run" => ReleaseActions.Run(client, parameters),
+        "project.package.apply" => ProjectPackageActions.Apply(client, parameters),
+        "project.package.unpack" => ProjectPackageActions.Unpack(client, parameters),
         "draftsman.inspect" => ReOverlay.Action("draftsman.inspect", client, parameters),
         "draftsman.initialize" => ReOverlay.Action("draftsman.initialize", client, parameters),
         "draftsman.apply" => ReOverlay.Action("draftsman.apply", client, parameters),
@@ -189,12 +253,16 @@ internal static class ManagedActions
         "design.draftsman.initialize" => DraftsmanStateActions.Initialize(client, parameters),
         "design.draftsman.plan" => DraftsmanStateActions.Plan(parameters),
         "design.draftsman.apply" => DraftsmanStateActions.Apply(client, parameters),
+        "design.draftsman.drawing.plan" => DraftsmanDrawingActions.Plan(client, parameters),
+        "design.draftsman.drawing.apply" => DraftsmanDrawingActions.Apply(client, parameters),
+        "design.draftsman.drawing.export" => DraftsmanDrawingActions.Export(client, parameters),
         "schematic.refresh" => SchematicStateActions.Refresh(client, parameters),
         "schematic.project.refresh" => SchematicStateActions.RefreshProject(client, parameters),
         "schematic.state.plan" => SchematicStateActions.Plan(parameters),
         "schematic.check" => SchematicStateActions.Check(client, parameters),
         "schematic.inspect" => SchematicActions.Inspect(client, parameters),
-        "schematic.plan" => SchematicActions.Plan(parameters),
+        "schematic.unions.inspect" => SchematicUnionActions.Inspect(client, parameters),
+        "schematic.plan" => SchematicActions.Plan(client, parameters),
         "schematic.apply" => SchematicActions.Apply(client, parameters),
         "schematic.sheet_plan.validate" => SheetDrawingPlanActions.Validate(parameters),
         "schematic.sheet_plan.plan" => SheetDrawingPlanActions.Plan(parameters),
@@ -204,15 +272,26 @@ internal static class ManagedActions
         "schematic.sheet_plan.apply" => SheetDrawingPlanActions.Apply(client, parameters),
         "schematic.sheet_plan.pull" => SheetDrawingPlanActions.Pull(client, parameters),
         "schematic.document.set-sheet" => SchematicDocumentActions.SetSheet(client, parameters),
+        "schematic.port_refs.inspect" => SchematicDocumentActions.PortCrossRefsInspect(client, parameters),
+        "schematic.port_refs.apply" => SchematicDocumentActions.PortCrossRefsApply(client, parameters),
+        "schematic.sheets.inspect" => SchematicDocumentActions.SheetsInspect(client, parameters),
+        "schematic.sheets.apply" => SchematicDocumentActions.SheetsApply(client, parameters),
         "schematic.component_links.inspect" => SchematicComponentLinkActions.Inspect(client, parameters),
         "schematic.component_links.plan" => SchematicComponentLinkActions.Plan(client, parameters),
         "schematic.component_links.apply" => SchematicComponentLinkActions.Apply(client, parameters),
+        "schematic.pin_swap_groups.inspect" => SchematicPinSwapGroupActions.Inspect(client, parameters),
+        "schematic.pin_swap_groups.apply" => SchematicPinSwapGroupActions.Apply(client, parameters),
         "schematic.library.make" => LibraryUpdateActions.MakeSchematicLibrary(client, parameters),
+        "pcb.reannotate.plan" => PcbReannotateActions.Plan(client, parameters),
+        "pcb.reannotate.apply" => PcbReannotateActions.Apply(client, parameters),
+        "schematic.annotate.plan" => SchematicAnnotateActions.Plan(client, parameters),
+        "schematic.annotate.apply" => SchematicAnnotateActions.Apply(client, parameters),
         "schematic.parts_update.plan" => LibraryUpdateActions.SchematicPlan(client, parameters),
         "schematic.parts_update.apply" => LibraryUpdateActions.SchematicApply(client, parameters),
         "pcb.footprints_update.plan" => LibraryUpdateActions.PcbPlan(client, parameters),
         "pcb.footprints_update.apply" => LibraryUpdateActions.PcbApply(client, parameters),
         "schematic.connectivity.inspect" => ConnectivityActions.InspectSchematic(parameters),
+        "fpga.pins.compare" => FpgaPinActions.Compare(parameters),
         "design.annotation_swap.inspect" => AnnotationSwapActions.Inspect(client, parameters),
         "design.annotation_swap.plan" => AnnotationSwapActions.Plan(client, parameters),
         "design.annotation_swap.apply" => AnnotationSwapActions.Apply(client, parameters),
@@ -221,8 +300,18 @@ internal static class ManagedActions
         "harness.apply" => SchematicActions.Apply(client, parameters),
         "harness.document.create" => HarnessDocumentActions.Create(client, parameters),
         "harness.document.inspect" => HarnessDocumentActions.Inspect(client, parameters),
+        "harness.wiring.apply" => HarnessWiringActions.Apply(client, parameters),
         "schematic.block.inspect" => ReusableBlockActions.Inspect(client, parameters),
         "schematic.block.apply" => ReusableBlockActions.Apply(client, parameters),
+        "schematic.block.plan" => ReusableBlockActions.Plan(client, parameters),
+        "schematic.block.from_sheet" => ReusableBlockActions.FromSheet(client, parameters),
+        "schematic.block.sheet_from_symbol.plan" => ReusableBlockActions.SheetFromSymbol(client, parameters, false),
+        "schematic.block.sheet_from_symbol.apply" => ReusableBlockActions.SheetFromSymbol(client, parameters, true),
+        "schematic.block.sync.plan" => ReusableBlockActions.Sync(client, parameters, false),
+        "schematic.block.sync.apply" => ReusableBlockActions.Sync(client, parameters, true),
+        "schematic.channels.inspect" => ChannelActions.Inspect(client, parameters),
+        "schematic.channels.plan" => ChannelActions.Plan(client, parameters),
+        "schematic.channels.apply" => ChannelActions.Apply(client, parameters),
         "bulk.execute" => ExecuteBulk(client, parameters),
         "change_set.plan" => ChangeSetActions.Plan(client, parameters),
         "change_set.apply" => ChangeSetActions.Apply(client, parameters),
@@ -239,6 +328,7 @@ internal static class ManagedActions
         "design.pcb.pull" => PcbMirrorActions.Pull(client, parameters),
         "design.pcb.plan" => DesignPcbStateActions.Plan(parameters),
         "design.pcb.apply" => DesignPcbStateActions.Apply(client, parameters),
+        "design.pcb.copper.apply" => PcbCopperApplyActions.Apply(client, parameters),
         "pcb.grids.inspect" => PcbGridActions.Inspect(client, parameters),
         "pcb.grids.apply" => PcbGridActions.Apply(client, parameters),
         "pcb.advanced.inspect" => PcbAdvancedActions.Inspect(client, parameters),
@@ -246,27 +336,71 @@ internal static class ManagedActions
         "pcb.maintenance.run" => PcbAdvancedActions.Maintain(client, parameters),
         "pcb.routing.inspect" => PcbAdvancedActions.Inspect(client, parameters),
         "pcb.routing.topology.inspect" => PcbTopologyActions.RoutingInspect(client, parameters),
+        "pcb.routing.context" => PcbRoutingPathActions.Context(client, parameters),
+        "pcb.routing.paths.check" => PcbRoutingPathActions.Check(client, parameters),
+        "pcb.routing.quality" => PcbRoutingPathActions.Quality(client, parameters),
+        "pcb.routing.corridors" => PcbRoutingPathActions.Corridors(client, parameters),
+        "pcb.routing.vias.suggest" => PcbRoutingPathActions.ViaSites(client, parameters),
         "pcb.routing.topology.apply" => PcbTopologyActions.RoutingApply(client, parameters),
+        "pcb.routing.interactive.inspect" => PcbInteractiveRouteActions.Inspect(client, parameters),
+        "pcb.routing.process.apply" => PcbInteractiveRouteActions.ProcessApply(client, parameters),
+        "pcb.routing.fanout.plan" => PcbFanoutActions.Plan(client, parameters),
+        "pcb.routing.fanout.apply" => PcbFanoutActions.Apply(client, parameters),
+        "pcb.routing.tuning.plan" => PcbTuningActions.Plan(client, parameters),
+        "pcb.routing.tuning.apply" => PcbTuningActions.Apply(client, parameters),
         "pcb.planes.inspect" => PcbTopologyActions.PlanesInspect(client, parameters),
         "pcb.planes.apply" => PcbTopologyActions.PlanesApply(client, parameters),
         "pcb.teardrops.inspect" => PcbTopologyActions.TeardropsInspect(client, parameters),
         "pcb.teardrops.apply" => PcbTopologyActions.TeardropsApply(client, parameters),
         "pcb.unions.inspect" => PcbBoardFinishActions.UnionsInspect(client, parameters),
         "pcb.unions.create" => PcbBoardFinishActions.UnionsCreate(client, parameters),
+        "pcb.panel.inspect" => PanelActions.Inspect(client, parameters),
+        "pcb.panel.plan" => PanelActions.Plan(client, parameters),
+        "pcb.panel.apply" => PanelActions.Apply(client, parameters),
         "pcb.stitching.inspect" => PcbBoardFinishActions.StitchingInspect(client, parameters),
         "pcb.stitching.plan" => PcbBoardFinishActions.StitchingPlan(client, parameters),
+        "pcb.diff_pairs.plan" => PcbDiffPairActions.Plan(client, parameters),
+        "pcb.diff_pairs.apply" => PcbDiffPairActions.Apply(client, parameters),
+        "pcb.xsignals.plan" => PcbXSignalActions.PlanAction(client, parameters),
+        "pcb.xsignals.apply" => PcbXSignalActions.Apply(client, parameters),
         "pcb.stitching.apply" => PcbBoardFinishActions.StitchingApply(client, parameters),
+        "pcb.unroute.plan" => PcbRoutingPathActions.UnroutePlan(client, parameters),
+        "pcb.unroute.apply" => PcbRoutingPathActions.UnrouteApply(client, parameters),
+        "pcb.via_fence.plan" => PcbRoutingPathActions.ViaFencePlan(client, parameters),
+        "pcb.via_fence.apply" => PcbRoutingPathActions.ViaFenceApply(client, parameters),
+        "pcb.pads.unused.plan" => PcbRoutingPathActions.UnusedPadsPlan(client, parameters),
+        "pcb.pads.unused.apply" => PcbRoutingPathActions.UnusedPadsApply(client, parameters),
         "pcb.silkscreen.plan" => PcbBoardFinishActions.SilkscreenPlan(client, parameters),
+        "pcb.placement.plan" => PcbPlacementActions.Plan(client, parameters),
+        "pcb.groups.derive" => PcbGroupActions.Derive(client, parameters),
+        "pcb.groups.plan" => PcbGroupActions.Plan(client, parameters),
+        "pcb.groups.apply" => PcbGroupActions.Apply(client, parameters),
+        "pcb.groups.move" => PcbGroupActions.Move(client, parameters),
         "pcb.silkscreen.apply" => PcbBoardFinishActions.SilkscreenApply(client, parameters),
         "pcb.testpoints.inspect" => PcbTopologyActions.TestpointsInspect(client, parameters),
         "pcb.testpoints.allocate" => PcbTopologyActions.TestpointsAllocate(client, parameters),
         "pcb.testpoints.validate" => PcbTopologyActions.TestpointsValidate(client, parameters),
+        "pcb.testpoints.release" => PcbTopologyActions.TestpointsRelease(client, parameters),
         "pcb.drill_pairs.inspect" => PcbDrillActions.Inspect(client, parameters),
+        "pcb.via_types.inspect" => PcbHoleActions.ViaTypesInspect(client, parameters),
+        "pcb.padvia_links.inspect" => PadViaLibraryActions.LinksInspect(client, parameters),
+        "library.pvlib.inspect" => PadViaLibraryActions.PvLibInspect(client, parameters),
+        "pcb.via_types.plan" => PcbHoleActions.ViaTypesPlan(client, parameters),
+        "pcb.via_types.apply" => PcbHoleActions.ViaTypesApply(client, parameters),
+        "pcb.holes.inspect" => PcbHoleActions.HolesInspect(client, parameters),
+        "pcb.counterholes.plan" => PcbHoleActions.CounterholesPlan(client, parameters),
+        "pcb.counterholes.apply" => PcbHoleActions.CounterholesApply(client, parameters),
+        "pcb.board_regions.inspect" => PcbHoleActions.BoardRegionsInspect(client, parameters),
+        "pcb.board_regions.plan" => PcbHoleActions.BoardRegionsPlan(client, parameters),
+        "pcb.board_regions.apply" => PcbHoleActions.BoardRegionsApply(client, parameters),
         "pcb.drill_pairs.apply" => PcbDrillActions.Apply(client, parameters),
         "pcb.board_setup.inspect" => BoardSetupActions.Inspect(client, parameters),
         "pcb.mcad.inspect" => McadActions.Inspect(client, parameters),
         "pcb.mcad.apply" => McadActions.Apply(client, parameters),
+        "pcb.enclosure.plan" => EnclosureActions.PlanAction(client, parameters),
+        "pcb.enclosure.apply" => EnclosureActions.Apply(client, parameters),
         "pcb.mcad.export_step" => McadActions.ExportStep(client, parameters),
+        "multiboard.assembly.export" => MbaExportActions.Export(client, parameters),
         "pcb.routing.constraints.apply" => PcbRuleActions.Apply(client, parameters),
         "pcb.mechanical.validate" => PcbAdvancedActions.ValidateMechanical(client, parameters),
         "pcb.eco.plan" => PcbEcoStateActions.Plan(client, parameters),
@@ -277,6 +411,8 @@ internal static class ManagedActions
         "pcb.connectivity.inspect" => ConnectivityActions.InspectPcb(client, parameters),
         "pcb.connectivity.plan" => ConnectivityActions.Plan(client, parameters),
         "pcb.connectivity.apply" => ConnectivityActions.Apply(client, parameters),
+        "pcb.convert.plan" => PcbConvertActions.Plan(client, parameters),
+        "pcb.convert.apply" => PcbConvertActions.Apply(client, parameters),
         "pcb.component_links.inspect" => ConnectivityActions.InspectPcb(client, parameters, linksOnly: true),
         "pcb.component_links.plan" => ConnectivityActions.Plan(client, parameters, linksOnly: true),
         "pcb.component_links.apply" => ConnectivityActions.Apply(client, parameters, linksOnly: true),
@@ -285,18 +421,38 @@ internal static class ManagedActions
         "pcb.impedance.apply" => PcbActions.ApplyImpedance(client, parameters),
         "pcb.stackup.apply" => PcbStackupActions.Apply(client, parameters),
         "pcb.rules.apply" => PcbRuleActions.Apply(client, parameters),
+        "pcb.dfm_fix.plan" => PcbDfmFixActions.Plan(client, parameters),
+        "pcb.dfm_fix.apply" => PcbDfmFixActions.Apply(client, parameters),
         "pcb.rules.import" => PcbRuleImportActions.Import(client, parameters),
         "pcb.rules.export" => PcbRuleExportActions.Export(client, parameters),
+        "pcb.constraints.inspect" => PcbRuleSystem.Inspect(client, parameters),
+        "project.constraint_manager.migrate" => PcbRuleSystem.Migrate(client, parameters),
+        "pcb.constraints.clearance.plan" => PcbConstraintRuleWrite.Plan(client, parameters),
+        "pcb.constraints.clearance.apply" => PcbConstraintRuleWrite.Apply(client, parameters),
+        "pcb.constraints.rule.plan" => PcbConstraintRuleWrite.RulePlan(client, parameters),
+        "pcb.constraints.rule.apply" => PcbConstraintRuleWrite.RuleApply(client, parameters),
         "pcb.board_shape.apply" => PcbActions.ApplyBoardShape(client, parameters),
+        "design.snippet.inspect" => SnippetActions.List(client, parameters),
+        "design.snippet.create.plan" => SnippetActions.CreatePlan(client, parameters),
+        "design.snippet.create.apply" => SnippetActions.CreateApply(client, parameters),
+        "design.snippet.place.plan" => SnippetActions.PlacePlan(client, parameters),
+        "design.snippet.place.apply" => SnippetActions.PlaceApply(client, parameters),
         "pcb.room.inspect" => RoomActions.Inspect(client, parameters),
         "pcb.rooms.inspect" => PcbRoomStateActions.Inspect(client, parameters),
         "pcb.components.inspect" => PcbComponentStateActions.Inspect(client, parameters),
         "pcb.copper.inspect" => PcbCopperActions.Inspect(client, parameters),
         "pcb.component_primitives.inspect" => PcbComponentStateActions.InspectPrimitives(client, parameters),
         "pcb.components.validate_placement" => PcbComponentStateActions.ValidatePlacement(client, parameters),
+        "pcb.room.plan" => RoomPlanActions.Plan(client, parameters),
         "pcb.room.apply" => RoomActions.Apply(client, parameters),
         "pcb.room.verify" => RoomActions.Verify(client, parameters),
+        "pcb.layout.replicate.plan" => RoomActions.ReplicatePlan(client, parameters),
         "pcb.cutouts.apply" => RoomActions.ApplyCutouts(client, parameters),
+        "pcb.primitives.inspect" => PcbPrimitiveActions.Inspect(client, parameters),
+        "pcb.primitives.apply" => PcbPrimitiveActions.Apply(client, parameters),
+        "pcb.assembly_designators.apply" => PcbPrimitiveActions.AssemblyApply(client, parameters),
+        "pcb.mechanical_layers.inspect" => PcbLayerActions.Inspect(client, parameters),
+        "pcb.mechanical_layers.apply" => PcbLayerActions.Apply(client, parameters),
         "pcb.exchange.discover" => PcbExchangeActions.Discover(client, parameters),
         "pcb.import" => PcbExchangeActions.Import(client, parameters),
         "pcb.export" => PcbExchangeActions.Export(client, parameters),
@@ -315,6 +471,7 @@ internal static class ManagedActions
         "project.compile_diagnostics" => WorkspaceActions.Compile(client, parameters, includeDiagnostics: true),
         "project.snapshot" => ProjectSnapshotActions.Snapshot(client, parameters),
         "project.semantic_diff" => ProjectSnapshotActions.Diff(parameters),
+        "project.documents.compare" => DocumentCompareActions.Compare(client, parameters),
         "project.compile_incremental" => ProjectSnapshotActions.CompileIncremental(client, parameters),
         "project.compile.explain" => CompileExplainActions.Explain(client, parameters),
         "design.state.inspect" => DesignStateActions.Inspect(client, parameters),
@@ -334,6 +491,14 @@ internal static class ManagedActions
         "system.native_bindings.status" => NativeBindings.Status(client, parameters),
         "altium.settings.get" => SettingsActions.Get(client, parameters),
         "altium.settings.apply" => SettingsActions.Apply(client, parameters),
+        "altium.settings.census" => SettingsCensus.Census(client, parameters),
+        "altium.settings.backup_probe" => SettingsCensus.BackupProbe(client, parameters),
+        "settings.inspect" => SettingsUmbrella.Inspect(client, parameters),
+        "settings.plan" => SettingsUmbrella.Plan(client, parameters),
+        "settings.apply" => SettingsUmbrella.Apply(client, parameters),
+        "settings.restore" => SettingsUmbrella.Restore(client, parameters),
+        "settings.export" => SettingsUmbrella.Export(client, parameters),
+        "settings.import" => SettingsUmbrella.Import(client, parameters),
         "system.upgrade_gate.fingerprint" => UpgradeGateState.FingerprintAction(parameters),
         "system.upgrade_gate.status" => UpgradeGateState.Status(parameters),
         "system.upgrade_gate.run" => UpgradeGateState.Run(client, parameters),
@@ -346,6 +511,8 @@ internal static class ManagedActions
         "vcs.update" => VcsActions.Update(client, parameters),
         "vcs.revert" => VcsActions.Revert(client, parameters),
         "vcs.push" => VcsActions.Push(client, parameters),
+        "vcs.refs.plan" => VcsActions.RefsPlan(client, parameters),
+        "vcs.refs.apply" => VcsActions.RefsApply(client, parameters),
         _ => TestHostDiagnostics.TryRun(client, action, parameters) ?? throw new ApiException(409, "CAPABILITY_NOT_PROMOTED", $"Action {action} has no promoted managed handler.")
     };
 
@@ -406,7 +573,10 @@ internal static class ManagedActions
             {
                 failures++;
                 timer.Stop();
-                var error = ex is ApiException api ? new ApiError(api.Code, api.Message, api.Details) : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
+                // A declared missing input file is the caller's bad path here too (the outermost Execute maps it the same way).
+                var error = ex is ApiException api ? new ApiError(api.Code, api.Message, api.Details)
+                    : MissingFile(ex, action, itemParams) is { } missingFile ? new ApiError(missingFile.Code, missingFile.Message, missingFile.Details)
+                    : new ApiError("ALTIUM_OPERATION_FAILED", ex.Message);
                 results.Add(new
                 {
                     index,

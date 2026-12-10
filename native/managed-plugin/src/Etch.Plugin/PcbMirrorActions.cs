@@ -14,7 +14,7 @@ internal static class PcbMirrorActions
     internal static object Pull(IClient client, JsonElement parameters)
     {
         using var profPull = Prof.Span("design_pcb.pull");
-        JsonFields.Only(parameters, "design.pcb.pull params", "path", "output_directory", "snapshot_path", "policy_hash", "force_refresh", "identity_seed_bundle_path");
+        JsonFields.Only(parameters, "design.pcb.pull params", "path", "output_directory", "snapshot_path", "policy_hash", "force_refresh", "identity_seed_bundle_path", "select");
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
@@ -24,6 +24,7 @@ internal static class PcbMirrorActions
             throw new ApiException(400, "BUNDLE_OUTPUT_NOT_DIRECTORY", output);
         var policyHash = JsonFields.String(parameters, "policy_hash") ?? PcbMirrorCodec.DefaultPolicyHash;
         RequireQualifiedHash(policyHash, "policy_hash");
+        var copperSelect = CopperSelect(parameters);
         var nativeHash = "sha256:" + FileHash(path);
         var manifestPath = Path.Combine(output, "manifest.json");
         JsonObject? priorCollections = null;
@@ -38,7 +39,7 @@ internal static class PcbMirrorActions
                     && priorManifest["policy_hash"]?.GetValue<string>() == policyHash)
                 {
                     var verified = DesignMerkle.VerifyBundle(manifestPath, output);
-                    return new
+                    return Scoped(new
                     {
                         status = "cache-hit",
                         path,
@@ -49,7 +50,7 @@ internal static class PcbMirrorActions
                         altium_object_model_touched = false,
                         dirty_resource_count = 0,
                         authority = "native file hash + provider fingerprint + policy hash short-circuit over recursively verified observed bundle"
-                    };
+                    }, output, copperSelect);
                 }
                 priorCollections = DesignMerkle.ReadCollections(manifestPath, output);
             }
@@ -119,7 +120,7 @@ internal static class PcbMirrorActions
                 Directory.Delete(backup, true);
             var manifest = JsonNode.Parse(File.ReadAllBytes(Path.Combine(output, "manifest.json"))) as JsonObject
                 ?? throw new InvalidDataException("Published PcbDoc manifest is invalid.");
-            return new
+            return Scoped(new
             {
                 status = "pulled",
                 path,
@@ -140,7 +141,7 @@ internal static class PcbMirrorActions
                 altium_object_model_touched = true,
                 read_only_unchanged = true,
                 authority = "single serial native board iterator plus shared .NET identity projection and recursively verified IR-v2 Merkle publication"
-            };
+            }, output, copperSelect);
         }
         catch
         {
@@ -150,6 +151,76 @@ internal static class PcbMirrorActions
                 Directory.Move(backup, output);
             throw;
         }
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex CopperAddress = new(@"^pcb\.copper\.net\[(""(?:[^""\\]|\\.)*"")\]$");
+
+    // Scoped copper pull (preview): null = not requested; an empty set = the whole pcb.copper scope.
+    internal static HashSet<string>? CopperSelect(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("select", out var value) || value.ValueKind == JsonValueKind.Null)
+            return null;
+        var items = JsonFields.Strings(parameters, "select");
+        if (items.Length == 0)
+            throw new ApiException(400, "SELECT_EMPTY", "select needs at least one address: pcb.copper or pcb.copper.net[\"<net>\"].");
+        // Altium net names are case-insensitive: "gnd" selects the net GND (replies carry the canonical name).
+        var nets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            var text = item.Trim();
+            if (text == "pcb.copper")
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var match = CopperAddress.Match(text);
+            string? name = null;
+            if (match.Success)
+            {
+                try { name = JsonNode.Parse(match.Groups[1].Value)?.GetValue<string>(); }
+                catch (JsonException) { name = null; }
+            }
+            if (string.IsNullOrEmpty(name))
+                throw new ApiException(400, "SELECT_ADDRESS_INVALID", "Not a copper address: " + item, new { address = item });
+            nets.Add(name);
+        }
+        return nets;
+    }
+
+    // Adds the selected nets' observed route rows (read back from the verified bundle) to a pull result.
+    private static object Scoped(object result, string output, HashSet<string>? select)
+    {
+        if (select is null)
+            return result;
+        var node = JsonSerializer.SerializeToNode(result, JsonOptions.Default) as JsonObject
+            ?? throw new InvalidDataException("Pull result is not an object.");
+        var collections = DesignMerkle.ReadCollections(Path.Combine(output, "manifest.json"), output);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var net in collections["nets"]?.AsArray() ?? new JsonArray())
+        {
+            if (net?["address"]?.GetValue<string>() is string netAddress && net["spec"]?["net_name"]?.GetValue<string>() is string netName)
+                names[netAddress] = netName;
+        }
+        foreach (var wanted in select)
+        {
+            var matches = names.Values.Where(name => string.Equals(name, wanted, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.Ordinal).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+            if (matches.Length > 1)
+                throw new ApiException(400, "SELECT_AMBIGUOUS", "Net names differ only by case: " + string.Join(", ", matches), new { net = wanted, matches });
+        }
+        var rows = new JsonArray();
+        var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var route in collections["routes"]?.AsArray() ?? new JsonArray())
+        {
+            var routeAddress = route?["address"]?.GetValue<string>() ?? "";
+            var suffix = routeAddress.StartsWith("pcb/route/", StringComparison.Ordinal) ? routeAddress["pcb/route/".Length..] : routeAddress;
+            if (!names.TryGetValue("pcb/net/" + suffix, out var name) || (select.Count > 0 && !select.Contains(name)))
+                continue;
+            found.Add(name);
+            rows.Add(new JsonObject { ["net"] = name, ["segments"] = route!["segments"]?.DeepClone() });
+        }
+        node["copper_scope"] = "pcb.copper";
+        node["copper_routes"] = rows;
+        node["copper_missing"] = new JsonArray(select.Where(name => !found.Contains(name)).OrderBy(name => name, StringComparer.Ordinal)
+            .Select(name => (JsonNode?)JsonValue.Create(name)).ToArray());
+        return node;
     }
 
     private static JsonObject Snapshot(string path, PCB.IPCB_Board board, string nativeHash)
@@ -165,6 +236,8 @@ internal static class PcbMirrorActions
         var impedanceProfiles = ImpedanceProfiles(board);
         var polygons = new List<JsonObject>();
         var keepouts = new List<JsonObject>();
+        var dimensions = new List<JsonObject>();
+        var freePrimitives = new List<JsonObject>();
         var endpoints = new Dictionary<string, List<JsonObject>>(StringComparer.OrdinalIgnoreCase);
         var routes = new Dictionary<string, List<JsonObject>>(StringComparer.OrdinalIgnoreCase);
         var observedOnly = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -178,7 +251,18 @@ internal static class PcbMirrorActions
                 var objectId = (PCB.TObjectId)primitive.Internal_GetState_ObjectID();
                 if (PcbKeepoutState.IsKeepout(primitive))
                 {
-                    keepouts.Add(PcbKeepoutState.Snapshot(board, primitive));
+                    var keepout = PcbKeepoutState.Snapshot(board, primitive);
+                    // A footprint's own keepout moves with its component: tag it like footprint copper so a placement
+                    // apply can tell it from a board keepout.
+                    if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } keepoutOwner)
+                        keepout["component_key"] = ComponentKey(keepoutOwner);
+                    keepouts.Add(keepout);
+                    continue;
+                }
+                // Free board text/fill/region (C04) are design.pcb resources; owned ones stay counted below.
+                if (PcbFreePrimitiveState.IsFree(primitive))
+                {
+                    freePrimitives.Add(PcbFreePrimitiveState.Snapshot(board, primitive));
                     continue;
                 }
                 switch (AltiumEnum.NameOf(objectId))
@@ -251,7 +335,10 @@ internal static class PcbMirrorActions
                         observedOnly["region"] = observedOnly.GetValueOrDefault("region") + 1;
                         break;
                     case "eDimensionObject":
-                        observedOnly["dimension"] = observedOnly.GetValueOrDefault("dimension") + 1;
+                        var dimension = PcbDimensionState.Snapshot(board, primitive);
+                        if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } dimensionOwner)
+                            dimension["component_key"] = ComponentKey(dimensionOwner);
+                        dimensions.Add(dimension);
                         break;
                     case "eDifferentialPairObject":
                         differentialPairs.Add(DifferentialPair((PCB.IPCB_DifferentialPair)primitive));
@@ -333,7 +420,9 @@ internal static class PcbMirrorActions
             ["rules"] = new JsonArray(rules.OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase).Select(item => (JsonNode?)item).ToArray()),
             ["rooms"] = new JsonArray(rooms.OrderBy(item => item["name"]?.GetValue<string>(), StringComparer.OrdinalIgnoreCase).Select(item => (JsonNode?)item).ToArray()),
             ["polygons"] = new JsonArray(polygons.OrderBy(item => item["semantic_key"]?.GetValue<string>(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
+            ["dimensions"] = new JsonArray(dimensions.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["keepouts"] = new JsonArray(keepouts.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
+            ["free_primitives"] = new JsonArray(freePrimitives.OrderBy(item => item.ToJsonString(), StringComparer.Ordinal).Select(item => (JsonNode?)item).ToArray()),
             ["routes"] = routeRows,
             ["reviewed_observe_only"] = reviewed,
             ["loss_blockers"] = blockers,
@@ -350,7 +439,7 @@ internal static class PcbMirrorActions
         for (var index = 0; index < library.GetState_Count(); index++)
         {
             var template = PCB.IPCB_PadViaLibraryHelper.GetState_Template(library, index);
-            if (template is not PCB.IPCB_ViaTemplate via)
+            if (AltiumCast.ViaTemplate(template) is not { } via)
                 continue;
             var stack = new JsonArray();
             for (var stackIndex = 0; stackIndex < via.StackDataCount(); stackIndex++)
@@ -499,10 +588,15 @@ internal static class PcbMirrorActions
             return "source-uid:" + uid;
         if (hierarchy.Length > 0 && source.Length > 0)
             return "hierarchy:" + hierarchy + "|designator:" + source;
-        return source.Length > 0 ? "designator:" + source : "";
+        if (source.Length > 0)
+            return "designator:" + source;
+        // No schematic link at all (logo, fiducial, mounting hole): the codec's board-only key, so every row this
+        // component owns (keepouts, dimensions, pads, footprint copper) and placement apply use the same key (SL1KEY2).
+        return hierarchy.Length > 0 ? "" : PcbMirrorCodec.BoardOnlyKey(
+            value.GetState_UniqueId(), PCB.IPCB_ComponentHelper.GetState_Name(value)?.GetState_Text());
     }
 
-    private static JsonObject RouteSegment(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string netName)
+    internal static JsonObject RouteSegment(PCB.IPCB_Board board, PCB.IPCB_Primitive primitive, string netName)
     {
         var layer = RoomActions.LayerName(board, primitive) ?? "Multi-Layer";
         var common = new JsonObject { ["kind"] = RoomActions.Family(primitive), ["layer"] = layer, ["net_name"] = netName, ["union_id"] = primitive.GetState_UnionIndex() == 0 ? null : primitive.GetState_UnionIndex().ToString() };
@@ -531,6 +625,10 @@ internal static class PcbMirrorActions
                 common["stop_layer"] = LayerName(board, PCB.IPCB_ViaHelper.GetState_HighLayer(via));
                 break;
         }
+        // A footprint's own copper (e.g. a net-tie joint) moves with its component: tag it so a placement apply can
+        // tell it from board routing. Board routing carries no tag, so its geometry hashes as before.
+        if (PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) is { } owner)
+            common["altium"] = new JsonObject { ["component_key"] = ComponentKey(owner) };
         return common;
     }
 
@@ -543,7 +641,7 @@ internal static class PcbMirrorActions
         {
             ["name"] = name,
             ["native_unique_id"] = value.GetState_UniqueId() ?? "",
-            ["class_kind"] = kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "net" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component") ? "component" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair") ? "differential-pair" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo") ? "xsignal" : "native-" + kind,
+            ["class_kind"] = kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net") ? "net" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component") ? "component" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair") ? "differential-pair" : kind == (int)AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo") ? "from-to" : "native-" + kind,
             ["native_member_kind"] = kind,
             ["members"] = new JsonArray(Enumerable.Range(0, count).Select(index => (JsonNode?)value.GetState_MemberName(index)).ToArray()),
             ["generated"] = count == 0 && name.StartsWith("All ", StringComparison.OrdinalIgnoreCase)

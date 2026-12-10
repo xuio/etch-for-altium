@@ -38,24 +38,29 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("board", "Board setup (stackup, rules, classes) as a JSON file"),
         ("mcad", "Enclosure exchange: board STEP out, outline and holes in"),
         ("sheets", "Plan and apply a schematic sheet book; keep hand edits"),
+        ("reuse", "Reusable blocks: capture a sheet + layout, place it again"),
         ("drift", "Hash-bound project drift report (no Altium)"),
     )),
     ("Libraries", (
         ("new", "Create an empty SchLib (or a PcbLib from a template)"),
         ("ipc", "Generate footprints with Altium's IPC footprint generator"),
         ("model", "Place 3D models: inspect, preview, apply"),
-        ("lint", "Check SchLib symbols or a drawn sheet against the drawing rules"),
+        ("lint", "Check SchLib/PcbLib parts or a drawn sheet against the drawing rules"),
     )),
     ("Ask the design", (
         ("export", "Write the design as JSON: parts, nets, BOM, board"),
         ("view", "Compact views: netlist, parts, placement, one part or net"),
         ("trace", "Parts and nets a few hops from a net or part"),
         ("islands", "Galvanic islands and the parts that bridge them"),
+        ("ask", "Questions over the compiled nets: drivers, open pins, rails, classes"),
+        ("summary", "Project overview: sheets, counts, kinds, rails, ERC setup"),
+        ("erc-config", "ERC levels and connection matrix of a project"),
         ("spice", "SPICE sub-circuit of selected parts, nets or sheets"),
         ("find", "Find objects with Altium's query language"),
         ("show", "Select and zoom to one object in Altium"),
         ("selection", "What is selected in Altium right now"),
         ("snapshot", "Read a project once; answer later without Altium"),
+        ("result", "Page through a result too large to print"),
         ("pcb", "Copper queries: gaps, clearance, pairs, one net, parts"),
     )),
     ("Setup and health", (
@@ -70,9 +75,13 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     )),
     ("Advanced", (
         ("job", "Show, follow or cancel a host job"),
+        ("recovery", "Startup recovery: interrupted jobs and their restart rollback"),
         ("actions", "List the plugin's actions"),
-        ("describe", "Parameters and an example call for one action"),
+        ("search", "Find verbs, actions and host tools by words"),
+        ("describe", "Parameters and an example call for one verb, action or tool"),
+        ("api", "Typed Python stubs of the action catalogue (preview)"),
         ("call", "Run any plugin action directly"),
+        ("run", "Run a read-only Python script of etch calls (code mode)"),
         ("dialog", "Dialog watch status; dismiss a blocking dialog"),
         ("settings", "Read or change reviewed Altium preferences"),
         ("plugin", "Package the plugin zip"),
@@ -85,7 +94,7 @@ VISIBLE_COMMANDS: tuple[str, ...] = tuple(name for _title, rows in GROUPS for na
 SHORT_HELP: dict[str, str] = {name: text for _title, rows in GROUPS for name, text in rows}
 
 #: Hidden commands that `etch --help-all` lists under "Release and evidence"; every other hidden one is lab/internal.
-RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue")
+RELEASE_COMMANDS = ("release", "evidence", "convergence", "digest", "query", "review-queue", "plan-copper", "apply-copper")
 #: Internal lab verbs (top-level package etch_lab of the private ops repository): never listed, not even by `--help-all`.
 PRIVATE_COMMANDS = ("ops", "occ-probe-verify", "model-transform-roundtrip-verify", "placement-group",
                     "swap-optimize-probe", "pin-swap-option-set", "upgrade-gate-fingerprint", "upgrade-gate-status",
@@ -105,7 +114,8 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "check": ("etch check boards/main/Main.PrjPcb --drc",
               "etch check 'C:\\Etch\\main\\Main.PrjPcb'"),
     "sync": ("etch sync boards/main/Main.PrjPcb --drc --apply-eco",),
-    "diff": ("etch diff boards/main/Main.PrjPcb --from HEAD~3 --to HEAD",),
+    "diff": ("etch diff boards/main/Main.PrjPcb --from HEAD~3 --to HEAD",
+             "etch diff boards/main/Main.PrjPcb --against plan/Main.PrjPcb --review review/"),
     "eco": ("etch eco boards/main/Main.PrjPcb", "etch eco boards/main/Main.PrjPcb --apply"),
     "outputs": ("etch outputs boards/main/Main.PrjPcb --package fab",),
     "open": ("etch open 'C:\\Etch\\main\\Main.PrjPcb'",),
@@ -115,6 +125,8 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
              "etch mcad import boards/main/Main.PrjPcb from-mcad.json --only holes --dry-run"),
     "sheets": ("etch sheets plan book.json --project boards/main/Main.PrjPcb",
                "etch sheets restore DIGITAL --project boards/main/Main.PrjPcb"),
+    "reuse": ("etch reuse capture C:\\Work\\Src\\Src.PcbDoc --book src.book.json --page SENSOR --anchor U2 --out sensor.block.json",
+              "etch reuse plan C:\\Work\\Dst\\Dst.PcbDoc --block sensor.block.json --book dst.book.json --placements place.json --out reuse.plan.json"),
     "ipc": ("etch ipc footprints/out/QFN-batch.csv",),
     "model": ("etch model inspect libs/work/mylib.PcbLib SOT-23",
               "etch model preview libs/work/mylib.PcbLib SOT-23 --coarse"),
@@ -124,6 +136,10 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "view": ("etch view netlist boards/main/Main.PrjPcb", "etch view part boards/main/Main.PrjPcb U5"),
     "trace": ("etch trace boards/main/Main.PrjPcb --net VBUS --depth 2",),
     "islands": ("etch islands boards/main/Main.PrjPcb",),
+    "ask": ("etch ask multi-driver boards/main/Main.PrjPcb", "etch ask pins Main.json --where net=SCL --select pin,name,type,value"),
+    "summary": ("etch summary boards/main/Main.PrjPcb",),
+    "result": ("etch result ~/.cache/etch/results/mcp/0123abcd4567.json --key components --limit 20",),
+    "erc-config": ("etch erc-config boards/main/Main.PrjPcb --all",),
     "spice": ("etch spice boards/main/Main.PrjPcb --nets VREF --out vref.cir",),
     "find": ("etch find 'C:\\Etch\\main\\Main.PcbDoc' \"InNet('GND') and IsPad\"",),
     "show": ("etch show 'C:\\Etch\\main\\Main.PcbDoc' --net GND",),
@@ -133,6 +149,10 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
             "etch pcb gaps boards/main/Main.PcbDoc --net CLK --within 0.5"),
     "pcb geometry": ("etch pcb geometry boards/main/Main.PcbDoc",),
     "pcb copper-at": ("etch pcb copper-at copper.json --pad U5.21 --layer L2 --net GND",),
+    "pcb stitch": ("etch pcb stitch plan 'C:\\Etch\\main\\Main.PcbDoc' --spec gnd-stitch.json --out plan.json",
+                   "etch pcb stitch apply --plan plan.json"),
+    "pcb route": ("etch pcb route plan 'C:\\Etch\\main\\Main.PcbDoc' --paths batch.json --out plan.json",
+                  "etch pcb route apply --plan plan.json"),
     "pcb under": ("etch pcb under boards/main/Main.PcbDoc --part U5 --layer L2",),
     "pcb gaps": ("etch pcb gaps boards/main/Main.PcbDoc --net CLK --within 0.5",),
     "pcb net": ("etch pcb net boards/main/Main.PcbDoc --net VBUS",),
@@ -140,7 +160,7 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "pcb distance": ("etch pcb distance boards/main/Main.PcbDoc --from U5.1 --to C3.2",),
     "pcb pair": ("etch pcb pair boards/main/Main.PcbDoc --nets USB_DP,USB_DN",),
     "pcb reference": ("etch pcb reference boards/main/Main.PcbDoc --net CLK --reference-nets @ground",),
-    "setup": ("etch setup --plugin-zip etch-plugin-1.8.1.zip", "etch setup --allow-remote 192.168.1.20"),
+    "setup": ("etch setup --plugin-zip etch-plugin-1.8.10.zip", "etch setup --allow-remote 192.168.1.20"),
     "doctor": ("etch doctor",),
     "upgrade": ("etch upgrade check",),
     "mcp": ("etch mcp install --client claude-code", "etch mcp access read-only"),
@@ -150,8 +170,12 @@ EXAMPLES: dict[str, tuple[str, ...]] = {
     "clean": ("etch clean", "etch clean --older-than 30 --yes"),
     "uninstall": ("etch uninstall --dry-run",),
     "job": ("etch job JOB_ID --wait", "etch job JOB_ID --cancel"),
+    "recovery": ("etch recovery",),
     "actions": ("etch actions pcb",),
-    "describe": ("etch describe pcb.query",),
+    "search": ("etch search drc --kind action", "etch search --kind tool --json"),
+    "describe": ("etch describe pcb.query", "etch describe check --verbose --json"),
+    "api": ("etch api stubs --out ./typings",),
+    "run": ("etch run script.py --json", "etch run script.py --max-calls 8"),
     "call": ("etch call design.state.export --params-file params.json",),
     "dialog": ("etch dialog status",),
     "settings": ("etch settings get", "etch settings set PCB/SnapToCenter=true"),
@@ -232,7 +256,7 @@ METAVARS: dict[str, str] = {
     "snapshot project": "PROJECT", "find document": "DOCUMENT", "find expression": "QUERY", "show document": "DOCUMENT",
     "pcb copper-at input": "COPPER_JSON", "pcb geometry source": "PCB", "pcb under source": "PCB",
     "pcb gaps source": "PCB", "pcb net source": "PCB", "pcb clearance source": "PCB", "pcb distance source": "PCB",
-    "pcb pair source": "PCB", "pcb reference source": "PCB", "release apply path": "LIBRARY",
+    "pcb pair source": "PCB", "pcb reference source": "PCB", "pcb stitch pcb": "PCB", "pcb route pcb": "PCB", "release apply path": "LIBRARY",
     "release apply desired_positional": "DESIRED", "evidence check path": "DOCUMENT", "ipc inputs": "CSV", "job id": "JOB_ID", "describe action": "ACTION",
     "call action": "ACTION", "actions filter": "FILTER", "model library": "LIBRARY", "model footprint": "FOOTPRINT",
     "project project": "PROJECT", "sheets items": "ITEM", "settings get keys": "KEY", "settings set assignments": "KEY=VALUE",
@@ -427,7 +451,7 @@ class ErrorFormat:
         return not _is_console(stream or sys.stderr)    # ETCH_ERRORS=human: a terminal prints lines anyway
 
 
-_SKIP_FIELDS = {"code", "message", "details", "hint"}
+_SKIP_FIELDS = {"code", "message", "details", "hint", "retryable", "next"}
 
 
 def error_lines(payload: Any, hint: str | None = None, *, stream: TextIO | None = None) -> list[str]:
@@ -446,17 +470,23 @@ def error_lines(payload: Any, hint: str | None = None, *, stream: TextIO | None 
     if error.get("details") not in (None, {}, [], ""):
         lines.append(paint("  (details: run again with --json)", "dim", stream))
     hint = hint or (error.get("hint") if isinstance(error.get("hint"), str) else None)
+    if not hint and isinstance(payload, dict) and isinstance(payload.get("hint"), str):
+        hint = payload["hint"]            # the shared registry hint (etch_errors.hint), as the MCP reply carries it
     details = error.get("details")
     if not hint and isinstance(details, dict) and isinstance(details.get("hint"), str):
         hint = details["hint"]            # a host error that carries its own hint (e.g. an unknown bundle schema)
     if hint:
         lines.append(paint("hint:", "yellow", stream) + " " + hint)
+    if isinstance(error.get("next"), dict) and error["next"].get("cli"):
+        lines.append(paint("next:", "yellow", stream) + " " + str(error["next"]["cli"]))
     return lines
 
 
 def emit_error(payload: Any, *, hint: str | None = None, indent: int | None = 2, stream: TextIO | None = None) -> None:
     """Print one failure: the JSON envelope (+ ``etch: <hint>``) for machines, or the human lines on a terminal."""
     stream = stream or sys.stderr
+    from . import etch_errors
+    payload = etch_errors.annotate(payload)     # retryable + next from the error registry
     if ErrorFormat.json_mode(stream):
         print(json.dumps(payload, indent=indent, default=str), file=stream)
         if hint:

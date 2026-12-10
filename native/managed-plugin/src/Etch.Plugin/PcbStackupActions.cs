@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -16,7 +17,7 @@ internal static class PcbStackupActions
         var path = RequirePath(parameters);
         var expected = RequiredString(parameters, "expected_sha256");
         var beforeHash = Hash(path);
-        if (!beforeHash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, beforeHash))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbDoc file changed after planning.", new
             {
                 expected,
@@ -50,7 +51,7 @@ internal static class PcbStackupActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
             var readback = Describe(Layers(Board(path)));
@@ -251,7 +252,7 @@ internal static class PcbStackupActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

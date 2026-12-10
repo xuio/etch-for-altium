@@ -62,15 +62,15 @@ def test_dev_reload_refuses_early_when_the_target_reports_reload_off(monkeypatch
 def test_dev_install_enables_reload_through_the_key_helper_before_altium_starts():
     dev = (WINDOWS / "etch-dev-install-host.ps1").read_text()
     call = dev.index("set-server-json-keys.ps1")
-    assert dev.index("install-plugin.ps1") < call < dev.index("Start-ScheduledTask -TaskName $TaskName")
-    assert "-AllInstances -Json '{\"developmentWorkerReload\":true}' -Apply" in dev
+    assert dev.index("install-plugin.ps1") < call < dev.index("Start-ScheduledTask -TaskName $launchTask")
+    assert "@keysTarget -Json '{\"developmentWorkerReload\":true}' -Apply" in dev and "$keysTarget = @{ AllInstances = $true }" in dev
 
 
 def test_dev_install_applies_site_keys_and_always_restarts_altium():
     dev = (WINDOWS / "etch-dev-install-host.ps1").read_text()
-    keys_block = dev[dev.index("$siteConfigs = $null"):dev.index("Start-ScheduledTask -TaskName $TaskName")]
+    keys_block = dev[dev.index("$siteConfigs = $null"):dev.index("Start-ScheduledTask -TaskName $launchTask")]
     assert keys_block.startswith("$siteConfigs = $null\ntry {") and "} catch {" in keys_block
-    assert "-AllInstances -JsonFile $siteKeys -Apply" in keys_block and "etch-dev-server-keys.json" in dev
+    assert "@keysTarget -JsonFile $siteKeys -Apply" in keys_block and "etch-dev-server-keys.json" in dev
     assert "site_server_keys = ($siteConfigs -join ',')" in dev
     text = (WINDOWS / "set-server-json-keys.ps1").read_text()
     assert "catch [System.IO.IOException]" in text and "[IO.File]::Delete($temporary)" in text
@@ -83,10 +83,11 @@ def test_dev_archive_stages_site_server_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("ETCH_DEV_SERVER_KEYS", str(keys))
     monkeypatch.setattr(etch_ops, "re_overlay_root", lambda: None)
     monkeypatch.setattr(etch_ops, "DEV_SOURCES", ())
+    monkeypatch.setattr(etch_ops, "_build_identity", lambda: {"commit": "0" * 40, "dirty": False})
     archive = tmp_path / "a.tar.gz"
     etch_ops._dev_archive(archive)
     with tarfile.open(archive) as tar:
-        assert tar.getnames() == ["etch-dev-server-keys.json"]
+        assert sorted(tar.getnames()) == ["etch-build-identity.json", "etch-dev-server-keys.json"]
     monkeypatch.setenv("ETCH_DEV_SERVER_KEYS", str(tmp_path / "absent.json"))
     with pytest.raises(RuntimeError, match="dev_server_keys file not found"):
         etch_ops._dev_archive(tmp_path / "b.tar.gz")
@@ -191,8 +192,9 @@ def test_additional_work_roots_are_validated_and_anchor_canaries_and_candidates(
     paths = (ROOT / "native/managed-plugin/src/Etch.ProviderData/EtchPaths.cs").read_text()
     host = (ROOT / "native/managed-plugin/src/Etch.ProviderData/TestHostApprovalCore.cs").read_text()
     assert "string[]? AdditionalWorkRoots = null" in config
-    assert "!EtchPaths.IsValidWorkRoot(value)" in config and "IsSameOrBelow(value.TrimEnd" in config
-    assert config.index("EtchPaths.SetAdditionalWorkRoots(config.AdditionalWorkRoots)") > config.index("AdditionalWorkRoots must be")
+    # invalid or out-of-root entries are ignored, never granted (tests/test_additional_work_roots.py)
+    assert "if (!IsValidWorkRoot(root))" in paths and "outside this instance's allowedRoots" in paths
+    assert config.index("EtchPaths.SetAdditionalWorkRoots(config.AdditionalWorkRoots)") > config.index("EtchPaths.PartitionWorkRoots(")
     assert "WorkRoots.Any(root => path.StartsWith(root + " in paths and "Volatile.Write(ref workRoots" in paths
     assert "EtchPaths.WorkRoots.Select(work => work + " in host
     assert "AltiumAutomation" not in paths + config + host                    # monorepo roots live in host keys only

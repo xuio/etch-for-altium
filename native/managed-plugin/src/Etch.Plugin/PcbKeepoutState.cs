@@ -81,13 +81,35 @@ internal static class PcbKeepoutState
         }
     }
 
-    internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, Action setter)
+    internal static void Apply(PCB.IPCB_Board board, PCB.IPCB_ServerInterface server, JsonObject[] resources, IReadOnlySet<string> deleteAddresses,
+        IEnumerable<JsonObject> observed, Action setter, IReadOnlySet<string>? adoptAddresses = null)
     {
-        var desired = resources.ToDictionary(resource => Prefix + Required(resource, "address")["pcb/keepout/".Length..], StringComparer.Ordinal);
-        // Keepouts are an explicit replace collection. Adoption therefore starts
-        // from the complete observed collection and replaces it atomically; this
-        // is the only safe way to retire pre-provider primitives that have no UID.
-        var existing = PcbRuleActions.Objects(board).Where(IsKeepout).ToArray();
+        adoptAddresses ??= new HashSet<string>(StringComparer.Ordinal);
+        var desired = resources.Where(resource => !adoptAddresses.Contains(Required(resource, "address"))).ToDictionary(resource => Prefix + Required(resource, "address")["pcb/keepout/".Length..], StringComparer.Ordinal);
+        var managed = resources.Select(resource => Required(resource, "address")).ToHashSet(StringComparer.Ordinal);
+        // Each native board keepout gets the address the plan saw (the observed pull's identity rules). A managed one is
+        // rewritten and a planned delete is removed; every other keepout (observed only) stays exactly as it is.
+        // A footprint's own keepouts belong to their component (observed, never managed here): leave them in place.
+        var prior = PcbMirrorCodec.KeepoutPrior(observed);
+        // Addresses are assigned jointly (PcbMirrorCodec.KeepoutAddresses), so identical keepouts keep their distinct pulled addresses.
+        var boardKeepouts = PcbRuleActions.Objects(board).Where(value => IsKeepout(value) && PCB.IPCB_PrimitiveHelper.GetState_Component(value) is null).ToArray();
+        var boardAddresses = PcbMirrorCodec.KeepoutAddresses(boardKeepouts.Select(value => Snapshot(board, value)).ToArray(), prior);
+        var existing = boardKeepouts.Where((value, index) => boardAddresses[index].Address is var address
+                && ((managed.Contains(address) && !adoptAddresses.Contains(address)) || deleteAddresses.Contains(address))).ToArray();
+        // An adopt op (C04-ADOPT) stores ownership only: the etch UnionIndex on the existing keepout, no geometry write.
+        // A non-zero UnionIndex outside the keepout namespace is a user union or another etch feature's key: refuse first.
+        var adopted = boardKeepouts.Select((value, index) => (value, address: boardAddresses[index].Address))
+            .Where(pair => adoptAddresses.Contains(pair.address)).ToArray();
+        foreach (var (value, address) in adopted)
+        {
+            var current = value.GetState_UnionIndex();
+            if (current != 0 && !PcbMirrorCodec.IsKeepoutOwnershipIndex(current))
+                throw new ApiException(409, "ADOPT_UNION_FOREIGN", address, new { address, union_index = current });
+            value.BeginModify();
+            try { value.SetState_UnionIndex(PcbMirrorCodec.KeepoutOwnershipIndex(address)); }
+            finally { value.EndModify(); }
+            setter();
+        }
         foreach (var stale in existing)
         {
             board.RemovePCBObject(stale);

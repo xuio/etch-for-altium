@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact library hash-basis core (LibraryIrCanonical.cs) and compile-transient rules
+       (CompileTransientRules.cs) on any OS. Prints "PASS <case>" / "FAIL <case>: <detail>" and "<n> passed, <m> failed". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Etch.ProviderData\Etch.ProviderData.csproj" />
+    <Compile Include="..\..\src\Etch.Plugin\LibraryIrCanonical.cs" Link="LibraryIrCanonical.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\CompileTransientRules.cs" Link="CompileTransientRules.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SchTextIdentity.cs" Link="SchTextIdentity.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\AltiumKindMatch.cs" Link="AltiumKindMatch.cs" />
+  </ItemGroup>
+</Project>

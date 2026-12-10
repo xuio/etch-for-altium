@@ -1,0 +1,470 @@
+"""Error-code registry: for every error code etch emits (client and host), whether the same call can be retried as
+is (``retryable``) and the call that usually follows (``next``, as an MCP call and its CLI twin), or no next call
+with the reason. One source: the MCP replies, ``etch call``/verb ``--json`` errors and docs/ERROR-CODES.md read it.
+
+A code is declared explicitly in ``CODES`` or by its family (``FAMILIES``: suffix, prefix or exact rules, first match
+wins). tests/test_error_registry.py fails on an emitted code that resolves to neither.
+"""
+from __future__ import annotations
+
+import re
+from contextvars import ContextVar
+from typing import Any
+
+#: The action/verb the current CLI command runs (`etch call X`), for replies that do not name it themselves.
+CALL_NAME: ContextVar[str] = ContextVar("etch_error_call_name", default="")
+
+#: Next-call kinds -> (MCP call, CLI command). ``{name}`` = the action or verb the error came from, ``{plan}`` = the
+#: plan action of an apply, ``{job}`` = the job id.
+NEXT: dict[str, tuple[str, str]] = {
+    "describe": ("etch_describe name={name}", "etch describe {name}"),
+    "replan": ("etch_exec name={plan}", "etch call {plan}"),
+    "status": ("etch_status", "etch status"),
+    "doctor": ("etch_doctor", "etch doctor"),
+    "job": ("etch_job job_id={job}", "etch job {job} --wait"),
+    "wait": ("etch_wait_idle", "etch host wait-idle"),
+    "search": ("etch_search query={name}", "etch search {name}"),
+}
+
+#: Why a family or code has no next call (the reason the registry declares instead).
+_FIX_INPUT = "the input names something that does not exist or cannot be used; correct the value"
+_USER = "needs the user (approval, an interactive step or a setting); the reply names the step"
+_INSPECT = "the operation ran and failed; read message/details (and the job diagnostics) before changing anything"
+_EXISTS = "the target already exists or clashes; choose another target or pass the overwrite option"
+_STATE = "the design is not in the state this call needs; read message/details"
+_INTERNAL = "an internal or integrity fault; report it with the job id"
+
+#: (retryable, next kind or None, reason when next is None)
+Entry = tuple[bool, "str | None", str]
+
+#: Explicit codes (checked before the families).
+CODES: dict[str, Entry] = {
+    # dblib.inspect (gap LB1): local .DbLib files only, read-only
+    "DBLIB_VAULT_REFUSED": (False, None, "Workspace/vault database libraries need a sign-in; etch reads local .DbLib "
+                            "files only"),
+    "DBLIB_SVN_REFUSED": (False, None, "an SVN database library needs a repository checkout and credentials; etch "
+                          "reads local .DbLib files only"),
+    "DBLIB_FILE_REQUIRED": (False, "describe", ""),
+    "DBLIB_NOT_AVAILABLE": (False, None, "Altium returned no database library document for the path; check that "
+                            "the .DbLib opens in Altium (and its database provider is installed)"),
+    "DBLIB_CONNECTION_FAILED": (False, None, "Altium could not read the database behind the .DbLib; check the "
+                                "connection string and that the provider exists on the host"),
+    "DBLIB_MUTATED_FILE": (False, None, _INTERNAL),
+    "USER_STEP": (False, None, _USER),
+    "DESIGN_FILE": (False, None, _USER),
+    "READ_ONLY": (False, None, _USER),
+    "UNDECLARED": (False, "search", ""),
+    "UNKNOWN_ACTION": (False, "search", ""),
+    "INVALID_PARAMS": (False, "describe", ""),
+    "ARC_ENDPOINT_OFF_CIRCLE": (False, "describe", ""),
+    "REUSE_PCB_DESIGNATOR_MAP": (False, None, _FIX_INPUT),
+    "USAGE": (False, "describe", ""),
+    # pcb route/stitch apply: repouring stale pours added DRC rows; rolled back. Repour first or opt in
+    # with --allow-stale-pour-rows (a user decision, not a retry).
+    "STALE_POUR_DRC_ROWS": (False, None, _USER),
+    "EXEC_TIMEOUT": (True, "job", ""),
+    "JOB_WAIT_TIMEOUT": (True, "job", ""),
+    "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
+    "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION": (False, None, _STATE),
+    "DRAFTSMAN_ANCHOR_NOT_FOUND": (False, None, "move start_mm/end_mm onto a board-view point (outline vertex, pad or "
+                                   "hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet"),
+    "DRAFTSMAN_ANGULAR_LINES_PARALLEL": (False, None, "move line1_mm/line2_mm onto two board-view lines that meet "
+                                         "at an angle (not parallel, not the same line)"),
+    "MBA_EXPORT_FORMAT_DIALOG_BOUND": (False, None, "Altium writes this format only through its save dialog; use format step or parasolid"),
+    "ETCH_PAUSED": (True, "wait", ""),
+    "REPLAY_CACHE_FULL": (True, None, "too many signed requests inside the host's replay window (default 60 s); "
+                          "retry after the window ends, wait-idle does not clear it"),
+    "HOST_SLOT_OCCUPIED": (True, "wait", ""),
+    "IPC_CSV_UNTERMINATED_QUOTE": (False, "describe", ""),
+    "FENCE_SITES_SKIPPED": (False, None, "strict: some fence sites fail the clearance or outline check; read details.changes, "
+                            "or call without strict to place only the passing sites"),
+    "CONSTRAINT_DELETE_VALUES_FORBIDDEN": (False, None, "op delete removes the whole rule; send it without "
+                                           "params.values (params.kind is optional and only checked)"),
+    "CONSTRAINT_DELETE_CM_UNSUPPORTED": (False, None, "the public API cannot remove a rule from a Constraint Manager "
+                                         "board's constraint data; remove it in the Constraint Manager UI (classic "
+                                         "boards: pcb.rules.apply)"),
+    "CONSTRAINT_VALUES_ORDER": (False, None, "minimum <= preferred <= maximum must hold after the write; read "
+                                "details.fields and details.nanometers and send values that keep the order"),
+    "CONNECTIVITY_OPERATION_MUST_RUN_ALONE": (False, None, "this operation runs alone: send it as the only "
+                                              "operation of its own plan/apply (details.kind, details.operation_count)"),
+    "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
+    "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "PCB_PAD_SWAP_IDS_INVALID": (False, None, "send pad_swap_ids as [{designator, pad, swap_id_pad?, swap_id_part?}], "
+                                 "each pad once and with at least one swap id"),
+    "PCB_PAD_SWAP_PAD_NOT_FOUND": (False, None, "the named pad does not exist on exactly one PCB component; nothing was "
+                                   "written (details.designator, details.pad); check the footprint pad names"),
+    "PCB_PAD_SWAP_PAD_AMBIGUOUS": (False, None, "several pads of the component share that name; nothing was written "
+                                   "(details.pad_matches)"),
+    "PCB_PAD_SWAP_READBACK_FAILED": (False, None, "a pad did not keep its swap ids after save; inspect the candidate "
+                                     "(details.pads) before retrying"),
+    "SWAP_OPTIMIZER_NO_SWAP_INFO": (False, None, "no PCB component has pin swapping enabled and pad swap IDs, so the optimizer "
+                                    "was not run (no native call); configure swap information first (details lists the counts)"),
+    "SWAP_OPTIMIZER_CONFIGURATION_DIALOG": (False, None, "Altium opened its pin-swap configuration dialog; etch cancelled it and "
+                                            "rolled the run back; configure swap information first"),
+    "SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE": (False, None, _INTERNAL),
+    "FANOUT_APPLY_NO_COPPER": (False, None, "fanout apply is refused for now (live runs created no copper); "
+                               "place fanout copper with pcb.routing.topology.apply"),
+    "FANOUT_RULE_PERSISTED": (False, None, _INSPECT),
+    "PCB_FANOUT_PLAN_MUTATED_FILE": (False, None, _INTERNAL),
+    "CODE_CALL_CAP": (False, None, "the script made more etch calls than max_calls allows; batch the reads "
+                      "(fewer, larger calls) or raise max_calls"),
+    "CODE_SANDBOX_PROTOCOL": (False, None, _INTERNAL),
+    "CODE_SKILL_NAME": (False, None, "a skill name is a Python identifier of at most 64 characters"),
+    "CODE_SKILL_BAD": (False, None, "send non-empty code and a one-line doc of at most 200 characters"),
+    "CODE_SKILL_TOO_LARGE": (False, None, "a skill holds at most 16 KB of code: split it or save a shorter one"),
+    "CODE_SKILL_SYNTAX": (False, None, "the skill code does not compile: fix the syntax error and save again"),
+    "CODE_SKILL_LIMIT": (False, None, "the skill store is full: etch_api.skills.delete(name) one first"),
+    "CODE_SKILL_UNKNOWN": (False, None, "no skill of that name: etch_api.skills.list() lists the saved ones"),
+    "CODE_SKILL_IO": (True, None, "the skill store could not be read or written; check the etch cache directory"),
+    "CODE_SKILLS_UNAVAILABLE": (False, None, "this host keeps no saved skills; run through etch_code or etch run"),
+    "PAD_OFFSET_ONE_PER_PAD": (False, None, "a pad has one offset from the hole for all layers in every pad mode: "
+                               "drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to "
+                               "offset_x_internal/offset_y_internal"),
+    "PAD_STACK_MID_LAYER1_IS_SUMMARY": (False, None, "in a full stack MidLayer1 is the mid summary: set "
+                                        "mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row"),
+    "PCB_LAYER_SET_BUILTIN_READONLY": (False, None, "Altium regenerates its built-in layer sets (names starting "
+                                       "with '&') from the layer stack; edit the layer stack or a user layer set"),
+    "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE": (False, None, "Altium reads no per-set active layer back, so it cannot be "
+                                              "a desired value; drop active_layer_id from the layer-set spec"),
+    "PCB_LAYER_SET_DELETE_UNAVAILABLE": (False, None, "the desired root drops a named layer set and the native API "
+                                         "cannot delete one; keep every set in the desired root (an observe set "
+                                         "is kept as is), delete it in Altium by hand"),
+    "PORT_WIDTH_IGNORED_BY_AUTO_SIZE": (False, None, "auto_size true lets Altium size the port and ignores "
+                                        "width_internal; set auto_size false to keep the width, or drop width_internal"),
+    "FREE_PRIMITIVE_UNION_FOREIGN": (False, None, "the text/fill/region belongs to a union etch does not own (a user "
+                                     "union or another etch feature); leave it observed, or remove it from that union "
+                                     "in Altium first (details.address, details.union_index)"),
+    "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS": (False, None, "a scaffold or sheet-book template must be a full path under an allowed root "
+                                                "or a plain name under etch's template root (details.template_root); "
+                                                "correct the template and plan again"),
+    "SCAFFOLD_TEMPLATE_NOT_FOUND": (False, None, "the resolved scaffold template (details.resolved) does not exist; "
+                                    "put the template there or name an existing one and plan again"),
+    # library.cmplib.inspect (gap LB2): local .CmpLib files only, read-only
+    "LIBRARY_CMPLIB_FILE_REQUIRED": (False, "describe", ""),
+    "LIBRARY_CMPLIB_VAULT_REFUSED": (False, None, "Workspace/vault component libraries need a sign-in; etch reads local "
+                                     ".CmpLib files only"),
+    "LIBRARY_CMPLIB_NOT_AVAILABLE": (False, None, "the component library manager is not loaded in this Altium instance"),
+    "LIBRARY_CMPLIB_LOAD_FAILED": (False, None, "Altium could not load the .CmpLib into a component set; check that it "
+                                   "opens in the Altium CmpLib editor"),
+    "LIBRARY_CMPLIB_HASH_MISMATCH": (False, None, "if_hash differs from the file's lower-case sha256; re-read the file "
+                                     "and pass the current hash"),
+    "LIBRARY_CMPLIB_MUTATED_FILE": (False, None, _INTERNAL),
+    "LIBRARY_PASTE_PERCENT_PAD_ONLY": (False, None, "Altium keeps a paste-mask percent on pads only; on a fill, region "
+                                       "or track use paste_mask_expansion_mode manual or rule (details.unique_id)"),
+    "ADOPT_UNION_FOREIGN": (False, None, "the keepout/dimension to adopt belongs to a union etch does not own (a user "
+                            "union or another etch feature); leave it observed, or remove it from that union in Altium "
+                            "first (details.address, details.union_index)"),
+    # harness.wiring.apply / harness.document.create: Altium models a WirDoc only in a .PrjHar or Free Documents
+    "HARNESS_WIRING_PROJECT_UNSUPPORTED": (False, None, "Altium connects harness wires only in a wiring diagram "
+                                           "of a .PrjHar or a free document; create the WirDoc without "
+                                           "project_path (or remove it from details.project_path) and retry"),
+    # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
+    "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
+                                      "swap whose two pins are on the same part, or use the default update method"),
+    # native document create: Altium's own open-document list holds a stale entry ("An item with the same key has
+    # already been added" from OpenNewDocument, HARNESS-DUPKEY); a retry repeats it, only an instance restart clears it
+    "ALTIUM_DOCUMENT_LIST_STALE": (False, None, "Altium's open-document list holds a stale entry; restart the Altium "
+                                   "instance (etch --instance-ctl stop, then start) and run the call again"),
+    # host start: an interrupted job's restart rollback left files it could not restore safely (JOURNAL-NO-RESTART-ROLLBACK)
+    "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
+                                             "was changed since or lost its backup, so it was left as found; compare "
+                                             "details.files (path, backup, hashes) and restore or keep each file by hand"),
+}
+
+#: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.
+FAMILIES: list[tuple[str, bool, str | None, str]] = [
+    # client exceptions without a code: the code is the exception class name (etch_cli._error_code)
+    (r"^(TIMEOUTERROR|JOBWAITTIMEOUT)$", True, "job", ""),
+    (r"^(CONNECTION[A-Z]*ERROR|URLERROR|BROKENPIPEERROR)$", True, "doctor", ""),
+    (r"^[A-Z]+(ERROR|EXCEPTION|SKIPPED|CONFLICT|MISSING)$", False, None, _INSPECT),
+    # client exceptions whose code is a prefix + the exception class (`etch cam`, `etch route`, ...): bad input
+    (r"^(CAM|CIRCUIT|ISLANDS|VIEW|ROUTE|STITCH|SPATIAL|REUSE)_([A-Z]*ERROR)?$", False, "describe", ""),
+    # release, packaging and qualification tooling (maintainer commands, not agent calls)
+    (r"^(ALTIUM_QUALIFICATION|PACKAGE|UPGRADE_CHECK|UPGRADE_GATE|MA\d+|CARRIER|CERTIFICATE)_", False, None, _INSPECT),
+    # stale hashes and plans: re-read / re-plan, then pass the fresh hash (never retry the refused value)
+    (r"_(STALE|CHANGED|CHURN|DRIFT|DRIFTED|OUTDATED|EXPIRED)$", False, "replan", ""),
+    # transient host conditions: the same call can succeed later
+    (r"(_|^)(TIMEOUT|TIMED_OUT|BUSY|LOCKED|IN_PROGRESS|RUNNING|QUEUED|PENDING|RETRY|THROTTLED|PAUSED|CANCELLED|"
+     r"CANCELED|INTERRUPTED)(_|$)", True, "wait", ""),
+    (r"^(HOST|CLIENT|BRIDGE|SERVER|WORKER|PLUGIN|ALTIUM|INSTANCE)_UNAVAILABLE$", True, "doctor", ""),
+    (r"(_|^)(UNREACHABLE|OFFLINE|NOT_RUNNING|NOT_READY|NOT_CONNECTED|CONNECTION|DISCONNECTED|NOT_STARTED|STOPPED|"
+     r"CRASHED|RESTART)(_|$)", True, "doctor", ""),
+    # a native API object or service this Altium build/document does not offer: doctor shows the host's state
+    (r"(_|^)UNAVAILABLE(_|$)", False, "doctor", ""),
+    # approvals, policy and permissions: the user decides
+    (r"(_|^)(APPROVAL|APPROVED|UNAPPROVED|FORBIDDEN|DENIED|NOT_ALLOWED|BLOCKED|REFUSED|READ_ONLY|PERMISSION|"
+     r"UNAUTHORIZED|SIGNATURE|SIGNED|UNSIGNED|POLICY|CONSENT|CONFIRM|USER|LICEN[CS]E|TRUST|TRUSTED|UNTRUSTED|"
+     r"PROTECTED|QUALIFIED|UNQUALIFIED|PROMOTED|NOT_PROMOTED|TEST_ONLY|GATED|SEALED|REVOKED)(_|$)", False, None, _USER),
+    # bad call input: the action's params say what is accepted
+    (r"(_|^)(INVALID|REQUIRED|UNKNOWN|UNSUPPORTED|MALFORMED|TYPE|FIELD|FIELDS|EXTENSION|ARGUMENT|ARGUMENTS|"
+     r"PARAM|PARAMS|OPTION|OPTIONS|FORMAT|SCHEMA|VERSION|RANGE|NEGATIVE|ZERO|TOO_LARGE|TOO_SMALL|TOO_LONG|"
+     r"TOO_MANY|TOO_FEW|LARGE|SMALL|LONG|SHORT|COUNT|LIMIT|AMBIGUOUS|MISMATCH|ONLY|EXCLUSIVE|COMBINATION|"
+     r"CONFLICTING|UNEXPECTED|NOT_APPLICABLE|INAPPLICABLE|SYNTAX|PARSE|DECODE|ENCODING|JSON|BAD|WRONG|ILLEGAL|"
+     r"OUT_OF_RANGE|OVERFLOW|UNITS?|NAME|ID|KIND|MODE|SCOPE|SELECTOR|QUERY|EXPRESSION|PATH|PATHS|URL|KEY|"
+     r"CURSOR|PAGE|DIGEST|BUDGET|EXCEEDED)(_|$)", False, "describe", ""),
+    # things that exist already or clash
+    (r"(_|^)(EXISTS|EXIST|ALREADY|DUPLICATE|DUPLICATED|COLLISION|COLLIDES|CONFLICT|CLASH|OCCUPIED|TAKEN|IN_USE|"
+     r"OVERLAP|OVERLAPS|REUSED)(_|$)", False, None, _EXISTS),
+    # missing inputs, files and objects
+    (r"(_|^)(NOT_FOUND|MISSING|EMPTY|ABSENT|NONE|NO|NOTHING|UNRESOLVED|UNREADABLE|NOT_READABLE|UNMATCHED|"
+     r"ORPHAN|ORPHANED|DANGLING|DELETED|REMOVED|GONE|LOST|UNKNOWN_\w+|FILE|DOCUMENT|PROJECT|SHEET|LIBRARY|"
+     r"COMPONENT|BOARD|NET|LAYER|TEMPLATE|BUNDLE|ASSETS?|SOURCE|TARGET|DESTINATION|OUTPUT|INPUT)(_|$)",
+     False, None, _FIX_INPUT),
+    # the operation ran and failed
+    (r"(_|^)(FAILED|FAILURE|FAIL|FAULT|ERROR|ERRORS|EXCEPTION|REJECTED|ABORTED|INCOMPLETE|PARTIAL|UNVERIFIED|"
+     r"VERIFY|VERIFICATION|VIOLATION|VIOLATIONS|CRASH|LEAK|LEAKED|NOT_CLEAN|DIRTY|UNSAVED|NOT_SAVED|BACK|"
+     r"ROLLED_BACK|ROLLBACK|RESTORE|RESTORED|DIVERGED|DIVERGENT|DIFFERS|DIFFERENT|UNEQUAL|NOT_EQUAL|LOSS|LOSSY)"
+     r"(_|$)", False, None, _INSPECT),
+    # design or host state that does not fit the call
+    (r"(_|^)(OPEN|CLOSED|NOT_OPEN|ACTIVE|INACTIVE|NOT_ACTIVE|FOCUS|STATE|MODE|DISABLED|ENABLED|NOT_ENABLED|"
+     r"HIDDEN|VISIBLE|READ|WRITE|SAVE|COMPILE|COMPILED|NOT_COMPILED|ANNOTATED|UNANNOTATED|DIALOG|MODAL|UI|"
+     r"WINDOW|FOREGROUND|SESSION|INSTANCE|HOST|PLUGIN|SERVER|CLIENT|BRIDGE|OVERLAY|RE|NATIVE|MANAGED|WORKER|"
+     r"CAPABILITY|FEATURE|NOT_IMPLEMENTED|UNIMPLEMENTED|DEPRECATED|LEGACY|NOT_SUPPORTED|NOT_IN_DOMAIN(_\d+)?)"
+     r"(_|$)", False, None, _STATE),
+    # integrity and internal faults
+    (r"(_|^)(INTERNAL|INTEGRITY|CORRUPT|CORRUPTED|HASH|CHECKSUM|SHA256|BINDING|BINDINGS|ASSERT|ASSERTION|BUG|"
+     r"UNREACHABLE_CODE|INVARIANT|PANIC)(_|$)", False, None, _INTERNAL),
+    # the call ran, then a guard saw an unexpected change or an unproven result
+    (r"(_|^)(MUTATED|MODIFIED|REGRESSION|DELTA|REVERTED|TRUNCATED|UNCHANGED|READBACK|PRESENT|UNPROVEN|"
+     r"NONDETERMINISTIC|IMPLAUSIBLE|NULL|VOID|UNBOUNDED|SUSPECT|DIFF|NOT_STABLE|NOT_WRITTEN|NOT_CREATED|"
+     r"NOT_DURABLE|NOT_OBSERVED|NOT_REACHED|NOT_ENUMERATED|NOT_SUCCEEDED|REPLAYED)(_|$)", False, None, _INSPECT),
+    # transient host conditions without the usual words
+    (r"(_|^)(FULL|STABILIZE|STALLED|OBSCURED|EXHAUSTED)(_|$)", True, "wait", ""),
+    (r"(_|^)NOT_(FRESH|CURRENT)(_|$)", False, "replan", ""),
+    # the request itself cannot work as given
+    (r"(_|^)(REQUIRES|NEEDS|NOT_A|SAME|IDENTICAL|EQUAL|NONFINITE|NONPHYSICAL|DEGENERATE|ASYMMETRIC|DISJOINT|"
+     r"ROTATION|FORM|NOT_LOCAL|BROAD|NOT_RELATIVE|NOT_IN|EXCLUDED|UNBOUND|CYCLE|RECURSION|MIXED|REPEATED|NESTED|"
+     r"UNSAFE|OUTSIDE|INSIDE|NOT_REPRESENTABLE|FIXED|RENAMED|NOT_STEP|NOT_PRJPCB|NOT_INSTALLER|NOT_CUSTOM|"
+     r"NOT_ONE_TO_ONE|REDUNDANT|NONCANONICAL|EXTRA|LINK|LAST|CHOICE|DELEGATED|UNACHIEVABLE|PRIORITY|INPUTS|"
+     r"USE_EXPLICIT|NOT_AFFINE|NOT_ALLOWLISTED|COVERED|ROUTED|REFERENCED|INCOMPATIBLE|UNPROMOTED|"
+     r"MUTATING|BOUND|POINTS|NOT_BREP|DURABLE)(_|$)", False, "describe", ""),
+    # any other "not in the needed state" refusal (NOT_LOADED, NOT_CONFIRMED, NOT_OWNED, HAS_CONFLICTS, ...)
+    (r"(_|^)(NOT_[A-Z0-9_]+|HAS_[A-Z0-9_]+|DETACHED|SHARED|ISOLATED|PRIVATE|REPARSE_POINT|ROOT)(_|$|[A-Z0-9_]*$)",
+     False, None, _STATE),
+]
+_COMPILED = [(re.compile(pattern), retryable, kind, reason) for pattern, retryable, kind, reason in FAMILIES]
+
+
+def resolve(code: str) -> Entry | None:
+    """(retryable, next kind or None, reason) of a code, or None when the registry does not declare it."""
+    entry = CODES.get(code)
+    if entry is not None:
+        return entry
+    for pattern, retryable, kind, reason in _COMPILED:
+        if pattern.search(code):
+            return retryable, kind, reason
+    return None
+
+
+def _plan_of(name: str) -> str | None:
+    if name in ("apply", "etch_apply", "release", "etch_release", "apply_release", "etch_apply_release"):
+        return "plan"                   # the verb pair: etch_plan / `etch release plan`
+    if name.endswith(".apply"):
+        return name[: -len(".apply")] + ".plan"
+    return None
+
+
+def next_call(kind: str | None, *, name: str = "", job: str = "") -> dict[str, str] | None:
+    """{mcp, cli} of a next-call kind for this call, or None when the kind needs context the reply lacks."""
+    if kind is None:
+        return None
+    if kind == "replan":
+        plan = _plan_of(name)
+        if plan is None:
+            kind = "status"             # a stale hash outside a plan/apply pair: status says what changed
+        elif plan == "plan":
+            return {"mcp": "etch_plan", "cli": "etch release plan"}
+        else:
+            return {"mcp": NEXT["replan"][0].format(plan=plan), "cli": NEXT["replan"][1].format(plan=plan)}
+    if kind == "job":
+        if not job:
+            kind = "wait"
+        else:
+            return {"mcp": NEXT["job"][0].format(job=job), "cli": NEXT["job"][1].format(job=job)}
+    if kind in ("describe", "search") and not name:
+        name = "<name>"
+    mcp, cli = NEXT[kind]
+    return {"mcp": mcp.format(name=name), "cli": cli.format(name=name)}
+
+
+#: Detail keys a stale refusal carries the file's current value in (host and client spellings), in order.
+_FRESH_KEYS = ("actual", "current", "actual_sha256", "current_sha256", "actualSha256", "currentSha256", "currentHash",
+               "actualHash", "actual_hash", "current_hash", "actualPlanHash", "actualDesiredHash", "actual_native_sha256",
+               "actualNative", "actualLibrary")
+_HEX = re.compile(r"^(sha256:)?[0-9a-fA-F]{16,}$")
+
+
+def fresh_hash(error: dict[str, Any]) -> str | None:
+    """The current hash a *_STALE refusal reports in its details (so the caller re-plans against it)."""
+    details = error.get("details")
+    for source in (details, details.get("details") if isinstance(details, dict) else None, error):
+        if not isinstance(source, dict):
+            continue
+        for key in _FRESH_KEYS:
+            value = source.get(key)
+            if isinstance(value, str) and _HEX.match(value):
+                return value
+    return None
+
+
+def annotate_error(error: dict[str, Any], *, name: str = "", job: str = "") -> dict[str, Any]:
+    """The error object with ``retryable`` and ``next`` (and ``fresh_hash`` on a stale refusal) added from the
+    registry; keys already set are kept. Unregistered or non-string codes are returned unchanged."""
+    code = error.get("code")
+    if not isinstance(code, str) or "retryable" in error:
+        return error
+    entry = resolve(code)
+    if entry is None:
+        return error
+    retryable, kind, _ = entry
+    out = {**error, "retryable": retryable}
+    step = next_call(kind, name=name, job=job)
+    if step is not None and "next" not in error:
+        out["next"] = step
+    if code.endswith("_STALE") and "fresh_hash" not in error:
+        fresh = fresh_hash(error)
+        if fresh:
+            out["fresh_hash"] = fresh
+    return out
+
+
+#: Hash parameter a *_STALE refusal names (the plan input to refresh).
+STALE_KEYS = {"NATIVE_STATE_STALE": "expected_sha256", "LIBRARY_HASH_STALE": "expected_library_hash"}
+#: Fixed fix-the-call hints for codes whose message alone does not say how; MCP and CLI replies use the same text.
+ERROR_HINTS = {
+    "RULES_FILE_EXTENSION_INVALID": "rules_file must end in .RUL",
+    "UNKNOWN_FIELD": "a param name is not accepted: describe {name} lists them",
+    "INVALID_FIELD_TYPE": "a param has the wrong type: describe {name} lists the types",
+    "FIELD_REQUIRED": "params.{message} is required: describe {name} lists the params",
+    # not a hash refusal despite the suffix: Altium's own document list is stale until the instance restarts
+    "ALTIUM_DOCUMENT_LIST_STALE": "restart the Altium instance (etch --instance-ctl stop, then start), then run {name} "
+                                  "again; a retry in the same session fails the same way",
+}
+
+
+def hint(error: dict[str, Any], *, name: str = "") -> str | None:
+    """The one-line fix for a coded error (top-level ``hint`` of MCP and CLI replies), or None. A stale-hash hint
+    never repeats the refused value."""
+    code = str(error.get("code") or "")
+    name = name or "<action>"
+    if code in ERROR_HINTS:
+        return ERROR_HINTS[code].format(name=name, message=error.get("message") or "?")
+    if code.endswith("_STALE"):
+        key = STALE_KEYS.get(code)
+        what = f"{key} (the hash this call was planned against)" if key else "the expected hash"
+        return (f"{what} is not the file's current hash: the file changed since it was read, or the value was not read "
+                f"from it. Re-read or re-plan the document, check the plan still holds, then pass the hash that read "
+                f"returned; never copy the refused value back")
+    if code.endswith("_EXTENSION_INVALID"):
+        return f"wrong file extension: describe {name}"
+    return None
+
+
+#: Codes whose message (comma-joined) and details.missing_fields name params: the plugin checks wire names.
+PARAM_NAME_CODES = ("FIELD_REQUIRED", "UNKNOWN_FIELD", "INVALID_FIELD_TYPE")
+
+
+def current_param_names(error: dict[str, Any], name: str) -> dict[str, Any]:
+    """The error with wire param names (e.g. outjob.run output_directory) replaced by the current names the caller
+    passes (out_dir), in the message and details.missing_fields; unchanged when nothing is renamed."""
+    if error.get("code") not in PARAM_NAME_CODES or not name:
+        return error
+    from . import etch_naming
+    try:
+        aliases = etch_naming.param_aliases(name)
+    except Exception:  # noqa: BLE001 - a missing alias table never hides the error itself
+        return error
+    if not aliases:
+        return error
+    out = dict(error)
+    message = error.get("message")
+    if isinstance(message, str) and message:
+        out["message"] = ", ".join(aliases.get(part, part) for part in message.split(", "))
+    details = error.get("details")
+    if isinstance(details, dict) and isinstance(details.get("missing_fields"), list):
+        out["details"] = {**details, "missing_fields": [aliases.get(field, field) if isinstance(field, str) else field
+                                                        for field in details["missing_fields"]]}
+    return error if out == error else out
+
+
+def annotate(value: Any, *, name: str = "") -> Any:
+    """A reply with its top-level ``error`` object annotated (job envelopes name their action and id), plus a
+    top-level ``hint`` from :func:`hint` when the reply has none. MCP and CLI replies both come through here."""
+    if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
+        return value
+    name = name or str(value.get("action") or "") or CALL_NAME.get()
+    job = str(value.get("id") or value.get("job_id") or "")
+    error = annotate_error(current_param_names(value["error"], name), name=name, job=job)
+    fix = None if "hint" in value else hint(error, name=name)
+    if error is value["error"] and fix is None:
+        return value
+    return {**value, "error": error, **({"hint": fix} if fix else {})}
+
+
+#: The call that usually follows a successful pull / plan / review (IR flow: pull -> plan -> review -> apply).
+SUCCESS_NEXT: dict[str, dict[str, str]] = {
+    "pull": {"mcp": "etch_plan", "cli": "etch release plan"},
+    "plan": {"mcp": "etch_review", "cli": "etch release review"},
+    "review": {"mcp": "etch_exec name=\"release apply\"", "cli": "etch release apply"},
+}
+_VERB_STEP = {"pull": "pull", "etch_pull": "pull", "release plan": "plan", "plan": "plan", "etch_plan": "plan",
+              "release review": "review", "review": "review", "etch_review": "review"}
+
+
+def with_next(value: Any, verb: str) -> Any:
+    """A successful pull/plan/review reply with ``next`` (the usual follow-up call); anything else unchanged."""
+    step = _VERB_STEP.get(verb)
+    if step is None or not isinstance(value, dict) or "error" in value or "next" in value:
+        return value
+    if str(value.get("status") or "").lower() in ("failed", "error", "refused", "rejected"):
+        return value
+    return {**value, "next": SUCCESS_NEXT[step]}
+
+
+def reference_markdown() -> str:
+    """docs/ERROR-CODES.md (generated: `python -m etch_for_altium.etch_errors > docs/ERROR-CODES.md`)."""
+    def cell(kind: str | None, reason: str) -> str:
+        if kind is None:
+            return f"none: {reason}"
+        mcp, cli = NEXT[kind]
+        return f"`{mcp}` / `{cli}`"
+    lines = [
+        "# Error codes: retryable and next call",
+        "",
+        "<!-- generated from src/etch_for_altium/etch_errors.py; do not edit by hand -->",
+        "",
+        "Every error reply (MCP tools, `etch call`, verbs with `--json`, the CLI error envelope) carries two fields",
+        "from one registry, next to `code` and `message`:",
+        "",
+        "- `retryable`: `true` when the same call can succeed later unchanged (busy host, timeout, lost connection).",
+        "- `next`: the call that usually fixes or follows the error, as `{\"mcp\": ..., \"cli\": ...}`. It is left out",
+        "  when the fix is not a call (the reason is listed below).",
+        "",
+        "A `*_STALE` refusal also returns `fresh_hash` (the file's current hash) when the host reports it: re-plan",
+        "against it, check the plan still holds, and never pass the refused value back. Exit codes are unchanged.",
+        "A host reply that already sets `retryable` keeps its own fields.",
+        "",
+        "Successful `pull`, `release plan` and `release review` replies carry `next` too (pull -> plan -> review ->",
+        "apply): " + ", ".join(f"{step}: `{value['mcp']}` / `{value['cli']}`" for step, value in SUCCESS_NEXT.items())
+        + ".",
+        "",
+        "`{name}` is the action or verb that failed, `{plan}` the `.plan` action of an `.apply` (a stale verb apply",
+        "names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair names `etch_status`),",
+        "`{job}` the job id (without one, `etch_wait_idle`).",
+        "",
+        "## Codes declared one by one",
+        "",
+        "| Code | Retryable | Next |",
+        "|---|---|---|",
+    ]
+    lines += [f"| `{code}` | {'yes' if retryable else 'no'} | {cell(kind, reason)} |"
+              for code, (retryable, kind, reason) in sorted(CODES.items())]
+    lines += ["", "## Code families (first match wins)", "", "| Pattern | Retryable | Next |", "|---|---|---|"]
+    lines += [f"| `{pattern.replace('|', '&#124;')}` | {'yes' if retryable else 'no'} | {cell(kind, reason)} |"
+              for pattern, retryable, kind, reason in FAMILIES]
+    lines += ["", "tests/test_error_registry.py fails when an emitted code matches neither table.", ""]
+    return "\n".join(lines)
+
+
+if __name__ == "__main__":      # pragma: no cover
+    print(reference_markdown(), end="")

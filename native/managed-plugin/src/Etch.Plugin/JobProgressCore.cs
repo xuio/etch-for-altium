@@ -61,6 +61,9 @@ internal sealed class JobProgressTracker
     /// <summary>Called after a change was published (at most ~4 per second), outside the lock; exceptions are swallowed.</summary>
     internal Action? Published { get; set; }
 
+    /// <summary>The job's activity trail (host: logs\jobs\job-&lt;id&gt;-activity.jsonl); sees every raw report.</summary>
+    internal JobActivityTrail? Trail { get; init; }
+
     internal JobProgressTracker(Func<double>? clock = null)
     {
         _clock = clock ?? MonotonicSeconds;
@@ -73,6 +76,7 @@ internal sealed class JobProgressTracker
     /// <see cref="KindLabel"/>), label, done, total (NaN = unknown).</summary>
     internal void Sink(int kind, string? label, double done, double total)
     {
+        Trail?.Observe(kind, label, done, total);
         switch (kind)
         {
             case KindCount: Report(done, double.IsNaN(total) ? null : total, label); break;
@@ -275,6 +279,96 @@ internal sealed class JobProgressTracker
 }
 
 /// <summary>Human text for progress: "123 / 456", "about 2 min left", "1:05". Pure; shared by the panel and tests.</summary>
+/// <summary>
+/// One job's activity trail: each step change (a new phase, a new detail line, a count with a new label or total; not
+/// every count tick) as one JSON line {t, s, kind, label, done, total}, plus an end line. Bounded: at most
+/// <see cref="MaxLines"/> step lines (then one "truncated" line) and labels cut to <see cref="MaxLabelChars"/>.
+/// The writer gets whole lines in order; nothing here throws into the action.
+/// </summary>
+internal sealed class JobActivityTrail
+{
+    internal const int MaxLines = 500;
+    internal const int MaxLabelChars = 200;
+
+    private readonly Action<string> _write;
+    private readonly Func<double> _clock;
+    private readonly Func<DateTimeOffset> _now;
+    private readonly double _started;
+    private readonly object _gate = new();
+    private string? _lastKey;
+    private int _lines;
+    private bool _ended;
+
+    internal JobActivityTrail(Action<string> write, Func<double>? clock = null, Func<DateTimeOffset>? now = null)
+    {
+        _write = write;
+        _clock = clock ?? JobProgressTracker.MonotonicSeconds;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+        _started = _clock();
+    }
+
+    internal int Lines { get { lock (_gate) return _lines; } }
+
+    /// <summary>A raw progress report (the tracker's sink arguments).</summary>
+    internal void Observe(int kind, string? label, double done, double total)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (_ended)
+                    return;
+                var name = kind switch { JobProgressTracker.KindCount => "count", JobProgressTracker.KindPhase => "phase", _ => "detail" };
+                var key = name + "|" + label + (kind == JobProgressTracker.KindCount ? "|" + total.ToString(System.Globalization.CultureInfo.InvariantCulture) : "");
+                if (key == _lastKey)
+                    return;
+                _lastKey = key;
+                if (_lines > MaxLines)
+                    return;
+                if (_lines++ == MaxLines)
+                    _write(Line("truncated", $"more than {MaxLines} steps; later steps are not recorded", null, null));
+                else
+                    _write(Line(name, label, kind == JobProgressTracker.KindCount ? done : null, kind == JobProgressTracker.KindCount && !double.IsNaN(total) ? total : null));
+            }
+        }
+        catch (Exception) { }
+    }
+
+    /// <summary>The job's last line (status: succeeded, failed, ...). Later reports are ignored.</summary>
+    internal void End(string status)
+    {
+        try
+        {
+            lock (_gate)
+            {
+                if (_ended)
+                    return;
+                _ended = true;
+                _write(Line("end", status, null, null));
+            }
+        }
+        catch (Exception) { }
+    }
+
+    private string Line(string kind, string? label, double? done, double? total)
+    {
+        if (label is { Length: > MaxLabelChars })
+            label = label[..MaxLabelChars];
+        var line = new System.Text.Json.Nodes.JsonObject
+        {
+            ["t"] = _now().UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture),
+            ["s"] = Math.Round(Math.Max(0, _clock() - _started), 3),
+            ["kind"] = kind,
+            ["label"] = label,
+        };
+        if (done is { } d && !double.IsInfinity(d))
+            line["done"] = d;
+        if (total is { } t && !double.IsInfinity(t))
+            line["total"] = t;
+        return line.ToJsonString();
+    }
+}
+
 internal static class JobProgressText
 {
     internal static string Count(double? done, double? total)

@@ -156,7 +156,8 @@
       ],
       "exclude": [
         "src/Etch.Plugin/AnnotationSwapActions.cs",
-        "src/Etch.Plugin/RenderActions.cs"
+        "src/Etch.Plugin/RenderActions.cs",
+        "src/Etch.Plugin/CanvasInput.cs"
       ],
       "patterns": [
         "SendInput",
@@ -171,7 +172,7 @@
         "System.Windows.Forms.SendKeys",
         "System.Windows.Forms.Clipboard"
       ],
-      "reason": "Automation must never depend on the global input queue, the foreground window or the clipboard: synthesized keys and mouse input and SetForegroundWindow go to whatever window has focus on the host (an operator app or another Altium dialog), and the clipboard is shared with the operator. Only the guarded pin-swap driver and the render main-window restore are exempt.",
+      "reason": "Automation must never depend on the global input queue, the foreground window or the clipboard: synthesized keys and mouse input and SetForegroundWindow go to whatever window has focus on the host (an operator app or another Altium dialog), and the clipboard is shared with the operator. Only the guarded pin-swap driver, the render main-window restore and the hands-off input session (CanvasInput, not wired to any action: hands-off notice, real-input abort, cross-instance foreground lease) are exempt.",
       "source": "test_dialog_policy.py::test_dialog_policy_monitor_has_no_global_or_focus_dependent_input"
     },
     {
@@ -260,10 +261,10 @@
       "files": [
         "src/Etch.Plugin/MainThreadDispatcher.cs"
       ],
-      "scope": "Enqueue",
+      "scope": "AdmitAction",
       "patterns": [
-        "Maturity\\.StartsWith\\(\"available\"",
-        "AllowsCanaryAction\\("
+        "JobAdmission\\.Check\\(",
+        "config\\.CanaryActionAllowlist"
       ],
       "reason": "Enqueue is the only gate between HTTP clients and the AD26 main thread: an action whose native canary has not been promoted must be refused unless the operator allowlisted it in server config, otherwise unproven native paths run against live documents.",
       "source": "test_model_placement_solver_native_core.py::test_native_solve_is_read_only_canary_and_calibration_bound (test retired 2026-09-27 with the M11-M13 solver; rule stays as a generic dispatch gate)"
@@ -424,6 +425,20 @@
       ],
       "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: the scaffold opens each created sheet and then the created project natively, and any path not leased first is flagged UNEXPECTED_DOCUMENT_OPENED and fails the scaffold.",
       "source": "test_document_lifecycle.py::test_scaffold_leases_exact_created_project_and_sheets_before_native_open"
+    },
+    {
+      "id": "doc-lease-script-project-before-runscript",
+      "kind": "order",
+      "files": [
+        "src/Etch.Plugin/SystemScriptActions.cs"
+      ],
+      "scope": "Apply",
+      "patterns": [
+        "AutomationModule\\.LeaseDocumentPaths\\(ScriptDocuments\\(script,project\\)\\)",
+        "NativeProcessPolicy\\.Dispatch\\(client,\"ScriptingSystem:RunScript\""
+      ],
+      "reason": "Documents must be leased to the job lifecycle before an Altium engine opens them: RunScript opens the script project and its member scripts, and members not leased first are flagged UNEXPECTED_DOCUMENT_OPENED and fail the apply after the script has already run.",
+      "source": "test_system_script_run.py::test_apply_leases_the_script_project_and_its_members_before_runscript_opens_them"
     },
     {
       "id": "doc-lease-sheet-before-schematic-refresh-observe",
@@ -847,7 +862,7 @@
       "files": [
         "src/Etch.Plugin/PcbComponentStateActions.cs"
       ],
-      "scope": "ValidatePlacement",
+      "scope": "ValidatePlacementOpened",
       "patterns": [
         "PcbActions\\.ResetErrorMarkers\\(",
         "RenderActions\\.RenderDocument\\(",
@@ -926,9 +941,9 @@
       ],
       "scope": "Apply",
       "patterns": [
-        "if\\(topologyChanged\\)\\{[^{}]*\\.ConnectivelyValidateNets\\(\\)"
+        "if\\(topologyChanged\\)\\{[^{}]*PcbConnectionLines\\.ValidateNetsForSave\\(board,"
       ],
-      "reason": "IPCB_Board.ConnectivelyValidateNets re-derives connectivity and detaches compiled nets from pads when nothing topological changed; room apply may call it only after it created or removed routed primitives (topologyChanged).",
+      "reason": "IPCB_Board.ConnectivelyValidateNets re-derives connectivity and detaches compiled nets from pads when nothing topological changed; room apply may call it only after it created or removed routed primitives (topologyChanged), through the shared pre-save step PcbConnectionLines.ValidateNetsForSave.",
       "source": "1376ec940 fix(etch): converge managed pcb placement state"
     },
     {
@@ -1037,7 +1052,8 @@
         "src/Etch.Worker/*.cs"
       ],
       "exclude": [
-        "src/Etch.Plugin/DialogRecovery.cs"
+        "src/Etch.Plugin/DialogRecovery.cs",
+        "src/Etch.Plugin/GitProcess.cs"
       ],
       "patterns": [
         "ProcessStartInfo",
@@ -1047,8 +1063,8 @@
         "System.Diagnostics.Process.Start",
         "System.Diagnostics.ProcessStartInfo"
       ],
-      "reason": "The in-Altium plugin exposes typed native actions only and never a generic process or shell endpoint: an HTTP client must not be able to run arbitrary commands on the host, and VCS actions drive Altium's installed Git provider instead of shelling out to git against documents Altium holds open.",
-      "source": "README vcs.* section; replaces test_project_environment_messages_grids_and_git_are_typed_native_surfaces; sole exception (owner 2026-12-04): DialogRecovery.cs starts the plugin's own shipped dismiss script (fixed powershell.exe, no client input on the command line) for system.dialog.dismiss"
+      "reason": "The in-Altium plugin exposes typed native actions only and never a generic process or shell endpoint: an HTTP client must not be able to run arbitrary commands on the host. Commit, stage, revert, update and push drive Altium's installed Git provider; only the ref operations Altium has no API for (branch, tag, fetch, fast-forward pull, ref readback) run git through the allow-listed launcher.",
+      "source": "README vcs.* section; replaces test_project_environment_messages_grids_and_git_are_typed_native_surfaces; exceptions: (1, owner 2026-12-04) DialogRecovery.cs starts the plugin's own shipped dismiss script (fixed powershell.exe, no client input on the command line) for system.dialog.dismiss; (2, owner 2026-12-07) GitProcess.cs starts only git.exe with fixed argument lists from VcsGitCore, no shell, non-interactive, credentials redacted, allow-listed subcommands, push always refused"
     },
     {
       "id": "render-3d-switch-at-zero-animation",
@@ -1618,6 +1634,20 @@
       ],
       "reason": "The 26.12 wide generation member is found at runtime by name and exact (string, string) signature on the IWSM_Outputer interface Altium loaded (the plugin compiles against 26.10 references, which lack it); without it the older member runs unchanged, and the wide member receives the same per-run overrides record as a string. No build number is compared.",
       "source": "live probe 2026-12-06 on 26.12.2.9"
+    },
+    {
+      "id": "importer-never-opens-wizard-dialogs",
+      "kind": "forbid",
+      "files": [
+        "src/**/*.cs"
+      ],
+      "patterns": [
+        "\\.EditOptions\\(",
+        "\\.DisplayDialog\\(",
+        "\\.ImportFile\\("
+      ],
+      "reason": "AD26 ImporterManager: IImporterFile.EditOptions, IImporterController.DisplayDialog and IImporterController.ImportFile open the modal Import Wizard or its options dialog. project.import runs CreateImporterFile, Analyze and Import with the importer's default options only.",
+      "source": "project.import (KiCad import through the ImporterManager controller)"
     }
   ]
 }

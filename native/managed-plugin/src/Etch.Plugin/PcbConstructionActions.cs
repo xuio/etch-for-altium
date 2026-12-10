@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -14,7 +15,7 @@ internal static class PcbConstructionActions
         var path = Path(parameters);
         var expected = Required(parameters, "expected_sha256");
         var input = Hash(path);
-        if (input != expected)
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -86,7 +87,7 @@ internal static class PcbConstructionActions
                 {
                     JsonFields.Only(spec, "pad stack", "unique_id", "top_size_nm", "mid_size_nm", "bottom_size_nm", "hole_size_nm", "hole_width_nm", "hole_rotation_deg", "rotation_deg", "plated");
                     var id = Required(spec, "unique_id");
-                    if (!objects.TryGetValue(id, out var raw) || raw is not PCB.IPCB_Pad pad)
+                    if (!objects.TryGetValue(id, out var raw) || AltiumCast.Pcb<PCB.IPCB_Pad>(raw, "ePadObject") is not { } pad)
                         throw new ApiException(404, "PAD_NOT_FOUND", id);
                     Size(spec, "top_size_nm", out var x, out var y);
                     pad.SetState_TopXSize(x);
@@ -117,7 +118,7 @@ internal static class PcbConstructionActions
                 {
                     JsonFields.Only(spec, "via stack", "unique_id", "diameter_nm", "hole_size_nm", "hole_tolerance_negative_nm", "hole_tolerance_positive_nm");
                     var id = Required(spec, "unique_id");
-                    if (!objects.TryGetValue(id, out var raw) || raw is not PCB.IPCB_Via via)
+                    if (!objects.TryGetValue(id, out var raw) || AltiumCast.Pcb<PCB.IPCB_Via>(raw, "eViaObject") is not { } via)
                         throw new ApiException(404, "VIA_NOT_FOUND", id);
                     if (spec.TryGetProperty("diameter_nm", out _))
                         via.SetState_Size(NativeUnits.NanometersToCoord(Long(spec, "diameter_nm")));
@@ -137,7 +138,7 @@ internal static class PcbConstructionActions
                 {
                     JsonFields.Only(spec, "polygon", "unique_id", "pour_index", "remove_dead");
                     var id = Required(spec, "unique_id");
-                    if (!objects.TryGetValue(id, out var raw) || raw is not PCB.IPCB_Polygon polygon)
+                    if (!objects.TryGetValue(id, out var raw) || AltiumCast.Pcb<PCB.IPCB_Polygon>(raw, "ePolyObject") is not { } polygon)
                         throw new ApiException(404, "POLYGON_NOT_FOUND", id);
                     if (spec.TryGetProperty("pour_index", out _))
                         polygon.SetState_PourIndex(JsonFields.Int(spec, "pour_index"));
@@ -160,7 +161,7 @@ internal static class PcbConstructionActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, path);
             if (IClientHelper.OpenDocument(client, "PCB", path) is null)
                 throw new ApiException(422, "PCBDOC_REOPEN_FAILED", path);
@@ -231,7 +232,7 @@ internal static class PcbConstructionActions
         var root = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = System.IO.Path.Combine(root, System.IO.Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

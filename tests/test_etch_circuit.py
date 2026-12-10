@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -13,6 +14,14 @@ import pytest
 from etch_for_altium import etch_circuit
 
 GOLDEN = Path(__file__).parent / "fixtures" / "etch_spice"
+SRC = Path(__file__).resolve().parents[1] / "src"
+
+
+def cli_env():
+    """Subprocess env that imports etch from this checkout, also without an installed package."""
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (str(SRC), env.get("PYTHONPATH", "")) if p)
+    return env
 
 
 def part(comment="", value=None, description="", fitted=True, sheet="IN.SchDoc"):
@@ -106,7 +115,8 @@ def test_dialect_alias_and_unknown():
 def test_cli_exit_codes(tmp_path):
     export = tmp_path / "export.json"
     export.write_text(json.dumps(DOC), encoding="utf-8")
-    run = lambda *a: subprocess.run([sys.executable, "-m", "etch_for_altium.etch_cli", *a], capture_output=True, text=True)
+    run = lambda *a: subprocess.run([sys.executable, "-m", "etch_for_altium.etch_cli", *a], capture_output=True, text=True,
+                                   env=cli_env())
     assert run("spice", str(export), "--parts", "R5").returncode == etch_circuit.INCOMPLETE_EXIT
     assert run("spice", str(export), "--parts", "R5", "--allow-incomplete").returncode == 0
     assert run("spice", str(export), "--parts", "R1", "--dialect", "pspice").returncode == 2
@@ -225,7 +235,7 @@ def test_default_stop_kinds_and_none_and_unknown(tmp_path):
     export = tmp_path / "export.json"
     export.write_text(json.dumps(DOC), encoding="utf-8")
     bad = subprocess.run([sys.executable, "-m", "etch_for_altium.etch_cli", "trace", str(export), "--net", "IN_N",
-                          "--stop-kinds", "chip"], capture_output=True, text=True)
+                          "--stop-kinds", "chip"], capture_output=True, text=True, env=cli_env())
     assert bad.returncode == 2 and "unknown --stop-kinds" in bad.stderr
 
 

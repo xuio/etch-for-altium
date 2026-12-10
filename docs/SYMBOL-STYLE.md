@@ -26,7 +26,7 @@ of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate
 - Boxed symbols put pins on the left and right edges only. No top or bottom pins.
 - The body is the smallest 100 mil rectangle that fits: one empty row above the first pin and below the last
   (no pin on a corner), and a width from the pin-name text (65 mil per character, 70 mil margin at each edge,
-  300 mil between opposite names; 100 mil after the names on a one-edge connector; at least 400 mil). Widths
+  300 mil between opposite names; 100 mil after the names on a one-edge connector; no minimum width). Widths
   above 3000 mil are refused. Heights above 5400 mil (the native Fit target) need a named atomic-interface
   exception; 9500 mil (the A3 sheet envelope) is a hard cap, as is 14500 mil across body and pins.
 - Glyph pins meet the glyph: the pin's body end lies on a glyph stroke (short blue leads join plates and
@@ -37,14 +37,17 @@ of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate
 - Supplies at the top of the left edge, grounds at the bottom of the left edge. A thermal pad (`DAP`) or a
   connector shield comes last, below the grounds.
 - Inputs on the left, outputs on the right. Bidirectional and passive groups follow their functional block
-  (left unless the group says otherwise). Unused pins form their own groups, on the right by default: NC, DNU,
-  RFU and TEST are each a separate group.
+  (left unless the group says otherwise). Unused pins form their own groups (NC, DNU, RFU and TEST are each a
+  separate group) on the side the group declares, else left. A no-connect pin (`NC`, `NC1`, `NC_2`) is Passive
+  and visible.
 - Power-only units: supplies on the left, grounds on the right. A unit with only supplies (or only grounds)
   spreads its rails over both edges.
 - Connector pin order follows the connector class (`connector_class`): pins 1..n for headers, sockets,
   terminal blocks, wire-to-board and board-to-board connectors; functional groups (below) for USB, HDMI/DP,
-  RJ45, card slots and audio jacks. Unclassified connectors use functional groups.
-- Connectors put every pin on one edge, the edge facing the circuit, and the symbol declares it: an input
+  RJ45, card slots and audio jacks. Unclassified connectors use functional groups. The class
+  `opposite-edge-contacts` keeps the functional order but lets a group sit on the opposite edge: the normal
+  contacts of a switched jack, shell and mounting pins, the mirrored USB-C row, RJ45 pins 5-8.
+- Connectors put every pin on one edge (opposite-edge-contacts connectors excepted), the edge facing the circuit, and the symbol declares it: an input
   connector at the left of a sheet has its pins on the right; an output connector at the right of a sheet has
   its pins on the left. Supply at the top, ground at the bottom, as above.
 - Pins are placed in groups (an interface such as I2C, a rail, a control set). One empty 100 mil row
@@ -67,6 +70,7 @@ of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate
 
 `etch lint` takes a SchLib (it pulls Altium's native state first) or a library bundle JSON and reports each
 violation with a rule id (`L-GRID`, `L-LENGTH`, `L-SIDE`, `L-ANCHOR`, `L-COLOUR`, `L-STROKE`, `L-TEXT`,
-`L-NAME`, `L-PLACE`, `L-GROUP`, `L-BODY`, `L-DESIGNATOR`, `L-PARAMETER`). Exit code 0 means clean, 4 means
+`L-NAME`, `L-PLACE`, `L-GROUP`, `L-BODY`, `L-DESIGNATOR`, `L-PARAMETER`, `L-NC`). On a PcbLib or PcbLib bundle
+it checks the footprint rules of the drawing profile (docs/DRAWING-PROFILE.md). Exit code 0 means clean, 4 means
 violations were found. `--drawing-profile NAME_OR_FILE` picks the rules; the report names the profile and its
 hash.

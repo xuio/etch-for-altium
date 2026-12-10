@@ -961,6 +961,170 @@
         "[\"stable-name\",\"ToolbarWindow32\",\"1001\"]"
       ],
       "sha256": "sha256:e3ed345f4dcdb3a1575d668d45e95be02ee22879534b7896f011e8cd5b7059db"
+    },
+    {
+      "aliases": [
+        "sha256:45cf2c943b64c448427e68f22e0cddccfafd5a2ce77bf17c955a2178284464dd",
+        "sha256:5d581130fb5c6782af4123509f41ae7015dc6b5e0a81f90b141747ea403e51e6"
+      ],
+      "class_name": "TShowException",
+      "normalized_title": "Error",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPGroupBox\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPSplitButton\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TcxControlScrollBar\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox/TcxMemo\",\"\"]",
+        "[\"TcxCustomInnerMemo\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox/TcxMemo\",\"\"]",
+        "[\"TcxMemo\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"TcxSizeGrip\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox/TcxMemo\",\"\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Buttons\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Main\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"Group_Information\"]",
+        "[\"stable-name\",\"TXPSplitButton\",\"btnOk\"]",
+        "[\"stable-name\",\"TcxMemo\",\"Memo_Information\"]"
+      ],
+      "sha256": "sha256:c6b521a865e65807ab8935c8301b39bfced8a48a8fc45215a0d47f74fbc12ddf"
+    },
+    {
+      "aliases": [
+        "sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5"
+      ],
+      "class_name": "TImporterManagerForm",
+      "normalized_title": "Import Wizard",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Finish\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Back\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPWizard\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel/TXPPageControl/TXPTabSheet\",\"\"]",
+        "[\"TXPPageControl\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel\",\"\"]",
+        "[\"TXPTabSheet\",\"\",\"TXPExtPanel/TXPWizard/TXPExtPanel/TXPPageControl\",\"\"]",
+        "[\"TXPWizard\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"WinXPButtons.TXPBitBtn\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_StartBitmap\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_StartDesc\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPPageControl\",\"Pages\"]",
+        "[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"
+      ],
+      "sha256": "sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5"
+    },
+    {
+      "aliases": [
+        "sha256:cd2080214091f6d2e69f6eb267fca052d725d8e559bd34c6c64555be6f1732b7"
+      ],
+      "class_name": "TReportLibraryForm",
+      "normalized_title": "Library Report Settings",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TSchLibSettingsForm\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TServerExternalFormComponentRefCount\",\"\"]",
+        "[\"TServerExternalFormComponentRefCount\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TServerExternalFormComponentRefCount/TSchLibSettingsForm/TXPGroupBox\",\"\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPFileNameEdit\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"TXPGroupBox\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPGroupBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TServerExternalFormComponentRefCount/TSchLibSettingsForm\",\"\"]",
+        "[\"TXPRadioButton\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"stable-name\",\"TServerExternalFormComponentRefCount\",\"ExternalForm.TServerExternalFormComponentRefCount\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"btnCancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"btnOK\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"cbAddToProject\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"cbOpenReport\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbCompModels\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbCompParams\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbCompPins\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbDrawComponents\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbDrawModels\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbUseColor\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Main\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"pnlButtons\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"pnlExtSettings\"]",
+        "[\"stable-name\",\"TXPFileNameEdit\",\"fneOutputFileName\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"gbxInclude\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"gbxPreviews\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"xgbExtra\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"xgbOutputFileName\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"rbBrowserStyle\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"rbDocumentStyle\"]"
+      ],
+      "sha256": "sha256:cd2080214091f6d2e69f6eb267fca052d725d8e559bd34c6c64555be6f1732b7"
+    },
+    {
+      "aliases": [
+        "sha256:dab71eba216f59903407b67cf410f7b1311047c1efabdd91472ae158913b30b0"
+      ],
+      "class_name": "TReportLibraryForm",
+      "normalized_title": "Library Report Settings",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TPCBLibSettingsForm\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TServerExternalFormComponentRefCount\",\"\"]",
+        "[\"TServerExternalFormComponentRefCount\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPExtPanel/TServerExternalFormComponentRefCount/TPCBLibSettingsForm\",\"\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPFileNameEdit\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"TXPGroupBox\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"TXPRadioButton\",\"\",\"TXPExtPanel/TXPExtPanel/TXPGroupBox\",\"\"]",
+        "[\"stable-name\",\"TServerExternalFormComponentRefCount\",\"ExternalForm.TServerExternalFormComponentRefCount\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"btnCancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"btnOK\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"cbAddToProject\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"cbOpenReport\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbDrawPreviews\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"xcbUseColor\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Main\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"pnlButtons\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"pnlExtSettings\"]",
+        "[\"stable-name\",\"TXPFileNameEdit\",\"fneOutputFileName\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"xgbExtra\"]",
+        "[\"stable-name\",\"TXPGroupBox\",\"xgbOutputFileName\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"rbBrowserStyle\"]",
+        "[\"stable-name\",\"TXPRadioButton\",\"rbDocumentStyle\"]"
+      ],
+      "sha256": "sha256:dab71eba216f59903407b67cf410f7b1311047c1efabdd91472ae158913b30b0"
+    },
+    {
+      "aliases": [
+        "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21"
+      ],
+      "class_name": "TConfigureAllPinSwap",
+      "normalized_title": "Configure Swapping Information In Components",
+      "title_pattern": null,
+      "skeleton": [
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Cancel\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"Configure Component...\"]",
+        "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"OK\"]",
+        "[\"TXPCheckBox\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"\",\"\"]",
+        "[\"TXPExtPanel\",\"\",\"TXPExtPanel\",\"\"]",
+        "[\"TdxTreeList\",\"\",\"TXPExtPanel/TXPExtPanel\",\"\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_Cancel\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_ConfigureComponent\"]",
+        "[\"stable-name\",\"TXPBitBtn\",\"Button_OK\"]",
+        "[\"stable-name\",\"TXPCheckBox\",\"Check_SwappableOnly\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Bottom\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"Panel_Main\"]",
+        "[\"stable-name\",\"TXPExtPanel\",\"XPPanels.TXPExtPanel\"]",
+        "[\"stable-name\",\"TdxTreeList\",\"Grid_Main\"]"
+      ],
+      "sha256": "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21"
     }
   ]
 }

@@ -1,0 +1,35 @@
+{
+ "schema": "org.etch.net-query",
+ "version": "1.0.0",
+ "source": "nets",
+ "where": [
+  "rail=true"
+ ],
+ "count": 3,
+ "returned": 2,
+ "rows": [
+  {
+   "name": "+3V3",
+   "role": "supply",
+   "pin_count": 10,
+   "power_pins": 4,
+   "sheets": [
+    "Power.SchDoc",
+    "Sensor.SchDoc"
+   ]
+  },
+  {
+   "name": "GND",
+   "role": "ground",
+   "pin_count": 15,
+   "power_pins": 5,
+   "sheets": [
+    "Power.SchDoc",
+    "Sensor.SchDoc"
+   ]
+  }
+ ],
+ "truncated": true,
+ "hint": "1 more rows: refine with where filters (e.g. name~USB*) or raise limit",
+ "exit_code": 0
+}

@@ -213,11 +213,20 @@ internal static class DialogPolicyMonitor
             {
                 var waited = WriteIncident("waiting-progress-window", "DIALOG_PROGRESS_WAIT", fingerprint, fingerprintHash, null, observedUtc, null,
                     $"Native progress window with no input controls; etch waits up to {ProgressWindowTimeout.TotalMinutes:0} minutes for it to close by itself and presses nothing.");
-                ProgressWindows[window] = new(observedUtc, DateTimeOffset.UtcNow, waited.ReceiptPath, fingerprint.Title);
+                ProgressWindows[window] = new(observedUtc, DateTimeOffset.UtcNow, waited.ReceiptPath, DialogPrivacy.PublicText(fingerprint.Title));
                 lock (Gate)
                     _lastIncident = waited;
-                _dispatcher?.PublishHealthEvent("health.dialog.progress_wait", new { receipt_path = waited.ReceiptPath, dialog_title = fingerprint.Title });
+                _dispatcher?.PublishHealthEvent("health.dialog.progress_wait", new { receipt_path = waited.ReceiptPath, dialog_title = DialogPrivacy.PublicText(fingerprint.Title) });
                 WriteHealth();
+                return;
+            }
+            // A window the running action declared is acknowledged on the first capture that matches it:
+            // the registry loop below re-captures for up to a second, and a capture of a large dialog takes
+            // seconds, while the action's driver waits for this acknowledgement. Same precedence as before
+            // (an action delegation already won over a registry policy); the batch dialog keeps its own path.
+            if (fingerprint.ClassName != BatchDialogClass && TryDelegateExpectedActionDialog(window, fingerprint, fingerprintHash, out var earlyEvidence))
+            {
+                RecordActionDelegation(window, fingerprint, fingerprintHash, observedUtc, earlyEvidence);
                 return;
             }
             var structuralPolicies = registry.Policies.Where(value => DialogStructuralIdentity.Matches(
@@ -240,9 +249,8 @@ internal static class DialogPolicyMonitor
         if (TryDelegateExpectedBatchDialog(window, ref fingerprint, out var ownedAction))
         {
             fingerprintHash = HashFingerprint(fingerprint);
-            var nativeText = CaptureNativeTextEvidence(window);
             var delegatedReceipt = WriteIncident("delegated-active-action", "DIALOG_POLICY_DELEGATED", fingerprint, fingerprintHash, null, observedUtc, null,
-                "The exact action-owned IPC batch dialog matched its session, output path, control identity and deadline; its native driver owns closure.", nativeText: nativeText);
+                "The exact action-owned IPC batch dialog matched its session, output path, control identity and deadline; its native driver owns closure.");
             lock (Gate)
                 _lastIncident = delegatedReceipt;
             _dispatcher?.PublishHealthEvent("health.dialog.delegated", new
@@ -295,6 +303,7 @@ internal static class DialogPolicyMonitor
             if (outcome == DialogDeclaredSettle.Outcome.TimedOut)
                 settleNote = $" Declared class/title, but no declared structure after a {DialogDeclaredSettle.Window.TotalMilliseconds:0} ms press-free settle (transient structures {string.Join(", ", race.TransientStructureSha256)}).";
         }
+        // Text rules and policy checks read the window's text in process; receipts keep only its count and hash.
         var unownedText = CaptureNativeTextEvidence(window);
         if (!IsWindow(window) || !IsWindowVisible(window))
             return;
@@ -306,7 +315,7 @@ internal static class DialogPolicyMonitor
                 // Unsaved Changes, ...). Queued jobs already wait while a popup is visible;
                 // latching would only block automation after the operator closed it.
                 var idleReceipt = WriteIncident("operator-dialog-idle", "DIALOG_OPERATOR_IDLE", fingerprint, fingerprintHash, null, observedUtc, null,
-                    "An unrecognized dialog appeared while no etch job was running; it belongs to the operator. Jobs wait while it is open and nothing is latched.", nativeText: unownedText);
+                    "An unrecognized dialog appeared while no etch job was running; it belongs to the operator. Jobs wait while it is open and nothing is latched.");
                 lock (Gate)
                     _lastIncident = idleReceipt;
                 WriteHealth();
@@ -411,9 +420,12 @@ internal static class DialogPolicyMonitor
 
     private static void RecordActionDelegation(IntPtr window, DialogWindowFingerprint fingerprint, string fingerprintHash, DateTimeOffset observedUtc, object? evidence)
     {
-        var nativeText = CaptureNativeTextEvidence(window);   // receipt evidence only; the driver is already unblocked
+        // No native-text walk here: receipts never carry window text, and on a large dialog (a 76-row rule
+        // selector) that walk kept this single monitor thread busy while the driver's next dialog waited for
+        // its own acknowledgement.
         var delegatedReceipt = WriteIncident("delegated-active-action", "DIALOG_POLICY_DELEGATED", fingerprint, fingerprintHash, null, observedUtc, null,
-            "The exact action-owned dialog fingerprint and declared control pair matched the active per-action allow-list; the action driver owns the declared control and closure.", nativeText: nativeText);
+            "The exact action-owned dialog fingerprint and declared control pair matched the active per-action allow-list; the action driver owns the declared control and closure.",
+            invokedControl: DialogInvokedControl.FromDelegationEvidence(evidence));
         lock (Gate)
             _lastIncident = delegatedReceipt;
         _dispatcher?.PublishHealthEvent("health.dialog.delegated", new
@@ -471,10 +483,12 @@ internal static class DialogPolicyMonitor
         }
     }
 
+    private const string BatchDialogClass = "TForm_FootprintWizardBatch";
+
     private static bool TryDelegateExpectedBatchDialog(IntPtr window, ref DialogWindowFingerprint fingerprint, out object? evidence)
     {
         evidence = null;
-        if (fingerprint.ClassName != "TForm_FootprintWizardBatch" || fingerprint.Title != "IPC® Footprints Batch generator")
+        if (fingerprint.ClassName != BatchDialogClass || fingerprint.Title != "IPC® Footprints Batch generator")
             return false;
         var root = Path.Combine(ServerConfig.Root, "ipc-batch-dialog-expectations");
         if (!Directory.Exists(root))
@@ -596,6 +610,16 @@ internal static class DialogPolicyMonitor
         var running = _dispatcher?.DialogRunningAction;
         if (string.IsNullOrWhiteSpace(running)) return false;
         if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)) return false;
+        // A WinForms form is matched only on a settled capture (two equal captures >= 250 ms apart).
+        if (DialogStructuralIdentity.IsWinFormsForm(fingerprint.ClassName))
+        {
+            if (!WinFormsSettle.Run<DialogWindowFingerprint>(fingerprint, () => IsWindow(window) && IsWindowVisible(window) ? CaptureFingerprint(window) : null,
+                    value => JsonSerializer.SerializeToElement(value, JsonOptions.Default), () => DateTimeOffset.UtcNow, Thread.Sleep, out var settled))
+                return false;
+            fingerprint = settled;
+            fingerprintHash = HashFingerprint(settled);
+            if (DialogStructuralIdentity.Denied(fingerprint.ClassName, fingerprint.Title)) return false;
+        }
         var content = JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default);
         var matches = new List<(string Path, string SessionId, DateTimeOffset ExpiresUtc, DialogStructuralIdentity.Profile Identity, string ControlClass, string ControlText, string Alias)>();
         foreach (var path in Directory.EnumerateFiles(root, "*.json", SearchOption.TopDirectoryOnly))
@@ -629,8 +653,8 @@ internal static class DialogPolicyMonitor
                     var declaredCount = route is "UiaInvoke" or "MenuItemMouse"
                         ? fingerprint.AutomationElements.Count(element => (route == "MenuItemMouse"
                             ? DialogStructuralIdentity.IsMenuItemTarget(fingerprint.ClassName, element.ControlType)
-                            : DialogStructuralIdentity.IsUiaInvokeTarget(fingerprint.ClassName, element.ControlType)) && element.ClassName == controlClass && element.Name == controlText)
-                        : fingerprint.Controls.Count(control => control.ClassName == controlClass && control.Text == controlText);
+                            : DialogStructuralIdentity.IsUiaInvokeTarget(fingerprint.ClassName, element.ControlType)) && DialogStructuralIdentity.SameControlClass(element.ClassName, controlClass) && element.Name == controlText)
+                        : fingerprint.Controls.Count(control => DialogStructuralIdentity.SameControlClass(control.ClassName, controlClass) && control.Text == controlText);
                     if (declaredCount != 1)
                         continue;
                     // A declared menu is identified by its complete entry list, so its other entries
@@ -732,7 +756,7 @@ internal static class DialogPolicyMonitor
         if (context.Mode == "active-action")
         {
             var running = _dispatcher?.DialogRunningAction;
-            var actionMatch = context.RequiredActiveAction.EndsWith("*", StringComparison.Ordinal) ? running?.StartsWith(context.RequiredActiveAction[..^1], StringComparison.Ordinal) == true : string.Equals(running, context.RequiredActiveAction, StringComparison.Ordinal);
+            var actionMatch = DialogPolicyActionPattern.Matches(context.RequiredActiveAction, running);
             if (!actionMatch)
                 return new(false, "active-action", "The dialog did not occur inside the exact operator-approved native action family.", age, null);
             if (string.IsNullOrWhiteSpace(context.CanaryActiveMarker) || !File.Exists(context.CanaryActiveMarker))
@@ -753,7 +777,7 @@ internal static class DialogPolicyMonitor
                 var processId = root.TryGetProperty("process_id", out var processValue) ? processValue.GetInt32() : -1;
                 var candidateOnly = root.TryGetProperty("candidate_only", out var candidateValue) && candidateValue.GetBoolean();
                 var expires = root.TryGetProperty("expires_utc", out var expiresValue) ? expiresValue.GetDateTimeOffset() : DateTimeOffset.MinValue;
-                var actionMatch = context.RequiredActiveAction.EndsWith("*", StringComparison.Ordinal) ? action?.StartsWith(context.RequiredActiveAction[..^1], StringComparison.Ordinal) == true : string.Equals(action, context.RequiredActiveAction, StringComparison.Ordinal);
+                var actionMatch = DialogPolicyActionPattern.Matches(context.RequiredActiveAction, action);
                 if (!actionMatch || processId != Environment.ProcessId || !candidateOnly || expires <= DateTimeOffset.UtcNow)
                     return new(false, "armed-action-token", "The bounded dialog marker did not match the exact action, process, candidate scope, or expiry contract.", age, null);
                 return new(true, "armed-action", "Exact short-lived candidate action token and dialog expectation marker were verified.", age, null);
@@ -788,7 +812,7 @@ internal static class DialogPolicyMonitor
             .Where(value => !string.IsNullOrWhiteSpace(value)).ToArray();
         var captured = string.Join("\n", fields);
         foreach (var rule in registry.TextRules.HardDenylist)
-            if (rule.Patterns.Any(pattern => RuleMatch(captured, pattern)))
+            if (rule.Patterns.Any(pattern => DialogTextMatch.Deny(captured, pattern)))
                 return new(true, false, rule.Id, 0);
         var buttons = fingerprint.Controls.Where(value => value.ClassName.Contains("Btn", StringComparison.OrdinalIgnoreCase) || value.ClassName.Contains("Button", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (buttons.Length != 1)
@@ -806,7 +830,7 @@ internal static class DialogPolicyMonitor
                 continue;
             if (!ValidateCandidateMarker(rule.MarkerPath, running))
                 continue;
-            if ((rule.AllowEmpty && semantic.Length == 0) || rule.InformationalPatterns.Any(pattern => RuleMatch(semanticText, pattern)))
+            if ((rule.AllowEmpty && semantic.Length == 0) || rule.InformationalPatterns.Any(pattern => DialogTextMatch.Allow(semanticText, pattern)))
                 return new(false, true, rule.Id, rule.TimeoutMs);
         }
         return new(false, false, "", 0);
@@ -829,10 +853,7 @@ internal static class DialogPolicyMonitor
 
     /// <summary>True when <paramref name="value"/> matches a hard denylist rule, or no registry is loaded.</summary>
     private static bool TextDenied(string value) =>
-        _registry is not { } registry || registry.TextRules.HardDenylist.Any(rule => rule.Patterns.Any(pattern => RuleMatch(value, pattern)));
-
-    private static bool RuleMatch(string value, string pattern) => Regex.IsMatch(value, pattern,
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+        _registry is not { } registry || registry.TextRules.HardDenylist.Any(rule => rule.Patterns.Any(pattern => DialogTextMatch.Deny(value, pattern)));
 
     private static DialogActionResult InvokeFingerprintBoundAck(IntPtr window, DialogWindowFingerprint fingerprint, int timeoutMs)
     {
@@ -890,15 +911,15 @@ internal static class DialogPolicyMonitor
             if (receipt is not null)
                 _lastIncident = receipt;
             else if (_lastIncident is null)
-                _lastIncident = new(code, "operator-attention", null, null, null, fingerprint?.ClassName, fingerprint?.Title, DateTimeOffset.UtcNow, reason);
-            _blockingIncident = receipt ?? new(code, "operator-attention", null, null, null, fingerprint?.ClassName, fingerprint?.Title, DateTimeOffset.UtcNow, reason);
+                _lastIncident = new(code, "operator-attention", null, null, null, fingerprint?.ClassName, DialogPrivacy.PublicText(fingerprint?.Title), DateTimeOffset.UtcNow, reason);
+            _blockingIncident = receipt ?? new(code, "operator-attention", null, null, null, fingerprint?.ClassName, DialogPrivacy.PublicText(fingerprint?.Title), DateTimeOffset.UtcNow, reason);
         }
-        _dispatcher?.EnterDialogHardStop(code, reason, receipt?.ReceiptPath, fingerprint?.ClassName, fingerprint?.Title);
+        _dispatcher?.EnterDialogHardStop(code, reason, receipt?.ReceiptPath, fingerprint?.ClassName, fingerprint is null ? null : DialogPrivacy.PublicText(fingerprint.Title));
         WriteHealth();
     }
 
     private static DialogIncidentSummary WriteIncident(string classification, string code, DialogWindowFingerprint fingerprint, string fingerprintHash,
-        DialogPolicy? policy, DateTimeOffset observedUtc, DialogActionResult? action, string reason, DialogPolicyContextResult? policyContext = null, DialogNativeTextEvidence? nativeText = null)
+        DialogPolicy? policy, DateTimeOffset observedUtc, DialogActionResult? action, string reason, DialogPolicyContextResult? policyContext = null, DialogNativeTextEvidence? nativeText = null, DialogInvokedControl? invokedControl = null)
     {
         var incidentId = Guid.NewGuid().ToString("N");
         var root = IncidentRoot();
@@ -908,7 +929,7 @@ internal static class DialogPolicyMonitor
         var value = new
         {
             schema = "org.etch.dialog-policy-incident",
-            version = "1.0.0",
+            version = "2.0.0",
             incident_id = incidentId,
             classification,
             code,
@@ -931,11 +952,20 @@ internal static class DialogPolicyMonitor
             dialog = new
             {
                 fingerprint_sha256 = "sha256:" + fingerprintHash,
-                fingerprint,
-                structural_identity_sha256 = policy is null ? null : DialogStructuralIdentity.FromContent(JsonSerializer.SerializeToElement(policy.Fingerprint, JsonOptions.Default)).Sha256,
-                native_text = nativeText
+                // Structure only (DialogPrivacy): never the window's displayed text, edit values or rows.
+                identity = DialogPrivacy.PublicIdentity(JsonSerializer.SerializeToElement(fingerprint, JsonOptions.Default), "sha256:" + fingerprintHash),
+                policy_structural_identity_sha256 = policy is null ? null : DialogStructuralIdentity.FromContent(JsonSerializer.SerializeToElement(policy.Fingerprint, JsonOptions.Default)).Sha256,
+                native_text = nativeText is null ? null : new
+                {
+                    status = nativeText.Status,
+                    element_count = nativeText.Elements.Length,
+                    sha256 = "sha256:" + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(nativeText, JsonOptions.Default))).ToLowerInvariant(),
+                    withheld = "the text itself stays in the process"
+                }
             },
             action,
+            // Delegated action dialogs: the single declared control the action driver owns (its own label only).
+            invoked_control = invokedControl,
             policy_context = policyContext,
             task_context = _dispatcher?.DialogTaskContext(),
             reason,
@@ -943,7 +973,7 @@ internal static class DialogPolicyMonitor
             authority = "in-process process-owned HWND/control fingerprint and timeout-bounded BM_CLICK/WM_CLOSE only; no global input, coordinates, pixels, clipboard or focus"
         };
         AtomicWrite(path, JsonSerializer.SerializeToUtf8Bytes(value, JsonOptions.Indented));
-        return new(code, classification, path, "sha256:" + fingerprintHash, policy?.Id, fingerprint.ClassName, fingerprint.Title, observedUtc, reason);
+        return new(code, classification, path, "sha256:" + fingerprintHash, policy?.Id, fingerprint.ClassName, DialogPrivacy.PublicText(fingerprint.Title), observedUtc, reason);
     }
 
     private static void LoadCounters()
@@ -1093,8 +1123,13 @@ internal static class DialogPolicyMonitor
     {
         var value = new StringBuilder(4096);
         var delivered = SendMessageTimeoutText(window, WmGetText, (UIntPtr)value.Capacity, value, SmtoAbortIfHung, 250, out _);
-        return delivered == IntPtr.Zero ? "" : value.ToString();
+        if (delivered != IntPtr.Zero) return value.ToString();
+        // A busy window did not answer in time: read the caption stored in the window (no message), so the
+        // window is classified by its real title and not as an unknown untitled dialog.
+        value.Clear();
+        return InternalGetWindowText(window, value, value.Capacity) > 0 ? value.ToString() : "";
     }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int InternalGetWindowText(IntPtr window, StringBuilder text, int capacity);
 
     private static (string Status, DialogAutomationFingerprint[] Elements) CaptureAutomation(IntPtr window)
     {
@@ -1256,8 +1291,10 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         {
             if (string.IsNullOrWhiteSpace(pattern) || pattern.Length > 256)
                 throw new InvalidDataException("Dialog text-rule regex patterns must be nonempty and at most 256 characters.");
-            _ = new Regex(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, TimeSpan.FromMilliseconds(50));
+            _ = DialogTextMatch.Compile(pattern);
         }
+        DialogTextMatch.Warm(deny.SelectMany(rule => rule.Patterns).Concat(safe.SelectMany(rule => rule.InformationalPatterns)));
+        DialogStructuralIdentity.WarmDenyPatterns();
         if (safe.Any(rule => rule.FingerprintSha256.Length == 0 || rule.FingerprintSha256.Any(hash => !Regex.IsMatch(hash, "^sha256:[0-9a-f]{64}$", RegexOptions.CultureInvariant)) || rule.RequiredActions.Length == 0 || rule.RequiredActions.Any(string.IsNullOrWhiteSpace) || string.IsNullOrWhiteSpace(rule.MarkerPath) || rule.TimeoutMs is < 250 or > 5000 || rule.OperatorApproval.ApprovedBy != "operator" || rule.OperatorApproval.ApprovedDate != "2026-08-29"))
             throw new InvalidDataException("Safe-ack rules require exact fingerprints, bounded candidate actions/markers and the 2026-08-29 operator approval.");
         return new(deny, safe);
@@ -1276,7 +1313,11 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var action = value.GetProperty("action");
         JsonFields.Only(action, "dialog policy action", "kind", "control_path", "control_id", "control_class", "control_text", "message", "fallback", "timeout_ms");
         var actionKind = JsonFields.String(action, "kind") ?? "";
-        if (actionKind is not ("invoke-button" or "delegate-active-action") || JsonFields.String(action, "message") != "BM_CLICK" || JsonFields.String(action, "fallback") != "WM_CLOSE")
+        // A delegation names how the owning action closes the window: BM_CLICK on its control, or WM_CLOSE to the window
+        // itself (the control is then never touched). invoke-button presses only through BM_CLICK.
+        var actionMessage = JsonFields.String(action, "message");
+        if (actionKind is not ("invoke-button" or "delegate-active-action") || JsonFields.String(action, "fallback") != "WM_CLOSE" ||
+            !(actionMessage == "BM_CLICK" || (actionKind == "delegate-active-action" && actionMessage == "WM_CLOSE")))
             throw new InvalidDataException("Dialog policy action must be bounded invoke-button or an exact active-action delegation with WM_CLOSE recovery.");
         var timeout = action.GetProperty("timeout_ms").GetInt32();
         if (timeout is < 250 or > 5000)
@@ -1304,7 +1345,7 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
         var approval = value.GetProperty("operator_approval");
         JsonFields.Only(approval, "dialog policy operator_approval", "approved_date", "ruling", "approved_by");
         var approvalValue = new DialogOperatorApproval(JsonFields.String(approval, "approved_date") ?? "", JsonFields.String(approval, "ruling") ?? "", JsonFields.String(approval, "approved_by") ?? "");
-        if (approvalValue.ApprovedBy != "operator" || approvalValue.ApprovedDate is not ("2026-08-23" or "2026-08-24" or "2026-08-25" or "2026-08-26") || string.IsNullOrWhiteSpace(approvalValue.Ruling))
+        if (approvalValue.ApprovedBy != "operator" || approvalValue.ApprovedDate is not ("2026-08-23" or "2026-08-24" or "2026-08-25" or "2026-08-26" or "2026-12-07") || string.IsNullOrWhiteSpace(approvalValue.Ruling))
             throw new InvalidDataException("Every dialog policy requires an explicit operator approval record.");
         var safety = value.GetProperty("safety");
         JsonFields.Only(safety, "dialog policy safety", "scope", "data_affecting", "discarded_data", "justification", "production_behavior");
@@ -1339,6 +1380,15 @@ internal sealed record DialogPolicyRegistry(DialogPolicyEnvironment Environment,
 internal sealed record DialogPolicyEnvironment(string Scope, bool CandidateOnly, bool ProductionContentAllowed, string[] AllowedRoots);
 internal sealed record DialogPolicy(string Id, string Category, string FingerprintSha256, DialogWindowFingerprint Fingerprint, DialogPolicyAction Action, DialogPolicyContext Context, int DailyThreshold, DialogOperatorApproval OperatorApproval, DialogPolicySafety Safety);
 internal sealed record DialogPolicyAction(string Kind, string ControlPath, int? ControlId, string ControlClass, string ControlText, int TimeoutMs);
+internal static class DialogPolicyActionPattern
+{
+    /// <summary>A required_active_action is one exact action name or a "prefix.*" family, or several of these
+    /// joined by "|" (one operator-approved dialog shared by a short list of named actions).</summary>
+    internal static bool Matches(string pattern, string? action) =>
+        action is not null && pattern.Split('|').Any(one => one.Length != 0 && (one.EndsWith("*", StringComparison.Ordinal)
+            ? action.StartsWith(one[..^1], StringComparison.Ordinal) : string.Equals(action, one, StringComparison.Ordinal)));
+}
+
 internal sealed record DialogPolicyContext(string Mode, int MaximumProcessAgeSeconds, bool RequireDispatcherIdle, string RequiredPriorWatchdogEvent, string WatchdogStatePath, string CanaryActiveMarker, string RequiredActiveAction);
 internal sealed record DialogPolicyContextResult(bool Allowed, string Mode, string Reason, double ProcessAgeSeconds, string? LaunchUtc);
 internal sealed record DialogOperatorApproval(string ApprovedDate, string Ruling, string ApprovedBy);

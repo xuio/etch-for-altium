@@ -32,7 +32,7 @@ etch mcad import <PrjPcb> <file>  <-  org.etch.mcad-exchange JSON     <-  mechan
   "board": {"thickness": 1.6, "outline": [SEGMENT, …]},
   "cutouts":    [{"id": "…", "owner": "ecad|mcad", "polygon": [[x, y], …]}],
   "holes":      [{"id": "…", "owner": "ecad|mcad", "kind": "free-pad|component-pad|via",
-                  "designator": "J1", "pad": "1", "net": "GND",
+                  "designator": "X1", "pad": "1", "net": "GND",
                   "at": [x, y], "diameter": 3.2, "plated": true, "pad_diameter": 6.0,
                   "slot_length": 2.0, "slot_rotation": 90}],
   "components": [{"designator": "U1", "footprint": "…", "comment": "…", "side": "top|bottom",

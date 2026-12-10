@@ -100,6 +100,14 @@ exactly that before/after hash; conflicts and protected deletions stop with exit
 `--require-risk-approval` to make risks block instead. `etch status` shows the live sync state of the
 libraries open on the host.
 
+To edit a few parts of a large library, pull just those: `etch pull lib.PcbLib --select footprint.R0603
+--select 'C*' --only r.patch.json` (MCP `etch_pull` `select=[...]`, `only=`) lists the selected resources
+(address, name or glob; unique ids shortened to an unambiguous prefix) and writes them as a patch file bound
+to this pull. Edit it and `etch apply lib.PcbLib r.patch.json`: the resources it does not name are taken
+from the pull, so they plan as no-op, never as delete. A library or bundle changed since the pull is
+refused (`PATCH_BASE_STALE`), as is a plan that touches anything the patch does not name
+(`PATCH_SCOPE_VIOLATION`); pull again. The plain pull and its bundle are unchanged.
+
 ## 7. Add and align the 3D model
 
 Put the manufacturer STEP next to the bundle as an asset (`<bundle stem>.assets/`) and reference it from

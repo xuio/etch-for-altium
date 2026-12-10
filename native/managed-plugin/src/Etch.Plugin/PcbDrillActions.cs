@@ -84,10 +84,10 @@ internal static class PcbDrillActions
         foreach (var spec in specs)
         {
             ValidateSpec(spec);
-            if (!requestedKeys.Add(Key(spec)))
+            if (!requestedKeys.Add(Key(spec, context.Board)))
                 throw new ApiException(400, "DUPLICATE_DRILL_PAIR", Key(spec));
         }
-        var initialPlatformKeys = Pairs(context.Board).Where(PlatformRequired).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var initialPlatformKeys = Pairs(context.Board).Where(pair => PlatformRequired(context.Board, pair)).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var backup = Backup(context.Path);
         var changes = new List<object>();
         try
@@ -103,7 +103,7 @@ internal static class PcbDrillActions
                     for (var index = existing.Length - 1; index >= 0; index--)
                     {
                         var old = (RT_PCB.IPCB_DrillLayerPair)(object)existing[index];
-                        if (PlatformRequired(existing[index]))
+                        if (PlatformRequired(context.Board, existing[index]))
                         {
                             changes.Add(new
                             {
@@ -127,7 +127,7 @@ internal static class PcbDrillActions
                 }
                 foreach (var spec in specs)
                 {
-                    var key = Key(spec);
+                    var key = Key(spec, context.Board);
                     var matches = Pairs(context.Board).Where(pair => Key(pair).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
                     if (matches.Length > 1)
                         throw new ApiException(409, "DRILL_PAIR_AMBIGUOUS", key);
@@ -169,7 +169,7 @@ internal static class PcbDrillActions
             var differences = new List<object>();
             foreach (var spec in specs)
             {
-                var key = Key(spec);
+                var key = Key(spec, reopened);
                 var matches = Pairs(reopened).Where(pair => Key(pair).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (matches.Length != 1 || !Matches(matches[0], spec))
                     differences.Add(new
@@ -210,7 +210,7 @@ internal static class PcbDrillActions
     }
 
     private sealed record Context(string Path, IServerDocument Document, PCB.IPCB_ServerInterface Server, PCB.IPCB_Board Board);
-    private sealed record Detail(int Index, string StartLayer, int StartLayerId, string StartLayerAddress, string StopLayer, int StopLayerId, string StopLayerAddress, string Kind, bool IsBackdrill, bool PlotDrillDrawing, bool PlotDrillGuide, bool Inverted, string[] SubstackIds);
+    internal sealed record Detail(int Index, string StartLayer, int StartLayerId, string StartLayerAddress, string StopLayer, int StopLayerId, string StopLayerAddress, string Kind, bool IsBackdrill, bool PlotDrillDrawing, bool PlotDrillGuide, bool Inverted, string[] SubstackIds);
     private static Context Open(IClient client, JsonElement parameters, bool mutation)
     {
         var path = ServerConfig.Load().RequireAllowedPath(Required(parameters, "path"));
@@ -223,8 +223,8 @@ internal static class PcbDrillActions
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
         return new(path, document, server, board);
     }
-    private static PCB.IPCB_DrillLayerPair[] Pairs(PCB.IPCB_Board board) => Enumerable.Range(0, board.GetState_DrillLayerPairsCount()).Select(index => PCB.IPCB_BoardHelper.GetState_LayerPair(board, index)).Where(value => value is not null).ToArray()!;
-    private static RT_PCB.IPCB_DrillLayerPairManager Manager(PCB.IPCB_Board board) => ((RT_PCB.IPCB_BoardEx2)(object)board).GetState_DrillLayerPairManager() ?? throw new ApiException(422, "DRILL_PAIR_MANAGER_UNAVAILABLE", "");
+    internal static PCB.IPCB_DrillLayerPair[] Pairs(PCB.IPCB_Board board) => Enumerable.Range(0, board.GetState_DrillLayerPairsCount()).Select(index => PCB.IPCB_BoardHelper.GetState_LayerPair(board, index)).Where(value => value is not null).ToArray()!;
+    internal static RT_PCB.IPCB_DrillLayerPairManager Manager(PCB.IPCB_Board board) => ((RT_PCB.IPCB_BoardEx2)(object)board).GetState_DrillLayerPairManager() ?? throw new ApiException(422, "DRILL_PAIR_MANAGER_UNAVAILABLE", "");
     /// <summary>The drill pairs in exactly the shape pcb.drill_pairs.apply takes.</summary>
     internal static object[] Specs(PCB.IPCB_Board board) => Read(board).Select(pair => (object)new
     {
@@ -234,15 +234,15 @@ internal static class PcbDrillActions
         inverted = pair.Inverted,
         substack_ids = pair.SubstackIds
     }).ToArray();
-    private static Detail[] Read(PCB.IPCB_Board board) => Pairs(board).Select((pair, index) => { var raw = (RT_PCB.IPCB_DrillLayerPair)(object)pair; var start = raw.GetState_StartLayer(); var stop = raw.GetState_StopLayer(); var startId = LayerId(start); var stopId = LayerId(stop); return new Detail(index, LayerName(start), startId, LayerAddress(startId), LayerName(stop), stopId, LayerAddress(stopId), Kind(raw.GetState_DrillLayerPairType()), raw.GetState_IsBackdrill(), raw.GetState_PlotDrillDrawing(), raw.GetState_PlotDrillGuide(), raw.GetState_Inverted(), Enumerable.Range(0, raw.Stacks_Count()).Select(raw.Stacks_Item).Order(StringComparer.Ordinal).ToArray()); }).ToArray();
-    private static RT_PCB.IPCB_DrillLayerPair Create(PCB.IPCB_Board board, JsonElement spec)
+    internal static Detail[] Read(PCB.IPCB_Board board) => Pairs(board).Select((pair, index) => { var raw = (RT_PCB.IPCB_DrillLayerPair)(object)pair; var start = raw.GetState_StartLayer(); var stop = raw.GetState_StopLayer(); var startId = LayerId(start); var stopId = LayerId(stop); return new Detail(index, LayerName(start), startId, LayerAddress(startId), LayerName(stop), stopId, LayerAddress(stopId), Kind(raw.GetState_DrillLayerPairType()), raw.GetState_IsBackdrill(), raw.GetState_PlotDrillDrawing(), raw.GetState_PlotDrillGuide(), raw.GetState_Inverted(), Enumerable.Range(0, raw.Stacks_Count()).Select(raw.Stacks_Item).Order(StringComparer.Ordinal).ToArray()); }).ToArray();
+    internal static RT_PCB.IPCB_DrillLayerPair Create(PCB.IPCB_Board board, JsonElement spec)
     {
         var start = Layer(board, Required(spec, "start_layer"));
         var stop = Layer(board, Required(spec, "stop_layer"));
         return ((PCBInterfaces.IPCB_Board2)(object)board).CreateDrillLayerPair(RawLayer(start), RawLayer(stop)) ?? throw new ApiException(422, "DRILL_PAIR_CREATE_FAILED", Key(spec));
     }
     private static void Configure(PCB.IPCB_DrillLayerPair pair, JsonElement spec) => Configure((RT_PCB.IPCB_DrillLayerPair)(object)pair, spec);
-    private static void Configure(RT_PCB.IPCB_DrillLayerPair raw, JsonElement spec)
+    internal static void Configure(RT_PCB.IPCB_DrillLayerPair raw, JsonElement spec)
     {
         raw.SetState_DrillLayerPairType(Type(Required(spec, "kind")));
         raw.SetState_IsBackdrill(Required(spec, "kind").Equals("backdrill", StringComparison.OrdinalIgnoreCase));
@@ -263,10 +263,14 @@ internal static class PcbDrillActions
         return $"{LayerName(raw.GetState_StartLayer())}|{LayerName(raw.GetState_StopLayer())}|{Kind(raw.GetState_DrillLayerPairType())}|{string.Join(",", Enumerable.Range(0, raw.Stacks_Count()).Select(raw.Stacks_Item).Order(StringComparer.Ordinal))}";
     }
     private static string Key(JsonElement spec) => $"{Required(spec, "start_layer")}|{Required(spec, "stop_layer")}|{Required(spec, "kind").ToLowerInvariant()}|{string.Join(",", Strings(spec, "substack_ids").Order(StringComparer.Ordinal))}";
-    private static bool PlatformRequired(PCB.IPCB_DrillLayerPair pair)
+    /// <summary>The board's spec key: layer names resolved through the stack (board name, then V6 name by layer id), so
+    /// "Top Layer" on a user-renamed stack keys like the board's own top-layer name.</summary>
+    private static string Key(JsonElement spec, PCB.IPCB_Board board) => $"{RoomActions.StackLayerName(board, Required(spec, "start_layer"))}|{RoomActions.StackLayerName(board, Required(spec, "stop_layer"))}|{Key(spec).Split('|', 3)[2]}";
+    /// <summary>The platform top-to-bottom pair, found by layer id (the board may rename its outer layers).</summary>
+    private static bool PlatformRequired(PCB.IPCB_Board board, PCB.IPCB_DrillLayerPair pair)
     {
         var raw = (RT_PCB.IPCB_DrillLayerPair)(object)pair;
-        return raw.GetState_DrillLayerPairType() == AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular") && LayerName(raw.GetState_StartLayer()).Equals("Top Layer", StringComparison.OrdinalIgnoreCase) && LayerName(raw.GetState_StopLayer()).Equals("Bottom Layer", StringComparison.OrdinalIgnoreCase);
+        return raw.GetState_DrillLayerPairType() == AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular") && LayerName(raw.GetState_StartLayer()).Equals(RoomActions.StackLayerName(board, "Top Layer"), StringComparison.OrdinalIgnoreCase) && LayerName(raw.GetState_StopLayer()).Equals(RoomActions.StackLayerName(board, "Bottom Layer"), StringComparison.OrdinalIgnoreCase);
     }
     private static void ValidateSpec(JsonElement spec)
     {
@@ -275,18 +279,11 @@ internal static class PcbDrillActions
         if (Required(spec, "start_layer").Equals(Required(spec, "stop_layer"), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "DRILL_PAIR_LAYER_SPAN_INVALID", Key(spec));
         if (Strings(spec, "substack_ids").Length == 0)
-            throw new ApiException(400, "DRILL_PAIR_SUBSTACK_REQUIRED", "Every durable AD26 drill pair must belong to at least one native layer-stack substack.");
+            throw new ApiException(400, "DRILL_PAIR_SUBSTACK_REQUIRED", "Every durable AD26 drill pair must belong to at least one native layer-stack substack: pass substack_ids (pcb.drill_pairs.inspect lists the ids the existing pairs use).", new { pair = Key(spec), required = "substack_ids" });
     }
     private static RT_PCB.TDrillLayerPairType Type(string value) => value.ToLowerInvariant() switch { "regular" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Regular"), "microvia" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("MicroViaDrill"), "backdrill" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("Backdrill"), "counterhole" => AltiumEnum.Value<RT_PCB.TDrillLayerPairType>("CounterHole"), _ => throw new ApiException(400, "DRILL_PAIR_KIND_INVALID", value) };
     private static string Kind(RT_PCB.TDrillLayerPairType value) => AltiumEnum.NameOf(value) switch { "Regular" => "regular", "MicroViaDrill" => "microvia", "Backdrill" => "backdrill", "CounterHole" => "counterhole", _ => $"unknown-{(int)value}" };
-    private static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested)
-    {
-        var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", requested);
-        for (var layer = PCB.IPCB_LayerStack_V7Helper.FirstLayer(stack); layer is not null; layer = PCB.IPCB_LayerStack_V7Helper.NextLayer(stack, layer))
-            if (layer is PCB.IPCB_LayerObject value && value.GetState_LayerName()?.Equals(requested, StringComparison.OrdinalIgnoreCase) == true)
-                return PCB.IPCB_LayerObjectHelper.V7_LayerID(value);
-        throw new ApiException(404, "PCB_LAYER_NOT_FOUND", requested);
-    }
+    internal static PCB.V7_LayerBase Layer(PCB.IPCB_Board board, string requested) => RoomActions.StackLayer(board, requested).Layer;
     private static Basic.TV7_Layer RawLayer(PCB.V7_LayerBase value) => new() { ID = unchecked((uint)(int)value.GetID()) };
     private static string LayerName(RT_PCB.IPCB_LayerObject? value) => value?.GetState_LayerName() ?? "";
     private static int LayerId(RT_PCB.IPCB_LayerObject? value) => value is PCB.IPCB_LayerObject layer ? unchecked((int)PCB.IPCB_LayerObjectHelper.V7_LayerID(layer).GetID()) : -1;
@@ -326,13 +323,13 @@ internal static class PcbDrillActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void SaveReopen(IClient client, Context context)
     {
         context.Document.SetModified(true);
-        context.Document.DoSafeFileSave("");
+        { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         Close(client, context.Path);
         if (IClientHelper.OpenDocument(client, "PCB", context.Path) is null)
             throw new ApiException(422, "PCBDOC_REOPEN_FAILED", context.Path);

@@ -1,0 +1,636 @@
+{
+  "schema": "org.etch.altium-type-tests",
+  "version": 1,
+  "about": "Type tests (is/as/type patterns) against Altium interfaces that tests/test_altium_type_tests.py allows. Altium answers every such test with yes, so no listed site may need it to tell kinds apart. Keys are file|operator|interface; values give the exact count and the category that says why the kind is already fixed.",
+  "categories": {
+    "id-checked": "Altium's object id (or a set of ids) is compared before the test, so the kind already matches.",
+    "single-kind-source": "The object comes from a source of one kind: a factory or replicate call for a known kind, a typed getter (net, rule, owner, pad by name), the copper-layer iterator of the layer stack, a newer interface of the same object, or a host service object. A null check on the result still works.",
+    "known-unguarded": "The test is always true on Altium 26.12 and the object carries no id that names the interface. Behaviour is unchanged; the site stays listed so it remains visible."
+  },
+  "allowed": {
+    "Etch.Plugin/AltiumNotifications.cs|as|IServerDocument": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/AnnotationSwapActions.cs|as|PCB.IPCB_DifferentialPair": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/AnnotationSwapActions.cs|as|PCB.IPCB_Net": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/AnnotationSwapActions.cs|as|PCB.IPCB_Pad": {
+      "count": 8,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/AnnotationSwapActions.cs|as|PCB.IPCB_PinPair": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/AnnotationSwapActions.cs|is not|PCB.IPCB_Primitive": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/BomActions.cs|as|SCH.ISch_Parameter": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ChannelActions.cs|is|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "known-unguarded"
+    },
+    "Etch.Plugin/ConnectivityActions.cs|as|PCB.IPCB_Net": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|as|PCB.IPCB_ConfinementConstraint": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|as|PCB.IPCB_DifferentialPair": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|as|PCB.IPCB_FromTo": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|as|PCB.IPCB_LayerObject": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|as|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|as|PCB.IPCB_Polygon": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|is not|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|is|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/DesignPcbStateActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/EnclosureActions.cs|as|PCB.IPCB_ComponentBody": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/GeometryDistanceActions.cs|is not|PCB.IPCB_Rule": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/GeometryDistanceActions.cs|is|PCB.IPCB_ClearanceConstraint": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/GeometryDistanceActions.cs|is|PCB.IPCB_Primitive": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryActions.cs|as|PCB.IPCB_Region": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryActions.cs|as|SCH.ISch_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryActions.cs|as|SCH.ISch_Document": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryActions.cs|as|SCH.ISch_Lib": {
+      "count": 3,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryActions.cs|is not|PCB.IPCB_CustomPadShape": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryModelActions.cs|as|PCB.IPCB3D_Transformation": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryModelActions.cs|as|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryModelActions.cs|as|PCB.IPCB_ComponentBody": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryModelActions.cs|is not|PCB.IPCB_LibComponent": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryModelNormalize.cs|as|PCB.IPCB_ComponentBody": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|as|PCB.IPCB_Pad": {
+      "count": 4,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|as|PCB.IPCB_Region": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|as|PCB.IPCB_Via": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|is not|PCB.IPCB_CustomPadShape": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryMutationActions.cs|is not|PCB.IPCB_Via": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryTransferActions.cs|as|SCH.ISch_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryTransferActions.cs|as|SCH.ISch_Lib": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryUpdateActions.cs|as|SCH.ISch_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryUpdateActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/LibraryUpdateActions.cs|is|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/LibraryUpdateActions.cs|is|PCB.IPCB_ComponentBody": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/LibraryUpdateActions.cs|is|PCB.IPCB_Pad": {
+      "count": 2,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/McadActions.cs|as|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/McadActions.cs|as|PCB.IPCB_ConfinementConstraint": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/McadActions.cs|as|PCB.IPCB_Pad": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/MultiBoardAssemblyActions.cs|is|RT_ClientServerInterface.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/MultiBoardBrepCheck.cs|is not|IPCB3D_Transformation": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/OccProbeActions.cs|as|IPCB3D_Transformation": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/OccProbeActions.cs|as|IPCB_ComponentBody": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/OccProbeActions.cs|as|IPCB_ModelProperties_Generic": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PadOwnershipProbeActions.cs|as|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PadOwnershipProbeActions.cs|as|PCB.IPCB_Pad": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PadOwnershipProbeActions.cs|is not|PCB.IPCB_AbstractIterator": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PanelActions.cs|as|PCB.IPCB_EmbeddedBoard": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PanelActions.cs|as|PCB.IPCB_Pad": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_BoardEx2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_Rule": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|is not|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|is|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbActions.cs|is|PCB.IPCB_Primitive": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbAdvancedActions.cs|as|PCB.IPCB_BoardEx2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbAdvancedActions.cs|as|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbAdvancedActions.cs|as|PCB.IPCB_Net": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbConvertActions.cs|as|PCB.IPCB_Net": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbBoardFinishActions.cs|is|PCB.IPCB_Via": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/PcbCensusActions.cs|as|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCensusActions.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCollisionActions.cs|as|PCB.IPCB_Rule": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCollisionActions.cs|is|PCB.IPCB_Rule": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCopperActions.cs|as|PCB.IPCB_StackObject": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCopperActions.cs|is not|PCB.IPCB_CustomPadShape": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCopperActions.cs|is not|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbCopperActions.cs|is|PCB.IPCB_BoardRegion": {
+      "count": 1,
+      "category": "known-unguarded"
+    },
+    "Etch.Plugin/PcbCopperActions.cs|is|PCB.IPCB_Region": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbDiffPairActions.cs|as|PCB.IPCB_DifferentialPair": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbDiffPairActions.cs|is|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbDocumentResources.cs|is|PCB.IPCB_RealPlacementGuide": {
+      "count": 1,
+      "category": "known-unguarded"
+    },
+    "Etch.Plugin/PcbDrillActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbMirrorActions.cs|as|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbMirrorActions.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbMirrorActions.cs|is not|PCB.IPCB_MasterLayerStack2": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRouteAuxActions.cs|is not|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRouteAuxActions.cs|is not|PCB.IPCB_StackObject": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/PcbRouteAuxActions.cs|is|PCB.IPCB_Rule": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRoutingPathActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRuleActions.cs|is|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRuleActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbRuleSystem.cs|is|RT_Workspace.IProjectProperties": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbStackupActions.cs|as|PCB.IPCB_ElectricalLayer": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbTopologyActions.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbTopologyActions.cs|as|PCB.IPCB_SplitPlane": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbTopologyActions.cs|is|PCB.IPCB_Pad": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbTopologyActions.cs|is|PCB.IPCB_SplitPlane": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/PcbTopologyActions.cs|is|PCB.IPCB_Via": {
+      "count": 3,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/PcbTuningActions.cs|is|PCB.IPCB_ClearanceConstraint": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/ProjectOptionsActions.cs|is not|IProjectProperties": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ProjectOptionsActions.cs|is not|RT_Workspace.IProject": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/QueryActions.cs|is not|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/ReadOnlyDocumentGuard.cs|is|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActions.cs|as|PCB.IPCB_LibComponent": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActions.cs|as|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ShowActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IExternalActionItemList": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderActiveBar.cs|is not|RT_ClientServerInterface.IProcessLauncherInfo": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderHighlight.cs|is not|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/RenderLayerMapping.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderNetComposite.cs|is|PCB.IPCB_CustomPadShape": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderNetComposite.cs|is|PCB.IPCB_Region": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RenderSchRegion.cs|is|SCH.ISCH_GraphicalViewZoomableInterface": {
+      "count": 1,
+      "category": "known-unguarded"
+    },
+    "Etch.Plugin/ReusableBlockActions.cs|as|SCH.IHarnessTypeHolder": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ReusableBlockActions.cs|as|SCH.ISch_Parameter": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ReusableBlockActions.cs|as|SCH.ISch_SheetEntry": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ReusableBlockActions.cs|as|SCH.ISch_SheetSymbol": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ReusableBlockActions.cs|is not|SCH.IHarnessTypeHolder": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomActions.cs|as|PCB.IPCB_Board": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomActions.cs|as|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomActions.cs|as|PCB.IPCB_Net": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchLibMutationActions.cs|as|SCH.ISch_Component": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchLibMutationActions.cs|as|SCH.ISch_Lib": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchLibMutationActions.cs|is|SCH.ISch_Parameter": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/SchematicActions.cs|as|SCH.IHarnessTypeHolder": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_HarnessConnector": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_Lib": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|as|SCH.ISch_Parameter": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|is not|SCH.IHarnessTypeHolder": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|is not|SCH.ISch_GraphicalObject": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|is not|SCH.ISch_Parameter": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/SchematicActions.cs|is|SCH.ISch_ComplexText": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicActions.cs|is|SCH.ISch_Label": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicDocumentActions.cs|as|SCH.ISch_Label": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicDocumentActions.cs|as|SCH.ISch_Parameter": {
+      "count": 2,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SchematicDocumentActions.cs|is|SCH.ISch_Label": {
+      "count": 1,
+      "category": "id-checked"
+    },
+    "Etch.Plugin/SchematicStateActions.cs|is|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsActions.cs|as|DXP.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ShowActions.cs|as|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/ShowActions.cs|is|SCH.ISch_GraphicalObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SwapOptimizerActions.cs|as|PCB.IPCB_Pad": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/WorkspaceActions.cs|is|RT_Workspace.IProject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Worker/WorkerEntry.cs|as|IClient": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|as|DXP.IInternalOptions": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsManager": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/SettingsCensus.cs|is not|DXP.IOptionsReader": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/PcbHoleActions.cs|is|PCB.IPCB_LayerObject": {
+      "count": 1,
+      "category": "single-kind-source"
+    },
+    "Etch.Plugin/RoomReplicateActions.cs|is|PCB.IPCB_Component": {
+      "count": 1,
+      "category": "single-kind-source"
+    }
+  }
+}

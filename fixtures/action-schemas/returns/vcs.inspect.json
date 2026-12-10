@@ -1,0 +1,210 @@
+{
+ "action": "vcs.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "ahead": {
+    "type": "integer"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "behind": {
+    "type": "integer"
+   },
+   "connected": {
+    "type": "boolean"
+   },
+   "current_revision": {
+    "type": "string"
+   },
+   "files": {
+    "items": {
+     "properties": {
+      "location": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "revision": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "status": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     },
+     "required": [
+      "location",
+      "path",
+      "revision",
+      "status"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "git_refs": {
+    "properties": {
+     "ahead": {
+      "type": "null"
+     },
+     "behind": {
+      "type": "null"
+     },
+     "branch": {
+      "type": "string"
+     },
+     "branches": {
+      "items": {
+       "properties": {
+        "commit": {
+         "type": "string"
+        },
+        "current": {
+         "type": "boolean"
+        },
+        "name": {
+         "type": "string"
+        },
+        "upstream": {
+         "type": "null"
+        }
+       },
+       "required": [
+        "commit",
+        "current",
+        "name",
+        "upstream"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "clean": {
+      "type": "boolean"
+     },
+     "credentials_redacted": {
+      "type": "boolean"
+     },
+     "detached": {
+      "type": "boolean"
+     },
+     "head": {
+      "type": "string"
+     },
+     "remotes": {
+      "type": "array"
+     },
+     "tags": {
+      "type": "array"
+     },
+     "upstream": {
+      "type": "null"
+     },
+     "working_copy_root": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "ahead",
+     "behind",
+     "branch",
+     "branches",
+     "clean",
+     "credentials_redacted",
+     "detached",
+     "head",
+     "remotes",
+     "tags",
+     "upstream",
+     "working_copy_root"
+    ],
+    "type": "object"
+   },
+   "linked": {
+    "type": "boolean"
+   },
+   "project": {
+    "type": "string"
+   },
+   "provider": {
+    "type": "string"
+   },
+   "repository_root": {
+    "type": "null"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "working_copy_root": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "ahead",
+   "authority",
+   "behind",
+   "connected",
+   "current_revision",
+   "files",
+   "git_refs",
+   "linked",
+   "project",
+   "provider",
+   "repository_root",
+   "resource_actuals",
+   "working_copy_root"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:vcs.inspect/nodemcu-devkit-git.json",
+    "sha256": "c85e6f326121284325e527f65b0459f432ba8daecc0c16ba0b366f3781500eee"
+   }
+  ],
+  "replies": 1,
+  "sha256": "605071e5a5c78f219de4542fac4fdfb98c222fdecf8397f27fc96708926b15bc"
+ },
+ "version": "1.0.0"
+}

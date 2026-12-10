@@ -15,7 +15,7 @@ from test_mcp_server import Recorder, call
 
 ROOT = Path(__file__).parents[1]
 #: Today's person-only list (restricted mode), exactly as HUMAN_ONLY held it before the capability model.
-PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve", "plan.approve", "etch_approve", "release reject",
+PERSON_ONLY = {"system.script.apply", "model apply", "reuse apply", "reuse pcb-apply", "library.model_transform.apply", "release approve", "plan.approve", "etch_approve", "release reject",
                "plan.reject", "etch_reject", "convergence apply", "project.convergence.apply",
                "etch_convergence_apply", "release batch apply", "library.release.publish", "etch_apply_release",
                "library.converge", "etch_converge", "work.remove",
@@ -23,6 +23,8 @@ PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve"
                "system.upgrade_gate.accept_canary", "schematic.sheet_book.accept",
                # A manual Altium qualification approves writes on the user's word
                "upgrade qualify",
+               # Host-changing actions run only where the owner turned them on (server.json ownerApprovedActions)
+               "system.fault_canary", "system.upgrade_gate.run", "altium.settings.apply",
                # Wrappers that always run a person-only action inherit its step
                "sheets keep", "project complete", "etch_project_complete", "upgrade check",
                # Selftest runs a no-op library.converge on its fixture library
@@ -33,7 +35,7 @@ PERSON_ONLY = {"model apply", "library.model_transform.apply", "release approve"
 
 def _all_tools():
     seen = {}
-    for tool in mcp_server.PROFILES["all"] + mcp_server.HYBRID_TOOLS + mcp_server.META_TOOLS:
+    for tool in mcp_server.PROFILES["all"] + mcp_server.HYBRID_TOOLS + mcp_server.META_TOOLS + mcp_server.CODE_TOOLS:
         seen.setdefault(tool["name"], set()).update((tool.get("inputSchema") or {}).get("properties") or {})
     return seen
 
@@ -140,7 +142,9 @@ def test_read_only_refuses_every_non_read_name_and_restricted_exactly_the_person
             refused_restricted.add(name)
         full = authorize(Call(kind, name, {}), "full")
         assert not (isinstance(full, Refusal) and full.code in ("USER_STEP", "READ_ONLY")), (kind, name)
-    assert refused_restricted == PERSON_ONLY == set(etch_mcp_catalog.HUMAN_ONLY)
+    # `settings set` is a user step unless dry_run (a conditional reach of altium.settings.apply), so it is refused with
+    # empty params but is not person-only.
+    assert refused_restricted - {"settings set"} == PERSON_ONLY == set(etch_mcp_catalog.HUMAN_ONLY)
     # Conditional user steps: the restricted-flag params.
     for kind, name, flag in (("tool", "etch_upload_artifact", "overwrite"), ("tool", "etch_clean", "force"),
                              ("verb", "clean", "force"), ("tool", "etch_stage_library_bundle", "overwrite")):
@@ -156,6 +160,7 @@ def test_effect_counts_and_old_mutating_flag_differences_are_the_reviewed_ones()
                       "workspace.show_document", "system.worker.reload", "system.fault_canary",
                       # They write a report, bundle or captures on the host by default
                       "schematic.refresh", "schematic.project.refresh", "schematic.check", "pcb.drc",
+                      "library.report",
                       # They refresh <lib>.assets\.provider-cache beside the library
                       "library.state.plan", "library.state.review"}
     # pcb.eco.preview/describe are read again (default report in etch's work root, not the config root)
@@ -267,3 +272,20 @@ def test_read_only_still_reads(monkeypatch, read_only):
         result = call(recorder.server, tool, arguments)
         assert _code(result) not in ("READ_ONLY", "NOT_READ_ONLY", "REFUSED"), (tool, result["value"])
     assert recorder.runs
+
+
+def test_library_report_is_a_host_artifact_writer_refused_in_read_only(monkeypatch, tmp_path):
+    # library.report writes (and with overwrite replaces) report files on the Altium host, so it is not a read.
+    monkeypatch.setattr(etch_mcp_catalog, "artifact_root", lambda: str(tmp_path))
+    declaration = etch_mcp_catalog.declaration
+    assert declaration("action", "library.report")["effect"] == "write-artifact"
+    # As if its canary were promoted: maturity is checked before the access mode.
+    monkeypatch.setattr(etch_mcp_catalog, "declaration", lambda kind, name: {**declaration(kind, name), "maturity": "available"}
+                        if name == "library.report" else declaration(kind, name))
+    assert isinstance(authorize(Call("action", "library.report", {"path": "C:/w/a.SchLib"}), "full"), Allowed)
+    for params in ({}, {"path": "C:/w/a.SchLib", "mode": "probe"}, {"path": "C:/w/a.SchLib", "overwrite": True}):
+        refusal = authorize(Call("action", "library.report", params), "read-only")
+        assert isinstance(refusal, Refusal) and refusal.code == "READ_ONLY", params
+    surface = json.loads((Path(__file__).resolve().parents[1] / "generated/actions.json").read_text(encoding="utf-8"))
+    rows = surface if isinstance(surface, list) else surface.get("actions", [])
+    assert [row["effect"] for row in rows if row.get("action") == "library.report"] == ["write-artifact"]

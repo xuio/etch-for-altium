@@ -77,7 +77,7 @@ def test_no_recursive_icacls_can_follow_a_junction_or_symbolic_link():
     assert not re.search(r"'/T',(?!'/L')", INSTALL)
     walk = _function(INSTALL, "Get-EtchTreeEntries")
     assert "-Recurse" not in walk                                  # PS 5.1 -Recurse walks into junctions
-    assert "Get-ChildItem -LiteralPath $pending.Pop() -Force -ErrorAction Stop" in walk
+    assert "$folder=$pending.Pop()" in walk and "Get-ChildItem -LiteralPath $folder -Force -ErrorAction Stop" in walk
     assert walk.count("[IO.FileAttributes]::ReparsePoint){throw") == 2       # the root and every entry
     assert "if($item.PSIsContainer){$pending.Push($item.FullName)}" in walk  # only after the link check
 
@@ -110,9 +110,9 @@ def test_dev_scripts_stage_in_the_admins_own_temp_not_below_the_work_root(name):
 
 def test_dev_install_keeps_only_the_receipt_below_the_work_root():
     s = _read(WINDOWS / "etch-dev-install-host.ps1")
-    assert "-ReceiptPath (Join-Path $WorkRoot 'last-install.json')" in s
+    assert "-ReceiptPath (Join-Path $WorkRoot $(if ($InstanceId) { \"last-install-$InstanceId.json\" } else { 'last-install.json' }))" in s
     # The stage is removed after the last script from it ran (install + server.json keys), before Altium starts.
-    assert s.index("$keysScript = Join-Path $source") < s.index("} finally {") < s.index("Start-ScheduledTask -TaskName $TaskName")
+    assert s.index("$keysScript = Join-Path $source") < s.index("} finally {") < s.index("Start-ScheduledTask -TaskName $launchTask")
 
 
 def _writers(name: str) -> str:
@@ -222,7 +222,8 @@ def test_no_plugin_candidate_check_matches_a_folder_name_anywhere():
     assert hits == []
     assert 'EtchPaths.HasRootSegment(Path.GetFullPath(path), "canaries")' in _read(PLUGIN / "ProjectConvergenceActions.cs")
     assert 'if (!EtchPaths.HasRootSegment(full, "canaries"))' in _read(PLUGIN / "ProjectOptionsActions.cs")
-    assert _read(PLUGIN / "SwapOptimizerActions.cs").count('EtchPaths.HasRootSegment(pcbPath, "canaries")') == 2
+    # design.swap_optimizer.run keeps the anchored canaries rule; design.pin_swap_option.set takes the candidate-target rule.
+    assert _read(PLUGIN / "SwapOptimizerActions.cs").count('EtchPaths.HasRootSegment(pcbPath, "canaries")') == 1
 
 
 @needs_cli
@@ -267,7 +268,9 @@ def test_every_native_action_and_json_writer_refuses_design_outputs_first():
         assert f'"{key}"' in keys.splitlines()[0], key
     managed = _read(PLUGIN / "ManagedActions.cs")
     execute = managed[managed.index("internal static object Execute("):]
-    assert execute.index("OutputFolders.RefuseDesignOutputs(action, parameters);") < execute.index("Dispatch(client, action, parameters)")
+    assert execute.index("OutputFolders.RefuseDesignOutputs(action, parameters);") < execute.index("PlanHandles.Run(action, parameters")
+    # Calls resolved from a plan handle are checked again before they reach the dispatcher.
+    assert execute.index("OutputFolders.RefuseDesignOutputs(inner, innerParameters);") < execute.index("Dispatch(client, inner, innerParameters)")
     # bulk.execute steps go through Execute, so they are checked too.
     assert "var result = Execute(client, action, itemParams);" in managed
     documents = _read(PROVIDER / "ProviderDocuments.cs")
@@ -279,3 +282,28 @@ def test_every_native_action_and_json_writer_refuses_design_outputs_first():
     assert body.index('OutputFolderCore.RefuseDesignFile(path, "path");') < body.index("File.WriteAllText")
     prepare = core[core.index("public static string[] Prepare("):]
     assert prepare.index("RefuseDesignFile(value, field);") < prepare.index("var path = requireAllowed(value);")
+
+
+def test_config_tree_walks_skip_runtime_files_that_vanish_mid_walk():
+    # INSTALL-LOCKS-RACE: `dev install --previous` failed after the stop because Get-EtchConfigAclState walked
+    # C:\ProgramData\Etch\Plugin with `-Recurse -ErrorAction Stop` and another instance's document-locks\<hash>.json
+    # vanished mid-walk. Only "not found" is skipped (a vanished file cannot carry trust); every other error stays fatal.
+    vanished = _function(INSTALL, "Test-EtchVanished")
+    for kind in ("ItemNotFoundException", "IO.FileNotFoundException", "IO.DirectoryNotFoundException"):
+        assert kind in vanished
+    assert "InnerException" in vanished
+    # PS 5.1 reports a vanished folder as a plain IOException with COR_E_IO (live VM race repro); subclasses and other
+    # codes (sharing violation 0x80070020) stay fatal, and so does access denied. No Test-Path guard: lock files come back
+    # under the same name at once (the repro failed with one).
+    assert "($e.GetType() -eq [IO.IOException] -and $e.HResult -eq -2146232800)" in vanished
+    assert "UnauthorizedAccess" not in vanished and "Test-Path" not in vanished
+    walk = _function(INSTALL, "Get-EtchTreeEntries")
+    assert "catch{if(Test-EtchVanished $_){continue};throw}" in walk
+    owners = _function(INSTALL, "Assert-EtchConfigOwners")
+    assert "Get-Acl -LiteralPath $path -ErrorAction Stop" in owners
+    assert "catch{if(Test-EtchVanished $_){continue};throw}" in owners
+    state = _function(INSTALL, "Get-EtchConfigAclState")
+    assert "-Recurse" not in state                                  # PS 5.1 -Recurse walks into junctions, and raced
+    assert "Get-EtchTreeEntries $Root" in state and "$_.Name -eq 'server.json'" in state   # still every server.json
+    assert "Get-Acl -LiteralPath $path -ErrorAction Stop" in state
+    assert "catch{if(Test-EtchVanished $_){return};throw}" in state

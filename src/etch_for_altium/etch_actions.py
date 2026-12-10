@@ -16,7 +16,9 @@ from typing import Any
 
 from . import etch_resources
 
-SUMMARY_CHARS = 90
+SUMMARY_CHARS = 84
+LISTING_SUMMARY_CHARS = 58  # text listing only (LISTING-BUDGET); --json rows keep SUMMARY_CHARS
+_ARTICLES = {"a", "an", "the"}
 _SHORT_MATURITY = {"available": "", "canary-required": "canary", "available-diagnostic": "diag",
                    "available-experimental": "exp", "available-native-guarded": "guarded", "seed-only": "seed"}
 _PLACEHOLDER = {"string": "<{name}>", "integer": 0, "number": 0.0, "boolean": False, "string[]": [], "array": [],
@@ -68,7 +70,7 @@ def overlay_requirements() -> dict[str, dict[str, str]]:
 
 
 def _flags(row: dict[str, Any]) -> str:
-    flags = "w" if row["mutating"] else "r"
+    flags = "r" if row.get("effect") == "read" else "w"
     short = _SHORT_MATURITY.get(str(row["maturity"]), str(row["maturity"]))
     overlay = overlay_requirements()
     if row["action"] in overlay["unavailable"]:
@@ -84,22 +86,41 @@ def listing(text: str | None = None, *, family: str | None = None, read_only: bo
     for row in catalogue():
         if family and row["family"] != family:
             continue
-        if read_only and row["mutating"]:
+        if read_only and row.get("effect") != "read":
             continue
         if needle and needle not in row["action"].lower() and needle not in row["description"].lower():
             continue
         families.setdefault(str(row["family"]), []).append([row["action"], _flags(row), summary(row["description"])])
     count = sum(len(rows) for rows in families.values())
-    return {"count": count, "legend": "r=read w=mutating; canary=canary-gated, diag/exp/guarded/seed=maturity; "
+    return {"count": count, "legend": "r=read w=writes (declared effect); canary=canary-gated, diag/exp/guarded/seed=maturity; "
                       "ovl=needs the private overlay (unavailable in public builds), ovl~=degraded without it",
             "families": dict(sorted(families.items()))}
 
 
+def listing_summary(name: str, flags: str, text: str) -> str:
+    """The summary as the text listing shows it: words the row already states are dropped (a leading
+    "Read-only" on an [r] row; a leading verb that is a segment of the action name, with its article), then
+    the rest is capped at LISTING_SUMMARY_CHARS on a word boundary ("..." marks a cut)."""
+    words = text.split(" ")
+    if flags.startswith("r") and len(words) > 1 and words[0].lower().rstrip(",") == "read-only":
+        words = words[1:]
+    if len(words) > 1 and words[0].lower() in set(re.split(r"[._-]", name.lower())):
+        words = words[1:]
+        if len(words) > 1 and words[0].lower() in _ARTICLES:
+            words = words[1:]
+    text = " ".join(words)
+    if len(text) <= LISTING_SUMMARY_CHARS:
+        return text
+    return text[:LISTING_SUMMARY_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
 def listing_lines(value: dict[str, Any]) -> list[str]:
+    """The lean text listing (`etch actions`): one `family:` header per group, then one unindented
+    `name [flags] summary` row per action (budget: < 40_000 bytes for the whole catalogue)."""
     lines = [f"{value['count']} actions ({value['legend']}); `etch describe <action>` for params"]
     for family, rows in value["families"].items():
         lines.append(f"{family}:")
-        lines.extend(f"  {name} [{flags}] {text}" for name, flags, text in rows)
+        lines.extend(f"{name} [{flags}] {listing_summary(name, flags, text)}" for name, flags, text in rows)
     return lines
 
 
@@ -117,8 +138,8 @@ _FOCUS = re.compile(r"foreground|focus|live editor|operator's (?:altium|editor)|
 
 
 def guarantees(row: dict[str, Any]) -> dict[str, str]:
-    """What the catalogue states about side effects. ``modifies_documents`` is the catalogue's
-    ``mutating`` flag; ``focus`` is read from the description wording and says ``not declared`` when the
+    """What the catalogue states about side effects. ``effect`` is the declared capability effect (the source of
+    read_only everywhere); ``modifies_documents`` is the catalogue's ``mutating`` flag (design bytes); ``focus`` is read from the description wording and says ``not declared`` when the
     catalogue is silent. The catalogue does not record which documents an action touches; etch runs
     every action on the host copy in the project's staging slot (``outputs`` is the one daily command that
     can change the local project, and only with ``--allow-project-changes``)."""
@@ -129,38 +150,47 @@ def guarantees(row: dict[str, Any]) -> dict[str, str]:
         focus = "the description mentions the editor focus/foreground/selection: it may read, need or change it"
     else:
         focus = "not declared by the catalogue"
-    return {"modifies_documents": "yes (catalogue: mutating)" if row["mutating"] else "no (catalogue: read-only)",
+    return {"effect": str(row.get("effect")),
+            "modifies_documents": "yes (catalogue: mutating)" if row["mutating"] else "no (design bytes unchanged)",
             "changes_focus": focus,
             "documents_outside_slot": "not declared by the catalogue (etch passes host slot paths; staging is per project)"}
 
 
 def describe(name: str) -> dict[str, Any]:
+    """One action's catalogue row and param hints. A canonical name (etch_naming) describes its wire action; params
+    are keyed by their canonical names and ``aliases`` names the old spellings that still work."""
+    from . import etch_naming
     rows = {row["action"]: row for row in catalogue()}
-    row = rows.get(name)
+    wire = etch_naming.wire_name(name)
+    row = rows.get(wire)
     if row is None:
         close = difflib.get_close_matches(name, list(rows), n=5, cutoff=0.5)
         close += [action for action in rows if name in action and action not in close][:5]
         raise ValueError(f"unknown action {name!r}" + (f"; did you mean: {', '.join(close)}" if close else
                                                          "; see `etch actions`"))
-    hint = params().get(name, {"derived": "missing"})
+    hint = params().get(wire, {"derived": "missing"})
     value: dict[str, Any] = {"action": name, "family": row["family"], "maturity": row["maturity"],
                              "mutating": row["mutating"], "description": row["description"], "guarantees": guarantees(row)}
+    aliases = {**({"name": wire} if wire != name else {}),
+               **({"params": etch_naming.param_aliases(wire)} if etch_naming.param_aliases(wire) else {})}
+    if aliases:
+        value["aliases"] = aliases
     if "params" in hint:
-        value["params"] = hint["params"]
+        value["params"] = etch_naming.present_params(wire, hint["params"])
         value["params_closed"] = hint.get("closed", True)
         value["errors"] = hint.get("errors", {})
         if hint.get("common_errors"):   # shared helpers: their codes once, by helper (not repeated in errors)
             groups = _load("action-params.json").get("common_errors") or {}
             value["common_errors"] = {key: groups.get(key, {}) for key in hint["common_errors"]}
-        value["example"] = _example(name, hint["params"])
+        value["example"] = _example(name, value["params"])
     else:
         value["params"] = None
     value["source"] = hint.get("derived")
     overlay = overlay_requirements()
-    if name in overlay["unavailable"]:
-        value["re_overlay"] = f"unavailable without the private overlay (public build): {overlay['unavailable'][name]}"
-    elif name in overlay["degraded"]:
-        value["re_overlay"] = f"degraded without the private overlay (public build): {overlay['degraded'][name]}"
+    if wire in overlay["unavailable"]:
+        value["re_overlay"] = f"unavailable without the private overlay (public build): {overlay['unavailable'][wire]}"
+    elif wire in overlay["degraded"]:
+        value["re_overlay"] = f"degraded without the private overlay (public build): {overlay['degraded'][wire]}"
     value["note"] = ("params/errors are a static reading of the handler source (hints, not a schema): field names come from the "
                      "UNKNOWN_FIELD list; type/default from the typed accessor and its literal fallback; 'required' = "
                      "checked on the handler's main path, 'required unless <cond>' = not needed when that early-return "
@@ -192,6 +222,8 @@ def describe_lines(value: dict[str, Any]) -> list[str]:
                 parts.append("required")
             elif spec.get("required_unless"):
                 parts.append(f"required unless {spec['required_unless']}")
+            if not spec.get("required") and spec.get("required_if"):
+                parts.append(f"required if {spec['required_if']}")
             if "default" in spec:
                 parts.append(f"default {json.dumps(spec['default'])}")
             if "enum" in spec:

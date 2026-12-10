@@ -43,10 +43,14 @@ def test_apply_readback_fallback_policy(tmp_path, code, falls_back):
     assert run(tmp_path, op="readback-fallback", code=code)["falls_back"] is falls_back
 
 
-def test_apply_readback_catch_uses_the_policy():
+def test_apply_reads_back_the_whole_staged_library_and_guards_untouched_resources():
+    # Seen live: the native save rewrites every footprint, so the readback must not reuse the prior
+    # observation for untouched resources; it observes the staged file fully and refuses before publish.
     text = source("Etch.Plugin/LibraryStateActions.cs")
-    assert "when (Etch.ProviderData.PluginReliabilityCore.ApplyReadbackFallsBack((exception as ApiException)?.Code))" in text
-    assert 'when (exception is not ApiException { Code: "UNSAVED_DOCUMENT_CHANGES" })' not in text
+    assert "ObserveApplyReadback" not in text
+    converge = text[text.index('var nativeResult = LibraryMutationActions.Apply('):text.index('File.Move(staging, path, true);')]
+    assert "ObserveBundle(client, staging, executionAssetDirectory" in converge and "allowCache: false" in converge
+    assert "LibraryApplyGuards.UntouchedChanges(" in converge and '"LIBRARY_COLLATERAL_CHANGE"' in converge
 
 
 # 2. The worker's exclusive lease releases every invocation field, and never those of a newer invocation.
@@ -157,3 +161,20 @@ def test_no_private_byte_hash_copies_remain():
                 copies.append(path.name)
     # StepSemanticIdentity.HashFile is a different hash on purpose: the semantic identity of decoded STEP text.
     assert copies == ["StepSemanticIdentity.cs"]
+
+
+# Every hash-bound check takes an expected hash in both printed forms (bare hex or "sha256:" + hex).
+@pytest.mark.parametrize("expected,matches", [
+    ("a" * 64, True), ("sha256:" + "a" * 64, True), ("SHA256:" + "A" * 64, True), (" sha256:" + "a" * 64 + " ", True),
+    ("b" * 64, False), ("sha256:" + "a" * 63, False), ("", False), ("sha256:", False)])
+def test_expected_hashes_match_in_both_printed_forms(tmp_path, expected, matches):
+    assert run(tmp_path, op="sha256-matches", expected=expected, actual="a" * 64)["matches"] is matches
+
+
+def test_outjob_outputs_apply_and_library_schema_use_the_one_hash_normalization():
+    outputs = source("Etch.Plugin/OutJobOutputsActions.cs")
+    for name in ("expectedProject, projectBefore", "expectedOutJob, outjobBefore", "expectedPlan, planSha"):
+        assert f"Etch.ProviderData.FileSha256.Matches({name})" in outputs
+    assert "StringComparison.OrdinalIgnoreCase))\n            throw new ApiException(409" not in outputs
+    assert "FileSha256.Matches(expected, actual)" in source("Etch.Plugin/LibrarySchemaActions.cs")
+    assert "FileSha256.Bare(value)" in source("Etch.Plugin/SymbolPlacementActions.cs")

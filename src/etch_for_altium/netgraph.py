@@ -4,7 +4,9 @@ Nothing here talks to Altium. Inputs used from the export (see ``etch_design.nor
 
 - ``nets``: net name -> ``["DES.pin", ...]``
 - ``components[DES]``: ``comment`` (``=Param`` resolved), ``description``, ``library_reference``,
-  ``footprint``, ``fitted``, ``parameters`` (incl. ``Value`` and the manufacturer part number)
+  ``footprint``, ``fitted``, ``parameters`` (incl. ``Value`` and the manufacturer part number), and
+  ``component_kind`` / ``pcb_component_kind`` (Altium's component type, when not standard: a Net Tie or
+  Jumper type decides the kind before any prefix or keyword)
 
 Each part gets a *kind* (``resistor``, ``capacitor``, ``isolator``, ``connector`` ...) with the reason it
 was chosen, and a value parsed to SI (ohm, farad, henry) where the kind has one. Consumers
@@ -39,7 +41,7 @@ _PREFIX = (("LED", "led"), ("FID", "mechanical"), ("ANT", "antenna"), ("NET", "n
            ("RLY", "relay"), ("REL", "relay"), ("RL", "relay"), ("PS", "ic"), ("GDT", "clamp"), ("SA", "clamp"),
            ("RN", "resistor_array"), ("RA", "resistor_array"), ("RT", "thermistor"), ("TH", "thermistor"),
            ("RV", "varistor"), ("VR", "varistor"), ("FB", "ferrite"), ("FL", "ferrite"), ("BR", "diode"),
-           ("TVS", "clamp"), ("ZD", "diode"), ("JP", "jumper"), ("SJ", "jumper"), ("TP", "test_point"),
+           ("TVS", "clamp"), ("BH", "mechanical"), ("TE", "test_point"), ("QZ", "crystal"), ("ZD", "diode"), ("JP", "jumper"), ("SJ", "jumper"), ("TP", "test_point"),
            ("MH", "mechanical"), ("PAD", "mechanical"), ("SW", "switch"), ("IC", "ic"), ("CN", "connector"),
            ("CON", "connector"), ("TR", "transformer"), ("TX", "transformer"), ("OK", "optocoupler"),
            ("ISO", "isolator"), ("R", "resistor"), ("C", "capacitor"), ("L", "inductor"), ("F", "fuse"),
@@ -295,10 +297,27 @@ def _prefix(designator: str) -> str:
     return m.group().upper() if m else ""
 
 
+#: Altium component types that decide the kind by themselves (``component_kind`` from the schematic part,
+#: ``pcb_component_kind`` from the placed footprint; see ``etch_design.normalize``).
+_DECLARED_KINDS = {"net_tie": ("net_tie", "Net Tie"), "net_tie_bom": ("net_tie", "Net Tie (In BOM)"),
+                   "jumper": ("jumper", "Jumper")}
+
+
+def _declared_kind(component: dict) -> tuple[str, str] | None:
+    for key, where in (("component_kind", "schematic"), ("pcb_component_kind", "footprint")):
+        hit = _DECLARED_KINDS.get(str(component.get(key) or ""))
+        if hit:
+            return hit[0], f"{where} component type {hit[1]}"
+    return None
+
+
 def classify(designator: str, component: dict, *, override: str | None = None, override_reason: str = "") -> tuple[str, str]:
     """(kind, reason) for one export component; ``override`` (a kind) wins when given."""
     if override:
         return override, override_reason or "override"
+    declared = _declared_kind(component)
+    if declared:
+        return declared
     prefix = _prefix(designator)
     base = next((kind for start, kind in _PREFIX if prefix == start), None)
     base = base or next((kind for start, kind in _PREFIX if len(start) == 1 and prefix[:1] == start), "unknown")
@@ -325,7 +344,7 @@ def classify(designator: str, component: dict, *, override: str | None = None, o
 #: Proof that a pad-only part is mechanical: a hole/fiducial designator prefix, or a hole/standoff keyword in its
 #: footprint, library reference or description ("for metal threads" is not one: a screw terminal pad is copper).
 #: A mechanical part never merges nets in ``etch islands`` (see ``etch_islands._role``).
-_HOLE_PREFIX = {"MH", "H", "FID", "M"}
+_HOLE_PREFIX = {"MH", "BH", "H", "FID", "M"}
 _HOLE_TEXT = re.compile(r"mount(?:ing)?[\s_-]*hole|\bMTG\b|\bMH\d|fiducial|\bFID\b|stand[\s_-]?off|spacer|"
                         r"\bhole\b|\bNPTH\b|\bscrew\s*hole", re.IGNORECASE)
 

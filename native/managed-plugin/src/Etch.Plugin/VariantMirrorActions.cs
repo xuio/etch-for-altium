@@ -72,7 +72,7 @@ internal static class VariantMirrorActions
         var beforeProject = Hash(path);
         var beforeSources = sourcePaths.ToDictionary(source => source, Hash, StringComparer.OrdinalIgnoreCase);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project, client))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed before project-variant pull.", new
             {
                 violation_count = project.DM_ViolationCount()
@@ -191,18 +191,26 @@ internal static class VariantMirrorActions
         var components = new JsonArray();
         // Native Parts are eIdPart, not full Components, even when a legacy managed
         // wrapper passes `is IComponent`. H4 live proofs require the actual typed
-        // full-component collection and exact variation UID; never parse variant
-        // suffixes or discard the existing multipart identity guard.
+        // full-component collection and exact variation UID. The multipart identity guard
+        // stays; only a `<uid>@<project variant>` row folds onto `<uid>` (main ruling 22:18,
+        // E1-VARIANTS14 journal14: an alternate is a variation, not a second part).
         var richFlattened = ((Rt.IProject)(object)project).DM_DocumentFlattened();
         var fullComponents = Enumerable.Range(0, richFlattened.DM_ComponentCount()).Select(richFlattened.DM_Components)
             .GroupBy(value => value.DM_UniqueId() ?? "", StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
+        var variantNames = Enumerable.Range(0, project.DM_ProjectVariantCount())
+            .Select(index => IProjectHelper.DM_ProjectVariants(project, index)?.DM_Description() ?? "")
+            .Where(name => name.Length > 0).ToArray();
         foreach (var group in raw.GroupBy(value => value["physical_designator"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var identities = group.Select(value => string.Join("\n", value["source_relative_path"]?.GetValue<string>(), value["source_unique_id"]?.GetValue<string>(), value["unique_id"]?.GetValue<string>())).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var identities = VariantMirrorCodec.CompiledIdentities(group, variantNames);
             if (identities.Length != 1)
-                blockers.Add(Blocker("COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT", group.Key));
-            components.Add(group.First().DeepClone());
+                blockers.Add(Blocker("COMPILED_COMPONENT_MULTIPART_IDENTITY_CONFLICT", group.Key + " identities=" + identities.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    + ": " + string.Join(" ; ", identities.Select(identity => "[" + identity.Replace("\n", " | ", StringComparison.Ordinal) + "]"))));
+            // Keep the base row (unsuffixed uid) as the component record, else the first row.
+            var kept = group.FirstOrDefault(value => (value["unique_id"]?.GetValue<string>() ?? "") is var uid
+                && string.Equals(uid, VariantMirrorCodec.CompiledBaseUniqueId(uid, variantNames), StringComparison.Ordinal)) ?? group.First();
+            components.Add(kept.DeepClone());
         }
         var variants = new JsonArray();
         for (var index = 0; index < project.DM_ProjectVariantCount(); index++)

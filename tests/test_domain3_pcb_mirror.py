@@ -146,7 +146,7 @@ def test_differential_pair_and_explicit_class_use_stable_addresses():
     }
 
 
-def test_xsignal_from_to_and_class_use_stable_endpoints_without_route_geometry():
+def test_from_to_and_legacy_xsignal_class_kind_use_stable_endpoints_without_route_geometry():
     snapshot = json.loads(require(SNAPSHOT).read_text())
     net = next(row for row in snapshot["nets"] if len(row["endpoints"]) >= 2)
     first, second = net["endpoints"][:2]
@@ -160,7 +160,7 @@ def test_xsignal_from_to_and_class_use_stable_endpoints_without_route_geometry()
         "members": ["USB_TX_PATH"], "generated": False,
     })
     projection = project(snapshot); resources = _resources(projection)
-    xsignal = next(row for row in resources.values() if row.get("resource_type") == "xsignal")
+    xsignal = next(row for row in resources.values() if row.get("resource_type") == "from-to")
     cls = next(row for row in resources.values() if row.get("resource_type") == "class" and row["spec"]["name"] == "USB_TX_XSIGNALS")
     assert xsignal["address"].startswith("pcb/xsignal/x-")
     assert xsignal["spec"]["from_endpoint_address"].startswith("pcb/component/")
@@ -414,3 +414,50 @@ def test_m13_document_resources_are_canonical_and_cross_language_matched():
     assert resources["pcb/grid/fine~20parts"]["spec"]["kind"] == "cartesian"
     assert len([r for r in resources.values() if r.get("resource_type") == "guide"]) == 2
     assert resources["pcb/layer-set/signal"]["spec"]["active"] is True
+    # Altium has no per-set active-layer read (IPCB_BoardLayerSet: GetName + GetLayers only); hosts up to 1.8.9 sent
+    # the board's current layer on every row, so the field is not projected and never becomes an editable spec.
+    assert "active_layer_id" not in resources["pcb/layer-set/signal"]["spec"]
+
+
+def test_layer_set_rows_carry_no_per_set_active_layer_and_the_writer_refuses_one():
+    reader = (ROOT / "native/managed-plugin/src/Etch.Plugin/PcbDocumentResources.cs").read_text()
+    assert '["active_layer_id"] =' not in reader
+    assert "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE" in reader
+    assert "GetState_CurrentLayerV7(board).ID })" not in reader
+    codec = (ROOT / "native/managed-plugin/src/Etch.ProviderData/PcbMirrorCodec.cs").read_text()
+    assert 'Remove("active_layer_id")' in codec
+    mirror = (ROOT / "src/etch_for_altium/pcb_mirror.py").read_text()
+    assert 'spec.pop("active_layer_id", None)' in mirror
+    from etch_for_altium import etch_errors
+    assert "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE" in etch_errors.CODES
+
+
+def test_from_to_resource_keeps_the_xsignal_alias_for_one_release():
+    # The design.pcb resource for native From-Tos is "from-to"; "xsignal" stays accepted on input for one release.
+    from etch_for_altium import design_plan
+    assert {"from-to", "xsignal"} <= design_plan.PROMOTED
+    for name in ("pcb-ir.schema.json", "pcb-resource-2.0.0.schema.json"):
+        text = (ROOT / "schemas" / name).read_text()
+        assert '"from-to"' in text and '"xsignal"' in text
+    codec = (ROOT / "native/managed-plugin/src/Etch.ProviderData/PcbMirrorCodec.cs").read_text()
+    assert 'Resource(address, "from-to", "observe"' in codec
+    apply = (ROOT / "native/managed-plugin/src/Etch.Plugin/DesignPcbStateActions.cs").read_text()
+    assert 'CanonicalKind(string? kind) => kind == "xsignal" ? "from-to"' in apply
+
+
+def test_layer_set_projection_change_is_in_the_provider_fingerprint_of_both_twins():
+    # A pull cache-hits on native hash + provider fingerprint + policy hash. The active_layer_id drop changed the
+    # projected layer-set rows without changing the fingerprint, so a bundle cached by an older host kept
+    # active_layer_id=60, the apply's force-refresh readback dropped it, and the churn check rolled back an
+    # adopt-only apply on 5 layer-sets (C04-TEXT5 live, wifi-a). The projection contract must be fingerprinted.
+    import re
+    from etch_for_altium import pcb_mirror
+    codec = (ROOT / "native/managed-plugin/src/Etch.ProviderData/PcbMirrorCodec.cs").read_text()
+    mirror = (ROOT / "src/etch_for_altium/pcb_mirror.py").read_text()
+    contract = "named-layer-ids-and-active-flag; no-per-set-active-layer-id"
+    assert f'["layer_sets"] = "{contract}"' in codec
+    assert f'"layer_sets": "{contract}"' in mirror
+    cs_version = re.search(r'\["codec"\] = "org\.etch\.pcb-mirror-codec",\s*\["version"\] = "([0-9.]+)"', codec).group(1)
+    py_version = re.search(r'"codec": "org\.etch\.pcb-mirror-codec", "version": "([0-9.]+)"', mirror).group(1)
+    assert cs_version == py_version == "2.7.2"
+    assert pcb_mirror.PROVIDER_FINGERPRINT.startswith("sha256:")

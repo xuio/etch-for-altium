@@ -1,0 +1,274 @@
+{
+ "action": "pcb.connectivity.inspect",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "board_origin_nm": {
+    "items": {
+     "type": "integer"
+    },
+    "type": "array"
+   },
+   "class_count": {
+    "type": "integer"
+   },
+   "classes": {
+    "items": {
+     "properties": {
+      "member_kind": {
+       "type": "integer"
+      },
+      "members": {
+       "type": "array"
+      },
+      "name": {
+       "type": "string"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "member_kind",
+      "members",
+      "name",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "component_count": {
+    "type": "integer"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "designator": {
+       "type": "string"
+      },
+      "enable_part_swapping": {
+       "type": "boolean"
+      },
+      "enable_pin_swapping": {
+       "type": "boolean"
+      },
+      "source_component_library": {
+       "type": "string"
+      },
+      "source_description": {
+       "type": "string"
+      },
+      "source_designator": {
+       "type": "string"
+      },
+      "source_footprint_library": {
+       "type": "string"
+      },
+      "source_hierarchical_path": {
+       "type": "string"
+      },
+      "source_lib_reference": {
+       "type": "string"
+      },
+      "source_unique_id": {
+       "type": "string"
+      },
+      "unavailable_fields": {
+       "type": "array"
+      },
+      "unique_id": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "designator",
+      "enable_part_swapping",
+      "enable_pin_swapping",
+      "source_component_library",
+      "source_description",
+      "source_designator",
+      "source_footprint_library",
+      "source_hierarchical_path",
+      "source_lib_reference",
+      "source_unique_id",
+      "unavailable_fields",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "connectivity_state": {
+    "properties": {
+     "invalid_after_refresh": {
+      "type": "integer"
+     },
+     "invalid_before_refresh": {
+      "type": "integer"
+     },
+     "meaning": {
+      "type": "string"
+     },
+     "modified_flag_after_refresh": {
+      "type": "boolean"
+     },
+     "modified_flag_before": {
+      "type": "boolean"
+     },
+     "on_disk_file_unchanged": {
+      "type": "boolean"
+     },
+     "refresh": {
+      "type": "string"
+     },
+     "refresh_error": {
+      "type": "null"
+     }
+    },
+    "required": [
+     "invalid_after_refresh",
+     "invalid_before_refresh",
+     "meaning",
+     "modified_flag_after_refresh",
+     "modified_flag_before",
+     "on_disk_file_unchanged",
+     "refresh",
+     "refresh_error"
+    ],
+    "type": "object"
+   },
+   "net_assignment_count": {
+    "type": "integer"
+   },
+   "net_assignments": {
+    "items": {
+     "properties": {
+      "net_name": {
+       "type": "string"
+      },
+      "object_id": {
+       "type": "integer"
+      },
+      "unique_id": {
+       "type": "null"
+      }
+     },
+     "required": [
+      "net_name",
+      "object_id",
+      "unique_id"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "net_count": {
+    "type": "integer"
+   },
+   "nets": {
+    "items": {
+     "properties": {
+      "color": {
+       "type": "integer"
+      },
+      "connectively_invalid": {
+       "type": "boolean"
+      },
+      "in_differential_pair": {
+       "type": "boolean"
+      },
+      "name": {
+       "type": "string"
+      },
+      "pin_count": {
+       "type": "integer"
+      },
+      "routed_length_mm": {
+       "type": "number"
+      },
+      "routed_length_reason": {
+       "type": "null"
+      },
+      "track_length_mm": {
+       "type": "number"
+      },
+      "unique_id": {
+       "type": "string"
+      },
+      "unique_id_reason": {
+       "type": "null"
+      },
+      "via_count": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "color",
+      "connectively_invalid",
+      "in_differential_pair",
+      "name",
+      "pin_count",
+      "routed_length_mm",
+      "routed_length_reason",
+      "track_length_mm",
+      "unique_id",
+      "unique_id_reason",
+      "via_count"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "sha256": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "board_origin_nm",
+   "class_count",
+   "classes",
+   "component_count",
+   "components",
+   "connectivity_state",
+   "net_assignment_count",
+   "net_assignments",
+   "net_count",
+   "nets",
+   "path",
+   "read_only_unchanged",
+   "schema",
+   "sha256",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.connectivity.inspect/nodemcu-devkit.json",
+    "sha256": "69f954248b029d911a02cacb2c641cf7263bf97af69fa6444337e33100150f7c"
+   }
+  ],
+  "replies": 1,
+  "sha256": "2dbafb87c7776341ebbbad2f96c297fbfa4dc2d1646219566decbb7498264e67"
+ },
+ "version": "1.0.0"
+}

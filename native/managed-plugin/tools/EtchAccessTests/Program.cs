@@ -21,8 +21,11 @@ try
     Case("not paused: every job runs", !EtchPauseCore.RefusesJob(false, true, true));
     Case("paused: changing routes are refused", EtchPauseCore.ChangingRoutes.All(route => EtchPauseCore.RefusesRoute(true, "POST", route)));
     Case("paused: reads, job cancel and the dialog-latch clear pass",
-        !EtchPauseCore.RefusesRoute(true, "GET", "/v1/artifacts/content") && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/jobs/abc/cancel")
+        !EtchPauseCore.RefusesRoute(true, "GET", "/v1/artifacts/content") && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/batch/hashes")
+        && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/batch/read") && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/jobs/abc/cancel")
         && !EtchPauseCore.RefusesRoute(true, "POST", "/v1/dialog-policy/clear") && !EtchPauseCore.RefusesRoute(true, "GET", "/v1/access-log"));
+    Case("paused: a batch write is refused like a single-file write",
+        EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/batch/write") && EtchPauseCore.RefusesRoute(true, "POST", "/v1/artifacts/content"));
     Case("not paused: no route is refused", EtchPauseCore.ChangingRoutes.All(route => !EtchPauseCore.RefusesRoute(false, "POST", route)));
     Case("code and hint", EtchPauseCore.Code == "ETCH_PAUSED" && EtchPauseCore.Hint == "etch changes are paused by the user in Altium's etch panel; reads still work");
     Case("no route can clear the pause", !EtchPauseCore.ChangingRoutes.Any(route => route.Contains("pause", StringComparison.OrdinalIgnoreCase)));
@@ -355,6 +358,42 @@ try
             && queuedView["eta_s"] is null, queuedView.ToJsonString());
         Case("progress api: finished jobs carry no progress", JobProgressApi.View("succeeded", null, null) is null && JobProgressApi.View("failed", null, null) is null);
         Case("progress api: a running job before its first report", (string?)JobProgressApi.View("running", null, null)!["label"] == "running");
+
+        var trailLines = new List<string>();
+        var trailClock = 10.0;
+        var trail = new JobActivityTrail(trailLines.Add, () => trailClock, () => new DateTimeOffset(2026, 12, 9, 14, 0, 0, TimeSpan.Zero));
+        var trailed = new JobProgressTracker(() => trailClock) { Trail = trail };
+        trailed.Sink(JobProgressTracker.KindPhase, "Draftsman: opening the drawing", 0, double.NaN);
+        trailClock = 11;
+        trailed.Sink(JobProgressTracker.KindCount, "op 1/2: add_item", 0, 2);
+        trailed.Sink(JobProgressTracker.KindCount, "op 1/2: add_item", 0.5, 2);   // same step: no line
+        trailed.Sink(JobProgressTracker.KindCount, "op 2/2: add_item", 1, 2);
+        trailClock = 12.5;
+        trailed.Sink(JobProgressTracker.KindPhase, "Draftsman: UpdateBoard", 0, double.NaN);
+        trailed.Sink(JobProgressTracker.KindPhase, "Draftsman: UpdateBoard", 0, double.NaN);   // repeated: no line
+        trail.End("succeeded");
+        trailed.Sink(JobProgressTracker.KindPhase, "after the end", 0, double.NaN);
+        var trailRows = trailLines.Select(line => System.Text.Json.Nodes.JsonNode.Parse(line)!.AsObject()).ToList();
+        Case("activity trail: one line per step change, then the end",
+            string.Join("|", trailRows.Select(row => (string?)row["kind"] + ":" + (string?)row["label"]))
+                == "phase:Draftsman: opening the drawing|count:op 1/2: add_item|count:op 2/2: add_item|phase:Draftsman: UpdateBoard|end:succeeded",
+            string.Join("\n", trailLines));
+        Case("activity trail: time, elapsed and count fields",
+            (string?)trailRows[0]["t"] == "2026-12-09T14:00:00.000Z" && (double?)trailRows[0]["s"] == 0 && trailRows[0]["done"] is null
+            && (double?)trailRows[2]["done"] == 1 && (double?)trailRows[2]["total"] == 2 && (double?)trailRows[3]["s"] == 2.5,
+            string.Join("\n", trailLines));
+        var boundedLines = new List<string>();
+        var bounded = new JobActivityTrail(boundedLines.Add);
+        for (var step = 0; step < JobActivityTrail.MaxLines + 50; step++)
+            bounded.Observe(JobProgressTracker.KindPhase, new string('x', 300) + step, 0, double.NaN);
+        bounded.End("failed");
+        Case("activity trail: bounded lines and labels, end always written",
+            boundedLines.Count == JobActivityTrail.MaxLines + 2 && boundedLines[^2].Contains("\"truncated\"") && boundedLines[^1].Contains("\"end\"")
+            && boundedLines.All(line => line.Length < JobActivityTrail.MaxLabelChars + 120), boundedLines.Count.ToString());
+        var throwingTrail = new JobActivityTrail(_ => throw new IOException("disk"));
+        throwingTrail.Observe(JobProgressTracker.KindPhase, "x", 0, double.NaN);
+        throwingTrail.End("succeeded");
+        Case("activity trail: a failing writer never throws into the job", true);
 
         var batchTracker = new JobProgressTracker(() => clock);
         clock = 100;

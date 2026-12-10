@@ -548,3 +548,171 @@ def test_windows_output_directory_is_a_host_path_only_on_mac_and_linux(monkeypat
     monkeypatch.setattr(etch_platform, "is_windows", lambda: True)      # local render on the Altium PC
     assert not etch_daily.is_host_path("C:\\out")
     assert etch_daily.is_host_path("D:/renders") is False
+
+
+# ----------------------------------------------------------------------------- highlight focus flags
+
+def test_highlight_focus_builds_one_query_per_flag():
+    assert rd.highlight_focus() is None
+    assert rd.highlight_focus(net="GND") == {"mode": "net-color", "net_name": "GND"}
+    assert rd.highlight_focus(highlight_parts=["U1,C5", "U1"]) == {
+        "mode": "dim", "expression": "InComponent('U1') Or InComponent('C5')"}
+    assert rd.highlight_focus(net_classes=["All Nets"]) == {"mode": "dim", "expression": "InNetClass('All Nets')"}
+    assert rd.highlight_focus(component_classes=["Top Side, Power"]) == {
+        "mode": "dim", "expression": "InComponentClass('Top Side, Power')"}   # class names stay whole
+    assert rd.highlight_focus(query="IsVia", mode="filter") == {"mode": "filter", "expression": "IsVia"}
+    assert rd.highlight_focus(net="GND", mode="dim-thicken") == {"mode": "dim-thicken", "expression": "InNet('GND')"}
+    combined = rd.highlight_focus(net="SDA", highlight_parts=["U2"], net_classes=["Power"], component_classes=["Sensors"],
+                                  query="IsVia and OnLayer('Top Layer')", mode="graph-thicken")
+    assert combined == {"mode": "graph-thicken", "expression": "InNet('SDA') Or InComponent('U2') Or InNetClass('Power') "
+                        "Or InComponentClass('Sensors') Or (IsVia and OnLayer('Top Layer'))"}
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"net_classes": ["Bob's nets"]}, r"--net-class \"Bob's nets\" contains a quote"),
+    ({"highlight_parts": ["U'1"]}, r"--highlight-part .* contains a quote"),
+    ({"net": "A'B", "query": "IsVia"}, r"--net .* contains a quote"),
+    ({"component_classes": ["  "]}, r"--component-class: empty name"),
+    ({"query": "  "}, r"--query: empty expression"),
+    ({"query": "IsVia", "mode": "net-color"}, r"--highlight-mode must be one of"),
+    ({"mode": "dim"}, r"--highlight-mode needs a focus"),
+])
+def test_highlight_focus_refuses_unquotable_or_empty(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        rd.highlight_focus(**kwargs)
+
+
+def test_schdoc_highlight_takes_query_only_with_filter():
+    assert rd.highlight_focus(query="IsPart", sch=True) == {"mode": "filter", "expression": "IsPart"}
+    assert rd.highlight_focus(sch=True) is None
+    with pytest.raises(ValueError, match="--net-class apply to a PcbDoc only"):
+        rd.highlight_focus(net_classes=["Power"], sch=True)
+    with pytest.raises(ValueError, match="only --highlight-mode filter"):
+        rd.highlight_focus(query="IsPart", mode="dim", sch=True)
+
+
+def test_pcbdoc_focus_flags_send_the_query_highlight(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PCB, str(tmp_path), parts=["U500"], net="GND", highlight_parts=["U501"],
+                                   net_classes=["All Nets"])
+    (params,) = _jobs(bridge)
+    expected = {"mode": "dim", "expression": "InNet('GND') Or InComponent('U501') Or InNetClass('All Nets')"}
+    assert params["highlight"] == expected
+    assert params["pcb_region_nm"]                      # --part still frames
+    selection = manifest["documents"][0]["selection"]
+    assert selection["highlight"] == expected and selection["net"] == "GND"
+
+
+def test_schdoc_query_highlight_and_crop_conflict(tmp_path):
+    bridge = FakeBridge()
+    rd.render_documents(bridge, SCH, str(tmp_path), query="IsPart")
+    (params,) = _jobs(bridge)
+    assert params["highlight"] == {"mode": "filter", "expression": "IsPart"} and "sch_region_mils" not in params
+    with pytest.raises(ValueError, match="leave out --part/--region"):
+        rd.render_documents(FakeBridge(), SCH, str(tmp_path), query="IsPart", parts=["U500"])
+
+
+def test_project_schdocs_ignore_the_pcb_focus(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PRJ, str(tmp_path), all_sheets=True, component_classes=["Power"])
+    by_doc = {item["document"]: item for item in manifest["documents"]}
+    assert by_doc[SCH]["selection"]["ignored"] == ["highlight"]
+    assert by_doc[PCB]["params"]["highlight"] == {"mode": "dim", "expression": "InComponentClass('Power')"}
+
+
+def test_cli_passes_the_focus_flags(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(rd, "render_documents", lambda *a, **kw: seen.update(kw) or {"documents": []})
+    parser = etch_cli.build_parser()
+    args = parser.parse_args(["render", PCB, "--highlight-part", "U1,C5", "--net-class", "All Nets",
+                              "--component-class", "Power", "--query", "IsVia", "--highlight-mode", "filter"])
+    etch_cli._render(args, SimpleNamespace())
+    assert seen["highlight_parts"] == ["U1,C5"] and seen["net_classes"] == ["All Nets"]
+    assert seen["component_classes"] == ["Power"] and seen["query"] == "IsVia" and seen["highlight_mode"] == "filter"
+    with pytest.raises(etch_daily.InputError, match="--net-class"):
+        etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--net-class", "Power"]), SimpleNamespace())
+
+
+def test_parse_views_canonical_names_and_refusals():
+    assert rd.parse_views(["isometric"]) == ["isometric"]
+    assert rd.parse_views(["2d,ISO", "top", "isometric"]) == ["2d", "isometric", "top"]
+    assert rd.parse_views("front") == ["front"] and rd.parse_views(None) == []
+    with pytest.raises(ValueError, match="unknown view 'sideways'"):
+        rd.parse_views(["sideways"])
+
+
+def test_document_views_from_flag_or_options_never_dropped():
+    assert rd.document_views(None, {"views": ["isometric"]}) == ["isometric"]
+    assert rd.document_views(["top,iso"], {}) == ["top", "isometric"]
+    assert rd.document_views(None, None) == []
+    with pytest.raises(ValueError, match="accepts only views; layers, zooms has no effect"):
+        rd.document_views(None, {"views": ["isometric"], "zooms": [], "layers": []})
+    with pytest.raises(ValueError, match="not both"):
+        rd.document_views(["top"], {"views": ["isometric"]})
+
+
+def test_pcbdoc_views_reach_render_document(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PCB, str(tmp_path), views=["isometric"], force=True, projection="perspective")
+    (params,) = _jobs(bridge)
+    assert params["views"] == ["isometric"] and params["force"] is True and params["projection"] == "perspective"
+    assert manifest["documents"][0]["selection"]["views"] == ["isometric"]
+    bridge = FakeBridge()
+    rd.render_documents(bridge, PCB, str(tmp_path / "plain"))
+    assert "views" not in _jobs(bridge)[0]
+
+
+def test_project_views_go_to_pcbdocs_and_sheets_list_them_ignored(tmp_path):
+    bridge = FakeBridge()
+    manifest = rd.render_documents(bridge, PRJ, str(tmp_path), all_sheets=True, views=["2d", "isometric"])
+    by_kind = {params["path"]: params for params in _jobs(bridge)}
+    assert by_kind[PCB]["views"] == ["2d", "isometric"] and "views" not in by_kind[SCH]
+    sheet = next(item for item in manifest["documents"] if item["document"] == SCH)
+    assert sheet["selection"]["ignored"] == ["--views"]
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"parts": ["U500"]}, "--part frame or highlight one 2d capture"),
+    ({"region": [1, 2, 3, 4]}, "--region frame"),
+    ({"violation": 2}, "--violation frame"),
+    ({"net": "GND"}, "highlight focus frame"),
+    ({"query": "IsVia"}, "highlight focus frame"),
+])
+def test_3d_views_refuse_framing_and_highlight_before_any_job(tmp_path, kwargs, message):
+    bridge = FakeBridge()
+    with pytest.raises(ValueError, match=message):
+        rd.render_documents(bridge, PCB, str(tmp_path), views=["isometric"], **kwargs)
+    assert not bridge.calls
+
+
+def test_schdoc_refuses_3d_views_but_takes_2d(tmp_path):
+    bridge = FakeBridge()
+    with pytest.raises(ValueError, match="a SchDoc renders 2d only"):
+        rd.render_documents(bridge, SCH, str(tmp_path), views=["isometric"])
+    assert not bridge.calls
+
+
+def test_cli_document_views_from_options_and_flag(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(rd, "render_documents", lambda *a, **kw: seen.update(kw) or {"documents": []})
+    parser = etch_cli.build_parser()
+    etch_cli._render(parser.parse_args(["render", PCB, "--options", '{"views":["isometric"]}', "--force"]), SimpleNamespace())
+    assert seen["views"] == ["isometric"] and seen["force"] is True
+    etch_cli._render(parser.parse_args(["render", PCB, "--views", "top,iso"]), SimpleNamespace())
+    assert seen["views"] == ["top", "isometric"]
+    with pytest.raises(etch_daily.InputError, match="accepts only views; zooms"):
+        etch_cli._render(parser.parse_args(["render", PCB, "--options", '{"zooms":[1]}']), SimpleNamespace())
+    with pytest.raises(etch_daily.InputError, match="unknown view"):
+        etch_cli._render(parser.parse_args(["render", PCB, "--views", "sideways"]), SimpleNamespace())
+
+
+def test_cli_library_views_flag_becomes_the_views_option(monkeypatch):
+    from etch_for_altium import etch_ops
+    seen = {}
+    monkeypatch.setattr(etch_ops, "render", lambda *a, **kw: seen.update(kw) or ({}, 0))
+    parser = etch_cli.build_parser()
+    etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--only", "R1", "--views", "2d,iso"]), SimpleNamespace())
+    assert seen["options"] == {"views": ["2d", "isometric"]}
+    with pytest.raises(etch_daily.InputError, match="not both"):
+        etch_cli._render(parser.parse_args(["render", "C:\\x\\L.PcbLib", "--views", "top",
+                                            "--options", '{"views":["2d"]}']), SimpleNamespace())

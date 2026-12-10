@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from etch_for_altium.design_merkle import build_bundle, qualified_hash
-from etch_for_altium.design_plan import approval_ledger, approval_request, build_pcb_plan
+from etch_for_altium.design_plan import ACTIVE_LAYER_UNREADABLE, LOSS_TANGENT_UNWRITABLE, _unwritable_change, approval_ledger, approval_request, build_pcb_plan
 from etch_for_altium.pcb_mirror import project
 from monorepo_files import require  # noqa: E402
 
@@ -143,3 +143,91 @@ def test_polygon_reorder_is_one_document_resource_and_never_polygon_churn(tmp_pa
     desired_polygons = {row["address"]: qualified_hash(row) for row in desired["collections"]["polygons"]
                         if row["resource_type"] == "polygon"}
     assert desired_polygons == observed_polygons
+
+
+
+def _row(layer_id: int, loss: int | None) -> dict:
+    return {"layer_id": layer_id, "name": f"L{layer_id}", "dielectric": None if loss is None else {"loss_tangent_ppb": loss}}
+
+
+def test_a_loss_tangent_change_is_unwritable_and_blocks_the_plan():
+    """Altium keeps a dielectric's loss tangent after the setter (live: read back 0 after writing 0.02), so the plan
+    blocks it instead of an apply that rolls back on a non-empty second plan."""
+    fine = [{"path": "/spec/layers/2/dielectric/loss_tangent_ppb", "before": 0, "after": 20_000_000}]
+    assert _unwritable_change("layer-stack", fine) == LOSS_TANGENT_UNWRITABLE
+    assert _unwritable_change("rule", fine) is None
+    coarse = [{"path": "/spec/layers", "before": [_row(1, 0), _row(32, None)],
+               "after": [_row(1, 0), _row(39, 15_000_000), _row(32, None)]}]
+    assert _unwritable_change("layer-stack", coarse) == LOSS_TANGENT_UNWRITABLE
+
+
+def test_a_layer_count_change_keeping_loss_tangents_is_writable():
+    kept = [{"path": "/spec/layers", "before": [_row(1, 20_000_000), _row(32, None)],
+             "after": [_row(1, 20_000_000), _row(39, 0), _row(2, 0), _row(32, None)]}]
+    assert _unwritable_change("layer-stack", kept) is None
+    other = [{"path": "/spec/layers/0/copper_thickness_nm", "before": 35_560, "after": 38_100}]
+    assert _unwritable_change("layer-stack", other) is None
+
+def test_the_csharp_planner_has_the_same_loss_tangent_rule():
+    source = (ROOT / "native/managed-plugin/src/Etch.ProviderData/DesignPlanCore.cs").read_text()
+    assert "var unwritable = UnwritableChange(resourceType, changes);" in source
+    assert "loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss tangent); keep the observed value and set it in Altium's Layer Stack Manager" in source
+    assert LOSS_TANGENT_UNWRITABLE == ("loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old "
+                                       "loss tangent); keep the observed value and set it in Altium's Layer Stack Manager")
+
+
+def test_a_layer_set_spec_with_active_layer_id_is_blocked_at_plan_time(tmp_path: Path):
+    """Altium reads no per-set active layer back, so a desired layer set that sets one is a plan blocker with a stable
+    code (before: it planned 1 op and the host refused it only at apply, with a rollback)."""
+    from etch_for_altium import etch_errors
+    snapshot = json.loads(require(SNAPSHOT).read_text())
+    snapshot["routes"] = []
+    snapshot["layer_sets"] = [{"name": "EtchUser", "position": 0, "layer_ids": [1, 32], "active": False}]
+    source = project(snapshot)["bundle_input"]
+    build_bundle(source, tmp_path / "observed")
+    desired = deepcopy(source)
+    layer_set = next(row for rows in desired["collections"].values() for row in rows
+                     if row.get("address") == "pcb/layer-set/etchuser")
+    layer_set["ownership"] = "managed"
+    layer_set["spec"]["active_layer_id"] = 32
+    build_bundle(desired, tmp_path / "desired")
+    request = approval_request(build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION))
+    plan = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION, request["approvals"])
+    blockers = [row for row in plan["blockers"] if row["address"] == "pcb/layer-set/etchuser"]
+    assert [row["code"] for row in blockers] == ["PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE"]
+    assert blockers[0]["reason"] == ACTIVE_LAYER_UNREADABLE
+    assert plan["summary"]["blocker_codes"] == ["PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE"]
+    import jsonschema
+    schema = json.loads((ROOT / "schemas/design-plan-2.0.0.schema.json").read_text())
+    jsonschema.validate(plan["summary"], schema["properties"]["summary"])
+    jsonschema.validate(blockers[0]["code"], schema["$defs"]["operation"]["properties"]["code"])
+    assert "PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE" in etch_errors.CODES
+    cli = ROOT / "native/managed-plugin/tools/ProviderDataCli/bin/Release/net8.0/etch.dll"
+    if cli.exists():  # the C# twin (DesignPlanCore, used by the host) blocks the same row the same way
+        import subprocess
+        result = subprocess.run(["dotnet", str(cli), "plan-design-pcb",
+                                 "--desired-manifest", str(tmp_path / "desired/manifest.json"), "--desired-objects", str(tmp_path / "desired"),
+                                 "--observed-manifest", str(tmp_path / "observed/manifest.json"), "--observed-objects", str(tmp_path / "observed"),
+                                 "--migration-fingerprint", MIGRATION, "--output", str(tmp_path / "cs-plan.json")],
+                                capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        unapproved = build_pcb_plan(tmp_path / "desired", tmp_path / "observed", MIGRATION)
+        csharp = json.loads((tmp_path / "cs-plan.json").read_text())
+        rows = lambda plan: [row for row in plan["blockers"] if row["address"] == "pcb/layer-set/etchuser"]
+        assert rows(csharp) == rows(unapproved)
+        assert csharp["summary"]["blocker_codes"] == unapproved["summary"]["blocker_codes"]
+        assert [row["code"] for row in rows(csharp)] == ["PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE"]
+    # the same set without the field plans as a writable in-place update (no blocker once approved)
+    del layer_set["spec"]["active_layer_id"]
+    layer_set["spec"]["layer_ids"] = [1, 32, 57]
+    build_bundle(desired, tmp_path / "desired2")
+    request = approval_request(build_pcb_plan(tmp_path / "desired2", tmp_path / "observed", MIGRATION))
+    plan = build_pcb_plan(tmp_path / "desired2", tmp_path / "observed", MIGRATION, request["approvals"])
+    assert not [row for row in plan["blockers"] if row["address"] == "pcb/layer-set/etchuser"]
+    assert "blocker_codes" not in plan["summary"]
+
+
+def test_the_csharp_planner_has_the_same_active_layer_rule():
+    source = (ROOT / "native/managed-plugin/src/Etch.ProviderData/DesignPlanCore.cs").read_text()
+    assert '"PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE"' in source
+    assert f'"{ACTIVE_LAYER_UNREADABLE}"' in source

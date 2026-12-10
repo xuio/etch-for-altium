@@ -1,0 +1,177 @@
+{
+ "_recording": {
+  "action": "pcb.routing.topology.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.routes": 8940
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "499c82ba9b7a41169392510a81a199a3",
+  "action": "pcb.routing.topology.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:24:41.2095732+00:00",
+  "completedUtc": "2026-12-09T16:24:47.1282951+00:00",
+  "result": {
+   "schema": "org.etch.pcb-routing-topology",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "board_origin_nm": [
+    78230999,
+    89492501
+   ],
+   "managed_prefix": null,
+   "copper_only": false,
+   "layer_kind_counts": {
+    "copper": 815,
+    "keepout": 16,
+    "mechanical": 343,
+    "overlay": 7766
+   },
+   "route_count": 8940,
+   "routes": [
+    {
+     "unique_id": null,
+     "ownership_index": 0,
+     "family": "arc",
+     "layer": "Top Overlay",
+     "net_name": null,
+     "locked": false,
+     "geometry": {
+      "center_nm": [
+       69469000,
+       94446999
+      ],
+      "radius_nm": 150000,
+      "line_width_nm": 299999,
+      "start_angle_udeg": 0,
+      "end_angle_udeg": 360000000
+     },
+     "layer_kind": "overlay",
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:15703b831b4d957f"
+    },
+    {
+     "unique_id": null,
+     "ownership_index": 0,
+     "family": "arc",
+     "layer": "Top Overlay",
+     "net_name": null,
+     "locked": false,
+     "geometry": {
+      "center_nm": [
+       67613799,
+       65362501
+      ],
+      "radius_nm": 599999,
+      "line_width_nm": 127000,
+      "start_angle_udeg": 321709837,
+      "end_angle_udeg": 38290163
+     },
+     "layer_kind": "overlay",
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:eaab9ff043443cad"
+    },
+    {
+     "unique_id": null,
+     "ownership_index": 0,
+     "family": "arc",
+     "layer": "Top Overlay",
+     "net_name": null,
+     "locked": false,
+     "geometry": {
+      "center_nm": [
+       67004199,
+       65362501
+      ],
+      "radius_nm": 599999,
+      "line_width_nm": 127000,
+      "start_angle_udeg": 141709837,
+      "end_angle_udeg": 218290163
+     },
+     "layer_kind": "overlay",
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:7d16be492a7f3aa7"
+    },
+    {
+     "unique_id": null,
+     "ownership_index": 0,
+     "family": "arc",
+     "layer": "Top Overlay",
+     "net_name": null,
+     "locked": false,
+     "geometry": {
+      "center_nm": [
+       73277999,
+       64448101
+      ],
+      "radius_nm": 599999,
+      "line_width_nm": 127000,
+      "start_angle_udeg": 321709837,
+      "end_angle_udeg": 38290163
+     },
+     "layer_kind": "overlay",
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:c6b486b93abb8d83"
+    },
+    {
+     "unique_id": null,
+     "ownership_index": 0,
+     "family": "arc",
+     "layer": "Top Overlay",
+     "net_name": null,
+     "locked": false,
+     "geometry": {
+      "center_nm": [
+       72668399,
+       64448101
+      ],
+      "radius_nm": 599999,
+      "line_width_nm": 127000,
+      "start_angle_udeg": 141709837,
+      "end_angle_udeg": 218290163
+     },
+     "layer_kind": "overlay",
+     "unique_id_reason": "altium-none",
+     "stable_id": "g1:0aa4be121bff01c6"
+    }
+   ],
+   "authority": "AD26 typed IPCB_Track/Arc/Via geometry, layer, net, native UniqueID and durable UnionIndex ownership readback"
+  },
+  "resultBytes": 2625860,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 436.186,
+   "lifecycle_initial_census": 2.107,
+   "queue_wait": 32.905,
+   "dispatch_preflight": 19.308,
+   "native_action": 5426.488,
+   "main_thread_total": 5909.421,
+   "messages_after_and_diff": 0.165,
+   "lifecycle_finish_receipt": 1.569,
+   "lifecycle_finish": 462.753,
+   "lifecycle_finish_census_before_close": 24.952,
+   "messages_before": 0.432,
+   "action_total": 5909.421
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

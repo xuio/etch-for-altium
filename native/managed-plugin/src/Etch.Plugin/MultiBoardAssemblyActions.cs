@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using DXP;
+using Etch.ProviderData;
 using MBA = RT_MBA;
 using MBA2 = RT_MBA2.SDK;
 
@@ -70,7 +71,7 @@ internal static partial class MultiBoardAssemblyActions
                 throw new ApiException(422, "MBA_INITIALIZE_PART_COUNT", path, new { expected_at_least = pcbs.Length + mbas.Length, actual = expectedParts });
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
-            if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", "MultiBoardAssembly document-owned FileSave rejected the initialized MbaDoc.");
             IClientHelper.CloseDocument(client, context.ClientDocument);
             active = null;
@@ -327,6 +328,9 @@ internal static partial class MultiBoardAssemblyActions
             row["gating"] = !((string?)row["source"] == "etch-native-brep" && (string?)row["kind"] == "contact");
         int Unwaived(string source) => findings.Count(row => (string?)row["source"] == source && (string?)row["disposition"] != "waived" && (bool)row["gating"]!);
         var brepUnwaived = Unwaived("etch-native-brep");
+        // The ids this run reported are the only ones multiboard.assembly.waivers.apply accepts for this MbaDoc hash.
+        try { CollisionWaiverIds.Record(ServerConfig.Root, mbaHash, findings.Select(row => (string)row["collision_id"]!)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         var nativeUnwaived = Unwaived("native-check-collisions");
         var unwaived = brepUnwaived + nativeUnwaived;
         var contacts = findings.Count(row => !(bool)row["gating"]! && (string?)row["disposition"] != "waived");
@@ -402,7 +406,7 @@ internal static partial class MultiBoardAssemblyActions
         JsonFields.Only(parameters, "multiboard.assembly.waivers.apply params", "path", "expected_sha256", "waiver_path", "waivers");
         var path = PathValue(parameters, "path");
         var hash = Hash(path);
-        if (hash != Required(parameters, "expected_sha256"))
+        if (!FileSha256.Matches(Required(parameters, "expected_sha256"), hash))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 actual = hash
@@ -445,6 +449,18 @@ internal static partial class MultiBoardAssemblyActions
                 source = JsonFields.String(value, "source") is string source ? source is "etch-native-brep" or "native-check-collisions" ? source : throw new ApiException(400, "WAIVER_SOURCE_INVALID", source) : null
             });
         }
+        // A waiver names a collision the last validation of this exact MbaDoc reported; an invented id is refused.
+        var requestedIds = values.EnumerateArray().Select(value => Required(value, "collision_id")).ToArray();
+        var unknown = CollisionWaiverIds.UnknownIndexes(ServerConfig.Root, hash, requestedIds)
+            ?? throw new ApiException(409, CollisionWaiverIds.ValidationRequiredCode,
+                "Run multiboard.assembly.validate on this MbaDoc first: waivers name collision ids from the findings of a validation of the same file (sha256).");
+        if (unknown.Length > 0)
+            throw new ApiException(409, CollisionWaiverIds.UnknownCode,
+                "The last multiboard.assembly.validate of this MbaDoc did not report these collision ids; waive only reported findings.", new
+                {
+                    unknown_count = unknown.Length,
+                    waiver_indexes = unknown
+                });
         var body = new
         {
             schema = "org.etch.multiboard-collision-waivers",
@@ -475,7 +491,7 @@ internal static partial class MultiBoardAssemblyActions
         var path = PathValue(parameters, "path");
         var expected = Required(parameters, "expected_sha256");
         var actual = Hash(path);
-        if (actual != expected)
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -561,7 +577,7 @@ internal static partial class MultiBoardAssemblyActions
         }, JsonOptions.Default);
         var planned = JsonSerializer.SerializeToElement(Plan(planParams), JsonOptions.Default);
         var actualPlan = planned.GetProperty("plan_hash").GetString()!;
-        if (actualPlan != Required(parameters, "expected_plan_hash"))
+        if (!FileSha256.Matches(Required(parameters, "expected_plan_hash"), actualPlan))
             throw new ApiException(409, "MBA_PLAN_STALE", "", new
             {
                 actual = actualPlan
@@ -650,7 +666,7 @@ internal static partial class MultiBoardAssemblyActions
                 sdk.UpdateAllParts();
             sdk.SetModified(true);
             context.ClientDocument.SetModified(true);
-            if (!context.ClientDocument.DoSafeFileSave("") || context.ClientDocument.GetModified())
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(context.ClientDocument.DoSafeFileSave("")) || context.ClientDocument.GetModified())
                 throw new ApiException(422, "MBADOC_SAVE_REJECTED", path, new
                 {
                     native_save = "DXP.IServerDocument.DoSafeFileSave (document-owned save)"
@@ -999,7 +1015,7 @@ internal static partial class MultiBoardAssemblyActions
                 throw new ApiException(404, "ENCLOSURE_STEP_NOT_FOUND", path);
             var expected = Required(value, "step_sha256");
             var actual = Hash(path);
-            if (actual != expected)
+            if (!FileSha256.Matches(expected, actual))
                 throw new ApiException(409, "ENCLOSURE_STEP_HASH_MISMATCH", path, new { expected, actual });
             if (!value.TryGetProperty("matrix", out var matrix))
                 throw new ApiException(400, "MBA_STEP_MATRIX_REQUIRED", path);
@@ -1181,7 +1197,7 @@ internal static partial class MultiBoardAssemblyActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var target = Path.Combine(root, Path.GetFileName(path) + $".{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, target, false);
+        { File.Copy(path, target, false); Etch.ProviderData.RestartRollbackCore.Track(path, target); }
         return target;
     }
     private static string Required(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);

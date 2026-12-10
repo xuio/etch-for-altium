@@ -1,0 +1,123 @@
+{
+ "action": "pcb.geometry.distance",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "distance_mm": {
+    "type": "number"
+   },
+   "distance_nm": {
+    "type": "integer"
+   },
+   "elapsed_ms": {
+    "type": "number"
+   },
+   "first": {
+    "properties": {
+     "kind": {
+      "type": "string"
+     },
+     "layer": {
+      "type": "string"
+     },
+     "net": {
+      "type": "string"
+     },
+     "pad": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "layer",
+     "net",
+     "pad"
+    ],
+    "type": "object"
+   },
+   "method": {
+    "type": "string"
+   },
+   "native_rejected": {
+    "type": "string"
+   },
+   "path": {
+    "type": "string"
+   },
+   "read_only": {
+    "type": "boolean"
+   },
+   "read_only_unchanged": {
+    "type": "boolean"
+   },
+   "same_layer": {
+    "type": "boolean"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "second": {
+    "properties": {
+     "kind": {
+      "type": "string"
+     },
+     "layer": {
+      "type": "string"
+     },
+     "net": {
+      "type": "string"
+     },
+     "pad": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "layer",
+     "net",
+     "pad"
+    ],
+    "type": "object"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "touching_or_overlapping": {
+    "type": "boolean"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "distance_mm",
+   "distance_nm",
+   "elapsed_ms",
+   "first",
+   "method",
+   "native_rejected",
+   "path",
+   "read_only",
+   "read_only_unchanged",
+   "same_layer",
+   "schema",
+   "second",
+   "source_sha256",
+   "touching_or_overlapping",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.geometry.distance/nodemcu-devkit.json",
+    "sha256": "c76ed5f496f3e1fea9f1593442bb3604740271f41cae02c20646ef42d39d6bc8"
+   }
+  ],
+  "replies": 1,
+  "sha256": "6442bf97969bf0da2b48e68603b46c52c667f342cdbbab6d84d03a1cc3e2e34e"
+ },
+ "version": "1.0.0"
+}

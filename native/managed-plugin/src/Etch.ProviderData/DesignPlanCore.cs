@@ -8,7 +8,7 @@ public static class DesignPlanCore
     public const string PlanSchema = "org.etch.design-plan";
     public const string ApprovalRequestSchema = "org.etch.design-approval-request";
     public const string ApprovalLedgerSchema = "org.etch.design-approval-ledger";
-    private static readonly HashSet<string> Promoted = ["layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "xsignal", "room", "polygon", "polygon-manager", "keepout", "document", "grid", "guide", "layer-set"];
+    private static readonly HashSet<string> Promoted = ["layer-stack", "rule", "class", "component", "via-profile", "impedance-profile", "differential-pair", "from-to", "xsignal", "room", "polygon", "polygon-manager", "keepout", "dimension", "document", "grid", "guide", "layer-set", "text", "fill", "region"];
     private static readonly HashSet<string> PromotedRuleKinds =
     [
         "eRule_Clearance", "eRule_ParallelSegment", "eRule_MaxMinWidth", "eRule_DifferentialPairsRouting",
@@ -57,8 +57,15 @@ public static class DesignPlanCore
                 && (after["spec"]?["order"] as JsonArray)?.Count == 0)
                 continue;
             var changes = Changes(before, after);
-            if (changes.Count == 0)
+            // observe -> managed with nothing else changed is an adopt (ADOPT-NOOP): a metadata-only op that stores
+            // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
+            // A declared-ownership family (component, polygon, polygon-manager) is never an adopt: its "managed" only authorizes this plan's writes.
+            var adopt = changes.Count == 0 && before is not null && before["ownership"]?.GetValue<string>() != "managed"
+                && !DeclaredOwnership(after["resource_type"]?.GetValue<string>() ?? "");
+            if (changes.Count == 0 && !adopt)
                 continue;
+            if (adopt)
+                changes.Add(new JsonObject { ["path"] = "/ownership", ["before"] = before!["ownership"]?.DeepClone(), ["after"] = "managed" });
             var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
             var afterHash = DesignMerkle.QualifiedHash(after);
             var risk = Risk(after["resource_type"]?.GetValue<string>() ?? "");
@@ -69,7 +76,7 @@ public static class DesignPlanCore
             var operation = new JsonObject
             {
                 ["address"] = address,
-                ["action"] = before is null ? "create" : "update",
+                ["action"] = adopt ? "adopt" : before is null ? "create" : "update",
                 ["before_hash"] = beforeHash,
                 ["after_hash"] = afterHash,
                 ["risk"] = risk,
@@ -79,17 +86,25 @@ public static class DesignPlanCore
             operations.Add(operation);
             if (approved)
                 approvals.Add(tuple.DeepClone());
-            if (!promoted || !approved)
+            var unwritable = UnwritableChange(resourceType, changes);
+            if (adopt && !Adoptable(resourceType))
+                unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
+            string? code = null;
+            if (unwritable is null && SetsUnreadableActiveLayer(after))
+                (code, unwritable) = ("PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE", ActiveLayerUnreadable);
+            if (!promoted || !approved || unwritable is not null)
             {
                 var blocker = operation.DeepClone().AsObject();
                 blocker["action"] = "blocked";
-                blocker["reason"] = !promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent";
+                blocker["reason"] = unwritable ?? (!promoted ? $"writer not promoted for resource_type={resourceType}" : "exact approval tuple is absent");
+                if (code is not null)
+                    blocker["code"] = code;
                 blockers.Add(blocker);
             }
         }
         var replaceCollections = desired.Values.Where(resource => resource["ownership"]?.GetValue<string>() == "managed")
             .Select(resource => resource["resource_type"]?.GetValue<string>() ?? "")
-            .Where(type => type is "grid" or "guide" or "layer-set" or "keepout").ToHashSet(StringComparer.Ordinal);
+            .Where(type => type is "grid" or "guide" or "layer-set" or "keepout" or "dimension").ToHashSet(StringComparer.Ordinal);
         if (desired.Values.Any(resource => resource["ownership"]?.GetValue<string>() == "managed"
             && resource["resource_type"]?.GetValue<string>() == "polygon-manager"))
             replaceCollections.Add("polygon");
@@ -97,8 +112,11 @@ public static class DesignPlanCore
         {
             var resourceType = before["resource_type"]?.GetValue<string>() ?? "";
             var managedOwned = before["ownership"]?.GetValue<string>() == "managed"
-                && resourceType is "polygon" or "room" or "class";
+                && resourceType is "polygon" or "room" or "class" or "keepout" or "dimension" or "text" or "fill" or "region";
             if ((!replaceCollections.Contains(resourceType) && !managedOwned) || desired.ContainsKey(address))
+                continue;
+            // A footprint's own keepout belongs to its component; the keepout writer never removes it.
+            if (resourceType is "keepout" or "dimension" && before["altium"]?["component_key"] is not null)
                 continue;
             var beforeHash = DesignMerkle.QualifiedHash(before);
             var risk = Risk(resourceType);
@@ -135,6 +153,11 @@ public static class DesignPlanCore
             ["approval_count"] = approvals.Count,
             ["affected_addresses"] = new JsonArray(affected.Select(value => (JsonNode?)value).ToArray())
         };
+        // Stable codes of coded blockers (twin of design_plan.py); absent when none, so existing plans keep their hash.
+        var blockerCodes = blockers.OfType<JsonObject>().Select(row => row["code"]?.GetValue<string>()).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray();
+        if (blockerCodes.Length > 0)
+            summary["blocker_codes"] = new JsonArray(blockerCodes);
         var plan = new JsonObject
         {
             ["schema"] = PlanSchema,
@@ -270,9 +293,83 @@ public static class DesignPlanCore
         return Math.Abs(a - b) <= HalfNativeUnitNm;
     }
 
+    // A layer is named in desired state (keepout and polygon layer_name). Altium spells it its own way on readback
+    // ("Keep-Out Layer", "Multi-Layer"); a desired "Keep Out Layer" or "Multi Layer" names the same layer, so two spellings
+    // the shared rule (PcbLayerNames) calls one layer are no change (the Python twin design_plan._same_layer_name agrees).
+    internal static bool SameLayerName(string path, JsonNode? before, JsonNode? after) =>
+        path.EndsWith("/layer_name", StringComparison.Ordinal)
+        && before is JsonValue left && after is JsonValue right
+        && left.GetValueKind() == System.Text.Json.JsonValueKind.String && right.GetValueKind() == System.Text.Json.JsonValueKind.String
+        && PcbLayerNames.Same(left.GetValue<string>(), right.GetValue<string>());
+
+    internal const string ActiveLayerUnreadable = "Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec";
+
+    /// <summary>A layer-set spec that sets active_layer_id (twin of design_plan._sets_unreadable_active_layer):
+    /// IPCB_BoardLayerSet exposes no per-set active layer read, so the value could never converge on re-plan; blocked at
+    /// plan time instead of the host's apply-time refusal.</summary>
+    internal static bool SetsUnreadableActiveLayer(JsonNode after) =>
+        after["resource_type"]?.GetValue<string>() == "layer-set"
+        && after["spec"] is JsonObject spec && spec.ContainsKey("active_layer_id");
+
+    /// <summary>A change no native setter can make, refused at plan time. Altium 26.12 keeps a dielectric's loss tangent
+    /// at its old value after IPCB_DielectricLayer.SetState_DielectricLossTangent (read back in memory before the save),
+    /// so a desired loss_tangent_ppb that differs from the observed one can never converge.</summary>
+    internal static string? UnwritableChange(string resourceType, JsonArray changes)
+    {
+        if (resourceType != "layer-stack")
+            return null;
+        var paths = changes.Select(change => change?["path"]?.GetValue<string>() ?? "").ToArray();
+        return paths.Any(path => path.EndsWith("/loss_tangent_ppb", StringComparison.Ordinal)) || LossTangentInside(changes)
+            ? "loss_tangent_ppb is not writable through Altium's API (the dielectric keeps its old loss tangent); keep the observed value and set it in Altium's Layer Stack Manager"
+            : null;
+    }
+
+    // A coarse change (a layer added or removed replaces the whole layer list): every desired layer row must keep the
+    // loss tangent its layer has now (0 for a new layer, which is what Altium gives it).
+    private static bool LossTangentInside(JsonArray changes) => changes.Any(change =>
+        change?["path"]?.GetValue<string>() is { } path && !path.EndsWith("/loss_tangent_ppb", StringComparison.Ordinal)
+        && LayerLossTangents(change["before"]) is var before
+        && LayerLossTangents(change["after"]).Any(pair => pair.Value != before.GetValueOrDefault(pair.Key, 0)));
+
+    private static Dictionary<long, long> LayerLossTangents(JsonNode? node)
+    {
+        var values = new Dictionary<long, long>();
+        void Visit(JsonNode? value)
+        {
+            if (value is JsonObject row)
+            {
+                if (row["layer_id"] is JsonValue id && id.TryGetValue<long>(out var layerId)
+                    && row["dielectric"]?["loss_tangent_ppb"] is JsonValue loss && loss.TryGetValue<long>(out var ppb))
+                    values[layerId] = ppb;
+                foreach (var (_, child) in row)
+                    Visit(child);
+            }
+            else if (value is JsonArray array)
+                foreach (var child in array)
+                    Visit(child);
+        }
+        Visit(node);
+        return values;
+    }
+
     private static JsonArray Changes(JsonObject? before, JsonObject after)
     {
         var ignored = after["ignore_changes"]?.AsArray().Select(value => value!.GetValue<string>()).ToHashSet(StringComparer.Ordinal) ?? [];
+        // A keepout's native identity (UnionIndex/UniqueID provenance) is provider-owned: the writer derives it from the
+        // address and never reads it, so a difference there is no change (the Python twin design_plan agrees).
+        // The keepout layer is named by /spec/layer_name (compared, so a real layer move is still a change); layer_id and
+        // its derived layer_kind are readback only (layer_id is optional, deprecated and never used by the writer), so a
+        // desired keepout that omits them or carries a stale number converges.
+        if (after["resource_type"]?.GetValue<string>() == "keepout")
+        {
+            ignored.Add("/altium/properties");
+            ignored.Add("/spec/layer_id");
+            ignored.Add("/spec/layer_kind");
+        }
+        // A dimension's native identity (UnionIndex/UniqueID provenance) is provider-owned like a keepout's.
+        // Free text/fill/region (C04) too; their net is readback only (altium.properties.net_name, never written).
+        if (after["resource_type"]?.GetValue<string>() is "dimension" or "text" or "fill" or "region")
+            ignored.Add("/altium/properties");
         var changes = new JsonArray();
         Walk("/spec", before?["spec"], after["spec"], ignored, changes);
         Walk("/altium", before?["altium"], after["altium"], ignored, changes);
@@ -283,7 +380,7 @@ public static class DesignPlanCore
     {
         if (ignored.Any(value => path == value || path.StartsWith(value + "/", StringComparison.Ordinal)))
             return;
-        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after))
+        if (JsonNode.DeepEquals(before, after) || SameNativeLength(path, before, after) || SameLayerName(path, before, after))
             return;
         if (before is JsonObject left && after is JsonObject right)
         {
@@ -316,7 +413,7 @@ public static class DesignPlanCore
             return spec is not null && PromotedRuleKinds.Contains(spec["rule_kind"]?.GetValue<string>() ?? "");
         if (resourceType == "class")
             return spec is not null && spec["generated"]?.GetValue<bool>() != true
-                && (spec["class_kind"]?.GetValue<string>() is "net" or "component" or "differential-pair" or "xsignal");
+                && (spec["class_kind"]?.GetValue<string>() is "net" or "component" or "differential-pair" or "from-to" or "xsignal");
         return true;
     }
 
@@ -337,12 +434,18 @@ public static class DesignPlanCore
 
     private static string ApprovalKey(JsonObject tuple) => string.Join("\n", Required(tuple, "address"), Required(tuple, "risk"), Optional(tuple, "before_hash"), Optional(tuple, "after_hash"), Required(tuple, "tuple_hash"));
     private static string Optional(JsonObject value, string key) => value[key] is null ? "" : ApprovalInputs.Text(value[key]) ?? throw new InvalidDataException(key + " must be a string or null.");
+    /// <summary>Families whose ownership lives on the native object (the etch UnionIndex), so an adopt can be stored.</summary>
+    private static bool Adoptable(string resourceType) => resourceType is "text" or "fill" or "region" or "keepout" or "dimension";
+    // The pull reads every component, polygon and the polygon manager as observe (no native field stores the ownership
+    // key), so "managed" on one is a declaration for this plan; with nothing else changed it is converged (twin of
+    // design_plan.DECLARED_OWNERSHIP).
+    private static bool DeclaredOwnership(string resourceType) => resourceType is "component" or "polygon" or "polygon-manager";
     private static string Risk(string resourceType) => resourceType switch
     {
         "layer-stack" or "via-profile" or "impedance-profile" => "top",
-        "rule" or "class" or "differential-pair" or "xsignal" or "polygon" or "polygon-manager" or "keepout" => "electrical-risk",
+        "rule" or "class" or "differential-pair" or "from-to" or "xsignal" or "polygon" or "polygon-manager" or "keepout" or "fill" or "region" => "electrical-risk",
         "room" or "component" => "layout-risk",
-        "document" or "grid" or "guide" or "layer-set" => "low",
+        "document" or "grid" or "guide" or "layer-set" or "dimension" or "text" => "low-risk",
         _ => "observe"
     };
     private static string Escape(string value) => value.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);

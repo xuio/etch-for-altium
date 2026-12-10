@@ -1,0 +1,200 @@
+{
+ "action": "bom.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "applicable": {
+    "type": "boolean"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "change_count": {
+    "type": "integer"
+   },
+   "plan": {
+    "properties": {
+     "change_count": {
+      "type": "integer"
+     },
+     "changes": {
+      "items": {
+       "properties": {
+        "designator": {
+         "type": "string"
+        },
+        "remove": {
+         "type": "array"
+        },
+        "set": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        }
+       },
+       "required": [
+        "designator",
+        "remove",
+        "set"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "derived_fields_immutable": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "documents": {
+      "items": {
+       "properties": {
+        "modified": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "modified",
+        "path",
+        "sha256"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "preserves_unowned_objects": {
+      "type": "boolean"
+     },
+     "project_path": {
+      "type": "string"
+     },
+     "project_sha256": {
+      "type": "string"
+     },
+     "schema": {
+      "type": "string"
+     },
+     "updates": {
+      "items": {
+       "properties": {
+        "designator": {
+         "type": "string"
+        },
+        "parameters": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "type": "object"
+        },
+        "removeParameters": {
+         "type": "array"
+        },
+        "sourcePath": {
+         "type": "string"
+        },
+        "sourceUniqueId": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "designator",
+        "parameters",
+        "removeParameters",
+        "sourcePath",
+        "sourceUniqueId"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "variant_name": {
+      "type": "null"
+     },
+     "variant_updates": {
+      "type": "array"
+     },
+     "version": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "change_count",
+     "changes",
+     "derived_fields_immutable",
+     "documents",
+     "preserves_unowned_objects",
+     "project_path",
+     "project_sha256",
+     "schema",
+     "updates",
+     "variant_name",
+     "variant_updates",
+     "version"
+    ],
+    "type": "object"
+   },
+   "plan_hash": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "applicable",
+   "authority",
+   "change_count",
+   "plan",
+   "plan_hash",
+   "resource_actuals"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:bom.plan/logs-7a613f284b3e4424.json",
+    "sha256": "d66f385b366f244c594477bae37389818f3450f04373caca567524c18872d71d"
+   }
+  ],
+  "replies": 1,
+  "sha256": "1d0d7f910069cc8dd7944d897da5fe3ac24bbc07465c9d5e07eba8a7bcf4177d"
+ },
+ "version": "1.0.0"
+}

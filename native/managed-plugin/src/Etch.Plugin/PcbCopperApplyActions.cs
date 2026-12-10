@@ -1,0 +1,253 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using DXP;
+
+namespace Etch.Plugin;
+
+/// <summary>design.pcb.copper.apply: the native half of a copper IR plan write (host side: copper_apply.py).
+/// Write mode deletes the board copper covered by each net's remove_members, creates add_members through the typed
+/// object factory, saves, reopens and returns the touched nets' copper rows; any failure restores the backup
+/// byte-exactly. Rollback mode restores that backup when the host's normalized readback differs from desired.
+/// Candidate (canary/daily work root) targets only.</summary>
+internal static class PcbCopperApplyActions
+{
+    internal static object Apply(IClient client, JsonElement parameters)
+    {
+        // One param list for both modes: write (plan_hash, nets, ...) and rollback (rollback_backup, restore_sha256).
+        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "rollback_backup", "restore_sha256", "preflight");
+        if (JsonFields.Bool(parameters, "preflight", false))
+        {
+            // Allowed-path + candidate rule only: no document lookup or open, no hash, no write. The host runs this
+            // before its scoped re-pull so a refused board is never opened and gets no pull bundle beside it.
+            foreach (var property in parameters.EnumerateObject())
+                if (property.Name is not ("path" or "preflight"))
+                    throw new ApiException(400, "COPPER_PREFLIGHT_PARAM_INVALID", property.Name + " is not a preflight parameter");
+            var checkedPath = ServerConfig.Load().RequireAllowedPath(PcbTopologyActions.Required(parameters, "path"));
+            RequireCandidate(checkedPath);
+            return new { status = "preflight_ok", path = checkedPath, candidate_target = true };
+        }
+        if (JsonFields.String(parameters, "rollback_backup") is not null)
+            return RestoreBackup(client, parameters);
+        // Guard before any document work: a non-allowed or non-candidate board is refused without being opened.
+        RequireCandidate(ServerConfig.Load().RequireAllowedPath(PcbTopologyActions.Required(parameters, "path")));
+        if (JsonFields.String(parameters, "restore_sha256") is not null)
+            throw new ApiException(400, "COPPER_ROLLBACK_BACKUP_REQUIRED", "restore_sha256 needs rollback_backup");
+        var planHash = PcbTopologyActions.Required(parameters, "plan_hash");
+        var grid = JsonFields.Long(parameters, "grid_nm", 10);
+        if (grid < 1)
+            throw new ApiException(400, "GRID_INVALID", grid.ToString());
+        var checkDrc = JsonFields.Bool(parameters, "drc", true);
+        var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
+        if (allowedNew < 0)
+            throw new ApiException(400, "COPPER_DRC_ALLOWED_INVALID", allowedNew.ToString());
+        var specs = PcbTopologyActions.Array(parameters, "nets");
+        if (specs.Length == 0)
+            throw new ApiException(400, "COPPER_NETS_REQUIRED", "nets");
+        var context = PcbTopologyActions.Open(client, parameters, true);
+        PcbTopologyActions.GuardHash(context.Path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        var nets = PcbTopologyActions.Nets(context.Board);
+        var objects = PcbTopologyActions.Objects(context.Board);
+        var plans = new List<(string Net, PCB.IPCB_Primitive[] Remove, JsonElement[] Add, int Before)>();
+        foreach (var spec in specs)
+        {
+            JsonFields.Only(spec, "net", "net", "remove_members", "add_members");
+            var name = PcbTopologyActions.Required(spec, "net");
+            if (!nets.TryGetValue(name, out var net))
+                throw new ApiException(404, "COPPER_NET_NOT_FOUND", name);
+            if (plans.Any(row => string.Equals(row.Net, net.GetState_Name(), StringComparison.OrdinalIgnoreCase)))
+                throw new ApiException(400, "COPPER_NET_DUPLICATE", name);
+            var board = Board(context.Board, objects, net.GetState_Name());
+            var remove = new HashSet<PCB.IPCB_Primitive>();
+            foreach (var member in PcbTopologyActions.Array(spec, "remove_members"))
+            {
+                var covered = board.Where(row => Covers(member, row.Record, grid)).Select(row => row.Primitive).ToArray();
+                // A remove member that covers no native piece means the board is not what the plan saw: refuse.
+                if (covered.Length == 0)
+                    throw new ApiException(409, "COPPER_REMOVE_UNMATCHED", "A remove member matches no native primitive on " + name, new { net = name, member });
+                remove.UnionWith(covered);
+            }
+            var add = PcbTopologyActions.Array(spec, "add_members");
+            foreach (var member in add)
+                if (Kind(member) is not ("track" or "arc" or "via"))
+                    throw new ApiException(400, "COPPER_MEMBER_KIND_INVALID", Kind(member) ?? "");
+            plans.Add((net.GetState_Name(), remove.ToArray(), add, board.Count));
+        }
+        var drcBefore = checkDrc ? PcbTopologyActions.DrcRows(client, context.Path, "copper-before") : null;
+        var backup = PcbTopologyActions.Backup(context.Path);
+        var input = PcbTopologyActions.Hash(context.Path);
+        var changes = new List<object>();
+        try
+        {
+            context.Server.PreProcess();
+            try
+            {
+                foreach (var plan in plans)
+                {
+                    foreach (var primitive in plan.Remove)
+                        context.Board.RemovePCBObject(primitive);
+                    foreach (var member in plan.Add)
+                    {
+                        var family = Kind(member)!;
+                        var created = RoomActions.CreateGeometry(context.Server, context.Board, family, Guid.NewGuid().ToString("N")[..8].ToUpperInvariant(), Props(member, plan.Net), nets);
+                        context.Board.AddPCBObject(created);
+                    }
+                    changes.Add(new { net = plan.Net, removed_native = plan.Remove.Length, created = plan.Add.Length });
+                }
+            }
+            finally { context.Server.PostProcess(); }
+            PcbTopologyActions.SaveReopen(client, context);
+            var persisted = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(context.Server, context.Path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.Path);
+            var after = PcbTopologyActions.Objects(persisted);
+            var rows = new JsonArray();
+            var differences = new List<object>();
+            foreach (var plan in plans)
+            {
+                var copper = Board(persisted, after, plan.Net);
+                var expected = plan.Before - plan.Remove.Length + plan.Add.Length;
+                if (copper.Count != expected)
+                    differences.Add(new { net = plan.Net, expected_native = expected, actual_native = copper.Count });
+                rows.Add(new JsonObject { ["net"] = plan.Net, ["segments"] = new JsonArray(after.Where(value => IsRoute(value) && string.Equals(RoomActions.NetName(value), plan.Net, StringComparison.OrdinalIgnoreCase)).Select(value => (JsonNode?)PcbMirrorActions.RouteSegment(persisted, value, plan.Net)).ToArray()) });
+            }
+            if (differences.Count > 0)
+                throw new ApiException(422, "COPPER_READBACK_MISMATCH", "The written copper did not survive save/close/reopen.", new { differences });
+            JsonObject? drc = null;
+            if (drcBefore is not null)
+            {
+                var delta = RouteApplyGuard.Compare(drcBefore, PcbTopologyActions.DrcRows(client, context.Path, "copper-after"));
+                drc = new JsonObject
+                {
+                    ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
+                    ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
+                    ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text }))
+                };
+                if (RouteApplyGuard.Refuses(delta, allowedNew))
+                    throw new ApiException(422, "COPPER_DRC_REGRESSION", $"The written copper adds {delta.Added.Count} DRC violation(s) (allowed {allowedNew}); the original was restored.", new { drc });
+            }
+            return new
+            {
+                status = "written",
+                path = context.Path,
+                plan_hash = planHash,
+                backup,
+                input_sha256 = input,
+                output_sha256 = PcbTopologyActions.Hash(context.Path),
+                changes,
+                nets = rows,
+                drc,
+                authority = "AD26 typed track/arc/via factories on the plan's nets; safe-save close/reopen readback; byte-exact rollback"
+            };
+        }
+        catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "COPPER_APPLY_ROLLED_BACK"); throw; }
+    }
+
+    /// <summary>Restore the write's backup when the host-side normalized readback differs from desired: the file must
+    /// still be the written one, the backup must be this file's sidecar backup and hash to the pre-write bytes.</summary>
+    private static object RestoreBackup(IClient client, JsonElement parameters)
+    {
+        foreach (var field in new[] { "plan_hash", "nets", "grid_nm", "drc", "drc_allowed_new" })
+            if (parameters.TryGetProperty(field, out _))
+                throw new ApiException(400, "COPPER_ROLLBACK_PARAM_INVALID", field + " is a write parameter");
+        var path = ServerConfig.Load().RequireAllowedPath(PcbTopologyActions.Required(parameters, "path"));
+        RequireCandidate(path);
+        var backup = Path.GetFullPath(PcbTopologyActions.Required(parameters, "rollback_backup"));
+        var root = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups));
+        if (!string.Equals(Path.GetDirectoryName(backup), root, StringComparison.OrdinalIgnoreCase)
+            || !Path.GetFileName(backup).StartsWith(Path.GetFileName(path) + ".", StringComparison.OrdinalIgnoreCase)
+            || !backup.EndsWith(".bak", StringComparison.OrdinalIgnoreCase) || !File.Exists(backup))
+            throw new ApiException(400, "COPPER_ROLLBACK_BACKUP_INVALID", backup);
+        var restore = PcbTopologyActions.Required(parameters, "restore_sha256");
+        if (!ConnectivityActions.FixedHash(restore, PcbTopologyActions.Hash(backup)))
+            throw new ApiException(409, "COPPER_ROLLBACK_BACKUP_MISMATCH", backup);
+        PcbTopologyActions.GuardHash(path, PcbTopologyActions.Required(parameters, "expected_sha256"));
+        if (IClientHelper.GetDocumentByPath(client, path) is { } document)
+            IClientHelper.CloseDocument(client, document);
+        File.Copy(backup, path, true);
+        var restored = PcbTopologyActions.Hash(path);
+        if (!ConnectivityActions.FixedHash(restore, restored))
+            throw new ApiException(500, "COPPER_ROLLBACK_FAILED", path, new { backup, restored });
+        return new { status = "rolled_back", path, backup, restored_sha256 = restored };
+    }
+
+    private static void RequireCandidate(string path)
+    {
+        if (!ServerConfig.IsCandidateOrDaily(path))
+            throw new ApiException(403, "COPPER_APPLY_CANDIDATE_ONLY", "design.pcb.copper.apply writes only candidate (canary or daily work root) boards.", new { path });
+    }
+
+    private static bool IsRoute(PCB.IPCB_Primitive value) => AltiumEnum.NameOf((PCB.TObjectId)value.Internal_GetState_ObjectID()) is "eTrackObject" or "eArcObject" or "eViaObject";
+
+    /// <summary>The net's board copper (tracks, arcs, plain vias; no footprint-owned primitive) with its pull record.</summary>
+    private static List<(PCB.IPCB_Primitive Primitive, JsonObject Record)> Board(PCB.IPCB_Board board, PCB.IPCB_Primitive[] objects, string net) =>
+        objects.Where(value => IsRoute(value) && string.Equals(RoomActions.NetName(value), net, StringComparison.OrdinalIgnoreCase))
+            .Select(value => (value, PcbMirrorActions.RouteSegment(board, value, net)))
+            .Where(row => row.Item2["altium"] is null && (row.Item2["kind"]?.GetValue<string>() is "track" or "arc" or "via"))
+            .ToList();
+
+    private static string? Kind(JsonElement member) => member.ValueKind == JsonValueKind.Object && member.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String ? kind.GetString() : null;
+
+    private static JsonElement Props(JsonElement member, string net)
+    {
+        var node = JsonNode.Parse(member.GetRawText())!.AsObject();
+        node.Remove("kind");
+        if (Kind(member) == "arc" && node["width_nm"] is { } width)
+        {
+            node.Remove("width_nm");
+            node["line_width_nm"] = width.DeepClone();
+        }
+        node["net_name"] = net;
+        return JsonSerializer.SerializeToElement(node);
+    }
+
+    private const long FullTurn = 360_000_000;
+
+    /// <summary>Whether a canonical member (grid-rounded, merged) covers one native piece: same kind, layer and width,
+    /// and the piece lies on the member within the grid (a merged member covers every native piece it was built from).</summary>
+    internal static bool Covers(JsonElement member, JsonObject native, long grid)
+    {
+        var kind = Kind(member);
+        if (kind != native["kind"]?.GetValue<string>())
+            return false;
+        long L(JsonElement owner, string name) => owner.GetProperty(name).GetInt64();
+        long N(string name) => native[name]!.GetValue<long>();
+        (long X, long Y) P(JsonElement owner, string name) => (owner.GetProperty(name)[0].GetInt64(), owner.GetProperty(name)[1].GetInt64());
+        (long X, long Y) Q(string name) => (native[name]![0]!.GetValue<long>(), native[name]![1]!.GetValue<long>());
+        string? S(JsonElement owner, string name) => owner.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        var tolerance = grid;
+        if (kind == "via")
+        {
+            var (ax, ay) = P(member, "at_nm"); var (bx, by) = Q("at_nm");
+            return Math.Abs(ax - bx) <= tolerance && Math.Abs(ay - by) <= tolerance && L(member, "diameter_nm") == N("diameter_nm")
+                && L(member, "hole_diameter_nm") == N("hole_diameter_nm") && S(member, "start_layer") == native["start_layer"]?.GetValue<string>()
+                && S(member, "stop_layer") == native["stop_layer"]?.GetValue<string>();
+        }
+        if (S(member, "layer") != native["layer"]?.GetValue<string>() || L(member, "width_nm") != N("width_nm"))
+            return false;
+        if (kind == "track")
+            return OnSegment(P(member, "start_nm"), P(member, "end_nm"), Q("start_nm"), tolerance)
+                && OnSegment(P(member, "start_nm"), P(member, "end_nm"), Q("end_nm"), tolerance);
+        var (cx, cy) = P(member, "center_nm"); var (nx, ny) = Q("center_nm");
+        if (Math.Abs(cx - nx) > tolerance || Math.Abs(cy - ny) > tolerance || Math.Abs(L(member, "radius_nm") - N("radius_nm")) > tolerance)
+            return false;
+        long Mod(long value) => ((value % FullTurn) + FullTurn) % FullTurn;
+        long Sweep(long start, long end) => Mod(end - start) == 0 ? FullTurn : Mod(end - start);
+        var start = L(member, "start_angle_udeg"); var sweep = Sweep(start, L(member, "end_angle_udeg"));
+        var nativeStart = N("start_angle_udeg"); var nativeSweep = Sweep(nativeStart, N("end_angle_udeg"));
+        const long angleTolerance = 1_000;
+        var offset = Mod(nativeStart - start);
+        if (offset > FullTurn - angleTolerance)
+            offset = 0;
+        return offset + nativeSweep <= sweep + angleTolerance;
+    }
+
+    private static bool OnSegment((long X, long Y) a, (long X, long Y) b, (long X, long Y) p, long tolerance)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, length2 = dx * dx + dy * dy;
+        var t = length2 == 0 ? 0 : Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / length2, 0, 1);
+        double ex = a.X + t * dx - p.X, ey = a.Y + t * dy - p.Y;
+        return Math.Sqrt(ex * ex + ey * ey) <= tolerance * Math.Sqrt(2) + 1;
+    }
+}

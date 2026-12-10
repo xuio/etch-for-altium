@@ -12,9 +12,11 @@ IMPORT = (PLUGIN / "PcbRuleImportActions.cs").read_text(encoding="utf-8")
 
 def test_pcb_outputs_store_the_project_relative_pcb_document():
     assert 'PcbSource = "[PCB Document]"' in OUTPUTS
-    stored = OUTPUTS[OUTPUTS.index("private static string StoredSource"):OUTPUTS.index("private static string ProjectBoard")]
+    stored = OUTPUTS[OUTPUTS.index("private static string StoredSource"):OUTPUTS.index("private static string[] ProjectBoards")]
     assert 'return "";' in stored and "DM_FullPath" not in stored
-    assert "match.SetDocumentPath(StoredSource(project, want.Preset));" in OUTPUTS
+    assert "match.SetDocumentPath(StoredSource(project, want));" in OUTPUTS
+    # An explicit outputs[].source (a project with a board and its panel) is stored as that board's full path.
+    assert "if (want.Board is not null) return want.Board;" in stored
     assert "Path.GetFileName(boards[0])" not in OUTPUTS
 
 
@@ -51,3 +53,13 @@ def test_export_never_saves_the_board_and_reads_the_file_back():
     assert "DoSafeFileSave" not in EXPORT
     assert "PCBDOC_CHANGED_BY_EXPORT" in EXPORT and "RulFileProjection.Read(temporary)" in EXPORT
     assert "ContentFingerprint" not in EXPORT  # file dialogs show local folder names; results carry no window content
+
+
+def test_rules_import_and_export_take_expected_hashes_in_any_printed_form():
+    # RULES-STALE1: import compared expected_sha256 with `!=`, so an upper-case hash (Get-FileHash) of an
+    # unchanged board was refused NATIVE_STATE_STALE. Both actions use the one hash normalization.
+    assert "if (input != expected)" not in IMPORT and "if (rulesHash != expectedRules)" not in IMPORT
+    assert "Etch.ProviderData.FileSha256.Matches(expected, input)" in IMPORT
+    assert "Etch.ProviderData.FileSha256.Matches(expectedRules, rulesHash)" in IMPORT
+    assert "Etch.ProviderData.FileSha256.Matches(expected, input)" in EXPORT
+    assert "string.Equals(expected, input, StringComparison.OrdinalIgnoreCase)" not in EXPORT

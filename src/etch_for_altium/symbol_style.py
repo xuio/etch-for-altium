@@ -23,6 +23,7 @@ ELECTRICAL = {"supply": "power", "ground": "power", "input": "input", "output": 
 JUSTIFY = {"bottom-left": "Bottom Left", "bottom-center": "Bottom Center",
            "top-left": "Top Left", "top-center": "Top Center"}
 UNUSED_CLASS = re.compile(r"^(NC|DNU|RFU|TEST)(?![A-Z])")
+ORDERS = ("physical", "functional", "opposite-edge")
 
 
 def _profile(profile: DrawingProfile | None = None) -> DrawingProfile:
@@ -50,19 +51,32 @@ class Rules:
         body = s["body"]
         self.char_mil, self.name_margin = int(body["char_width_mil"]), int(body["name_margin_mil"])
         self.center_gap, self.one_side_gap = int(body["opposing_label_gap_mil"]), int(body["one_edge_label_gap_mil"])
-        self.min_width, self.max_width = int(body["minimum_width_mil"]), int(body["maximum_width_mil"])
+        self.max_width = int(body["maximum_width_mil"])  # no global minimum: the body follows from the pin names
         self.reviewed_minimums = dict(body.get("reviewed_unit_minimums_mil") or {})
         env = s["envelope"]
         self.max_height, self.fit_height = int(env["maximum_body_height_mil"]), int(env["fit_height_target_mil"])
         self.max_terminal_width = int(env["maximum_terminal_width_mil"])
         self.height_exceptions = dict(env.get("interface_atomic_height_exceptions") or {})
         place = s["pin_placement"]
-        self.unused_side = place["unused_side"]
         self.last_ground = re.compile(r"^(" + "|".join(map(re.escape, place["last_ground_names"])) + r")\b")
         self.balance_single_rail = (place["power_only_unit"]["positive_supply_only_unit"].startswith("balance"),
                                     place["power_only_unit"]["ground_only_unit"].startswith("balance"))
         self.unused_separate = bool(s["grouping"]["unused_pin_classes_have_separate_contiguous_groups"])
-        self.connector_prefixes = tuple(s["designator_prefixes"]["connector_prefixes"])
+        nc = s["pin_semantics"]["nc_pins"]
+        self.nc_name, self.nc_electrical, self.nc_visible = re.compile(nc["name_regex"]), nc["electrical_type"], bool(nc["visible"])
+        boot = s["pin_semantics"].get("bootstrap_pins") or {}
+        self.bootstrap_role = str(boot.get("role", "supply"))
+        self.bootstrap_name = re.compile(boot["name_regex"]) if boot.get("name_regex") else None
+        self.bootstrap_power_name = re.compile(boot["power_or_passive_name_regex"]) if boot.get("power_or_passive_name_regex") else None
+        self.regulator_channel_groups = dict(p.get("part_data.regulator_channel_groups", {}) or {})
+        prefixes = s["designator_prefixes"]
+        self.connector_prefixes = tuple(prefixes["connector_prefixes"])
+        self.legacy_connector_prefixes = tuple(p for p in prefixes.get("legacy_connector_prefixes") or ()
+                                               if p not in self.connector_prefixes)
+        self.class_prefixes = {str(k): str(v) for k, v in (prefixes.get("by_class") or {}).items()}
+        if self.connector_prefixes: self.class_prefixes["connector"] = self.connector_prefixes[0]
+        self.approved_prefixes = frozenset(prefixes.get("approved") or ())
+        self.legacy_class_prefixes = {str(k): tuple(v) for k, v in (prefixes.get("legacy_by_class") or {}).items()}
         self.active_low_suffixes = tuple(s["pin_names"]["active_low_suffixes_forbidden"])
         self.offset = int(s["designator"]["anchor_offset_mil"])
         self.auto_position = bool(s["designator"]["auto_position"])
@@ -79,14 +93,57 @@ class Rules:
         self.unclassified_order = conn["unclassified_order"]
 
     def connector_order(self, symbol: str, connector_class: str | None) -> str:
-        """``physical`` or ``functional``: the spec's class, else the profile's per-part override, else the default."""
+        """``physical``, ``functional`` or ``opposite-edge``: the spec's class, else the profile's per-part override,
+        else the default."""
         chosen = connector_class or self.connector_overrides.get(symbol)
         if chosen is None: return self.unclassified_order
-        if chosen in ("physical", "functional"): return chosen
+        if chosen in ORDERS: return chosen
         if chosen not in self.connector_orders:
             raise SymbolStyleError(f"{symbol}: connector class {chosen!r} is not in the profile "
                                    f"({', '.join(sorted(self.connector_orders))})")
         return self.connector_orders[chosen]
+
+    def is_connector_prefix(self, prefix: str) -> bool:
+        """A connector by its designator prefix: the profile's connector prefixes plus the legacy ones it still
+        recognizes (an existing library keeps its prefix; the lint warns, etch never renames it)."""
+        return prefix in self.connector_prefixes or prefix in self.legacy_connector_prefixes
+
+    def prefix_class(self, prefix: str) -> str | None:
+        """The part class a designator prefix names without doubt: a connector prefix, a class's own prefix, or a
+        legacy prefix that is not also an approved prefix of another class (``QZ`` is a crystal, ``D`` may be a
+        diode or an LED and gives None)."""
+        if self.is_connector_prefix(prefix): return "connector"
+        own = {_FAMILY.get(c, c) for c, p in self.class_prefixes.items() if p == prefix}
+        if not own and prefix not in self.approved_prefixes:
+            own = {_FAMILY.get(c, c) for c, legacy in self.legacy_class_prefixes.items() if prefix in legacy}
+        return own.pop() if len(own) == 1 else None
+
+    def prefix_finding(self, part_class: str | None, prefix: str) -> str | None:
+        """The warning text when a part of ``part_class`` carries another prefix than the profile's, else None."""
+        if not part_class: return None
+        cls = part_class.strip().lower().replace("_", "-")
+        if cls == "connector":
+            if prefix in self.connector_prefixes or not self.connector_prefixes: return None
+            return (f"connector prefix {prefix or '-'} is not {'/'.join(self.connector_prefixes)} "
+                    "(symbol.designator_prefixes.connector_prefixes)")
+        want = self.class_prefixes.get(cls)
+        if want is None or prefix == want: return None
+        return f"{cls} prefix {prefix or '-'} is not {want} (symbol.designator_prefixes.by_class.{cls})"
+
+    def regulator_channels(self, symbol: str) -> re.Pattern | None:
+        """Channel-pin pattern of a regulator named in ``part_data.regulator_channel_groups`` (key = the symbol name or
+        one of its ``-``/``_`` tokens, e.g. ``RK806`` for ``U-RK806-1``). The value names the channel families: a list,
+        ``{"channels": [...]}``, or text whose upper-case words are the families ("preserve source BUCK/PLDO/NLDO
+        groups"). A channel pin is a family name plus its number (PLDO1, NLDO_4)."""
+        for key, value in self.regulator_channel_groups.items():
+            if not (key.upper() == symbol.upper() or re.search(rf"(^|[-_]){re.escape(key)}($|[-_])", symbol, re.I)):
+                continue
+            if isinstance(value, dict): families = value.get("channels") or []
+            elif isinstance(value, list): families = value
+            else: families = re.findall(r"\b[A-Z][A-Z0-9]*[A-Z]\b", str(value))
+            families = [str(f).upper() for f in families] or ["BUCK", "DCDC", "LDO", "PLDO", "NLDO"]
+            return re.compile(r"^(" + "|".join(map(re.escape, families)) + r")_?\d+$")
+        return None
 
     def reviewed_minimum(self, symbol: str, part: int) -> int:
         value = self.profile.exception_value(f"{symbol}:{part}", "symbol.body.minimum_width_mil")
@@ -96,6 +153,9 @@ class Rules:
         found = self.profile.exceptions_for(f"{symbol}:{part}", "symbol.envelope.fit_height_target_mil")
         if found: return found[-1]["reason"]
         return self.height_exceptions.get(f"{symbol}:{part}")
+
+
+_FAMILY = {"oscillator": "crystal"}  # one prefix (Y) for both; the lint reports the crystal key
 
 
 def rules(profile: DrawingProfile | None = None) -> Rules:
@@ -168,7 +228,7 @@ def body_width(left: list[str], right: list[str], profile: DrawingProfile | None
     wr = max((text_width(n, profile) for n in right), default=0)
     if left and right: need = 2 * r.name_margin + wl + wr + r.center_gap
     else: need = r.name_margin + max(wl, wr) + r.one_side_gap
-    return max(r.min_width, math.ceil(need / r.grid) * r.grid)
+    return math.ceil(need / r.grid) * r.grid
 
 
 def overbar(name: str) -> str:
@@ -218,6 +278,9 @@ def _check_pin(pin: Pin, r: Rules) -> None:
         raise SymbolStyleError("every pin needs a name and a designator")
     if pin.name.endswith(r.active_low_suffixes) and not pin.pair:
         raise SymbolStyleError(f"pin {pin.designator} {pin.name}: mark it active_low instead of a _N/# suffix")
+    if r.nc_name.match(pin.name.upper()) and (pin.electrical or ELECTRICAL[pin.role]) != r.nc_electrical:
+        raise SymbolStyleError(f"pin {pin.designator} {pin.name}: a no-connect pin is {r.nc_electrical} "
+                               "(symbol.pin_semantics.nc_pins)")
 
 
 def _check_group(group: Group, r: Rules) -> None:
@@ -243,15 +306,18 @@ def _balanced_sides(part: Part, r: Rules) -> dict[int, str] | None:
 
 
 def _group_side(group: Group, part: Part, kind: str, edge: str | None, r: Rules,
-                balanced: dict[int, str] | None = None) -> str:
+                balanced: dict[int, str] | None = None, order: str = "functional") -> str:
     roles = {pin.role for pin in group.pins}
     if kind == "connector" and part.sequential and len(part.groups) == 1 and group.side == edge:
         return edge  # type: ignore[return-value]  # physical order: one block, pins 1..n
     if "supply" in roles and "ground" in roles:
         raise SymbolStyleError(f"group {group.name}: supplies and grounds are distinct rails; use two groups")
     if kind == "connector":
+        if order == "opposite-edge" and group.side in ("left", "right"):
+            return group.side  # contacts of the other side of the part (switch, shell, mirrored row) may face away
         if group.side and group.side != edge:
-            raise SymbolStyleError(f"connector group {group.name}: every pin sits on the declared edge {edge}")
+            raise SymbolStyleError(f"connector group {group.name}: every pin sits on the declared edge {edge}"
+                                   " (an opposite-edge-contacts connector may place a group on the other edge)")
         return edge  # type: ignore[return-value]
     if part.kind == "power":
         if roles - {"supply", "ground"}:
@@ -270,7 +336,6 @@ def _group_side(group: Group, part: Part, kind: str, edge: str | None, r: Rules,
         if group.side not in ("left", "right"):
             raise SymbolStyleError(f"group {group.name}: side must be left or right (no top or bottom pins)")
         return group.side
-    if roles == {"unused"}: return r.unused_side
     outputs = sum(pin.role == "output" for pin in group.pins)
     return "right" if outputs * 2 > len(group.pins) else "left"
 
@@ -357,7 +422,7 @@ def boxed(name: str, prefix: str, parts: list[Part], *, description: str = "", k
                         atomic_height_exception=part.atomic_height_exception, sequential=True)
         balanced = _balanced_sides(part, r)
         sides: dict[str, list[Group]] = {"left": [], "right": []}
-        for group in part.groups: sides[_group_side(group, part, kind, edge, r, balanced)].append(group)
+        for group in part.groups: sides[_group_side(group, part, kind, edge, r, balanced, conn_order)].append(group)
         columns = {side: _column(groups, r) for side, groups in sides.items()}
         sequential = (part.sequential or (part.kind == "power" and balanced is None)
                       or any(p.pair for g in part.groups for p in g.pins))
@@ -498,13 +563,26 @@ def _mil(value: int) -> str:
 
 
 def to_bundle_resource(symbol: dict, profile: DrawingProfile | None = None) -> dict:
-    """Library bundle (short form) resource for one single-part symbol."""
+    """Library bundle (short form) resource for one symbol. A multi-part symbol writes every part's graphics and
+    pins with their ``part`` number and the spec's ``part_count``; a single-part symbol keeps the short form's
+    defaults (part 1, no part_count)."""
     r = rules(profile)
-    if len(symbol["parts"]) != 1:
-        raise SymbolStyleError(f"{symbol['name']}: the bundle emitter writes single-part symbols")
-    part = symbol["parts"][0]
+    multi = len(symbol["parts"]) > 1
     prims: list[dict] = [_text("designator", symbol, symbol["designator"], r, value=symbol["prefix"] + "?"),
                          _text("parameter", symbol, symbol["comment"], r, value="*", name="Comment")]
+    for part in symbol["parts"]:
+        start = len(prims)
+        _part_primitives(part, prims, r)
+        if multi:
+            for item in prims[start:]:
+                item["part"] = part["part_id"]
+    spec = {"description": symbol["description"], "implementations": [], "primitives": prims}
+    if multi:
+        spec["part_count"] = len(symbol["parts"])
+    return {"address": "schlib.symbol." + symbol["name"].lower(), "kind": "symbol", "name": symbol["name"], "spec": spec}
+
+
+def _part_primitives(part: dict, prims: list[dict], r) -> None:
     for item in part["graphics"]:
         if item["type"] == "rectangle":
             b = item["bounds"]
@@ -526,8 +604,6 @@ def to_bundle_resource(symbol: dict, profile: DrawingProfile | None = None) -> d
                       "orientation": f"{pin['orientation']} Degrees", "electrical": names[pin["electrical"]],
                       "show_name": pin["show_name"], "show_designator": pin["show_number"], "color": r.pin_color,
                       **({"designator_margin": _mil(pin["number_margin"])} if pin.get("number_margin") else {})})
-    return {"address": "schlib.symbol." + symbol["name"].lower(), "kind": "symbol", "name": symbol["name"],
-            "spec": {"description": symbol["description"], "implementations": [], "primitives": prims}}
 
 
 def _font_spec(symbol: dict, r: Rules, size_key: str) -> dict | None:

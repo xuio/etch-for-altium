@@ -173,9 +173,15 @@ def server_entry(*, instance: str | None = None, env: Mapping[str, str] | None =
     return entry
 
 
+#: Overrides the per-OS Claude Desktop config path (`etch mcp install --client claude-desktop`, `mcp roots`).
+DESKTOP_CONFIG_ENV = "ETCH_CLAUDE_DESKTOP_CONFIG"
+
+
 def desktop_config_path(env: Mapping[str, str] | None = None) -> Path:
-    """Claude Desktop's config file per OS."""
+    """Claude Desktop's config file per OS; ``ETCH_CLAUDE_DESKTOP_CONFIG`` names another file (tests, portable setups)."""
     env = os.environ if env is None else env
+    if env.get(DESKTOP_CONFIG_ENV):
+        return Path(env[DESKTOP_CONFIG_ENV]).expanduser()
     if etch_platform.is_windows():
         return Path(env.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "Claude" / "claude_desktop_config.json"
     if sys.platform == "darwin":
@@ -343,7 +349,7 @@ def add_arguments(sub: Any) -> None:
                             help="read-only agent access: agents only read, check, list and render (artifacts in "
                                  "etch's own folder); written as ETCH_MCP_ACCESS=read-only, wins over --restricted")
         parser.add_argument("--all-tools", action="store_true",
-                            help="list the full legacy tool set (about 13k tokens) instead of the hybrid surface (about 1.5k)")
+                            help="list the full legacy tool set (about 14.7k tokens) instead of the hybrid surface (about 2.2k)")
         if verb == "install":
             parser.add_argument("--yes", action="store_true", help="write without asking")
             parser.add_argument("--path", help="write this config file instead of the client's default")

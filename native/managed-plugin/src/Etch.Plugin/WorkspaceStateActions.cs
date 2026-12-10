@@ -44,7 +44,7 @@ internal static class WorkspaceStateActions
         OutputFolders.Prepare(parameters, config, "journal_path", "receipt_path", "attribution_ledger_path", "artifact_path");
         using var stateLock = ProviderStateLock.Acquire(input.Path, "design.workspace.apply");
         var fresh = Build(input);
-        if (saved["content_hash"]?.GetValue<string>() != expected || fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "WORKSPACE_PLAN_STALE", "Saved and freshly reproduced workspace plans differ.", new
             {
                 expected,
@@ -73,7 +73,7 @@ internal static class WorkspaceStateActions
         Directory.CreateDirectory(targetDirectory);
         var backup = journalPath + ".native.bak";
         if (existed)
-            File.Copy(input.Path, backup, true);
+            { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var staged = Path.Combine(targetDirectory, Path.GetFileNameWithoutExtension(input.Path) + ".provider-input.DsnWrk");
         File.WriteAllText(staged, WorkspaceMirrorCodec.NativeInput(desired, input.Path), new UTF8Encoding(false));
         var candidateSaved = journalPath + ".candidate-saved.DsnWrk";
@@ -213,7 +213,7 @@ internal static class WorkspaceStateActions
     {
         workspace.Import_FromFile(backup, true);
         workspace.Export_ToFile(verify);
-        if (QualifiedHash(verify) == expected)
+        if (FileSha256.Matches(expected, QualifiedHash(verify)))
             return false;
         if (NormalizedWorkspace(verify) == NormalizedWorkspace(backup))
             return true;

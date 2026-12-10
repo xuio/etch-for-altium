@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -36,7 +37,7 @@ internal static class LogicalConnectivityActions
         if (string.IsNullOrWhiteSpace(expected))
             throw new ApiException(400, "LOGICAL_PLAN_HASH_REQUIRED", "Apply requires the host plan desired_hash.");
         var actualDesiredHash = "sha256:" + CanonicalJson.Hash(desired);
-        if (!expected.Equals(actualDesiredHash, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actualDesiredHash))
             throw new ApiException(409, "LOGICAL_PLAN_HASH_STALE", "Logical desired state changed after planning.", new
             {
                 expected,
@@ -60,6 +61,11 @@ internal static class LogicalConnectivityActions
         var projectRoot = Path.GetDirectoryName(projectPath)!;
         var objects = placement.GetProperty("objects").EnumerateArray().Select(value => value.Clone()).ToList();
         var sheetNames = objects.Select(value => Required(value, "sheet")).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // The target sheets come from the placement recipe (sheet name + project folder), not from a *_path
+        // parameter, so the lifecycle cannot see them: lease them before the first open, and the project's own
+        // documents before every compile, or reconciliation reports UNEXPECTED_DOCUMENT_OPENED after a
+        // successful apply (live 26.12).
+        AutomationModule.LeaseDocumentPaths(sheetNames.Select(name => Path.Combine(projectRoot, name + ".SchDoc")).Where(File.Exists).ToArray());
         var backups = SnapshotSheets(projectRoot, sheetNames);
         var live = SnapshotSheets(projectRoot, sheetNames);
         var materialized = new List<object>();
@@ -79,6 +85,7 @@ internal static class LogicalConnectivityActions
             {
                 project_path = projectPath
             }, JsonOptions.Default));
+            LeaseProjectDocuments(project);
             project.DM_ClearViolations();
             var compiled = project.DM_Compile();
             if (!compiled)
@@ -155,6 +162,10 @@ internal static class LogicalConnectivityActions
             // deliberately never a state-critical apply precondition.
         }
     }
+
+    private static void LeaseProjectDocuments(EDP.IProject project) =>
+        AutomationModule.LeaseDocumentPaths(Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => EDP.IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .Where(value => !string.IsNullOrWhiteSpace(value) && File.Exists(value!)).Select(value => value!).ToArray());
 
     private static object ApplySheet(IClient client, string path, List<JsonElement> objects, List<object> terminals, List<object> diagnoses, string projectPath, Dictionary<string, (string Backup, string Hash)> live, List<(string Designator, string Pin, string Net)> accepted)
     {
@@ -275,9 +286,12 @@ internal static class LogicalConnectivityActions
         if (kind == "port")
         {
             var at = ToInternal(item.GetProperty("at_nm"));
-            var portWidth = item.TryGetProperty("width_internal", out var widthValue) && widthValue.ValueKind == JsonValueKind.Number ? widthValue.GetInt32() : 1000000;
-            var portHeight = item.TryGetProperty("height_internal", out var heightValue) && heightValue.ValueKind == JsonValueKind.Number ? heightValue.GetInt32() : 1000000;
-            var autoSize = !item.TryGetProperty("auto_size", out var autoValue) || autoValue.ValueKind != JsonValueKind.False;
+            // One port size rule (SchematicDirectivePlan.PortGeometry): a width without auto_size is a
+            // fixed width, no width keeps auto_size; auto_size is always sent explicitly.
+            var (autoSize, portWidth, portHeight) = SchematicDirectivePlan.PortGeometry(
+                item.TryGetProperty("auto_size", out var autoValue) && autoValue.ValueKind is JsonValueKind.True or JsonValueKind.False ? autoValue.GetBoolean() : null,
+                item.TryGetProperty("width_internal", out var widthValue) && widthValue.ValueKind == JsonValueKind.Number ? widthValue.GetInt32() : null,
+                item.TryGetProperty("height_internal", out var heightValue) && heightValue.ValueKind == JsonValueKind.Number ? heightValue.GetInt32() : null);
             return new
             {
                 name = Required(item, "name"),
@@ -482,6 +496,7 @@ internal static class LogicalConnectivityActions
                     {
                         project_path = projectPath
                     }, JsonOptions.Default));
+                    LeaseProjectDocuments(project);
                     project.DM_ClearViolations();
                     project.DM_Compile();
                     var currentJoined = PinJoined(projectPath, designator, pinNumber, net, failOnAmbiguity: false);
@@ -1337,7 +1352,7 @@ internal static class LogicalConnectivityActions
     private static void RefreshBackup(Dictionary<string, (string Backup, string Hash)> live, string path)
     {
         var backup = live[path].Backup + ".live";
-        File.Copy(path, backup, true);
+        { File.Copy(path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         live[path] = (backup, HashFile(path));
     }
 
@@ -1444,7 +1459,7 @@ internal static class LogicalConnectivityActions
             if (!File.Exists(path))
                 throw new ApiException(404, "SHEET_NOT_FOUND", path);
             var backup = Path.Combine(backupRoot, Path.GetFileName(path) + ".logical-" + stamp + ".bak");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
             backups[path] = (backup, HashFile(path));
         }
         return backups;

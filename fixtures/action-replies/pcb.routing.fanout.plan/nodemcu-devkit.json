@@ -1,0 +1,152 @@
+{
+ "_recording": {
+  "action": "pcb.routing.fanout.plan",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "components": [
+    "U1"
+   ]
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.components[].nets": 16
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "41588378cf8f4589924e69e100b62323",
+  "action": "pcb.routing.fanout.plan",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:38:10.124681+00:00",
+  "completedUtc": "2026-12-09T17:38:19.0276225+00:00",
+  "result": {
+   "status": "noop",
+   "schema": "org.etch.pcb-routing-fanout-plan",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "input_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "pads_without_copper": 0,
+   "pads_poured": 0,
+   "components": [
+    {
+     "component": "U1",
+     "pads": 16,
+     "nets": [
+      {
+       "net": "ADC",
+       "pads": 1,
+       "with_copper": 1,
+       "poured": 0
+      },
+      {
+       "net": "EN",
+       "pads": 1,
+       "with_copper": 1,
+       "poured": 0
+      },
+      {
+       "net": "GND",
+       "pads": 1,
+       "with_copper": 1,
+       "poured": 0
+      },
+      {
+       "net": "GPIO0",
+       "pads": 1,
+       "with_copper": 1,
+       "poured": 0
+      },
+      {
+       "net": "GPIO12",
+       "pads": 1,
+       "with_copper": 1,
+       "poured": 0
+      }
+     ]
+    }
+   ],
+   "fanout_rules": [
+    {
+     "name": "Fanout_BGA",
+     "priority": 1,
+     "scope": "IsBGA",
+     "enabled": true
+    },
+    {
+     "name": "Fanout_LCC",
+     "priority": 2,
+     "scope": "IsLCC",
+     "enabled": true
+    },
+    {
+     "name": "Fanout_SOIC",
+     "priority": 3,
+     "scope": "IsSOIC",
+     "enabled": true
+    },
+    {
+     "name": "Fanout_Small",
+     "priority": 4,
+     "scope": "(CompPinCount < 5)",
+     "enabled": true
+    },
+    {
+     "name": "Fanout_Default",
+     "priority": 5,
+     "scope": "All",
+     "enabled": true
+    }
+   ],
+   "options": {
+    "components": [
+     "U1"
+    ],
+    "nets": [],
+    "rule": {},
+    "boxes": {}
+   },
+   "dialog": {
+    "title": "Fanout Options",
+    "profile": "sha256:9e20283267620f9027fcc2ab1ab0e792f87476b9c9f3f1252bbffa7b073fb634",
+    "boxes": {
+     "pads_without_nets": "cbxFanoutPadsWithoutNets",
+     "outer_two_rows": "cbxFanoutOuter2Rows",
+     "escape_routes": "cbxEscapeRoute",
+     "diff_pairs_first": "cbxDiffPairFirst",
+     "no_blind_vias": "cbxUseBlindVias"
+    }
+   },
+   "authority": "public PCB object API read; nothing changed"
+  },
+  "resultBytes": 1976,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 363.601,
+   "lifecycle_initial_census": 2.072,
+   "queue_wait": 62.113,
+   "dispatch_preflight": 18.483,
+   "native_action": 8508.634,
+   "main_thread_total": 8901.249,
+   "messages_after_and_diff": 0.249,
+   "lifecycle_finish_receipt": 2.908,
+   "lifecycle_finish": 373.188,
+   "lifecycle_finish_census_before_close": 6.583,
+   "messages_before": 0.225,
+   "action_total": 8901.249
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

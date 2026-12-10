@@ -93,10 +93,10 @@ public static class DocumentLifecycleCore
     /// <summary>Lease ownership of a job document that was modified only by opening and was closed without saving.</summary>
     public const string OpenedModifiedDiscarded = "job-owned-closed-opened-modified-unsaved";
 
-    /// <summary>SCH-REFRESH-TITLE rule. Some sheets come up with Altium's modified flag already set by the open itself
-    /// (nothing edited, nothing saved). Such a job document may be closed WITHOUT saving only when every condition holds:
-    /// it was not open when the job began; the job's own open call recorded it as modified at the moment of opening, with
-    /// the on-disk hash taken before that open and a read-only in-memory fingerprint taken right after it; the action is
+    /// <summary>SCH-REFRESH-TITLE rule. Some sheets come up with Altium's modified flag set by the open itself, during the
+    /// open or while Altium finishes loading after the action returned (nothing edited, nothing saved). Such a job
+    /// document may be closed WITHOUT saving only when every condition holds: it was not open when the job began; the
+    /// job's own open call recorded it (hashAtOpen is null for any other document), with the on-disk hash taken before that open and a read-only in-memory fingerprint taken right after it; the action is
     /// read-only in the catalogue (unknown actions count as mutating); the on-disk hash is still that recorded hash; and
     /// the in-memory fingerprint is unchanged (an operator edit during the job's message pump changes it). Anything else
     /// returns the reason and the document stays open and modified (MODIFIED_JOB_DOCUMENT_NOT_CLOSED).</summary>
@@ -107,7 +107,7 @@ public static class DocumentLifecycleCore
         if (actionMutating is not false)
             return actionMutating is null ? "action-not-in-catalogue" : "mutating-action";
         if (string.IsNullOrWhiteSpace(hashAtOpen))
-            return "not-modified-at-open";
+            return "not-recorded-at-open";
         if (string.IsNullOrWhiteSpace(hashNow) || !string.Equals(hashAtOpen, hashNow, StringComparison.OrdinalIgnoreCase))
             return "file-hash-changed";
         if (string.IsNullOrWhiteSpace(fingerprintAtOpen) || string.IsNullOrWhiteSpace(fingerprintNow))
@@ -241,4 +241,13 @@ public static class DocumentLifecycleCore
         if (Long(value, name) <= 0)
             throw new InvalidDataException(name + " must be positive");
     }
+
+    /// <summary>Job end, per open document: an owned file-backed document may go to the queued-job handoff unless it is
+    /// a recorded job open that is modified now (a recorded open that is still unmodified is kept like any owned one).</summary>
+    public static bool HandoffCandidate(bool owned, bool recordedOpen, bool modifiedNow, bool fileBacked) =>
+        owned && !(recordedOpen && modifiedNow) && fileBacked;
+
+    /// <summary>Job end: a recorded job open that is modified now goes to the opened-modified rule (OpenedModifiedRefusal),
+    /// whatever its flag was at open (Altium can raise the flag after the action returned).</summary>
+    public static bool ToOpenedModifiedRule(bool recordedOpen, bool modifiedNow) => recordedOpen && modifiedNow;
 }

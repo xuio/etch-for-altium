@@ -33,6 +33,18 @@ internal static class PcbRuleActions
         ["minimum-solder-mask-sliver"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumSolderMaskSliver"),
         ["silk-to-solder-mask-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSolderMaskClearance"),
         ["silk-to-silk-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_SilkToSilkClearance"),
+        // Manufacturing (DFM) rules with public typed setters (IPCB_MinimumAnnularRing, IPCB_HoleToHoleClearanceRule,
+        // IPCB_CheckNetAntennaeRule, IPCB_AcuteAngle). Board Outline Clearance has no public setter and stays read-only.
+        ["minimum-annular-ring"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_MinimumAnnularRing"),
+        ["hole-to-hole-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_HoleToHoleClearance"),
+        ["net-antennae"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_NetAntennae"),
+        ["acute-angle"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_AcuteAngle"),
+        // Via and plane rules (IPCB_RoutingViaStyleRule, IPCB_PowerPlaneConnectStyleRule, IPCB_PowerPlaneClearanceRule).
+        ["routing-via-style"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_RoutingViaStyle"),
+        ["plane-connect"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneConnectStyle"),
+        ["plane-clearance"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_PowerPlaneClearance"),
+        // Back drilling (IPCB_BackDrillingRule): pairs with a backdrill via type (pcb.via_types / pcb.drill_pairs).
+        ["back-drilling"] = AltiumEnum.Value<PCB.TRuleKind>("eRule_BackDrilling"),
     };
 
     internal static string? KindName(PCB.TRuleKind kind) => Kinds.FirstOrDefault(pair => pair.Value == kind).Key;
@@ -75,11 +87,11 @@ internal static class PcbRuleActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.rules.apply params", "path", "expected_sha256", "rules", "allow_replace", "remove");
+        JsonFields.Only(parameters, "pcb.rules.apply params", "path", "expected_sha256", "rules", "allow_replace", "remove", "batch_check");
         var path = RequirePath(parameters);
         var expected = RequiredString(parameters, "expected_sha256");
         var input = Hash(path);
-        if (input != expected)
+        if (!Etch.ProviderData.FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -89,8 +101,16 @@ internal static class PcbRuleActions
             ? removeValues.EnumerateArray().Select(value => value.GetString() ?? "").ToArray()
             : [];
         var specs = parameters.TryGetProperty("rules", out var values) && values.ValueKind == JsonValueKind.Array ? values.EnumerateArray().ToArray() : [];
-        if (specs.Length == 0 && remove.Length == 0)
-            throw new ApiException(400, "RULES_REQUIRED", "rules or remove must be non-empty.");
+        // batch_check: rule kinds that must be in the board's batch DRC set (Design Rule Checker "Batch" column). Add-only:
+        // kinds already checked stay, nothing is removed. Persisted in the PcbDoc and read back after save/reopen.
+        var batchCheck = parameters.TryGetProperty("batch_check", out var batchValues) && batchValues.ValueKind == JsonValueKind.Array
+            ? batchValues.EnumerateArray().Select(value => value.GetString() ?? "").ToArray()
+            : [];
+        foreach (var kindName in batchCheck)
+            if (!Kinds.ContainsKey(kindName))
+                throw new ApiException(400, "RULE_KIND_UNSUPPORTED", kindName);
+        if (specs.Length == 0 && remove.Length == 0 && batchCheck.Length == 0)
+            throw new ApiException(400, "RULES_REQUIRED", "rules, remove or batch_check must be non-empty.");
         var names = specs.Select(value => RequiredString(value, "name")).ToArray();
         if (names.Concat(remove).Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length + remove.Length)
             throw new ApiException(400, "DUPLICATE_RULE_NAME", "Rule names must be unique, and a removed rule cannot also be written.");
@@ -101,6 +121,7 @@ internal static class PcbRuleActions
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         document ??= IClientHelper.OpenDocument(client, "PCB", path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var board = Board(path);
+        PcbRuleSystem.RequireClassic(board, "pcb.rules.apply", path);
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var existing = Rules(board).ToDictionary(value => value.GetState_Name(), StringComparer.OrdinalIgnoreCase);
         var replace = JsonFields.Bool(parameters, "allow_replace", false);
@@ -109,6 +130,7 @@ internal static class PcbRuleActions
                 throw new ApiException(404, "RULE_NOT_FOUND", name);
         var backup = Backup(path);
         var applied = new List<object>();
+        int[] batchAdded = [];
         try
         {
             server.PreProcess();
@@ -152,10 +174,21 @@ internal static class PcbRuleActions
                         kind = kindName
                     });
                 }
+                if (batchCheck.Length > 0)
+                {
+                    var options = PcbCollisionActions.Options(board);
+                    var current = PcbCollisionActions.Census(options).batch_rule_kinds;
+                    batchAdded = batchCheck.Select(name => (int)Kinds[name]).Distinct().Except(current).Order().ToArray();
+                    if (batchAdded.Length > 0)
+                    {
+                        var kinds = new RT_PCB.TRuleSet(current.Concat(batchAdded).Distinct().Order().Select(kind => (RT_PCB.TRuleKind)kind).ToArray());
+                        options.SetState_RuleSetToCheck(ref kinds);
+                    }
+                }
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
             var reopened = Rules(Board(path));
@@ -173,6 +206,14 @@ internal static class PcbRuleActions
                     actual = readbackRules.Length
                 });
             var readbackBoard = Board(path);
+            var batchReadback = PcbCollisionActions.Census(PcbCollisionActions.Options(readbackBoard)).batch_rule_kinds;
+            var batchMissing = batchCheck.Where(name => !batchReadback.Contains((int)Kinds[name])).ToArray();
+            if (batchMissing.Length > 0)
+                throw new ApiException(422, "RULE_READBACK_MISMATCH", "Batch DRC rule kinds did not survive save/reopen.", new
+                {
+                    batch_missing = batchMissing,
+                    batch_rule_kinds = batchReadback
+                });
             foreach (var spec in specs)
             {
                 var actual = readbackRules.Single(value => value.GetState_Name().Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase));
@@ -192,6 +233,8 @@ internal static class PcbRuleActions
                 output_sha256 = Hash(path),
                 applied,
                 removed = remove,
+                batch_added = batchAdded.Select(kind => KindName((PCB.TRuleKind)kind) ?? kind.ToString()).ToArray(),
+                batch_rule_kinds = batchReadback,
                 readback,
                 authority = "AD26 typed PCBRuleFactory, subtype setters, safe-save and close/reopen readback"
             };
@@ -299,6 +342,15 @@ internal static class PcbRuleActions
                 impedance.SetState_Minimum(Double(p, "minimum_ohm"));
                 impedance.SetState_Maximum(Double(p, "maximum_ohm"));
                 break;
+            case "back-drilling":
+                var backdrill = (RT_PCB.IPCB_BackDrillingRule)(object)rule;
+                backdrill.SetState_UseTopLayer(Bool(p, "from_top", true));
+                backdrill.SetState_UseBottomLayer(Bool(p, "from_bottom", false));
+                backdrill.SetState_MaxStubLength(Coord(p, "max_stub_nm"));
+                backdrill.SetState_BackDrillOverSize(Coord(p, "oversize_nm"));
+                backdrill.SetState_BackDrillOverSizePositiveTolerance(p.TryGetProperty("oversize_plus_nm", out _) ? Coord(p, "oversize_plus_nm") : 0);
+                backdrill.SetState_BackDrillOverSizeNegativeTolerance(p.TryGetProperty("oversize_minus_nm", out _) ? Coord(p, "oversize_minus_nm") : 0);
+                break;
             case "max-min-hole-size":
                 var hole = (PCB.IPCB_MaxMinHoleSizeConstraint)rule;
                 hole.SetState_AbsoluteValues(true);
@@ -328,6 +380,43 @@ internal static class PcbRuleActions
                 break;
             case "silk-to-silk-clearance":
                 ((PCB.IPCB_SilkToSilkClearanceRule)rule).SetState_SilkToSilkClearance(Coord(p, "gap_nm"));
+                break;
+            case "minimum-annular-ring":
+                ((PCB.IPCB_MinimumAnnularRing)rule).SetState_Minimum(Coord(p, "min_nm"));
+                break;
+            case "hole-to-hole-clearance":
+                var holes = (PCB.IPCB_HoleToHoleClearanceRule)rule;
+                holes.SetState_Gap(Coord(p, "gap_nm"));
+                holes.SetState_AllowStackedMicroVias(Bool(p, "allow_stacked_micro_vias", false));
+                break;
+            case "net-antennae":
+                ((PCB.IPCB_CheckNetAntennaeRule)rule).SetState_NetAntennaeTolerance(Coord(p, "tolerance_nm"));
+                break;
+            case "acute-angle":
+                var acute = (PCB.IPCB_AcuteAngle)rule;
+                acute.SetState_Minimum(AcuteDegrees(p));
+                acute.SetState_CheckTracksOnly(Bool(p, "check_tracks_only", false));
+                break;
+            case "routing-via-style":
+                var viaStyle = (PCB.IPCB_RoutingViaStyleRule)rule;
+                viaStyle.SetState_MinWidth(Coord(p, "min_diameter_nm"));
+                viaStyle.SetState_MaxWidth(Coord(p, "max_diameter_nm"));
+                viaStyle.SetState_PreferedWidth(Coord(p, "preferred_diameter_nm"));
+                viaStyle.SetState_MinHoleWidth(Coord(p, "min_hole_nm"));
+                viaStyle.SetState_MaxHoleWidth(Coord(p, "max_hole_nm"));
+                viaStyle.SetState_PreferedHoleWidth(Coord(p, "preferred_hole_nm"));
+                PCB.IPCB_RoutingViaStyleRuleHelper.SetState_ViaStyle(viaStyle, (PCB.TRouteVia)ViaStyleValue(p));
+                break;
+            case "plane-connect":
+                var planeConnect = (PCB.IPCB_PowerPlaneConnectStyleRule)rule;
+                PCB.IPCB_PowerPlaneConnectStyleRuleHelper.SetState_PlaneConnectStyle(planeConnect, (PCB.TPlaneConnectStyle)PlaneConnectValue(p));
+                planeConnect.SetState_ReliefExpansion(CoordOr(p, "expansion_nm", 508000));
+                planeConnect.SetState_ReliefConductorWidth(CoordOr(p, "relief_width_nm", 254000));
+                planeConnect.SetState_ReliefEntries(Int(p, "relief_entries", 4));
+                planeConnect.SetState_ReliefAirGap(CoordOr(p, "air_gap_nm", 254000));
+                break;
+            case "plane-clearance":
+                ((PCB.IPCB_PowerPlaneClearanceRule)rule).SetState_Clearance(Coord(p, "gap_nm"));
                 break;
             case "testpoint-style":
             case "assembly-testpoint-style":
@@ -367,22 +456,31 @@ internal static class PcbRuleActions
         "eRule_DaisyChainStubLength" => (object)new { limit_nm = Nm(((PCB.IPCB_DaisyChainStubLengthConstraint)value).GetState_Limit()) },
         "eRule_ShortCircuit" => (object)new { allowed = ((PCB.IPCB_ShortCircuitConstraint)value).GetState_Allowed() },
         "eRule_ViasUnderSMD" => (object)new { allowed = ((PCB.IPCB_ViasUnderSMDConstraint)value).GetState_Allowed() },
+        "eRule_RoutingViaStyle" => (object)new { min_diameter_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MinWidth()), max_diameter_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MaxWidth()), preferred_diameter_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_PreferedWidth()), min_hole_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MinHoleWidth()), max_hole_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_MaxHoleWidth()), preferred_hole_nm = Nm(((PCB.IPCB_RoutingViaStyleRule)value).GetState_PreferedHoleWidth()), via_style = ViaStyleNames[(int)PCB.IPCB_RoutingViaStyleRuleHelper.GetState_ViaStyle((PCB.IPCB_RoutingViaStyleRule)value)] },
+        "eRule_PowerPlaneConnectStyle" => (object)new { connect_style = PlaneConnectNames[(int)PCB.IPCB_PowerPlaneConnectStyleRuleHelper.GetState_PlaneConnectStyle((PCB.IPCB_PowerPlaneConnectStyleRule)value)], expansion_nm = Nm(((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefExpansion()), relief_width_nm = Nm(((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefConductorWidth_1()), relief_entries = ((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefEntries_1(), air_gap_nm = Nm(((PCB.IPCB_PowerPlaneConnectStyleRule)value).GetState_ReliefAirGap_1()) },
+        "eRule_PowerPlaneClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_PowerPlaneClearanceRule)value).GetState_Clearance()) },
         "eRule_PolygonConnectStyle" => (object)new { connect_style = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_ConnectStyle((PCB.IPCB_PolygonConnectStyleRule)value), relief_width_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefConductorWidth()), relief_entries = ((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefEntries(), relief_angle = (int)PCB.IPCB_PolygonConnectStyleRuleHelper.GetState_PolygonReliefAngle((PCB.IPCB_PolygonConnectStyleRule)value), air_gap_nm = Nm(((PCB.IPCB_PolygonConnectStyleRule)value).GetState_ReliefAirGap()) },
         "eRule_ComponentClearance" => ComponentClearanceProperties(value),
         "eRule_MaxMinImpedance" => (object)new { minimum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Minimum(), maximum_ohm = ((PCB.IPCB_RuleMaxMinImpedance)value).GetState_Maximum() },
         "eRule_MaxMinHoleSize" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MinLimit()), max_nm = Nm(((PCB.IPCB_MaxMinHoleSizeConstraint)value).GetState_MaxLimit()) },
+        "eRule_BackDrilling" => BackDrillProperties((RT_PCB.IPCB_BackDrillingRule)(object)value),
         "eRule_SMDToCorner" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToCornerConstraint)value).GetState_Distance()) },
         "eRule_SMDToPlane" => (object)new { distance_nm = Nm(((PCB.IPCB_SMDToPlaneConstraint)value).GetState_Distance()) },
         "eRule_MinimumSolderMaskSliver" => (object)new { min_sliver_nm = Nm(((PCB.IPCB_MinimumSolderMaskSliverRule)value).GetState_MinSolderMaskSliver()) },
         "eRule_SilkToSolderMaskClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_SilkToMaskGap()), clearance_to_exposed_copper = ((PCB.IPCB_SilkToSolderMaskClearanceRule)value).GetState_IsClearanceToExposedCopper() },
         "eRule_SilkToSilkClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_SilkToSilkClearanceRule)value).GetState_SilkToSilkClearance()) },
+        "eRule_MinimumAnnularRing" => (object)new { min_nm = Nm(((PCB.IPCB_MinimumAnnularRing)value).GetState_Minimum()) },
+        "eRule_HoleToHoleClearance" => (object)new { gap_nm = Nm(((PCB.IPCB_HoleToHoleClearanceRule)value).GetState_Gap()), allow_stacked_micro_vias = ((PCB.IPCB_HoleToHoleClearanceRule)value).GetState_AllowStackedMicroVias() },
+        "eRule_NetAntennae" => (object)new { tolerance_nm = Nm(((PCB.IPCB_CheckNetAntennaeRule)value).GetState_NetAntennaeTolerance()) },
+        "eRule_AcuteAngle" => (object)new { min_angle_degrees = ((PCB.IPCB_AcuteAngle)value).GetState_Minimum(), check_tracks_only = ((PCB.IPCB_AcuteAngle)value).GetState_CheckTracksOnly() },
         "eRule_MaxMinHeight" => (object)new { min_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MinHeight()), max_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_MaxHeight()), preferred_nm = Nm(((PCB.IPCB_MaxMinHeightConstraint)value).GetState_PreferedHeight()) },
         "eRule_TestPointStyle" or "eRule_AssyTestPointStyle" => TestPointProperties((PCB.IPCB_TestPointStyleRule)value),
         "eRule_TestPointUsage" or "eRule_AssyTestPointUsage" => TestPointUsageProperties((PCB.IPCB_TestPointUsage)value),
         _ => (object)new { }
     };
     private static object WidthProperties(PCB.IPCB_MaxMinWidthConstraint value, PCB.IV7_Layer layer) => new { min_nm = Nm(value.GetState_MinWidth(layer)), preferred_nm = Nm(value.GetState_FavoredWidth(layer)), max_nm = Nm(value.GetState_MaxWidth(layer)), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance(), check_connected_copper = value.GetState_CheckConnectedCopper() };
-    private static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
+    internal static object DifferentialProperties(PCB.IPCB_DifferentialPairsRoutingRule value, PCB.IV7_Layer layer) => new { min_width_nm = Nm(value.GetState_MinWidth(layer)), preferred_width_nm = Nm(value.GetState_PreferedWidth(layer)), max_width_nm = Nm(value.GetState_MaxWidth(layer)), min_gap_nm = Nm(value.GetState_MinGap(layer)), preferred_gap_nm = Nm(value.GetState_PreferedGap(layer)), max_gap_nm = Nm(value.GetState_MaxGap(layer)), max_uncoupled_nm = Nm(value.GetState_MaxUncoupledLength()), impedance_driven = value.GetState_ImpedanceDriven(), min_ohm = value.GetState_MinImpedance(), preferred_ohm = value.GetState_FavoredImpedance(), max_ohm = value.GetState_MaxImpedance() };
+    private static object BackDrillProperties(RT_PCB.IPCB_BackDrillingRule value) => new { from_top = value.GetState_UseTopLayer(), from_bottom = value.GetState_UseBottomLayer(), max_stub_nm = Nm(value.GetState_MaxStubLength()), oversize_nm = Nm(value.GetState_BackDrillOverSize()), oversize_plus_nm = Nm(value.GetState_BackDrillOverSizePositiveTolerance()), oversize_minus_nm = Nm(value.GetState_BackDrillOverSizeNegativeTolerance()) };
     private static object TestPointProperties(PCB.IPCB_TestPointStyleRule value) => new { under_components = value.GetState_TestpointUnderComponent(), min_size_nm = Nm(value.GetState_MinSize()), max_size_nm = Nm(value.GetState_MaxSize()), preferred_size_nm = Nm(value.GetState_PreferedSize()), min_hole_nm = Nm(value.GetState_MinHoleSize()), max_hole_nm = Nm(value.GetState_MaxHoleSize()), preferred_hole_nm = Nm(value.GetState_PreferedHoleSize()), use_grid = value.GetState_UseGrid(), grid_nm = Nm(value.GetState_TestpointGrid()), grid_tolerance_nm = Nm(value.GetState_GridTolerance()), min_spacing_nm = Nm(value.GetState_MinSpacing()), component_clearance_nm = Nm(value.GetState_CompBodyClearance()), board_edge_clearance_nm = Nm(value.GetState_BoardEdgeClearance()) };
     private static object ComponentClearanceProperties(PCB.IPCB_Rule value)
     {
@@ -449,18 +547,44 @@ internal static class PcbRuleActions
         "component-clearance" => ["gap_nm", "vertical_gap_nm", "horizontal_gap_nm", "collision_mode", "check_component_boundary", "do_not_check_without_3d_body", "show_distances"],
         "max-min-impedance" => ["minimum_ohm", "maximum_ohm"],
         "max-min-hole-size" => ["min_nm", "max_nm"],
+        "back-drilling" => ["from_top", "from_bottom", "max_stub_nm", "oversize_nm", "oversize_plus_nm", "oversize_minus_nm"],
         "smd-to-corner" or "smd-to-plane" => ["distance_nm"],
         "max-min-height" => ["min_nm", "max_nm", "preferred_nm"],
         "minimum-solder-mask-sliver" => ["min_sliver_nm"],
         "silk-to-solder-mask-clearance" => ["gap_nm", "clearance_to_exposed_copper"],
         "silk-to-silk-clearance" => ["gap_nm"],
+        "minimum-annular-ring" => ["min_nm"],
+        "hole-to-hole-clearance" => ["gap_nm", "allow_stacked_micro_vias"],
+        "net-antennae" => ["tolerance_nm"],
+        "acute-angle" => ["min_angle_degrees", "check_tracks_only"],
+        "routing-via-style" => ["min_diameter_nm", "max_diameter_nm", "preferred_diameter_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "via_style"],
+        "plane-connect" => ["connect_style", "expansion_nm", "relief_width_nm", "relief_entries", "air_gap_nm"],
+        "plane-clearance" => ["gap_nm"],
         "testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm", "board_edge_clearance_nm"],
         "assembly-testpoint-style" => ["under_components", "min_size_nm", "max_size_nm", "preferred_size_nm", "min_hole_nm", "max_hole_nm", "preferred_hole_nm", "use_grid", "grid_nm", "grid_tolerance_nm", "min_spacing_nm", "component_clearance_nm"],
         "testpoint-usage" or "assembly-testpoint-usage" => ["valid", "allow_multiple_on_net"],
         _ => []
     };
     private static long Nm(int value) => NativeUnits.CoordToNanometers(value);
-    private static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
+    /// <summary>TRouteVia names in enum order (eViaThruHole 0 .. eViaNone 3).</summary>
+    internal static readonly string[] ViaStyleNames = ["through-hole", "blind-buried-pair", "blind-buried-any", "none"];
+    /// <summary>TPlaneConnectStyle names in enum order (eReliefConnectToPlane 0, eDirectConnectToPlane 1, eNoConnect 2).</summary>
+    internal static readonly string[] PlaneConnectNames = ["relief", "direct", "none"];
+    private static int ViaStyleValue(JsonElement p) => NamedValue(p, "via_style", ViaStyleNames, "through-hole");
+    private static int PlaneConnectValue(JsonElement p) => NamedValue(p, "connect_style", PlaneConnectNames, "relief");
+    private static int NamedValue(JsonElement p, string field, string[] names, string fallback)
+    {
+        var name = JsonFields.String(p, field) ?? fallback;
+        var index = System.Array.IndexOf(names, name);
+        return index >= 0 ? index : throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", $"{field} must be one of: {string.Join(", ", names)}.", new { field, value = name });
+    }
+    /// <summary>Acute Angle minimum in degrees: Altium flags track corners sharper than this (acid traps); 0 &lt; a &lt; 180.</summary>
+    private static double AcuteDegrees(JsonElement p)
+    {
+        var degrees = Double(p, "min_angle_degrees");
+        return degrees > 0 && degrees < 180 ? degrees : throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", "acute-angle min_angle_degrees must be between 0 and 180.", new { min_angle_degrees = degrees });
+    }
+    internal static PCB.IV7_Layer[] SignalLayers(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var result = new List<PCB.IV7_Layer>();
@@ -499,6 +623,8 @@ internal static class PcbRuleActions
     internal static PCB.IPCB_Primitive[] Objects(PCB.IPCB_Board board)
         => BoardWalkCache.Walk(board);
     private static int Coord(JsonElement p, string name) => NativeUnits.NanometersToCoord(Long(p, name));
+    /// <summary>Optional length: Altium's own default when the field is absent (plane-connect relief fields of a direct connect).</summary>
+    private static int CoordOr(JsonElement p, string name, long fallbackNm) => NativeUnits.NanometersToCoord(p.TryGetProperty(name, out _) ? Long(p, name) : fallbackNm);
     private static long Long(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetInt64(out var n) ? n : throw new ApiException(400, "INTEGER_REQUIRED", name);
     private static int Int(JsonElement p, string name, int fallback) => p.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : fallback;
     private static double Double(JsonElement p, string name) => p.TryGetProperty(name, out var v) && v.TryGetDouble(out var n) ? n : throw new ApiException(400, "NUMBER_REQUIRED", name);
@@ -531,7 +657,7 @@ internal static class PcbRuleActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     internal static void Close(IClient client, string path)

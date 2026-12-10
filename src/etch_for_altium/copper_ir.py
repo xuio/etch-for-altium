@@ -1,0 +1,427 @@
+from __future__ import annotations
+
+"""Copper as desired state (preview): per-net route resources, a geometry normalizer, scoped selection and a
+three-way plan (last applied / desired / actual).
+
+Address: ``pcb.copper.net["<net>"]``. A resource holds the net's normalized members (tracks, arcs, vias with
+layer and width) and a summary (length per layer, counts, member hash). Normalization makes editor-only
+changes produce the same hash: a track split into collinear pieces, a split arc, reordered members, reversed
+endpoints and volatile object ids. The plan is output only; nothing here writes Altium.
+"""
+
+from collections import Counter, defaultdict
+import json
+import math
+import re
+from typing import Any, Iterable
+
+from .design_merkle import qualified_hash
+from .etch_daily import InputError
+
+SCHEMA = "org.etch.pcb-copper-net"
+PLAN_SCHEMA = "org.etch.pcb-copper-plan"
+VERSION = 1
+SCOPE = "pcb.copper"
+DEFAULT_GRID_NM = 10
+ANGLE_GRID_UDEG = 1000
+FULL_TURN_UDEG = 360_000_000
+RESOLUTIONS = ("adopt", "revert")
+_ADDRESS = re.compile(r'^pcb\.copper\.net\[("(?:[^"\\]|\\.)*")\]$')
+
+
+class CopperInputError(InputError):
+    """A refused copper input with a stable product code (CLI and MCP error envelopes read ``code``)."""
+
+
+def address(net: str) -> str:
+    return "pcb.copper.net[" + json.dumps(net, ensure_ascii=False) + "]"
+
+
+def parse_address(value: str) -> str:
+    match = _ADDRESS.match(value.strip()) if isinstance(value, str) else None
+    if not match:
+        raise CopperInputError("SELECT_ADDRESS_INVALID",
+                               f'not a copper address: {value!r} (use pcb.copper or pcb.copper.net["<net>"])')
+    net = json.loads(match.group(1))
+    if not net:
+        raise CopperInputError("SELECT_ADDRESS_INVALID", "copper address names an empty net")
+    return net
+
+
+def parse_select(select: Iterable[str] | str | None) -> list[str] | None:
+    """Net names selected, or None for the whole ``pcb.copper`` scope."""
+    if select is None:
+        return None
+    items = [select] if isinstance(select, str) else list(select)
+    if not items:
+        raise CopperInputError("SELECT_EMPTY", "select needs at least one address")
+    if any(isinstance(item, str) and item.strip() == SCOPE for item in items):
+        return None
+    names: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        name = parse_address(item)
+        if _fold(name) not in seen:  # Altium net names are case-insensitive
+            seen.add(_fold(name))
+            names.append(name)
+    return names
+
+
+def _fold(net: str) -> str:
+    return net.upper()
+
+
+def resolve_nets(names: Iterable[str], available: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Map selected net names onto the board's canonical names case-insensitively: (canonical, missing).
+
+    Two board nets that differ only by case make a selection that hits both ambiguous (SELECT_AMBIGUOUS)."""
+    by_fold: dict[str, set[str]] = defaultdict(set)
+    for net in available:
+        by_fold[_fold(net)].add(net)
+    canonical: list[str] = []
+    missing: list[str] = []
+    for name in names:
+        matches = sorted(by_fold.get(_fold(name), ()))
+        if len(matches) > 1:
+            raise CopperInputError("SELECT_AMBIGUOUS", f"net names differ only by case: {', '.join(matches)}")
+        if matches:
+            if matches[0] not in canonical:
+                canonical.append(matches[0])
+        else:
+            missing.append(name)
+    return canonical, missing
+
+
+def _round(value: float, grid: int) -> int:
+    return int(math.floor(value / grid + 0.5)) * grid
+
+
+def _point(value: Iterable[float], grid: int) -> tuple[int, int]:
+    x, y = value
+    return _round(x, grid), _round(y, grid)
+
+
+def _angle(value: float) -> int:
+    return _round(value, ANGLE_GRID_UDEG) % FULL_TURN_UDEG
+
+
+def _arc_point(center: tuple[int, int], radius: int, angle_udeg: int, grid: int) -> tuple[int, int]:
+    rad = math.radians(angle_udeg / 1_000_000)
+    return _point((center[0] + radius * math.cos(rad), center[1] + radius * math.sin(rad)), grid)
+
+
+def _canonical(member: dict[str, Any], grid: int) -> dict[str, Any] | None:
+    kind = member.get("kind")
+    if kind == "track":
+        a, b = sorted((_point(member["start_nm"], grid), _point(member["end_nm"], grid)))
+        return {"kind": "track", "layer": member["layer"], "width_nm": int(member["width_nm"]),
+                "start_nm": list(a), "end_nm": list(b)}
+    if kind == "arc":
+        start = _angle(member["start_angle_udeg"]); end = _angle(member["end_angle_udeg"])
+        full = start == end and member["start_angle_udeg"] != member["end_angle_udeg"]
+        return {"kind": "arc", "layer": member["layer"], "width_nm": int(member["width_nm"]),
+                "center_nm": list(_point(member["center_nm"], grid)), "radius_nm": _round(member["radius_nm"], grid),
+                "start_angle_udeg": 0 if full else start, "end_angle_udeg": FULL_TURN_UDEG if full else end}
+    if kind == "via":
+        return {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": int(member["diameter_nm"]),
+                "hole_diameter_nm": int(member["hole_diameter_nm"]),
+                "start_layer": member.get("start_layer"), "stop_layer": member.get("stop_layer")}
+    return None
+
+
+def _sweep(arc: dict[str, Any]) -> int:
+    return (arc["end_angle_udeg"] - arc["start_angle_udeg"]) % FULL_TURN_UDEG or FULL_TURN_UDEG
+
+
+def _endpoints(member: dict[str, Any], grid: int) -> list[tuple[int, int]]:
+    if member["kind"] == "track":
+        return [tuple(member["start_nm"]), tuple(member["end_nm"])]
+    if member["kind"] == "arc":
+        if _sweep(member) == FULL_TURN_UDEG:
+            return []
+        center = tuple(member["center_nm"])
+        return [_arc_point(center, member["radius_nm"], member["start_angle_udeg"], grid),
+                _arc_point(center, member["radius_nm"], member["end_angle_udeg"], grid)]
+    return []
+
+
+def _collinear_through(p: tuple[int, int], q: tuple[int, int], r: tuple[int, int], tolerance: int) -> bool:
+    dx, dy = r[0] - p[0], r[1] - p[1]
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return False
+    distance = abs(dx * (q[1] - p[1]) - dy * (q[0] - p[0])) / length
+    return distance <= tolerance and (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]) > 0
+
+
+def _merge_once(members: list[dict[str, Any]], grid: int) -> bool:
+    index: dict[tuple[str, tuple[int, int]], list[int]] = defaultdict(list)
+    vias = {tuple(m["at_nm"]) for m in members if m["kind"] == "via"}
+    for position, member in enumerate(members):
+        for point in _endpoints(member, grid):
+            index[(member["layer"], point)].append(position)
+    for (layer, point), positions in index.items():
+        if len(positions) != 2 or positions[0] == positions[1] or point in vias:
+            continue
+        a, b = members[positions[0]], members[positions[1]]
+        if a["kind"] != b["kind"] or a["width_nm"] != b["width_nm"]:
+            continue
+        if a["kind"] == "track":
+            p = tuple(a["end_nm"]) if tuple(a["start_nm"]) == point else tuple(a["start_nm"])
+            r = tuple(b["end_nm"]) if tuple(b["start_nm"]) == point else tuple(b["start_nm"])
+            if not _collinear_through(p, point, r, grid):
+                continue
+            s, e = sorted((p, r))
+            merged = {**a, "start_nm": list(s), "end_nm": list(e)}
+        else:
+            if a["center_nm"] != b["center_nm"] or a["radius_nm"] != b["radius_nm"]:
+                continue
+            if a["end_angle_udeg"] % FULL_TURN_UDEG == b["start_angle_udeg"]:
+                first, second = a, b
+            elif b["end_angle_udeg"] % FULL_TURN_UDEG == a["start_angle_udeg"]:
+                first, second = b, a
+            else:
+                continue
+            if _sweep(first) + _sweep(second) > FULL_TURN_UDEG:
+                continue
+            full = _sweep(first) + _sweep(second) == FULL_TURN_UDEG
+            merged = {**first, "start_angle_udeg": 0 if full else first["start_angle_udeg"],
+                      "end_angle_udeg": FULL_TURN_UDEG if full else second["end_angle_udeg"]}
+        keep = [m for i, m in enumerate(members) if i not in positions]
+        members[:] = keep + [merged]
+        return True
+    return False
+
+
+def _sort_key(member: dict[str, Any]) -> str:
+    return json.dumps(member, sort_keys=True, separators=(",", ":"))
+
+
+def normalize(segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> tuple[list[dict[str, Any]], int]:
+    """Canonical members of one net plus the count of footprint-owned primitives left out.
+
+    Rounds coordinates to ``grid_nm``, orders track endpoints, normalizes arc angles, merges collinear touching
+    tracks (and contiguous arcs) of equal layer and width where nothing else meets the joint, and sorts."""
+    if not isinstance(grid_nm, int) or grid_nm < 1:
+        raise CopperInputError("GRID_INVALID", "grid_nm must be a positive integer")
+    members: list[dict[str, Any]] = []; owned = 0
+    for segment in segments:
+        if (segment.get("altium") or {}).get("component_key"):
+            owned += 1; continue
+        canonical = _canonical(segment, grid_nm)
+        if canonical is not None:
+            members.append(canonical)
+    while _merge_once(members, grid_nm):
+        pass
+    return sorted(members, key=_sort_key), owned
+
+
+def summary(members: list[dict[str, Any]]) -> dict[str, Any]:
+    length: dict[str, float] = defaultdict(float)
+    for member in members:
+        if member["kind"] == "track":
+            length[member["layer"]] += math.dist(member["start_nm"], member["end_nm"])
+        elif member["kind"] == "arc":
+            length[member["layer"]] += member["radius_nm"] * math.radians(_sweep(member) / 1_000_000)
+    counts = Counter(member["kind"] for member in members)
+    return {"length_nm": {layer: int(round(value)) for layer, value in sorted(length.items())},
+            "track_count": counts["track"], "arc_count": counts["arc"], "via_count": counts["via"],
+            "hash": qualified_hash(members)}
+
+
+def net_resource(net: str, segments: Iterable[dict[str, Any]], grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
+    members, owned = normalize(segments, grid_nm)
+    resource = {"schema": SCHEMA, "version": VERSION, "address": address(net), "net": net, "grid_nm": grid_nm,
+                "members": members, "summary": summary(members)}
+    if owned:
+        resource["footprint_owned_excluded"] = owned
+    return resource
+
+
+def from_route_rows(rows: Iterable[dict[str, Any]], select: Iterable[str] | str | None = None,
+                    grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
+    """Copper resources from ``[{"net": name, "segments": [...]}]`` rows (scoped pull or snapshot routes)."""
+    names = parse_select(select)
+    by_net: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        by_net[row.get("net") or row.get("net_name") or ""].extend(row.get("segments") or [])
+    wanted, missing = (sorted(by_net), []) if names is None else resolve_nets(names, by_net)
+    resources = [net_resource(name, by_net[name], grid_nm) for name in wanted]
+    return {"scope": SCOPE, "resources": resources, "missing": [address(name) for name in missing]}
+
+
+def from_collections(collections: dict[str, list[dict[str, Any]]], select: Iterable[str] | str | None = None,
+                     grid_nm: int = DEFAULT_GRID_NM) -> dict[str, Any]:
+    """Copper resources from a design.pcb.pull bundle's collections (routes + nets)."""
+    names = {row["address"]: row.get("spec", {}).get("net_name", "") for row in collections.get("nets", [])}
+    rows = [{"net": names.get("pcb/net/" + route["address"].removeprefix("pcb/route/"), ""),
+             "segments": route.get("segments", [])} for route in collections.get("routes", [])]
+    return from_route_rows([row for row in rows if row["net"]], select, grid_nm)
+
+
+def _index(resources: Any) -> dict[str, dict[str, Any]]:
+    if resources is None:
+        return {}
+    if isinstance(resources, dict) and "resources" in resources:
+        resources = resources["resources"]
+    if isinstance(resources, dict):
+        resources = list(resources.values())
+    out: dict[str, dict[str, Any]] = {}
+    for resource in resources:
+        if resource.get("schema") != SCHEMA:
+            raise CopperInputError("COPPER_RESOURCE_INVALID", f"not an {SCHEMA} resource: {resource.get('address')}")
+        out[resource["address"]] = _renormalize(resource)
+    return out
+
+
+def _renormalize(resource: dict[str, Any]) -> dict[str, Any]:
+    """The resource with its members run through the pull normalizer again, so a hand-written or LLM-edited
+    desired state (split pieces, reversed endpoints, any order) plans like the pulled one. Pulled members are
+    already canonical, so this is a no-op for them. Unknown member kinds fail instead of being dropped."""
+    grid = resource.get("grid_nm", DEFAULT_GRID_NM)
+    members = resource.get("members")
+    if not isinstance(members, list):
+        raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: members must be a list (a summary-only pull? pull with members)")
+    for member in members:
+        if not isinstance(member, dict) or member.get("kind") not in ("track", "arc", "via"):
+            raise CopperInputError("COPPER_RESOURCE_INVALID",
+                                   f"{resource.get('address')}: member kind must be track, arc or via")
+    try:
+        normalized, owned = normalize(members, grid)
+    except (KeyError, TypeError, ValueError) as error:
+        raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: bad member field {error}") from error
+    if owned:
+        raise CopperInputError("COPPER_RESOURCE_INVALID",
+                               f"{resource.get('address')}: footprint-owned primitives are not copper members")
+    return {**resource, "members": normalized}
+
+
+def _hash(resource: dict[str, Any] | None) -> str | None:
+    return None if resource is None else qualified_hash(resource["members"])
+
+
+def _delta(source: dict[str, Any] | None, target: dict[str, Any] | None) -> dict[str, list[dict[str, Any]]]:
+    have = Counter(_sort_key(m) for m in (source or {}).get("members", []))
+    want = Counter(_sort_key(m) for m in (target or {}).get("members", []))
+    return {"add_members": [json.loads(k) for k in sorted((want - have).elements())],
+            "remove_members": [json.loads(k) for k in sorted((have - want).elements())]}
+
+
+def plan(desired: Any, actual: Any, last_applied: Any = None,
+         resolutions: dict[str, str] | None = None) -> dict[str, Any]:
+    """Three-way copper plan. Output only; no write happens here.
+
+    A net absent from desired and from last applied is unmanaged and ignored. Any actual copper that differs
+    from last applied (out-of-band edit) or that was never applied is a ``drift`` op with choices adopt
+    (desired := actual) or revert (Altium := desired); it is never silent, and the plan is not applicable while
+    a drift op has no resolution."""
+    d, a, last = _index(desired), _index(actual), _index(last_applied)
+    resolutions = dict(resolutions or {})
+    for key, value in resolutions.items():
+        if value not in RESOLUTIONS:
+            raise CopperInputError("RESOLUTION_INVALID", f"{key}: resolution must be adopt or revert")
+    ops: list[dict[str, Any]] = []; counts: Counter[str] = Counter()
+    for addr in sorted(set(d) | set(last) | set(a)):
+        want, have, was = d.get(addr), a.get(addr), last.get(addr)
+        hw, hh, hl = _hash(want), _hash(have), _hash(was)
+        if want is None and was is None:
+            counts["unmanaged"] += 1; continue
+        if hw == hh:
+            counts["state_refresh" if hl != hh else "noop"] += 1; continue
+        if hh == hl:
+            op = "add" if have is None else "remove" if want is None else "update"
+            ops.append({"op": op, "address": addr, **_delta(have, want)}); counts[op] += 1; continue
+        reason = ("unmanaged-actual" if was is None else
+                  "conflict" if hw != hl else "out-of-band")
+        row: dict[str, Any] = {"op": "drift", "address": addr, "reason": reason, "choices": list(RESOLUTIONS),
+                               "actual_vs_last_applied": _delta(was, have), "revert": _delta(have, want)}
+        choice = resolutions.pop(addr, None)
+        if choice:
+            row["resolution"] = choice
+            if choice == "adopt":
+                row["desired_update"] = {"address": addr, "members_hash": hh}
+        else:
+            counts["unresolved"] += 1
+        ops.append(row); counts["drift"] += 1
+    if resolutions:
+        raise CopperInputError("RESOLUTION_UNMATCHED", "resolutions name no drift op: " + ", ".join(sorted(resolutions)))
+    inputs = {name: qualified_hash({k: _hash(v) for k, v in rows.items()})
+              for name, rows in (("desired", d), ("actual", a), ("last_applied", last))}
+    body = {"schema": PLAN_SCHEMA, "version": VERSION, "inputs": inputs, "ops": ops,
+            "counts": dict(sorted(counts.items())), "applicable": counts["unresolved"] == 0,
+            "writes": "none (preview: plan output only)",
+            # The actual addresses the plan saw: design.pcb.copper.apply re-pulls exactly these and requires the same
+            # inputs.actual hash (outside plan_hash on purpose: a changed list cannot reproduce the hash anyway).
+            "actual_scope": sorted(a)}
+    body["plan_hash"] = qualified_hash({k: body[k] for k in ("inputs", "ops")})
+    return body
+
+
+def compact_plan(value: dict[str, Any]) -> dict[str, Any]:
+    """Plan with member lists replaced by counts (default LLM output; the full plan is one flag away)."""
+    def shrink(delta: dict[str, Any]) -> dict[str, int]:
+        return {"add": len(delta.get("add_members", [])), "remove": len(delta.get("remove_members", []))}
+    ops = []
+    for op in value["ops"]:
+        row = {k: v for k, v in op.items() if k not in ("add_members", "remove_members", "actual_vs_last_applied", "revert")}
+        if op["op"] != "drift":
+            row["members"] = shrink(op)
+        else:
+            row["actual_vs_last_applied"] = shrink(op["actual_vs_last_applied"]); row["revert"] = shrink(op["revert"])
+        ops.append(row)
+    out = {**{k: v for k, v in value.items() if k not in ("ops", "actual_scope")}, "ops": ops}
+    if "actual_scope" in value:
+        out["actual_scope_count"] = len(value["actual_scope"])
+    return out
+
+
+def plan_files(desired: str, actual: str, prior_state: str | None = None, resolve: Iterable[str] = (),
+               full: bool = False, output: str | None = None) -> dict[str, Any]:
+    """One route for `altium-ir plan-copper`, `etch plan-copper` and the etch_plan_copper MCP tool: read the bundles,
+    plan, optionally write the full plan to ``output``, return the compact plan (``full`` = member lists)."""
+    from pathlib import Path
+    resolutions: dict[str, str] = {}
+    for item in resolve:
+        key, sep, value = str(item).rpartition("=")
+        if not sep or not key:
+            raise CopperInputError("RESOLUTION_INVALID", f"{item!r}: expected ADDRESS=adopt|revert")
+        resolutions[key] = value
+    load = lambda path: json.loads(Path(path).read_text(encoding="utf-8"))
+    result = plan(load(desired), load(actual), load(prior_state) if prior_state else None, resolutions)
+    if output:
+        Path(output).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return result if full else compact_plan(result)
+
+
+def compact_pull(value: dict[str, Any]) -> dict[str, Any]:
+    """Scoped pull with members dropped (summary only)."""
+    return {**value, "resources": [{k: v for k, v in r.items() if k != "members"} for r in value.get("resources", [])]}
+
+
+def pull_select(scope: str | None, select: Iterable[str] | None) -> list[str] | None:
+    """The design.pcb.pull ``select`` param for a scoped copper pull, or None when no scope was asked for."""
+    if scope is None and not select:
+        return None
+    if scope not in (None, SCOPE):
+        raise CopperInputError("SCOPE_UNSUPPORTED", f"pull scope must be {SCOPE}")
+    items = list(select or []) or [SCOPE]
+    parse_select(items)
+    return items
+
+
+def pull_reply(value: dict[str, Any], select: list[str], members: bool = False,
+               grid_nm: int = DEFAULT_GRID_NM, full: bool = False) -> dict[str, Any]:
+    """Turn design.pcb.pull's raw ``copper_routes`` into normalized copper resources (summary only unless members).
+
+    Compact by default: the board-wide ``dirty_addresses`` list becomes ``dirty_address_count`` (a scoped pull
+    asks about a few nets, the list covers the whole board). ``full`` keeps the list and adds members."""
+    if "copper_routes" not in value:
+        raise CopperInputError("SCOPED_PULL_UNSUPPORTED", "the host plugin returned no copper rows; update the host plugin")
+    value = dict(value)
+    rows = value.pop("copper_routes"); missing = value.pop("copper_missing", []); value.pop("copper_scope", None)
+    copper = from_route_rows(rows, select, grid_nm)
+    copper["missing"] = [address(name) for name in missing]
+    value["copper"] = copper if members or full else compact_pull(copper)
+    if not full and isinstance(value.get("dirty_addresses"), list):
+        value["dirty_address_count"] = len(value.pop("dirty_addresses"))
+    return value

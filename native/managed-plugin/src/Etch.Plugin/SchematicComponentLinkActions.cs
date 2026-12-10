@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -37,13 +38,20 @@ internal static class SchematicComponentLinkActions
         var document = Open(client, path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "schematic.component_links.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
         var components = Components(path).ToDictionary(value => value.GetState_UniqueId(), StringComparer.OrdinalIgnoreCase);
+        var unchanged = new List<string>();
+        var changed = new List<JsonElement>();
         foreach (var operation in operations)
         {
             var stableId = RequiredString(operation, "stable_id");
-            if (!components.ContainsKey(stableId))
+            if (!components.TryGetValue(stableId, out var component))
                 throw new ApiException(404, "SCHEMATIC_COMPONENT_NOT_FOUND", stableId);
-            ValidateOperation(operation);
+            ValidateOperation(operation, path);
+            if (Matches(operation, Detail(component), path))
+                unchanged.Add(stableId);
+            else
+                changed.Add(operation);
         }
+        operations = [.. changed];
         var plan = new
         {
             schema = "org.etch.schematic-component-links-plan",
@@ -57,6 +65,7 @@ internal static class SchematicComponentLinkActions
             plan,
             plan_hash = HashJson(JsonSerializer.SerializeToElement(plan, JsonOptions.Default)),
             operation_count = operations.Length,
+            unchanged = unchanged.ToArray(),
             authority = "hash-bound AD26 schematic component-link plan"
         });
     }
@@ -75,6 +84,7 @@ internal static class SchematicComponentLinkActions
             operations
         }, JsonOptions.Default)), JsonOptions.Default));
         var actualPlanHash = planDocument.RootElement.GetProperty("plan_hash").GetString()!;
+        operations = planDocument.RootElement.GetProperty("plan").GetProperty("operations").EnumerateArray().Select(item => item.Clone()).ToArray();
         var expectedPlanHash = RequiredString(parameters, "expected_plan_hash");
         if (!FixedHash(expectedPlanHash, actualPlanHash))
             throw new ApiException(409, "SCHEMATIC_COMPONENT_LINK_PLAN_STALE", "Component-link plan no longer matches native state.", new
@@ -82,6 +92,18 @@ internal static class SchematicComponentLinkActions
                 expected = expectedPlanHash,
                 actual = actualPlanHash
             });
+        if (operations.Length == 0)
+            return new
+            {
+                status = "unchanged",
+                path,
+                input_sha256 = expected,
+                output_sha256 = expected,
+                plan_hash = actualPlanHash,
+                applied_count = 0,
+                applied = Array.Empty<object>(),
+                authority = "AD26 typed schematic link plan: nothing to change, document not saved"
+            };
         var preexisting = IClientHelper.GetDocumentByPath(client, path);
         if (preexisting is not null && preexisting.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to rebase an already-modified SchDoc.", new
@@ -114,6 +136,11 @@ internal static class SchematicComponentLinkActions
                         implementation.GetState_SchDatafileLink(index).SetState_Location(footprintPath);
                     component.ValidateImplementationsCurrentState();
                 }
+                if (operation.TryGetProperty("si_model", out var siModel))
+                {
+                    phase = "update-si-model";
+                    SetSiModel(component, siModel, path);
+                }
                 applied.Add(new
                 {
                     stable_id = component.GetState_UniqueId(),
@@ -122,7 +149,7 @@ internal static class SchematicComponentLinkActions
             }
             phase = "save";
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "close";
             Close(client, path);
             phase = "reopen";
@@ -137,6 +164,8 @@ internal static class SchematicComponentLinkActions
                 if (operation.TryGetProperty("source_library_name", out var sourceLibrary) && actual.source_library_name != sourceLibrary.GetString())
                     Mismatch(operation, actual);
                 if (operation.TryGetProperty("footprint_library_path", out var footprintPath) && actual.footprint_datafiles.Any(value => !string.Equals(value.location, footprintPath.GetString(), StringComparison.OrdinalIgnoreCase)))
+                    Mismatch(operation, actual);
+                if (operation.TryGetProperty("si_model", out _) && !SiModelMatches(operation, actual, path))
                     Mismatch(operation, actual);
             }
             return new
@@ -156,9 +185,11 @@ internal static class SchematicComponentLinkActions
         {
             try
             {
+                // Clear the flag first: closing a modified document raises Altium's save prompt.
+                IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Schematic component-link apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -188,7 +219,17 @@ internal static class SchematicComponentLinkActions
                 var link = implementation.GetState_SchDatafileLink(index);
                 links.Add(new(link.GetState_EntityName(), link.GetState_Location(), link.GetState_FileKind()));
             }
-        return new(component.GetState_UniqueId(), Designator(component), component.GetState_LibReference(), component.GetState_LibraryPath(), component.GetState_SourceLibraryName(), implementation?.GetState_ModelName(), [.. links]);
+        var siModels = SiImplementations(component).Select(value =>
+        {
+            var files = new List<DatafileDetail>();
+            for (var index = 0; index < value.GetState_DatafileLinkCount(); index++)
+            {
+                var link = value.GetState_SchDatafileLink(index);
+                files.Add(new(link.GetState_EntityName(), link.GetState_Location(), link.GetState_FileKind()));
+            }
+            return new SiModelDetail(value.GetState_ModelName(), value.GetState_Description(), value.GetState_IsCurrent(), [.. files]);
+        }).ToArray();
+        return new(component.GetState_UniqueId(), Designator(component), component.GetState_LibReference(), component.GetState_LibraryPath(), component.GetState_SourceLibraryName(), implementation?.GetState_ModelName(), [.. links], siModels);
     }
     private static string Designator(SCH.ISch_Component component) => SCH.ISch_ComponentHelper.GetState_SchDesignator(component)?.GetState_Text() ?? "";
     private static SCH.ISch_Component[] Components(string path)
@@ -207,14 +248,99 @@ internal static class SchematicComponentLinkActions
         return [.. values];
     }
     private static JsonElement[] Operations(JsonElement parameters) => parameters.TryGetProperty("operations", out var value) && value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select(item => item.Clone()).ToArray() : throw new ApiException(400, "OPERATIONS_REQUIRED", "operations must be an array.");
-    private static void ValidateOperation(JsonElement value)
+    private static void ValidateOperation(JsonElement value, string schDoc)
     {
-        JsonFields.Only(value, "schematic component link operation", "stable_id", "library_path", "source_library_name", "footprint_library_path");
+        JsonFields.Only(value, "schematic component link operation", "stable_id", "library_path", "source_library_name", "footprint_library_path", "si_model");
         if (value.EnumerateObject().Count() == 1)
             throw new ApiException(400, "LINK_FIELDS_REQUIRED", "At least one link field is required.");
         foreach (var name in new[] { "library_path", "footprint_library_path" })
             if (value.TryGetProperty(name, out _))
                 _ = RequiredPath(value, name);
+        if (value.TryGetProperty("si_model", out var si) && si.ValueKind != JsonValueKind.Null)
+        {
+            if (si.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "SI_MODEL_INVALID", "si_model must be an object, or null to remove the component's SI models.");
+            JsonFields.Only(si, "si_model", "model_name", "description", "ibis_file", "ibis_component", "file_kind");
+            _ = RequiredString(si, "model_name");
+            _ = RequiredString(si, "ibis_component");
+            _ = IbisLocation(si, schDoc);
+        }
+    }
+
+    /// <summary>The IBIS file as the SchDoc stores it: relative to the SchDoc's folder, so the project moves intact.</summary>
+    private static string IbisLocation(JsonElement si, string schDoc)
+    {
+        var full = RequiredPath(si, "ibis_file");
+        var relative = Path.GetRelativePath(Path.GetDirectoryName(schDoc)!, full);
+        if (Path.IsPathRooted(relative))
+            throw new ApiException(400, "SI_MODEL_IBIS_NOT_RELATIVE", "The IBIS file must be on the SchDoc's drive so the link can be project-relative.", new { ibis_file = full });
+        return relative;
+    }
+
+    private static bool Matches(JsonElement operation, LinkDetail actual, string schDoc)
+    {
+        if (operation.TryGetProperty("library_path", out var libraryPath) && !string.Equals(actual.library_path, ServerConfig.Load().RequireAllowedPath(libraryPath.GetString()!), StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (operation.TryGetProperty("source_library_name", out var sourceLibrary) && actual.source_library_name != sourceLibrary.GetString())
+            return false;
+        if (operation.TryGetProperty("footprint_library_path", out var footprintPath) && (actual.footprint_datafiles.Length == 0 || actual.footprint_datafiles.Any(value => !string.Equals(value.location, ServerConfig.Load().RequireAllowedPath(footprintPath.GetString()!), StringComparison.OrdinalIgnoreCase))))
+            return false;
+        return !operation.TryGetProperty("si_model", out _) || SiModelMatches(operation, actual, schDoc);
+    }
+
+    private static bool SiModelMatches(JsonElement operation, LinkDetail actual, string schDoc)
+    {
+        var si = operation.GetProperty("si_model");
+        if (si.ValueKind == JsonValueKind.Null)
+            return actual.si_models.Length == 0;
+        if (actual.si_models.Length != 1)
+            return false;
+        var model = actual.si_models[0];
+        return model.model_name == RequiredString(si, "model_name")
+            && model.description == (JsonFields.String(si, "description", "") ?? "")
+            && model.is_current
+            && model.datafiles.Length == 1
+            && model.datafiles[0].entity_name == RequiredString(si, "ibis_component")
+            && string.Equals(model.datafiles[0].location, IbisLocation(si, schDoc), StringComparison.OrdinalIgnoreCase)
+            && model.datafiles[0].file_kind == (JsonFields.String(si, "file_kind", "IBIS") ?? "IBIS");
+    }
+
+    /// <summary>Replace the component's SI implementations by one current SI implementation whose single datafile link
+    /// names the IBIS [Component] and the project-relative IBIS file; null removes them.</summary>
+    private static void SetSiModel(SCH.ISch_Component native, JsonElement si, string schDoc)
+    {
+        var component = (SCHInterfaces.ISchComponent)native;
+        foreach (var existing in SiImplementations(native))
+            component.RemoveImplementation(existing);
+        if (si.ValueKind != JsonValueKind.Null)
+        {
+            var implementation = component.AddImplementation(RequiredString(si, "model_name"), "SI", JsonFields.String(si, "description", "") ?? "");
+            implementation.SetState_IsCurrent(true);
+            implementation.AddDataFileLink(RequiredString(si, "ibis_component"), IbisLocation(si, schDoc), JsonFields.String(si, "file_kind", "IBIS") ?? "IBIS");
+        }
+        component.ValidateImplementationsCurrentState();
+    }
+
+    /// <summary>Every SI implementation child (the component iterator also sees non-current ones).</summary>
+    private static SCHInterfaces.IImplementation[] SiImplementations(SCH.ISch_Component component)
+    {
+        var result = new List<SCHInterfaces.IImplementation>();
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(component);
+        if (iterator is null)
+            return [];
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+            {
+                if (value.Internal_GetState_ObjectId() != (int)AltiumEnum.Value<SCH.TObjectId>("eImplementation"))
+                    continue;
+                var implementation = (SCHInterfaces.IImplementation)(object)value;
+                if (string.Equals(implementation.GetState_ModelType(), "SI", StringComparison.OrdinalIgnoreCase))
+                    result.Add(implementation);
+            }
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(component, ref owned); }
+        return [.. result];
     }
     private static IServerDocument Open(IClient client, string path) => IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "SCH", path) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", path);
     private static void Close(IClient client, string path)
@@ -249,7 +375,7 @@ internal static class SchematicComponentLinkActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static string Hash(string path)
@@ -258,7 +384,7 @@ internal static class SchematicComponentLinkActions
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    private static bool FixedHash(string expected, string actual) => FileSha256.Matches(expected, actual);
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);
@@ -271,5 +397,6 @@ internal static class SchematicComponentLinkActions
     }
     private static void Mismatch(JsonElement operation, LinkDetail actual) => throw new ApiException(422, "SCHEMATIC_COMPONENT_LINK_READBACK_MISMATCH", actual.stable_id, new { operation, actual });
     private sealed record DatafileDetail(string entity_name, string location, string file_kind);
-    private sealed record LinkDetail(string stable_id, string designator, string lib_reference, string library_path, string source_library_name, string? footprint_model, DatafileDetail[] footprint_datafiles);
+    private sealed record SiModelDetail(string model_name, string description, bool is_current, DatafileDetail[] datafiles);
+    private sealed record LinkDetail(string stable_id, string designator, string lib_reference, string library_path, string source_library_name, string? footprint_model, DatafileDetail[] footprint_datafiles, SiModelDetail[] si_models);
 }

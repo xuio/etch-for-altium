@@ -188,7 +188,8 @@ def records_for(altium_version: str, modules_sha256: Mapping[str, str], *, recor
 
 
 def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterable[str]) -> dict[str, dict | None]:
-    """``{family: best record or None}`` (maintainer before selftest before manual)."""
+    """``{family: best record or None}`` (maintainer before selftest before manual), the plugin's rule: a record
+    qualifies the Altium build it names, whichever etch version wrote it."""
     ordered = sorted(records, key=lambda record: _RANK.get(str(record.get("kind")), 99))
     result: dict[str, dict | None] = {}
     for family in families:
@@ -198,16 +199,78 @@ def family_qualification(records: Iterable[Mapping[str, Any]], families: Iterabl
     return result
 
 
-def revoke_manual(build: Mapping[str, Any], *, by: str | None = None, path: Path | None = None) -> list[dict]:
-    """Remove the manual records of ``by`` (this OS user) for the running build; returns the removed records."""
+def revoke_split(records: Iterable[Mapping[str, Any]], families: Iterable[str] | None) -> tuple[list[dict], list[dict]]:
+    """Split manual records into (removed, kept) for a revoke scoped to ``families`` (None = every family). A record
+    goes only when ALL its families are named; a wildcard record or one that also covers other families stays."""
+    scope = None if families is None else {f for f in families}
+    removed: list[dict] = []
+    kept: list[dict] = []
+    for record in records:
+        covered = set(record.get("families") or [])
+        (removed if scope is None or (covered and "*" not in covered and covered <= scope) else kept).append(dict(record))
+    return removed, kept
+
+
+def record_id(record: Mapping[str, Any]) -> str:
+    """A stable id for one record: its own ``id`` when it has one, else ``<at>-<8 hex>`` (the hash covers kind, by,
+    families and reason, so two records written in the same second still differ when their content does)."""
+    own = record.get("id")
+    if isinstance(own, str) and own.strip():
+        return own.strip()
+    content = {key: record.get(key) for key in ("kind", "by", "families", "reason")}
+    digest = hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return f"{record.get('at') or 'unknown'}-{digest[:8]}"
+
+
+def select_records(candidates: Iterable[Mapping[str, Any]], selectors: Iterable[str] | None, *,
+                   outside: Iterable[Mapping[str, Any]] = ()) -> list[dict]:
+    """The ``candidates`` named by ``selectors`` (a record id or a recorded-at timestamp naming exactly one record);
+    every candidate when ``selectors`` is empty. An id that names no candidate (or more than one) is refused with the
+    list of ids, so a revoke never removes more than was named."""
+    candidates = [dict(r) for r in candidates]
+    wanted = [str(s).strip() for s in (selectors or []) if str(s).strip()]
+    if not wanted:
+        return candidates
+    available = ", ".join(record_id(r) for r in candidates) or "none"
+    outside_ids = {record_id(r) for r in outside} | {str(r.get("at")) for r in outside}
+    chosen: list[dict] = []
+    for selector in wanted:
+        hits = [r for r in candidates if record_id(r) == selector] or [r for r in candidates if r.get("at") == selector]
+        if len(hits) != 1:
+            if not hits and selector in outside_ids:
+                why = f"record {selector} is not removed by this revoke (it covers families outside the scope)"
+            elif hits:
+                why = f"{selector} names {len(hits)} records; use the record id"
+            else:
+                why = f"unknown record {selector}"
+            raise CompatError("ALTIUM_QUALIFICATION_RECORD", why, f"records this revoke can remove: {available}")
+        if all(record_id(c) != record_id(hits[0]) for c in chosen):
+            chosen.append(hits[0])
+    return chosen
+
+
+def revoke_manual(build: Mapping[str, Any], *, by: str | None = None, path: Path | None = None,
+                  families: Iterable[str] | None = None, records: Iterable[str] | None = None) -> list[dict]:
+    """Remove the manual records of ``by`` (this OS user) for the running build, only those whose families are all in
+    ``families`` when given (None = every family) and, when ``records`` (ids or recorded-at values) is given, only
+    those; returns the removed records."""
     version, modules = _build(build)
     by = by or user_name()
     path = _resolve(path)
-    records = load_records(path)
-    removed = [r for r in records if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
+    records_all = load_records(path)
+    mine = [r for r in records_all if r.get("kind") == "manual" and r.get("by") == by and applies(r, version, modules)]
+    scope = None if families is None else list(families)
+    in_scope = [r for r in mine if revoke_split([r], scope)[0]]
+    named = {record_id(r) for r in select_records(in_scope, records)}
+    gone = {id(r) for r in in_scope if record_id(r) in named}
+    removed = [r for r in mine if id(r) in gone]
     if removed:
-        _save([r for r in records if not any(r is gone for gone in removed)], path)
+        _save([r for r in records_all if id(r) not in gone], path)
     return removed
+
+
+def _brief(record: Mapping[str, Any]) -> dict:
+    return {"id": record_id(record), **{key: record.get(key) for key in ("families", "at", "reason", "etch_version")}}
 
 
 # --------------------------------------------------------------------------- the running Altium (plugin probe summary)
@@ -238,19 +301,42 @@ def hint(altium_version: str, family: str | None = None) -> str:
             "or wait for the maintainer list (`etch update check`)")
 
 
-def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None) -> tuple[str, str, str]:
+def _plugin_answers(summary: Mapping[str, Any]) -> bool:
+    """True when the plugin's summary carries a qualification per family (every plugin since contract B)."""
+    families = summary.get("families") or {}
+    return bool(families) and all(isinstance(value, Mapping) and value.get("qualification") for value in families.values())
+
+
+def family_states(summary: Mapping[str, Any], records: list[dict] | None, *, records_are_plugins: bool = True
+                  ) -> dict[str, dict]:
+    """``{family: {"qualification", "at", "by"}}`` as the plugin enforces it. The plugin's own answer wins; client
+    records are laid over it only when they are the plugin's file (local mode, explicit path) or the plugin gives no
+    answer. In remote mode the client file is per user and shared by every instance and etch version, so it must not
+    speak for one instance."""
+    version = str(summary.get("altium_version") or "?")
+    families = summary.get("families") or {}
+    states = {name: {"qualification": str((value or {}).get("qualification") or "unqualified"),
+                     "at": (value or {}).get("record_at"), "by": None} for name, value in families.items()}
+    if records is None or not summary.get("modules_sha256") or (not records_are_plugins and _plugin_answers(summary)):
+        return states
+    local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families)
+    for name in families:
+        best = local[name]
+        if best:
+            states[name] = {"qualification": str(best.get("kind")), "at": best.get("at"), "by": best.get("by")}
+    return states
+
+
+def summary_line(summary: Mapping[str, Any], records: list[dict] | None = None, *,
+                 records_are_plugins: bool = True) -> tuple[str, str, str]:
     """``(status, detail, hint)`` for doctor and status: API compatibility + write qualification of the build."""
     version = str(summary.get("altium_version") or "?")
     counts = summary.get("counts") or {}
     actions = summary.get("actions") or {}
     total = len(actions) if actions else sum(int(counts.get(k) or 0) for k in ("compatible", "incompatible", "unverified"))
     usable = total - int(counts.get("incompatible") or 0)
-    families = summary.get("families") or {}
-    if records is not None and summary.get("modules_sha256"):
-        local = family_qualification(records_for(version, summary["modules_sha256"], records=records), families)
-        families = {name: {"qualification": (local[name] or {}).get("kind")
-                           or (families[name] or {}).get("qualification") or "unqualified"} for name in families}
-    states = {name: str((value or {}).get("qualification") or "unqualified") for name, value in families.items()}
+    states = {name: value["qualification"]
+              for name, value in family_states(summary, records, records_are_plugins=records_are_plugins).items()}
     qualified = [name for name, state in states.items() if state != "unqualified"]
     kinds = sorted({states[name] for name in qualified}, key=lambda kind: _RANK.get(kind, 99))
     smoke = smoke_only_kinds(records_for(version, summary.get("modules_sha256") or {}, records=records)
@@ -295,16 +381,20 @@ def doctor_check(bridge: Any, *, path: Path | None = None) -> tuple[str, str, st
         return "warn", "altium", "plugin too old for the compatibility check", exc.hint or ""
     except ManagedBridgeError as exc:
         return "warn", "altium", f"compatibility summary unavailable ({exc.status})", "re-run `etch setup` on the host"
+    remote = plugin_holds_records(path)
     try:
-        sync_maintainer(summary, path=path, bridge=bridge)
-    except (CompatError, OSError):
+        lists: list[dict] = []
+        sync_maintainer(summary, path=path, bridge=bridge, report=lists)
+        if remote and any(line.get("pushed") for line in lists):
+            summary = probe(bridge)                 # the plugin's answer after it took the list
+    except (CompatError, OSError, ManagedBridgeError):
         pass                                        # doctor reports; it never fails on the cached list
     sync_bindings(bridge)
     try:
         records = load_records(path)
     except CompatError as exc:
         return "fail", "altium", str(exc), exc.hint or ""
-    status, detail, line = summary_line(summary, records)
+    status, detail, line = summary_line(summary, records, records_are_plugins=not remote)
     running = str(summary.get("altium_version") or "") if isinstance(summary, Mapping) else ""
     if running and not product.altium_supported(running):
         return ("fail", "altium", f"Altium {running} is not supported by this etch (needs "
@@ -427,34 +517,53 @@ def maintainer_records(doc: Mapping[str, Any], summary: Mapping[str, Any], sha25
 
 
 def sync_maintainer(summary: Mapping[str, Any], *, key: bytes | None = None, env: Mapping[str, str] | None = None,
-                    path: Path | None = None, bridge: Any = None) -> list[dict]:
-    """Write ``maintainer`` records for the running build from the cached and the bundled list (once each)."""
+                    path: Path | None = None, bridge: Any = None, report: list[dict] | None = None) -> list[dict]:
+    """Write ``maintainer`` records for the running build from the cached and the bundled list (once each).
+
+    Entries are matched against the etch version of the plugin (``summary["etch_version"]``): the plugin checks the list
+    against its own version, which can differ from this client's. ``report`` (when given) receives one line per list:
+    ``{"serial", "verified", "families", "pushed", "error"}``; ``[{"verified": False, "error": "no update key"}]``
+    when this build trusts no list."""
+    report = [] if report is None else report
     if key is None:
         from . import etch_update
         try:
             key = etch_update.load_public_key()
         except etch_update.UpdateError:
+            report.append({"serial": None, "verified": False, "families": [], "pushed": False, "error": "no update key"})
             return []                               # a build without the update key trusts no list
+    from .managed_bridge import ManagedBridgeError
+    etch_version = str(summary.get("etch_version") or __version__)
     path = _resolve(path)
     existing = load_records(path)
     written: list[dict] = []
     for data, signature in _candidate_lists(env):
         try:
             doc = verify_list(data, signature, key)
-        except CompatError:
+        except CompatError as exc:
+            report.append({"serial": None, "verified": False, "families": [], "pushed": False, "error": exc.code})
             continue
         sha = hashlib.sha256(data).hexdigest()
-        items = maintainer_records(doc, summary, sha)
+        items = maintainer_records(doc, summary, sha, etch_version=etch_version)
+        line = {"serial": doc["serial"], "verified": True, "pushed": False, "error": None,
+                "families": sorted({family for item in items for family in item["families"]})}
+        report.append(line)
         if items and bridge is not None and plugin_holds_records(path, env):
-            push_record(bridge, {"kind": "maintainer", "by": items[0]["by"]}, signed_list=(data, signature))
+            try:
+                line["pushed"] = push_record(bridge, {"kind": "maintainer", "by": items[0]["by"]},
+                                             signed_list=(data, signature)) is not None
+            except ManagedBridgeError as exc:       # e.g. a serial rollback on the host: report it, keep going
+                error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+                line["error"] = (error or {}).get("code") if isinstance(error, dict) else f"HTTP {exc.status}"
         for item in items:
             duplicate = any(r.get("kind") == "maintainer" and r.get("evidence") == item["evidence"]
-                            and r.get("families") == normal_families(item["families"]) and applies(
+                            and r.get("families") == normal_families(item["families"])
+                            and r.get("etch_version") == etch_version and applies(
                                 r, summary["altium_version"], summary["modules_sha256"]) for r in existing + written)
             if duplicate:
                 continue
             written.append(append_record("maintainer", item["families"], item["by"], "", item["evidence"],
-                                         build=summary, path=path))
+                                         build=summary, etch_version=etch_version, path=path))
     return written
 
 
@@ -485,26 +594,73 @@ def refusal_hint(error: Mapping[str, Any]) -> str:
     return hint(str(pick("altium_version") or "<version>"), pick("family"))
 
 
-def unqualified_warning(summary: Mapping[str, Any], records: list[dict] | None = None) -> str | None:
+def unqualified_warning(summary: Mapping[str, Any], records: list[dict] | None = None, *,
+                        records_are_plugins: bool = True) -> str | None:
     """The one line a job warning carries while the running Altium build has unqualified write families."""
-    status, _, line = summary_line(summary, records)
+    status, _, line = summary_line(summary, records, records_are_plugins=records_are_plugins)
     return line if status == "warn" and line else None
 
 
+def why_unqualified(family: str, lists: list[dict], *, etch_version: str, altium_version: str, remote: bool
+                    ) -> list[dict]:
+    """Why ``family`` has no qualification: the maintainer-list side (not loaded / no entry for this etch version on
+    this build / entry without the family / the plugin refused it) and the self-test/manual side."""
+    verified = [line for line in lists if line.get("verified")]
+    if not verified:
+        no_key = any(line.get("error") == "no update key" for line in lists)
+        reasons = [{"code": "list_not_loaded", "text": "no maintainer list is loaded: " + (
+            "this etch build has no update key" if no_key else
+            "no cached or bundled list verifies (`etch update check` fetches it)")}]
+    else:
+        serial = max(int(line.get("serial") or 0) for line in verified)
+        naming = [line for line in verified if "*" in line["families"] or family in line["families"]]
+        if not any(line["families"] for line in verified):
+            reasons = [{"code": "no_list_entry", "text": f"the maintainer list (serial {serial}) has no entry for etch "
+                                                         f"{etch_version} on exactly this Altium {altium_version} build"}]
+        elif not naming:
+            reasons = [{"code": "list_entry_without_family", "text": f"the maintainer list entry for etch {etch_version} "
+                                                                     f"on this build does not name {family}"}]
+        else:
+            line = naming[0]
+            reasons = [{"code": "list_not_applied", "text": f"the maintainer list (serial {line['serial']}) names {family} "
+                        "but the plugin did not record it" + (f" ({line['error']})" if line.get("error") else "")}]
+    reasons.append({"code": "no_selftest_or_manual_record",
+                    "text": "no self-test or manual record for this build" + (" on this etch instance" if remote else "")})
+    return reasons
+
+
 def status(bridge: Any, *, path: Path | None = None) -> dict:
-    """Per-family qualification of the running Altium build (applies the cached/bundled maintainer list first)."""
+    """Per-family qualification of the running Altium build, as the plugin enforces it (applies the cached/bundled
+    maintainer list first), with the reasons for every unqualified family."""
     summary = probe(bridge)
-    sync_maintainer(summary, path=path, bridge=bridge)
+    remote = plugin_holds_records(path)
+    lists: list[dict] = []
+    sync_maintainer(summary, path=path, bridge=bridge, report=lists)
+    if remote and any(line.get("pushed") for line in lists):
+        summary = probe(bridge)
     sync_bindings(bridge)
-    records = records_for(summary["altium_version"], summary["modules_sha256"], path=path)
-    families = sorted((summary.get("families") or {}))
-    best = family_qualification(records, families)
-    state, detail, line = summary_line(summary, load_records(path))
-    return {"altium_version": summary["altium_version"], "status": state, "summary": detail, "hint": line or None,
-            "records_file": str(_resolve(path)),
-            "families": {name: ({"qualification": best[name]["kind"], "at": best[name].get("at"),
-                                 "by": best[name].get("by")} if best[name] else {"qualification": "unqualified"})
-                         for name in families}}
+    records = load_records(path)
+    states = family_states(summary, records, records_are_plugins=not remote)
+    state, detail, line = summary_line(summary, records, records_are_plugins=not remote)
+    version, etch_version = str(summary["altium_version"]), str(summary.get("etch_version") or __version__)
+    families: dict[str, dict] = {}
+    for name in sorted(states):
+        best = states[name]
+        if best["qualification"] == "unqualified":
+            families[name] = {"qualification": "unqualified",
+                              "why": why_unqualified(name, lists, etch_version=etch_version, altium_version=version,
+                                                     remote=remote)}
+        else:
+            families[name] = {"qualification": best["qualification"], "at": best.get("at"), "by": best.get("by")}
+    verified = [item for item in lists if item.get("verified")]
+    return {"altium_version": version, "etch_version": etch_version, "status": state, "summary": detail,
+            "hint": line or None,
+            "qualification_source": "plugin (this etch instance)" if remote else "records file (shared with the plugin)",
+            "records_file": str(summary.get("records_path") or _resolve(path)) if remote else str(_resolve(path)),
+            "maintainer_list": {"loaded": bool(verified),
+                                "serial": max((int(item["serial"]) for item in verified), default=None),
+                                "entry_for_this_build": any(item["families"] for item in verified)},
+            "families": families}
 
 
 def plugin_holds_records(path: Path | None = None, env: Mapping[str, str] | None = None) -> bool:
@@ -518,7 +674,7 @@ def plugin_holds_records(path: Path | None = None, env: Mapping[str, str] | None
 
 
 def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
-                signed_list: tuple[bytes, bytes] | None = None) -> dict | None:
+                signed_list: tuple[bytes, bytes] | None = None, select: list[dict] | None = None) -> dict | None:
     """Hand one record (or a revoke of the user's manual records) to the plugin, which fills in the running build and
     writes it beside its canary receipt. Maintainer records travel with the signed list; the plugin verifies it.
     None when the bridge has no such route (stub) or the plugin predates it."""
@@ -527,6 +683,8 @@ def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
         return None
     body: dict[str, Any] = {"op": op, "record": {key: record[key] for key in ("kind", "families", "by", "reason", "evidence")
                                                    if record.get(key) is not None}}
+    if select is not None:
+        body["select"] = select
     if signed_list is not None:
         body["list"] = {"data_base64": base64.b64encode(signed_list[0]).decode("ascii"),
                         "signature_base64": base64.b64encode(signed_list[1]).decode("ascii")}
@@ -540,22 +698,48 @@ def push_record(bridge: Any, record: Mapping[str, Any], *, op: str = "append",
 
 
 def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str | None, revoke: bool,
-            confirm: Any = None, path: Path | None = None) -> dict:
-    """``etch upgrade qualify --manual``: record (or with ``revoke`` remove) the user's manual qualification."""
+            yes: bool = False, path: Path | None = None, records: list[str] | None = None) -> dict:
+    """``etch upgrade qualify --manual``: record (or with ``revoke`` remove) the user's manual qualification. A revoke
+    names its scope (``families``, ``all_families`` or ``records``: record ids or recorded-at values from the dry run)
+    and without ``yes`` only reports what it would remove."""
+    records = [str(r).strip() for r in (records or []) if str(r).strip()]
+    if records and not revoke:
+        raise CompatError("ALTIUM_QUALIFICATION_RECORD", "--record selects records to remove: use it with --revoke")
     summary = probe(bridge)
     build = {"altium_version": summary.get("altium_version"), "modules_sha256": summary.get("modules_sha256")}
     if revoke:
+        if all_families and families:
+            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "use --family or --all, not both")
+        if not (all_families or families or records):
+            raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name what to revoke: --family <family> (repeatable), "
+                              "--all or --record <id> (repeatable)",
+                              "records live on this machine and are shared by every client of this OS user")
+        scope = None if (all_families or not families) else sorted(set(families))
         version, modules = _build(build)
         mine = [r for r in records_for(version, modules, path=path) if r.get("kind") == "manual" and r.get("by") == user_name()]
-        if not mine:
-            return {"revoked": 0, "altium_version": version}
-        if confirm is not None and not confirm(f"Remove your {len(mine)} manual qualification record(s) for Altium "
-                                               f"{version}? Writes in those families wait for a check again. [y/N] "):
-            raise CompatError("ALTIUM_QUALIFICATION_KEPT", "nothing was removed")
-        removed = revoke_manual(build, path=path)
+        doomed, kept = revoke_split(mine, scope)
+        if records:
+            named = {record_id(r) for r in select_records(doomed, records, outside=kept)}
+            kept = kept + [r for r in doomed if record_id(r) not in named]
+            doomed = [r for r in doomed if record_id(r) in named]
+        result: dict[str, Any] = {"altium_version": version, "families": scope or ["*"],
+                                  **({"records": [record_id(r) for r in doomed]} if records else {}),
+                                  "remove": [_brief(r) for r in doomed], "keep": [_brief(r) for r in kept]}
+        if not yes or not doomed:
+            return {"dry_run": not yes, "revoked": 0, **result,
+                    **({"next": "add --yes to remove the records under remove (or --record <id> to remove only "
+                                "some)"} if doomed and not yes else {})}
+        removed = revoke_manual(build, path=path, families=scope, records=records or None)
         if plugin_holds_records(path):
-            push_record(bridge, {"by": user_name()}, op="revoke-manual")
-        return {"revoked": len(removed), "altium_version": version}
+            if records:
+                push_record(bridge, {"by": user_name()}, op="revoke-manual-records",
+                            select=[{"at": r.get("at"), "families": r.get("families"), "reason": r.get("reason")}
+                                    for r in removed])
+            elif scope is None:
+                push_record(bridge, {"by": user_name()}, op="revoke-manual")
+            else:
+                push_record(bridge, {"by": user_name(), "families": scope}, op="revoke-manual-families")
+        return {"revoked": len(removed), **result}
     known = sorted(summary.get("families") or {})
     if all_families:
         if families:
@@ -570,18 +754,18 @@ def qualify(bridge: Any, *, families: list[str], all_families: bool, reason: str
     return {"recorded": record, "records_file": str(_resolve(path)), **({"plugin": reply} if reply else {})}
 
 
-def run_cli(args: Any, bridge: Any, *, emit: Any, ask: Any) -> int:
-    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] --reason ... [--revoke]``."""
+def run_cli(args: Any, bridge: Any, *, emit: Any) -> int:
+    """``etch upgrade status`` and ``etch upgrade qualify --manual [--family F ...|--all] (--reason ... | --revoke [--record ID ...] [--yes])``."""
     if args.upgrade_action == "status":
         emit(status(bridge))
         return 0
     if not args.manual:
         raise CompatError("ALTIUM_QUALIFICATION_KIND", "etch upgrade qualify records your own override: add --manual",
                           "the self test is `etch upgrade check`; the maintainer list arrives with `etch update check`")
-    if not args.revoke and not (args.family or args.all):
+    selected = list(getattr(args, "record", None) or [])
+    if not (args.family or args.all or (args.revoke and selected)):
         raise CompatError("ALTIUM_QUALIFICATION_FAMILIES", "name the families: --family <family> (repeatable) or --all",
                           "`etch upgrade status` lists them")
-    confirm = None if getattr(args, "yes", False) else (lambda text: ask(text).strip().lower() in ("y", "yes"))
     emit(qualify(bridge, families=list(args.family), all_families=args.all, reason=args.reason, revoke=args.revoke,
-                 confirm=confirm))
+                 yes=bool(getattr(args, "yes", False)), records=selected))
     return 0

@@ -17,8 +17,10 @@ import subprocess
 from pathlib import Path
 from typing import Any, Callable
 
+from .library_form import COMPONENT_KIND_DEFAULT, FormError, canonical_component_kind
+
 SCHEMA = "org.etch.design-export"
-VERSION = "1.4.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
+VERSION = "1.6.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BOM scope reports it
 # 1.2.0: components carry "pin_names" and "sheet_position"; placement and board outline are relative to the board
 # origin (board "origin_mm", "coordinate_frame": "board-origin"; "absolute" when the scope reports no origin)
 # 1.3.0: components carry "pcb_parameters" (the parameters the PCB component holds itself) and the board carries
@@ -26,6 +28,14 @@ VERSION = "1.4.0"  # 1.1.0: components carry "sheet" (owning SchDoc) when the BO
 # 1.4.0: Altium's names: pins "R1-1" (was "R1.1"); sheet_position "x_mil"/"y_mil"; stackup "copper_thickness_mm",
 # dielectric "thickness_mm"/"dielectric_constant"; drill pairs "start_layer"/"stop_layer"; rule kinds by Altium name
 # ("Clearance", not 0). :func:`upgrade` reads every older export in this form.
+# 1.5.0: components carry "component_kind" (the schematic component type: "net_tie", "jumper", ...) and
+# "pcb_component_kind" (the placed footprint's) when it is not "standard"; a standard part's entry is unchanged
+# 1.6.0: components carry "pin_types" (pin -> Altium pin electrical type: "Input", "IO", "Output", "OpenCollector",
+# "Passive", "HiZ", "OpenEmitter", "Power") when the compiled connectivity reports it; "classes" carries
+# "schematic_differential_pairs" and "project" carries "variant_variations" (variant -> designator -> kind/alternate)
+# when the readback reports them; "project" carries "sheet_hierarchy" (SchDoc -> child SchDocs, from the compiled
+# connectivity) and "compile" (compiled, needs_compile, violation_count, when a readback carries them). Older exports
+# simply lack these keys.
 DIFF_SCHEMA = "org.etch.design-diff"
 #: 1.3.0: component parameter changes are per parameter ({"added", "removed", "changed"}), rotations compare mod 360
 #: 1.4.0: PCB-side component parameter changes as "pcb_parameters" (same groups), when both exports report them
@@ -129,6 +139,18 @@ def _mm(value: Any) -> float | None:
     return None if value is None else round(float(value), 4)
 
 
+def _set_kind(entry: dict, key: str, value: Any) -> None:
+    """Record a component type (any spelling Altium or etch uses) when it is known and not ``standard``."""
+    if not value:
+        return
+    try:
+        token = canonical_component_kind(str(value), key)
+    except FormError:
+        return
+    if token != COMPONENT_KIND_DEFAULT:
+        entry[key] = token
+
+
 def normalize(state: dict) -> dict:
     """Compact design document from a ``design.state.inspect`` result (or its ``state``)."""
     state = state.get("state", state)
@@ -163,12 +185,14 @@ def normalize(state: dict) -> dict:
         }
         if sheet := _basename(part.get("sourcePath") or part.get("source_path")):
             components[part["designator"]]["sheet"] = sheet          # the SchDoc that owns the part
+        _set_kind(components[part["designator"]], "component_kind", parameters.get("Component Kind"))
     for part in schematic.get("parts") or []:
         entry = components.setdefault(part["designator"], {"comment": "", "description": "", "fitted": True, "parameters": {}})
         entry.setdefault("library_reference", part.get("library_reference", ""))
         entry.setdefault("footprint", part.get("footprint", ""))
         entry.setdefault("source_library", part.get("source_library", ""))
         entry["pin_count"] = part.get("pin_count")
+        _set_kind(entry, "component_kind", part.get("component_kind"))
         if location := part.get("sheet_location"):
             entry["sheet_position"] = {
                 "sheet": _basename(location.get("sheet")),
@@ -180,6 +204,7 @@ def normalize(state: dict) -> dict:
         entry["placement"] = {"x_mm": rel(row["x_nm"] / _NM_PER_MM, ox), "y_mm": rel(row["y_nm"] / _NM_PER_MM, oy),
                               "rotation_deg": row.get("rotation_deg"), "side": "bottom" if row.get("bottom_side") else "top",
                               "locked": bool(row.get("locked"))}
+        _set_kind(entry, "pcb_component_kind", row.get("component_kind"))
         if row["designator"] in heights:
             entry["placement"]["height_mm"] = _mm(heights[row["designator"]].get("height_mm"))
     pcb_parameters = placement.get("component_parameters")
@@ -196,9 +221,12 @@ def normalize(state: dict) -> dict:
         for pin in net.get("pins") or []:
             if pin.get("pin_name") and pin.get("designator") in components:
                 components[pin["designator"]].setdefault("pin_names", {})[str(pin["pin"])] = str(pin["pin_name"])
+            if pin.get("electrical") and pin.get("designator") in components:
+                components[pin["designator"]].setdefault("pin_types", {})[str(pin["pin"])] = pin_type(pin["electrical"])
     for entry in components.values():
-        if "pin_names" in entry:
-            entry["pin_names"] = dict(sorted(entry["pin_names"].items(), key=lambda pair: _natural(pair[0])))
+        for key in ("pin_names", "pin_types"):
+            if key in entry:
+                entry[key] = dict(sorted(entry[key].items(), key=lambda pair: _natural(pair[0])))
 
     outline = board.get("board_outline") or {}
     segments = [{"line": [[rel(t.get("x1_mm"), ox), rel(t.get("y1_mm"), oy)], [rel(t.get("x2_mm"), ox), rel(t.get("y2_mm"), oy)]]}
@@ -220,11 +248,16 @@ def normalize(state: dict) -> dict:
         "project": {"name": _basename(state.get("project_path")),
                     "parameters": {row.get("name"): row.get("value") for row in (project.get("project_parameters") or {}).get("variables") or []},
                     "variants": sorted(row.get("name") or row.get("description") or "" for row in (project.get("variants") or {}).get("variants") or []),
-                    "documents": sorted(_basename(row.get("path") if isinstance(row, dict) else row) for row in project.get("documents") or [])},
+                    "documents": sorted(_basename(row.get("path") if isinstance(row, dict) else row) for row in project.get("documents") or []),
+                    **({"variant_variations": variations} if (variations := _variant_variations(project)) else {}),
+                    **({"sheet_hierarchy": tree} if (tree := _sheet_hierarchy(schematic)) else {}),
+                    **({"compile": {key: project[key] for key in ("compiled", "needs_compile", "violation_count") if key in project}}
+                       if any(key in project for key in ("compiled", "needs_compile", "violation_count")) else {})},
         "components": dict(sorted(components.items(), key=lambda pair: _natural(pair[0]))),
         "nets": dict(sorted(nets.items())),
         "classes": {"schematic_net_classes": schematic.get("net_classes") or [],
                     "schematic_component_classes": schematic.get("component_classes") or [],
+                    **({"schematic_differential_pairs": schematic["differential_pairs"]} if schematic.get("differential_pairs") else {}),
                     "pcb": [{"name": row.get("name"), "kind": row.get("member_kind"), "members": sorted(row.get("members") or [])}
                             for row in pcb_classes]},
         "board": {"file": _basename(board.get("board_file_name")), "dimensions_mm": [_mm((board.get("board_dimensions") or {}).get("width_mm")),
@@ -242,6 +275,43 @@ def normalize(state: dict) -> dict:
     }
     document["content_sha256"] = _content_sha256(document)
     return document
+
+
+#: Altium's pin electrical types (``TPinElectrical``) by their compact export name.
+PIN_TYPES = ("Input", "IO", "Output", "OpenCollector", "Passive", "HiZ", "OpenEmitter", "Power")
+
+
+def pin_type(value: Any) -> str:
+    """``eElectricOpenCollector`` / ``Open Collector`` / ``opencollector`` -> ``OpenCollector``; unknown text unchanged."""
+    text = str(value).strip()
+    key = re.sub(r"[^a-z]", "", text.lower().removeprefix("eelectric").removeprefix("epin"))
+    return next((name for name in PIN_TYPES if name.lower() == key), text)
+
+
+def _variant_variations(project: dict) -> dict:
+    """variant name -> designator -> {"kind": "not_fitted"|"alternate"|..., "alternate_part"} (variants that report them)."""
+    result = {}
+    for row in (project.get("variants") or {}).get("variants") or []:
+        rows = row.get("variations")
+        if not isinstance(rows, list):
+            continue
+        name = row.get("name") or row.get("description") or ""
+        result[name] = {str(v.get("designator")): {"kind": _variation_kind(v.get("kind")),
+                                                    **({"alternate_part": v["alternate_part"]} if v.get("alternate_part") else {})}
+                        for v in rows if v.get("designator")}
+    return dict(sorted(result.items()))
+
+
+def _sheet_hierarchy(schematic: dict) -> dict:
+    """SchDoc name -> the SchDoc names its sheet symbols reference, from the compiled connectivity ``sheet_hierarchy``."""
+    return {_basename(row.get("sheet")): sorted(row.get("children") or []) for row in schematic.get("sheet_hierarchy") or []
+            if isinstance(row, dict) and row.get("sheet")}
+
+
+def _variation_kind(value: Any) -> str:
+    """``eVariation_NotFitted`` -> ``not_fitted``, ``eVariation_Alternate`` -> ``alternate``."""
+    text = str(value or "").removeprefix("eVariation_")
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", "_", text).lower() or "unknown"
 
 
 def _bom_lines(components: dict[str, dict]) -> list[dict]:
@@ -309,7 +379,8 @@ def diff(before: dict, after: dict, *, move_tolerance_mm: float = 0.001) -> dict
     for designator in sorted(set(old) & set(new), key=_natural):
         a, b = old[designator], new[designator]
         fields: dict[str, Any] = {key: {"before": a.get(key), "after": b.get(key)}
-                                  for key in ("comment", "description", "library_reference", "footprint", "source_library", "fitted")
+                                  for key in ("comment", "description", "library_reference", "footprint", "source_library", "fitted",
+                                              "component_kind", "pcb_component_kind")
                                   if a.get(key) != b.get(key)}
         if parameters := parameter_changes(a.get("parameters"), b.get("parameters")):
             fields["parameters"] = parameters

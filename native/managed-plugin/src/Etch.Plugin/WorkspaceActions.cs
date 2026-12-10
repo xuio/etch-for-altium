@@ -29,7 +29,7 @@ internal static class WorkspaceActions
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         var before = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
-        if (!string.Equals(before, expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "The candidate sheet changed on disk.", new
             {
                 expected,
@@ -46,10 +46,10 @@ internal static class WorkspaceActions
             };
         var backup = Path.Combine(directory, "manual-save-backups", Path.GetFileName(path) + "." + DateTimeOffset.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
         Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         using (EtchSelfWriteGuard.BeginSelfSave())
         {
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "NATIVE_SHEET_SAVE_REJECTED", "Altium refused to save the live modified document; it remains open.", new
                 {
                     path,
@@ -294,6 +294,27 @@ internal static class WorkspaceActions
         _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path)
     };
 
+    /// <summary>Open documents (every server module) whose file no longer exists on disk: the lifecycle's
+    /// STALE_OPEN_DOCUMENTS finding, which a path-less close sweep clears.</summary>
+    private static string[] StaleDocumentPaths(IClient client)
+    {
+        var stale = new List<string>();
+        for (var moduleIndex = 0; moduleIndex < client.GetCount(); moduleIndex++)
+        {
+            var module = client.GetServerModule(moduleIndex);
+            for (var documentIndex = 0; module is not null && documentIndex < module.GetDocumentCount(); documentIndex++)
+            {
+                var path = module.GetDocuments(documentIndex)?.GetFileName() ?? "";
+                if (IsStale(path))
+                    stale.Add(path);
+            }
+        }
+        return [.. stale.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>An open document's file path that no longer exists on disk.</summary>
+    private static bool IsStale(string path) => !string.IsNullOrWhiteSpace(path) && Path.IsPathFullyQualified(path) && !File.Exists(path);
+
     internal static object CloseDocuments(IClient client, JsonElement parameters)
     {
         using var profSpan = Prof.Span("document.close");
@@ -332,9 +353,15 @@ internal static class WorkspaceActions
         if (JsonFields.Bool(parameters, "include_focused_document", sweepDefault) && IWorkspaceHelper.DM_FocusedDocument(workspace) is { } focused)
             if (!string.IsNullOrWhiteSpace(focused.DM_FullPath()))
                 requested.Add(focused.DM_FullPath());
+        // A path-less sweep also closes documents whose file was deleted on disk (stale: they block other jobs).
+        var stale = sweepDefault ? StaleDocumentPaths(client) : [];
+        foreach (var path in stale)
+            requested.Add(path);
         var closed = new List<string>();
         var skippedModified = new List<string>();
+        var skippedStaleModified = new List<object>();
         var alreadyClosed = new List<string>();
+        var forceModified = JsonFields.Bool(parameters, "force_modified", false);
         foreach (var path in requested.OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
         {
             var document = IClientHelper.GetDocumentByPath(client, path);
@@ -343,7 +370,14 @@ internal static class WorkspaceActions
                 alreadyClosed.Add(path);
                 continue;
             }
-            if (document.GetModified() && !JsonFields.Bool(parameters, "force_modified", false))
+            // A stale document with unsaved edits is never closed, not even with force_modified (LifecycleRecovery.CloseDecision).
+            var decision = LifecycleRecovery.CloseDecision(document.GetModified(), IsStale(path), forceModified);
+            if (decision == "skip-stale-modified")
+            {
+                skippedStaleModified.Add(new { path, reason = LifecycleRecovery.StaleModifiedReason });
+                continue;
+            }
+            if (decision == "skip-modified")
             {
                 skippedModified.Add(path);
                 continue;
@@ -360,7 +394,9 @@ internal static class WorkspaceActions
             closed_count = closed.Count,
             closed,
             skipped_modified = skippedModified,
+            skipped_stale_modified = skippedStaleModified,
             already_closed = alreadyClosed,
+            stale_count = stale.Length,
             resource_actuals = new
             {
                 document_paths = closed.ToArray()
@@ -373,10 +409,17 @@ internal static class WorkspaceActions
     /// resource_actuals so the lifecycle treats them as an intentional release, and a modified member refuses first.</summary>
     internal static object CloseProject(IClient? client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "workspace.close_project params", "project_path");
+        JsonFields.Only(parameters, "workspace.close_project params", "project_path", "project_handle");
         var supplied = JsonFields.String(parameters, "project_path");
+        var handle = JsonFields.String(parameters, "project_handle");
+        if (!string.IsNullOrWhiteSpace(handle))
+        {
+            if (!string.IsNullOrWhiteSpace(supplied))
+                throw new ApiException(400, "PROJECT_PATH_AND_HANDLE", "workspace.close_project takes project_path or project_handle, not both.");
+            return CloseOutsideProject(client, handle);
+        }
         if (string.IsNullOrWhiteSpace(supplied))
-            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path.");
+            throw new ApiException(400, "PROJECT_PATH_REQUIRED", "workspace.close_project requires project_path (or project_handle from workspace.inspect).");
         var path = ServerConfig.Load().RequireAllowedPath(supplied);
         var workspace = GetWorkspace();
         IProject? loaded = null;
@@ -442,6 +485,82 @@ internal static class WorkspaceActions
                 document_paths = closed
             },
             authority = "typed IWorkspace.DM_CloseProject with immediate native project-inventory readback; closed member documents reported as an intentional release"
+        };
+    }
+
+    /// <summary>Per-process salt of the outside-root project handles: a handle cannot be matched against a guessed path from
+    /// outside this worker and expires with it (re-run workspace.inspect after a reload or restart).</summary>
+    private static readonly byte[] OutsideHandleSalt = RandomNumberGenerator.GetBytes(32);
+
+    /// <summary>OUTSIDE-ROOT-NO-CLOSE: close a project outside the granted work roots by its workspace.inspect handle. The
+    /// project is not etch's: it is never saved (a modified project or member refuses, so no save prompt can appear), and
+    /// its path, file name and member paths appear nowhere in the result or an error. The released member documents are
+    /// reported to the lifecycle by resource hash only.</summary>
+    private static object CloseOutsideProject(IClient? client, string handle)
+    {
+        var hash = OutsideProjectHandle.TryParse(handle)
+            ?? throw new ApiException(400, "PROJECT_HANDLE_INVALID", "project_handle must be an outside:<n>-<hash> handle from workspace.inspect.");
+        ServerConfig.Load();
+        var workspace = GetWorkspace();
+        IProject? loaded = null;
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            var candidate = project?.DM_ProjectFullPath();
+            if (project is not null && !EtchPaths.IsInWorkRoot(candidate) && OutsideProjectHandle.Hash(candidate ?? "", OutsideHandleSalt) == hash)
+            {
+                loaded = project;
+                break;
+            }
+        }
+        if (loaded is null)
+            throw new ApiException(404, "PROJECT_HANDLE_NOT_FOUND", "No loaded project outside the work roots has this handle (closed already, or the worker restarted: run workspace.inspect again).", new { project_handle = handle });
+        var target = loaded.DM_ProjectFullPath();
+        var members = new List<string>();
+        var memberStates = new List<(string Path, bool Modified)>();
+        for (var documentIndex = 0; client is not null && documentIndex < loaded.DM_LogicalDocumentCount(); documentIndex++)
+        {
+            var memberPath = IProjectHelper.DM_LogicalDocuments(loaded, documentIndex)?.DM_FullPath();
+            if (string.IsNullOrWhiteSpace(memberPath) || IClientHelper.GetDocumentByPath(client, memberPath) is not { } open)
+                continue;
+            members.Add(memberPath);
+            memberStates.Add((memberPath, open.GetModified()));
+        }
+        // The project document itself is not a logical document: when it is open it closes too and is released as well
+        // (live OUTSIDE-CLOSE1: without it the lifecycle saw OPERATOR_DOCUMENT_UNEXPECTEDLY_CLOSED).
+        var projectDocument = client is null ? null : IClientHelper.GetDocumentByPath(client, target);
+        if (projectDocument is not null)
+            members.Add(target);
+        var projectModified = projectDocument?.GetModified() == true;
+        var modifiedCount = DocumentLifecycleCore.ProjectCloseModified(target, projectModified, memberStates).Length;
+        if (modifiedCount > 0)
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "The outside project has modified documents; etch never saves it; save or close it in Altium. Nothing was closed.", new
+            {
+                project_handle = handle,
+                modified_count = modifiedCount
+            });
+        // Hashes before the close: the lifecycle compares them with its own pre-job hashes of the same documents.
+        var memberHashes = members.ToDictionary(member => member, member => OutsideProjectHandle.ReleaseHash(member, Path.GetExtension(member).TrimStart('.')), StringComparer.OrdinalIgnoreCase);
+        workspace.DM_CloseProject(target);
+        for (var index = 0; index < workspace.DM_ProjectCount(); index++)
+        {
+            var project = IWorkspaceHelper.DM_Projects(workspace, index);
+            if (project is not null && string.Equals(project.DM_ProjectFullPath(), target, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "PROJECT_CLOSE_FAILED", "The outside project is still loaded after the native close.", new { project_handle = handle });
+        }
+        var closedMembers = members.Where(member => IClientHelper.GetDocumentByPath(client!, member) is null).ToArray();
+        var released = closedMembers.Select(member => memberHashes[member]).Distinct(StringComparer.Ordinal).OrderBy(value => value, StringComparer.Ordinal).ToArray();
+        return new
+        {
+            status = "closed",
+            project_handle = handle,
+            closed_document_count = closedMembers.Length,
+            saved = false,
+            resource_actuals = new
+            {
+                released_resource_hashes = released
+            },
+            authority = "typed IWorkspace.DM_CloseProject of an outside-work-root project resolved by its salted handle, immediate native project-inventory readback; never saved; no path reported"
         };
     }
 
@@ -528,11 +647,13 @@ internal static class WorkspaceActions
         var modules = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Client", Environment.ProcessPath! }, { "PCB", Path.Combine(system, "ADVPCB.DLL") }, { "SCH", Path.Combine(system, "AdvSch.dll") }, { "WorkspaceManager", Path.Combine(system, "WorkspaceManager.DLL") }, { "MultiBoardAssembly", Path.Combine(system, "MultiBoardAssembly.dll") }, { "CAMtastic", Path.Combine(system, "CAMTASTIC.DLL") } };
         var servers = new List<object>();
         var unavailable = new List<string>();
+        // A name with no known module file was not checked at all; it is "not probed", not "unavailable" (SI-SIM).
+        var notProbed = new List<string>();
         foreach (var name in names.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!modules.TryGetValue(name, out var path))
             {
-                unavailable.Add(name);
+                notProbed.Add(name);
                 continue;
             }
             if (!File.Exists(path))
@@ -553,6 +674,8 @@ internal static class WorkspaceActions
             count = servers.Count,
             servers,
             unavailable,
+            not_probed = notProbed,
+            not_probed_reason = notProbed.Count == 0 ? null : "no installed module file is known for these names, so they were not checked; system.server_commands probes any server natively",
             authority = "cold-start-safe installed Altium server-module verification; native server-registry enumeration and lookup are excluded after reproducible host access violations; system.server_commands remains the explicit post-initialization native detail path"
         };
     }
@@ -611,12 +734,24 @@ internal static class WorkspaceActions
         if (dxpWorkspace is null)
             throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
         var workspace = (IWorkspace)(object)dxpWorkspace;
+        // Only projects below a granted work root are listed: a project the operator opened elsewhere is private to them
+        // and only counted (outside_work_root_project_count). ServerConfig.Load refreshes the additional work roots.
+        ServerConfig.Load();
         var projects = new List<object>();
+        var outsideWorkRoot = 0;
+        var outsideHandles = new List<object>();
         for (var index = 0; index < workspace.DM_ProjectCount(); index++)
         {
             var project = IWorkspaceHelper.DM_Projects(workspace, index);
             if (project is null)
                 continue;
+            if (!EtchPaths.IsInWorkRoot(project.DM_ProjectFullPath()))
+            {
+                outsideWorkRoot++;
+                // Only an opaque handle (no path, no file name): workspace.close_project { project_handle } closes it.
+                outsideHandles.Add(new { handle = OutsideProjectHandle.Of(outsideWorkRoot, project.DM_ProjectFullPath(), OutsideHandleSalt) });
+                continue;
+            }
             var documents = new List<object>();
             var variants = new List<object>();
             for (var variantIndex = 0; variantIndex < project.DM_ProjectVariantCount(); variantIndex++)
@@ -644,11 +779,11 @@ internal static class WorkspaceActions
                     file_name = document.DM_FileName(),
                     kind = document.DM_DocumentKind(),
                     loaded = document.DM_DocumentIsLoaded(),
-                    primary_implementation = document.DM_IsPrimaryImplementationDocument(),
+                    primary_implementation = NotImplementedField(document.DM_IsPrimaryImplementationDocument),
                     component_count = document.DM_ComponentCount(),
                     net_count = document.DM_NetCount(),
                     port_count = document.DM_PortCount(),
-                    harness_connector_count = document.DM_HarnessConnectorCount()
+                    harness_connector_count = NotImplementedField(document.DM_HarnessConnectorCount)
                 });
             }
             projects.Add(new
@@ -665,13 +800,32 @@ internal static class WorkspaceActions
         }
         var focusedProject = IWorkspaceHelper.DM_FocusedProject(workspace);
         var focusedDocument = IWorkspaceHelper.DM_FocusedDocument(workspace);
+        var focusedProjectPath = focusedProject?.DM_ProjectFullPath();
+        var focusedDocumentPath = focusedDocument?.DM_FullPath();
         return new
         {
-            project_count = workspace.DM_ProjectCount(),
-            focused_project = focusedProject?.DM_ProjectFullPath(),
-            focused_document = focusedDocument?.DM_FullPath(),
+            project_count = projects.Count,
+            outside_work_root_project_count = outsideWorkRoot,
+            outside_work_root_projects = outsideHandles,
+            focused_project = EtchPaths.IsInWorkRoot(focusedProjectPath) ? focusedProjectPath : null,
+            focused_document = EtchPaths.IsInWorkRoot(focusedDocumentPath) ? focusedDocumentPath : null,
             projects
         };
+    }
+
+    /// <summary>PRJHAR-INSPECT-NIE: documents of an open harness project (.PrjHar) come from Altium's Har.Core
+    /// DocumentAdapterBase, which throws NotImplementedException for DM_IsPrimaryImplementationDocument and
+    /// DM_HarnessConnectorCount. Such a field reads null instead of failing the whole inventory with a 500.</summary>
+    private static T? NotImplementedField<T>(Func<T> read) where T : struct
+    {
+        try
+        {
+            return read();
+        }
+        catch (NotImplementedException)
+        {
+            return null;
+        }
     }
 
     private sealed record CompileSourceGuard(string Path, string DiskSha256, JsonArray Primitives, bool OpenBeforeCompile, bool ModifiedBeforeNativeCompile);
@@ -778,38 +932,19 @@ internal static class WorkspaceActions
         };
     }
 
-    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after)
-    {
-        if (before["object_id"]?.GetValue<int>() != 27 || after["object_id"]?.GetValue<int>() != 27 ||
-            !JsonNode.DeepEquals(before["unique_id"], after["unique_id"]))
-            return false;
-        var oldValue = before["identifier"]?.GetValue<string>();
-        var newValue = after["identifier"]?.GetValue<string>();
-        if (before["description"]?.GetValue<string>() != "Parameter " + (oldValue ?? "") ||
-            after["description"]?.GetValue<string>() != "Parameter " + (newValue ?? ""))
-            return false;
-        var oldShape = (JsonObject)before.DeepClone();
-        var newShape = (JsonObject)after.DeepClone();
-        oldShape.Remove("identifier");
-        oldShape.Remove("description");
-        newShape.Remove("identifier");
-        newShape.Remove("description");
-        if (!JsonNode.DeepEquals(oldShape, newShape))
-            return false;
-        var clockPattern = @"^\d{1,2}:\d{2}:\d{2} (AM|PM)$";
-        return oldValue is not null && newValue is not null &&
-            Regex.IsMatch(oldValue, clockPattern, RegexOptions.CultureInvariant) && Regex.IsMatch(newValue, clockPattern, RegexOptions.CultureInvariant)
-            || oldValue == "Free Documents" && string.IsNullOrEmpty(newValue);
-    }
+    private static bool PermittedCompileParameterChange(JsonObject before, JsonObject after) => CompileTransientRules.PermittedChange(before, after);
 
     internal static object Compile(IClient client, JsonElement parameters, bool includeDiagnostics)
     {
         using var profCompile = Prof.Span("project.compile");
         JsonFields.Only(parameters, includeDiagnostics ? "project.compile_diagnostics params" : "project.compile params",
-            includeDiagnostics ? ["project_path", "page_offset", "page_limit", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"] : ["project_path", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"]);
-        if (parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("max_diagnostics", out _))
-            throw new ApiException(400, "INSPECTION_PARAMETER_RENAMED", "Use page_offset and page_limit instead of max_diagnostics.");
+            includeDiagnostics ? ["project_path", "page_offset", "page_limit", "max_diagnostics", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"] : ["project_path", "artifact_path", "load_mode", "require_nonvacuous", "include_connectivity", "include_harness_definitions"]);
         var page = InspectionArtifacts.Page(parameters, 500, 5000);
+        // max_diagnostics caps violations + messages together inside the page (violations first); 0 = no cap.
+        var maxDiagnostics = JsonFields.Int(parameters, "max_diagnostics", 0);
+        if (maxDiagnostics < 0 || maxDiagnostics > 5000)
+            throw new ApiException(400, "INVALID_MAX_DIAGNOSTICS", "max_diagnostics must be between 0 (no cap) and 5000.");
+        var diagnosticsCap = maxDiagnostics == 0 ? int.MaxValue : maxDiagnostics;
         var dxpWorkspace = DXP.GlobalVars.DXPWorkSpace;
         if (dxpWorkspace is null)
             throw new ApiException(503, "WORKSPACE_UNAVAILABLE", "Altium workspace is not available.");
@@ -959,7 +1094,7 @@ internal static class WorkspaceActions
         var messageTotal = messages?.MessagesCount() ?? 0;
         if (includeDiagnostics)
         {
-            for (var index = page.Offset; index < violationTotal && violations.Count < page.Limit; index++)
+            for (var index = page.Offset; index < violationTotal && violations.Count < Math.Min(page.Limit, diagnosticsCap); index++)
             {
                 var violation = IProjectHelper.DM_Violations(project, index);
                 if (violation is not null)
@@ -967,6 +1102,7 @@ internal static class WorkspaceActions
                     {
                         index,
                         error_kind = (int)violation.Internal_DM_ErrorKind(),
+                        error_kind_name = ProjectOptionsActions.ErrorKindName((int)violation.Internal_DM_ErrorKind()),
                         error_level = (int)violation.Internal_DM_ErrorLevel(),
                         compilation_stage = (int)violation.Internal_DM_CompilationStage(),
                         descriptor = violation.DM_DescriptorString(),
@@ -976,7 +1112,7 @@ internal static class WorkspaceActions
                     });
             }
             if (messages is not null)
-                for (var index = page.Offset; index < messageTotal && compilerMessages.Count < page.Limit; index++)
+                for (var index = page.Offset; index < messageTotal && compilerMessages.Count < Math.Min(page.Limit, diagnosticsCap - violations.Count); index++)
                 {
                     var message = DXP.IDXPMessagesManagerHelper.Messages(messages, index);
                     if (message is null)
@@ -1014,7 +1150,10 @@ internal static class WorkspaceActions
                 violations_returned = violations.Count,
                 violations_next_offset = page.Offset + violations.Count < violationTotal ? page.Offset + violations.Count : (int?)null,
                 messages_returned = compilerMessages.Count,
-                messages_next_offset = page.Offset + compilerMessages.Count < messageTotal ? page.Offset + compilerMessages.Count : (int?)null
+                messages_next_offset = page.Offset + compilerMessages.Count < messageTotal ? page.Offset + compilerMessages.Count : (int?)null,
+                max_diagnostics = maxDiagnostics == 0 ? (int?)null : maxDiagnostics,
+                // Entries of this page left out by max_diagnostics (the *_next_offset fields resume after them).
+                diagnostics_cut = Math.Max(0, Math.Min(page.Limit, Math.Max(0, violationTotal - page.Offset)) + (messages is null ? 0 : Math.Min(page.Limit, Math.Max(0, messageTotal - page.Offset))) - violations.Count - compilerMessages.Count)
             } : null,
             violations = includeDiagnostics ? violations : null,
             messages = includeDiagnostics ? compilerMessages : null
@@ -1151,7 +1290,18 @@ internal static class WorkspaceActions
                 internal_name = variant.DM_Name(),
                 unique_id = variant.DM_UniqueId(),
                 variation_count = variant.DM_VariationCount(),
-                overwrites_pcb_footprint = variant.DM_OverwritePCBFootprint()
+                overwrites_pcb_footprint = variant.DM_OverwritePCBFootprint(),
+                variations = Enumerable.Range(0, variant.DM_VariationCount())
+                    .Select(i => IProjectVariantHelper.DM_Variations(variant, i))
+                    .Where(v => v is not null)
+                    .Select(v => new
+                    {
+                        designator = v!.DM_PhysicalDesignator(),
+                        kind = IComponentVariationHelper.DM_VariationKind(v).ToString(),
+                        alternate_part = v.DM_AlternatePart() ?? ""
+                    })
+                    .OrderBy(v => v.designator, StringComparer.Ordinal)
+                    .ToArray()
             });
         }
         return new
@@ -1160,6 +1310,27 @@ internal static class WorkspaceActions
             count = variants.Count,
             variants
         };
+    }
+
+    /// <summary>COMPILE-UNLEASED (COMPILEX2): the one shared full compile for actions that resolve a project which may
+    /// be hidden (ResolveProject loads it hidden, sheets unloaded). Leases the project and its logical documents and runs
+    /// the guarded project.compile route (load_mode loaded: SCH sources loaded, compile-transient edits verified), never a
+    /// bare DM_Compile on a hidden project (vacuous graph, UNEXPECTED_DOCUMENT_OPENED).</summary>
+    internal static bool CompileLeased(IProject project, IClient? client = null)
+    {
+        client ??= DXP.GlobalVars.Client ?? throw new ApiException(503, "CLIENT_UNAVAILABLE", "Altium client is not available.");
+        var projectPath = project.DM_ProjectFullPath();
+        AutomationModule.LeaseDocumentPaths(Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index))
+            .Where(document => document is not null && !document.DM_IsVirtualDocument())
+            .Select(document => document!.DM_FullPath())
+            .Where(path => !string.IsNullOrWhiteSpace(path) && File.Exists(path))
+            .Append(projectPath)
+            .ToArray());
+        var compiled = JsonSerializer.SerializeToElement(Compile(client,
+            JsonSerializer.SerializeToElement(new { project_path = projectPath, load_mode = "loaded" }, JsonOptions.Default),
+            includeDiagnostics: false), JsonOptions.Default);
+        return compiled.GetProperty("success").GetBoolean();
     }
 
     internal static object InspectHarnesses(JsonElement parameters)
@@ -1179,13 +1350,36 @@ internal static class WorkspaceActions
         return BuildHarnessInspection(project, null);
     }
 
+    /// <summary>"wiring-diagram" / "layout-drawing" for a Harness Design document (by extension or native kind), else null.</summary>
+    internal static string? HarnessDesignKind(string? path, string? nativeKind)
+    {
+        var extension = Path.GetExtension(path ?? "");
+        if (extension.Equals(".WirDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(nativeKind, "HarnessWiringDiagram", StringComparison.OrdinalIgnoreCase))
+            return "wiring-diagram";
+        if (extension.Equals(".LdrDoc", StringComparison.OrdinalIgnoreCase) || string.Equals(nativeKind, "HarnessLayoutDrawing", StringComparison.OrdinalIgnoreCase))
+            return "layout-drawing";
+        return null;
+    }
+
     /// <summary>Projects harness state from an existing project and optional caller-owned logical-document pass.</summary>
     internal static object BuildHarnessInspection(IProject project, IReadOnlyList<IDocument>? logicalDocuments)
     {
         var documents = new List<object>();
         var source = logicalDocuments ?? Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).Where(value => value is not null).Cast<IDocument>().ToArray();
+        // Harness Design documents (wiring diagrams, layout drawings) carry no schematic harness connectors or nets,
+        // so the count filter below never lists them; they get their own census so a project holding one does not
+        // read as harness-free.
+        var harnessDocuments = new List<object>();
         foreach (var document in source)
         {
+            var designKind = HarnessDesignKind(document.DM_FullPath(), document.DM_DocumentKind());
+            if (designKind is not null)
+                harnessDocuments.Add(new
+                {
+                    path = document.DM_FullPath(),
+                    kind = designKind,
+                    native_kind = document.DM_DocumentKind()
+                });
             if (document.DM_HarnessConnectorCount() == 0 && document.DM_HarnessNetCount() == 0)
                 continue;
             documents.Add(new
@@ -1225,6 +1419,8 @@ internal static class WorkspaceActions
             project = project.DM_ProjectFullPath(),
             document_count = documents.Count,
             documents = documents.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
+            harness_document_count = harnessDocuments.Count,
+            harness_documents = harnessDocuments.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
             definition_count = definitions.Count,
             definitions = definitions.OrderBy(value => JsonSerializer.Serialize(value, JsonOptions.Default), StringComparer.Ordinal).ToArray(),
             definitions_available = definitionError is null,

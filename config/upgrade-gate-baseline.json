@@ -4,7 +4,7 @@
     "capabilities": [
       {
         "action": "altium.selection.get",
-        "description": "Passive immutable snapshot of the operator's current selection in the current view's PcbDoc/SchDoc as paged object records with summary, context and passive schematic-to-PCB mapping; guarded double read, no Show/Open/Compile/foreground lease.",
+        "description": "Passive immutable snapshot of the operator's current selection; current view's PcbDoc/SchDoc, paged object records with summary, context and passive schematic-to-PCB mapping; guarded double read, no Show/Open/Compile/foreground lease.",
         "family": "workspace",
         "maturity": "available",
         "mutating": false
@@ -24,6 +24,20 @@
         "mutating": true
       },
       {
+        "action": "altium.settings.backup_probe",
+        "description": "Diagnostic probe, not a backup: call Altium's own preference save (IServerInternalOptionsManager.SaveSettingsToFiles) into a new folder under the instance work root and report outcome file-written or no-file-written (Altium 26.12 writes no file), optionally reload the same file (LoadSettingsFromFiles) and compare the settings census fingerprint before and after; dialogs fail fast through the global dialog policy. For a settings copy use settings.export.",
+        "family": "system",
+        "maturity": "available-diagnostic",
+        "mutating": true
+      },
+      {
+        "action": "altium.settings.census",
+        "description": "Read-only machine census of the Altium preference surface: every Advanced Settings name (IInternalOptionsReader.GetOptions) behind a fail-closed deny filter applied before any read, scalar values and defaults only (strings never read), public getter/setter pairs of the typed PCB/schematic preference interfaces, and IOptionsManager key names per server; build-stamped catalogue entries with read/write route and risk tier.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "altium.settings.get",
         "description": "Read the reviewed Altium preferences: Advanced Settings (type, value, default, visible, beta), PCB editor options and schematic preferences through public typed interfaces, with a full and an engine-settings fingerprint; license/account/sign-in names are never read.",
         "family": "system",
@@ -31,10 +45,31 @@
         "mutating": false
       },
       {
-        "action": "bom.apply",
-        "description": "Seed-only BOM/source writer while its optional variant-update route awaits its variant write ratchet.",
+        "action": "bom.activebom.apply",
+        "description": "Apply an ActiveBOM plan through the typed SDK BOM manager with backup, save, reopen readback and rollback.",
         "family": "variant-bom",
-        "maturity": "canary-required",
+        "maturity": "available-experimental",
+        "mutating": true
+      },
+      {
+        "action": "bom.activebom.inspect",
+        "description": "Read an ActiveBOM document: line items, custom columns and values, line numbers, part choices and options; no supplier data is requested.",
+        "family": "variant-bom",
+        "maturity": "available-experimental",
+        "mutating": false
+      },
+      {
+        "action": "bom.activebom.plan",
+        "description": "Plan hash-bound ActiveBOM custom columns, per-line custom column values and line numbers from a desired state.",
+        "family": "variant-bom",
+        "maturity": "available-experimental",
+        "mutating": false
+      },
+      {
+        "action": "bom.apply",
+        "description": "Apply a hash-bound bom.plan of source component parameters (unchanged-detect, only changed sheets saved, reopen/compile readback, rollback); its variant-update route stays seed-only under a canaries folder.",
+        "family": "variant-bom",
+        "maturity": "available",
         "mutating": true
       },
       {
@@ -60,14 +95,14 @@
       },
       {
         "action": "bom.plan",
-        "description": "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields.",
+        "description": "Plan hash-bound source component parameter and variant edits without mutating derived BOM fields; bulk rules match by library reference, designator or sheet and set, remove or rename parameters across the project (changed rows only).",
         "family": "variant-bom",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "bom.validate",
-        "description": "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants.",
+        "description": "Compile and reconcile BOM designators, fitted state, library identities and footprints against native logical parts and project variants; reads a CSV BOM or etch's own bom.export JSON.",
         "family": "variant-bom",
         "maturity": "available",
         "mutating": false
@@ -115,6 +150,13 @@
         "mutating": false
       },
       {
+        "action": "dblib.inspect",
+        "description": "Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused.",
+        "family": "library",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "design.annotation_swap.apply",
         "description": "Apply declared annotation moves through Altium's native engines. Candidate pin swaps use the exact-provider native manual swapper with native-derived pad coordinates and bounded, fully receipted foreground input; immutable pad/net, compiled-delta, reverse-ECO, directional-sync, DRC and byte-exact rollback gates remain mandatory. Production foreground input requires a separate operator decision. sync_artifact_path (and its .preflight.json) always receives the typed difference set; sync_report_path (and its .preflight.txt) is Altium's native comparator report, which Altium writes only when differences exist, so a converged apply leaves no file there.",
         "family": "schematic",
@@ -144,7 +186,7 @@
       },
       {
         "action": "design.check",
-        "description": "Compile and hash-bind native project status, schematic-to-PCB ECO drift, PCB DRC, PcbDoc-to-MbaDoc child sync, MbaDoc collision validation, Messages rows and content-selected capture requests.",
+        "description": "Compile and hash-bind project checks: native project status, schematic-to-PCB ECO drift, PCB DRC, PcbDoc-to-MbaDoc child sync, MbaDoc collision validation, Messages rows and content-selected capture requests.",
         "family": "pcb-state",
         "maturity": "available",
         "mutating": false
@@ -158,7 +200,7 @@
       },
       {
         "action": "design.draftsman.apply",
-        "description": "Apply a clean candidate Draftsman plan with typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof.",
+        "description": "Apply a clean candidate Draftsman plan; typed drill-documentation setters, view preflight, durable journal, byte rollback, reopen/re-pull, empty second plan and native PDF proof. Takes plan_id alone (stored plan).",
         "family": "draftsman",
         "maturity": "available",
         "mutating": true
@@ -166,6 +208,27 @@
       {
         "action": "design.draftsman.capture",
         "description": "Resolve an IR page address to the exact native CurrentPage object and capture it through the established native Draftsman renderer.",
+        "family": "draftsman",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "design.draftsman.drawing.apply",
+        "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, remove items the spec names by id under if_hash, native save, close/reopen readback, empty second plan, byte rollback.",
+        "family": "draftsman",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "design.draftsman.drawing.export",
+        "description": "Export every sheet of a saved Draftsman drawing to one PDF through the typed silent PDF export of the Draftsman document actions; the drawing bytes stay unchanged.",
+        "family": "draftsman",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "design.draftsman.drawing.plan",
+        "description": "Plan a Draftsman assembly or fabrication drawing from a desired spec (pages of assembly/fabrication views, BOM table, notes, drill table, drill view, layer-stack legend) against the typed readback of the PcbDwf; hash-bound to the spec and the native file; a missing document plans its creation.",
         "family": "draftsman",
         "maturity": "available",
         "mutating": false
@@ -179,21 +242,21 @@
       },
       {
         "action": "design.draftsman.plan",
-        "description": "Build an Altium-free Draftsman plan with exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent.",
+        "description": "Build an Altium-free Draftsman plan; exact native, desired, observed, policy and provider guards, including typed drill-table, drill-view and layer-stack-legend intent. Returns plan_id; files default server-side.",
         "family": "draftsman",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "design.draftsman.pull",
-        "description": "Mirror a saved PCBDwf into strict IR-v2 with stable page/item identity, calibrated DIP geometry, typed drill intent, Altium-generated drill evidence, explicit loss and native-hash cache.",
+        "description": "Mirror a saved PCBDwf into strict IR-v2; stable page/item identity, calibrated DIP geometry, typed drill intent, Altium-generated drill evidence, explicit loss and native-hash cache.",
         "family": "draftsman",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "design.draftsman.query",
-        "description": "Summarize Draftsman pages/item families and drill documentation, and select page-addressed captures from changed resource hashes without touching Altium.",
+        "description": "Summarize Draftsman pages/item families and drill documentation; select page-addressed captures from changed resource hashes without touching Altium.",
         "family": "draftsman",
         "maturity": "available",
         "mutating": false
@@ -207,14 +270,14 @@
       },
       {
         "action": "design.outjob.apply",
-        "description": "Apply a clean exact OutJob plan through typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan.",
+        "description": "Apply a clean exact OutJob plan; typed IWSM setters with backup/journal, forced-fault rollback, save/reopen/pull, unrelated-churn proof and empty second plan. Takes plan_id alone (stored plan).",
         "family": "output",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "design.outjob.plan",
-        "description": "Create a hash-bound low-tier candidate OutJob plan with native/desired/observed guards and fail-closed promoted-field coverage.",
+        "description": "Create a hash-bound low-tier candidate OutJob plan with native/desired/observed guards and fail-closed promoted-field coverage. Returns plan_id; files default server-side.",
         "family": "output",
         "maturity": "available",
         "mutating": false
@@ -235,7 +298,7 @@
       },
       {
         "action": "design.pcb.apply",
-        "description": "Apply an exact approved board-state plan for stackup, rules, classes, endpoint-identified From-To/xSignal intent, rooms, explicitly declared component transforms, polygon outline/net/layer/settings plus document-scoped pour order/shelving, internal via templates and controlled-impedance intent in one serial native transaction. Altium performs exactly one polygon repour when polygon state changes; apply then safe-saves, reopens, re-exports, requires an empty second plan and proves no unrelated churn. Byte-exact rollback is journaled; route geometry and undeclared component placement are never written.",
+        "description": "Apply an exact approved board-state plan: stackup, rules, classes, endpoint-identified From-To/xSignal intent, rooms, explicitly declared component transforms, polygon outline/net/layer/settings plus document-scoped pour order/shelving, internal via templates and controlled-impedance intent in one serial native transaction. Altium performs exactly one polygon repour when polygon state changes; apply then safe-saves, reopens, re-exports, requires an empty second plan and proves no unrelated churn. Byte-exact rollback is journaled; route geometry and undeclared component placement are never written. Takes plan_id alone (stored plan).",
         "family": "pcb-state",
         "maturity": "available",
         "mutating": true
@@ -248,15 +311,22 @@
         "mutating": false
       },
       {
+        "action": "design.pcb.copper.apply",
+        "description": "Apply a copper IR plan: the host checks plan_hash and a fresh scoped re-pull first; delete the board copper each net's remove members cover, create the added tracks/arcs/vias on the net through the typed object factory in one batch, safe-save, reopen, return the touched nets for the host's normalized-hash check, optional DRC delta; byte-exact rollback on any failure or on request (rollback_backup). Candidate (canary/daily work root) boards only.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "design.pcb.plan",
-        "description": "Build a loss-gated IR-v2 PcbDoc plan with exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles.",
+        "description": "Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed rules, explicit classes, native From-To/xSignal intent, component-class-bound rooms, explicitly declared component transforms, polygon intent, bijective polygon-manager order/shelving, via profiles and controlled-impedance profiles. Returns plan_id; files default server-side.",
         "family": "pcb-state",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "design.pcb.pull",
-        "description": "Pull a saved native PcbDoc through one serial iterator into a verified IR-v2 Merkle mirror with stable correlation, split/merge lineage, endpoint-identified native From-To/xSignal intent, confinement-room intent, exact component placement, full polygon outline/net/layer/settings intent and document-scoped native pour order/shelving. Poured copper results and route/tuning geometry remain derived or observe-only.",
+        "description": "Pull a saved native PcbDoc into a verified IR-v2 Merkle mirror; one serial iterator, stable correlation, split/merge lineage, endpoint-identified native From-To/xSignal intent, confinement-room intent, exact component placement, full polygon outline/net/layer/settings intent and document-scoped native pour order/shelving. Poured copper results and route/tuning geometry remain derived or observe-only.",
         "family": "pcb-state",
         "maturity": "available",
         "mutating": false
@@ -270,14 +340,49 @@
       },
       {
         "action": "design.show",
-        "description": "Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents; never runs DRC.",
+        "description": "Select and frame one known PCB/schematic object, object record or pcb.drc row in the live editor without hiding other documents (a PcbLib/SchLib: the named footprint/symbol made current); never runs DRC.",
         "family": "workspace",
         "maturity": "available",
         "mutating": false
       },
       {
+        "action": "design.snippet.create.apply",
+        "description": "Create a schematic snippet: a local snippet file from named SchDoc components through Altium's native snippet writer (hash-bound source, selection restored, source unchanged, native readback). PcbDoc sources fail closed with SNIPPET_CREATE_UNSUPPORTED.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "design.snippet.create.plan",
+        "description": "Plan a local snippet: read-only; resolves named components of a SchDoc (PcbDoc: planned with a warning, Altium refuses the PCB create), target file, blockers.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "design.snippet.inspect",
+        "description": "List local snippet files: kind, size and SHA-256 of every SchDoc/PcbDoc file in a snippet folder; no document is opened.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "design.snippet.place.apply",
+        "description": "Place a local snippet: into a SchDoc/PcbDoc at x/y by native object copy (hash-bound, backup, save/reopen readback, byte-exact rollback; PCB nets rebound by name).",
+        "family": "project",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "design.snippet.place.plan",
+        "description": "Plan a snippet placement: read-only; a local snippet into a SchDoc/PcbDoc at x/y, designators and positions, net matches, designator clashes; noop when already placed.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "design.state.apply",
-        "description": "Apply a reviewed dependency-ordered native change set and require final no-drift convergence.",
+        "description": "Apply a reviewed dependency-ordered native change set and require final no-drift convergence. Takes plan_id alone (stored plan).",
         "family": "design-state",
         "maturity": "available",
         "mutating": true
@@ -298,14 +403,14 @@
       },
       {
         "action": "design.state.plan",
-        "description": "Build a side-effect-free desired-state plan backed by explicit promoted native change operations.",
+        "description": "Build a side-effect-free desired-state plan backed by explicit promoted native change operations. Returns plan_id; files default server-side.",
         "family": "design-state",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "design.swap_optimizer.probe",
-        "description": "Fingerprint the installed native automatic net/pin optimizer surface and fail closed when only the editor-command/dialog path exists; never invokes the optimizer.",
+        "description": "Native pin/net optimizer probe: Fingerprint the installed native automatic net/pin optimizer surface and fail closed when only the editor-command/dialog path exists; never invokes the optimizer.",
         "family": "pcb-state",
         "maturity": "available-diagnostic",
         "mutating": false
@@ -319,21 +424,21 @@
       },
       {
         "action": "design.sync.check",
-        "description": "Compile and inspect SCH-to-PCB synchronization through Altium's compare-only typed difference manager, returning stable difference IDs without creating or performing ECO actions.",
+        "description": "Compile and inspect SCH-to-PCB synchronization; through Altium's compare-only typed difference manager, returning stable difference IDs without creating or performing ECO actions.",
         "family": "pcb-state",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "design.variant.apply",
-        "description": "Apply an approved project-variant plan through backup-first save/reopen/compile/pull convergence and byte-exact rollback.",
+        "description": "Apply an approved project-variant plan through backup-first save/reopen/compile/pull convergence and byte-exact rollback. Takes plan_id alone (stored plan).",
         "family": "variant-bom",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "design.variant.delete",
-        "description": "Delete one project variant by explicit native UID, only under an approved design.variant.delete_plan that still reproduces (same approval request, ledger and plan hash as design.variant.apply), through Altium's Variant Management dialog (description-verified Edit, Delete, Yes, OK), with backup, standard save, close/reopen census readback and byte-exact rollback; needs the interactive foreground.",
+        "description": "Delete one project variant by explicit native UID; only under an approved design.variant.delete_plan that still reproduces (same approval request, ledger and plan hash as design.variant.apply), through Altium's Variant Management dialog (description-verified Edit, Delete, Yes, OK), with backup, standard save, close/reopen census readback and byte-exact rollback; needs the interactive foreground.",
         "family": "variant-bom",
         "maturity": "available-experimental",
         "mutating": true
@@ -347,7 +452,7 @@
       },
       {
         "action": "design.variant.plan",
-        "description": "Build an Altium-free electrical-risk variant plan with exact content-bound approval tuples.",
+        "description": "Build an Altium-free electrical-risk variant plan with exact content-bound approval tuples. Returns plan_id; files default server-side.",
         "family": "variant-bom",
         "maturity": "available",
         "mutating": false
@@ -368,14 +473,14 @@
       },
       {
         "action": "design.workspace.apply",
-        "description": "Apply an approved candidate DsnWrk plan through native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof.",
+        "description": "Apply an approved candidate DsnWrk plan; native live-workspace import/export with byte-exact operator-state restoration, rollback, reopen/pull and empty-second-plan proof. Takes plan_id alone (stored plan).",
         "family": "workspace",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "design.workspace.plan",
-        "description": "Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards.",
+        "description": "Create a hash-bound low-tier DsnWrk create/update plan with ordered members, promoted settings and exact native guards. Returns plan_id; files default server-side.",
         "family": "workspace",
         "maturity": "available",
         "mutating": false
@@ -430,6 +535,13 @@
         "mutating": false
       },
       {
+        "action": "fpga.pins.compare",
+        "description": "Compare a vendor FPGA pin-constraint file (XDC, PDC, CST, LPF) with the FPGA part's pins and nets in the compiled schematic; read-only.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "harness.apply",
         "description": "Create native signal-harness and harness-connector objects (entries on the left, right, top or bottom; side 0-3) from explicit connectivity IR, with side readback; Altium rejects non-durable entry fields.",
         "family": "harness-multiboard",
@@ -438,24 +550,31 @@
       },
       {
         "action": "harness.document.create",
-        "description": "Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc) through Altium's own new-document route, optionally attach it to a project (hash-guarded, readback, rollback), and read it back; content authoring has no public API.",
+        "description": "Create an empty Harness Design wiring diagram (*.WirDoc) or layout drawing (*.LdrDoc); through Altium's own new-document route, optionally attach it to a project (hash-guarded, readback, rollback), and read it back; content goes in with harness.wiring.apply.",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "harness.document.inspect",
-        "description": "Read a Harness Design wiring diagram or layout drawing: native kind, modified state, sheet and object counts where the schematic API exposes the document.",
+        "description": "Read a Harness Design wiring diagram or layout drawing: native kind, modified state, sheet, object counts and content (connectors, pins, wires with their connected pins, splices, cables, bundles, connection points).",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "harness.inspect",
-        "description": "Inspect native harness counts and project definitions.",
+        "description": "Inspect native harness counts, project definitions and the Harness Design documents (wiring diagrams, layout drawings) in the project.",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": false
+      },
+      {
+        "action": "harness.wiring.apply",
+        "description": "Write Harness Design wiring diagram content (*.WirDoc): harness connectors with pins and pin-to-pin harness wires through the typed schematic SDK, hash-guarded with backup and rollback, idempotent by stable ids, connectivity read back from Altium after close and reopen.",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": true
       },
       {
         "action": "ipc_footprint.batch",
@@ -521,8 +640,15 @@
         "mutating": true
       },
       {
+        "action": "library.cmplib.inspect",
+        "description": "Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused.",
+        "family": "library",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "library.component_rule_check",
-        "description": "Run Altium's native file-library Component Rule Check on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
+        "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
         "family": "library",
         "maturity": "canary-required",
         "mutating": false
@@ -563,6 +689,13 @@
         "mutating": false
       },
       {
+        "action": "library.make_from_board",
+        "description": "Run Altium's native Make PCB Library (PCB:BuildPCBLibrary) on a saved candidate board and save the new PcbLib to an etch-chosen path; refuses an existing output unless overwrite is set; probe mode fingerprints and cancels every dialog.",
+        "family": "library",
+        "maturity": "canary-required",
+        "mutating": true
+      },
+      {
         "action": "library.model.normalize",
         "description": "Let Altium import a vendor STEP into a detached component body and write it back out until its STEP identity is stable; returns Altium's file and identity so a first library apply converges. No document is opened or changed.",
         "family": "library",
@@ -578,14 +711,14 @@
       },
       {
         "action": "library.model_transform.board_export_probe",
-        "description": "Stage one exact footprint in an empty disposable PcbDoc, export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics.",
+        "description": "Board-staged model export probe: Stage one exact footprint in an empty disposable PcbDoc; export it through the registered ExportSTEP and optional IPC2581 outputers, and restore both candidate documents byte-exactly; independent measurement alone decides placement semantics.",
         "family": "library",
         "maturity": "canary-required",
         "mutating": false
       },
       {
         "action": "library.model_transform.export_probe",
-        "description": "Probe build-scoped native model export routes against one exact stored transform without mutating the source library; output is never pose authority until independently measured.",
+        "description": "Model export route probe: Probe build-scoped native model export routes against one exact stored transform without mutating the source library; output is never pose authority until independently measured.",
         "family": "library",
         "maturity": "canary-required",
         "mutating": false
@@ -599,7 +732,7 @@
       },
       {
         "action": "library.model_transform.preview",
-        "description": "Write 1..24 candidate model transforms onto a disposable PcbLib copy, render each with native top/front/right views and measure the body against pads and courtyard; the stamped receipt is what apply accepts (LLM-in-the-loop placement).",
+        "description": "Write 1..24 candidate model transforms onto a disposable PcbLib copy; render each with native top/front/right views and measure the body against pads and courtyard; the stamped receipt is what apply accepts (LLM-in-the-loop placement).",
         "family": "library",
         "maturity": "available",
         "mutating": false
@@ -622,6 +755,13 @@
         "action": "library.plan",
         "description": "Hash-bound desired-state PcbLib/SchLib mutation plan that preserves unowned components.",
         "family": "library",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "library.pvlib.inspect",
+        "description": "Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only.",
+        "family": "pcb-construction",
         "maturity": "available",
         "mutating": false
       },
@@ -654,6 +794,13 @@
         "mutating": true
       },
       {
+        "action": "library.report",
+        "description": "Run Altium's native library report (Sch:/PCB:GenerateLibraryReport) on a saved candidate SchLib/PcbLib: style document (one .doc file, default) or browser (HTML file set); lists every file written, refuses existing report files unless overwrite; source bytes must stay unchanged; probe mode fingerprints and cancels every dialog.",
+        "family": "library",
+        "maturity": "canary-required",
+        "mutating": false
+      },
+      {
         "action": "library.schdoc_symbols.inspect",
         "description": "Read hash-preserved SchDoc byte copies natively and export each distinct embedded symbol instance through the same loss-gated symbol codec used for SchLib state.",
         "family": "library-state",
@@ -676,14 +823,14 @@
       },
       {
         "action": "library.state.apply",
-        "description": "Apply a reviewed lifecycle-aware plan through the kind-specific backup-first transaction, preserve ignored state, re-export and prove convergence.",
+        "description": "Apply a reviewed lifecycle-aware plan through the kind-specific backup-first transaction, preserve ignored state, re-export and prove convergence. Takes plan_id alone (stored plan).",
         "family": "library-state",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "library.state.canonicalize",
-        "description": "Canonicalize and hash a provider JSON document with the plugin's exact normalization contract, without opening a document or touching the Altium object model.",
+        "description": "Canonicalize and hash a provider JSON document; the plugin's exact normalization contract, without opening a document or touching the Altium object model.",
         "family": "library-state",
         "maturity": "available",
         "mutating": false
@@ -697,14 +844,14 @@
       },
       {
         "action": "library.state.plan",
-        "description": "Refresh native library state and create an immutable whole-library semantic plan with prevent_destroy, ignore_changes and hash-bound electrical-risk approvals.",
+        "description": "Refresh native library state; create an immutable whole-library semantic plan with prevent_destroy, ignore_changes and hash-bound electrical-risk approvals. Returns plan_id; files default server-side.",
         "family": "library-state",
         "maturity": "available",
         "mutating": false
       },
       {
         "action": "library.state.review",
-        "description": "Stale-check a saved plan against fresh native state and render only its affected existing resources, with exact property deltas and a hash-bound review artifact.",
+        "description": "Stale-check a saved plan against fresh native state; render only its affected existing resources, with exact property deltas and a hash-bound review artifact.",
         "family": "library-state",
         "maturity": "available",
         "mutating": false
@@ -760,17 +907,24 @@
       },
       {
         "action": "multiboard.apply",
-        "description": "Materialize an MbsDoc from a reviewed native template, or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
+        "description": "Materialize an MbsDoc from a reviewed native template; or an empty one Altium creates itself when template_path is omitted, with hash-bound replacement and SystemDesigner save/reopen connectivity readback.",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "multiboard.assembly.apply",
-        "description": "Apply typed IMBA2 transforms and mate operations with backup rollback and forced close/reopen readback.; plus add-only enclosure STEP parts (step_parts).",
+        "description": "Apply typed IMBA2 transforms and mate operations; backup rollback and forced close/reopen readback; plus add-only enclosure STEP parts (step_parts).",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": true
+      },
+      {
+        "action": "multiboard.assembly.export",
+        "description": "Write a STEP or Parasolid file of a MbaDoc without a dialog: STEP through IMBA2_SDK_Document.Export3DStep, Parasolid through MultiBoardAssembly:ExportPart with the file name; format pdf3d is refused with MBA_EXPORT_FORMAT_DIALOG_BOUND (Altium writes 3D PDF only through its save dialog); the MbaDoc hash is checked unchanged and the file is returned with size and sha256.",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": false
       },
       {
         "action": "multiboard.assembly.initialize",
@@ -802,7 +956,7 @@
       },
       {
         "action": "multiboard.assembly.validate",
-        "description": "Etch-side cross-board native-BREP collision check in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers.",
+        "description": "Etch-side cross-board native-BREP collision check; runs in the installed OCC kernel (primary verdict, engine-tagged, fail-closed frame guard) with optional native Check Collisions cross-check and hash-bound waivers.",
         "family": "harness-multiboard",
         "maturity": "available",
         "mutating": false
@@ -822,6 +976,13 @@
         "mutating": true
       },
       {
+        "action": "multiboard.erc.check",
+        "description": "Run Altium's own ERC of the PrjMbd's MbsDoc (Run ERC, process call with parameters, no dialog) and return the Messages rows it added plus the PrjMbd compile violations, with a clean/warnings/errors status; read-only (MbsDoc and PrjMbd bytes checked).",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "multiboard.import_children",
         "description": "Altium's Import from child projects without the UI: plan the comparator differences of the PrjMbd, or apply them (all or by id prefix) to the MbsDoc with hash guard, save and readback.",
         "family": "harness-multiboard",
@@ -837,7 +998,7 @@
       },
       {
         "action": "multiboard.native_types",
-        "description": "List types and methods of the loaded SystemDesign assemblies by name pattern, to locate native multi-board operations.",
+        "description": "SystemDesign type census: List types and methods of the loaded SystemDesign assemblies by name pattern, to locate native multi-board operations.",
         "family": "multiboard",
         "maturity": "available-diagnostic",
         "mutating": false
@@ -857,15 +1018,29 @@
         "mutating": true
       },
       {
+        "action": "multiboard.system.apply",
+        "description": "Apply a multiboard.system.plan (expected_sha256 + expected_plan_hash): create the modules, bind them to their child projects, import their entries from the child projects, draw the connections, then save, close/reopen and check the readback; any failure restores the MbsDoc byte-identical. Needs the overlay route (501 OPTIONAL_RE_NOT_IN_BUILD without it, 422 MULTIBOARD_SYSTEM_ROUTE_UNAVAILABLE when its canary fails).",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "multiboard.system.plan",
+        "description": "Plan a declarative system diagram on the PrjMbd's MbsDoc: modules bound to child projects (position, size, title) and connections between module entries (direct/wire/cable/harness); lists the child connectors (parameter System=Connector), changes, conflicts and a plan_hash; an applied plan re-plans empty.",
+        "family": "harness-multiboard",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "outjob.activebom.create",
         "description": "Create and attach a native ActiveBOM document with project-hash guard, save/readback and rollback.",
         "family": "output",
-        "maturity": "available-experimental",
+        "maturity": "available",
         "mutating": true
       },
       {
         "action": "outjob.apply",
-        "description": "Legacy direct writer without a plan or approval; use design.outjob.plan/apply for managed changes. Configure an authored OutJob's target medium, output path, enabled generators, print order, variants and canonical page format through typed native output models.",
+        "description": "Legacy direct writer without a plan or approval; use design.outjob.plan/apply for managed changes. Configure an authored OutJob's target medium, output folder (a relative output_path is under the project folder; read back after save), enabled generators, print order, variants and canonical page format through typed native output models.",
         "family": "output",
         "maturity": "available",
         "mutating": true
@@ -879,7 +1054,7 @@
       },
       {
         "action": "outjob.compatibility_probe",
-        "description": "Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels.",
+        "description": "OutJob compatibility probe: Read native OutJob source, page-options and output-container compatibility state without preprocessing, generating output or relying on editor pixels.",
         "family": "output",
         "maturity": "available-diagnostic",
         "mutating": false
@@ -900,14 +1075,14 @@
       },
       {
         "action": "outjob.outputs.apply",
-        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, nc-drill) through Altium's native new-document, project membership and outputer factory; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 is skipped with a warning.",
+        "description": "Create or extend a project OutJob with named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families (netlist, report, validation, print, mcad; typed settings written to the configuration record and read back) through Altium's native new-document, project membership and outputer factory; a new Gerber output plots the board's own copper layers; native save, close/reopen readback and an empty re-plan; a second apply writes nothing; rollback on failure. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "outjob.outputs.plan",
-        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, nc-drill): create the OutJob, attach it, bind the project, add or enable outputs; empty when nothing is missing. IPC-2581 is skipped with a warning.",
+        "description": "Plan the operations that make a project OutJob carry named outputs (schematic-pdf, step, pick-place, gerber, gerber-x2, nc-drill, odb, ipc-2581, bom, bom-report, bom-report-xlsx) and output families with a type and typed settings (netlist: 20 netlisters; report: single pin nets, cross reference, hierarchy, board stack, test points; validation: DRC, ERC, differences, footprint comparison, BOM checks, configuration compliance, component states; print: assembly, PCB, drill, final, mask and plane prints, PCB 3D, 3D PDF and harness prints to PDF; mcad: Parasolid, VRML, IDF, AutoCAD DXF/DWG): create the OutJob, attach it, bind the project, add or enable outputs, set settings; empty when nothing is missing. IPC-2581 carries a warning (outjob.run skips it while the installed exporter cannot run).",
         "family": "output",
         "maturity": "available",
         "mutating": false
@@ -934,6 +1109,34 @@
         "mutating": false
       },
       {
+        "action": "pcb.assembly_designators.apply",
+        "description": "Add a centred, body-fitted .Designator string on the assembly mechanical layer for all or selected components (object API); idempotent, refit option, save/reopen readback, rollback.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.board_regions.apply",
+        "description": "Hash-bound apply of the pcb.board_regions.plan request: create/delete split lines (Altium rebuilds the regions on reopen; split first, assign region sub-stacks in a second apply), create/remove layer sub-stacks and set their flex flag and layers (create first, assign in a second apply); then save, reopen, re-plan to empty and restore otherwise.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.board_regions.inspect",
+        "description": "Read rigid-flex board regions (name, layer sub-stack, flex, priority, 3D lock, bending lines), outline split lines and the layer sub-stacks.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.board_regions.plan",
+        "description": "Plan rigid-flex board regions: split_lines (the full desired set of outline split lines, board-origin from_mm/to_mm), layer_stacks (the full desired set of layer sub-stacks [{name, flex, layers}]) and/or regions [{at_mm, layer_stack (sub-stack name or id)}]; changes and blockers, no writes.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.board_setup.inspect",
         "description": "Read a PcbDoc's stackup, design rules, net/component classes, impedance profiles and drill pairs in the exact input shapes of the typed pcb.*.apply writers.",
         "family": "pcb",
@@ -942,7 +1145,7 @@
       },
       {
         "action": "pcb.board_shape.apply",
-        "description": "Set a validated simple polygon board outline with hash-bound state, rollback and native close/reopen read-back; rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
+        "description": "Set a validated simple board outline from vertices_nm or ordered line/arc segments_nm (fillets and arcs kept) with hash-bound state, rollback and native close/reopen read-back; an outline equal to the current one is a no-op (status unchanged, no write, warnings name a self-touching vertex; shape checks guard writes only); rebuild native outline caches and remove only orphaned derived cutout/stack regions under rigid-flex guards.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -977,7 +1180,7 @@
       },
       {
         "action": "pcb.component_primitives.inspect",
-        "description": "Inspect the full native pad, mask, paste, body and other primitive state of selected placed PCB footprints without mutation or focus.",
+        "description": "Footprint primitive state: Inspect the full native pad, mask, paste, body and other primitive state of selected placed PCB footprints without mutation or focus.",
         "family": "pcb-state",
         "maturity": "canary-required",
         "mutating": false
@@ -998,7 +1201,7 @@
       },
       {
         "action": "pcb.connectivity.apply",
-        "description": "Apply native PCB net and class edits with rollback and readback.",
+        "description": "Apply native PCB net and class edits (incl. merge/remove/clean nets and netlist from copper) with rollback and readback. A plan that changes nothing (assign-copper-nets with every island a conflict, remove-empty-nets with no empty net) writes nothing (status unchanged).",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -1012,7 +1215,42 @@
       },
       {
         "action": "pcb.connectivity.plan",
-        "description": "Hash-bound plan for native PCB net and class edits.",
+        "description": "Hash-bound plan for native PCB net and class edits: ensure/rename/merge/remove nets, remove-empty-nets, assign-copper-nets (netlist from connected copper; free copper takes the net it touches, conflicts listed and left free), primitive nets, classes and component links. Whole-board operations run alone and list their effects in the plan. merge-nets lists the moved members; passing them back as former_members (from the apply receipt) makes a re-plan an empty no-op once every member is on the target net.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.constraints.clearance.apply",
+        "description": "Set the minimum of one named clearance constraint of a Constraint Manager board: writes the board's clearance rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; an equal value returns unchanged without saving.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.constraints.clearance.plan",
+        "description": "Plan a Constraint Manager clearance write: reads the named clearance rule of a Constraint Manager board (current minimum, matrix flag) and returns the board's expected_sha256; classic projects and boards are refused, never converted; read-only.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.constraints.inspect",
+        "description": "Read whether a PcbDoc (and optionally its project) uses classic design rules or the Constraint Manager, the board's constraint data (length, hash, optional text) and the project's constraint sets, classes and constraints through the native constraint-manager interfaces; read-only.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.constraints.rule.apply",
+        "description": "Set millimetre values of one named rule of a Constraint Manager board (clearance, width, routing via style, differential pairs routing, hole size, plane connect, plane clearance, polygon connect, solder or paste mask expansion, length, matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask, silk-to-silk) (width and pair values on every signal layer): writes the rule object, saves, then opens and saves the board's Constraint Manager so its constraint data follows; with a matching expected_sha256, candidate targets only; backs up the project folder, reads the rule and the constraint data back from a fresh open, restores the folder on failure; values that already hold return unchanged without saving; op delete is refused on Constraint Manager boards (CONSTRAINT_DELETE_CM_UNSUPPORTED: the public API cannot remove a rule from the board's constraint data).",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.constraints.rule.plan",
+        "description": "Plan a Constraint Manager rule write: reads the named rule of a Constraint Manager board (clearance, width, routing via style, differential pairs routing, hole size, plane connect, plane clearance, polygon connect, solder or paste mask expansion, length, matched lengths, hole-to-hole, annular ring, mask sliver, silk-to-mask, silk-to-silk) (kind, current values in nm, per signal layer when they differ, writable fields) and returns the board's expected_sha256; values are millimetres keyed by field, unnamed fields stay; min <= preferred <= max is checked; only mask expansions take zero or negative values; a hole-size rule in percent mode is refused; op delete is refused on Constraint Manager boards (CONSTRAINT_DELETE_CM_UNSUPPORTED); classic projects and boards are refused, never converted; read-only.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1025,9 +1263,37 @@
         "mutating": true
       },
       {
+        "action": "pcb.convert.apply",
+        "description": "Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and byte-exact rollback. A plan where every operation is already applied writes nothing (status unchanged). via-to-pad receipts carry the via's via_mask; pass it to pad-to-via to restore the mask and tenting.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.convert.plan",
+        "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad and outline (tracks or a circle around a primitive on a chosen layer); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.copper.inspect",
         "description": "Read-only bulk copper geometry in mm (frame board = from the board origin, default; absolute = native PCB coordinates as pcb.query bounds): every pad (centre, copper layers, plane_layers a plated hole passes (connection not determined), unknown_copper_layers, shape and size per layer where it differs, removed-unused-pad layers, rotation, hole, net, designator + pin), every via (centre, diameter, hole, high/low layer, copper and plane layers, removed pad layers, net) and the board outline (segments, closed contours, real cutouts; board regions and outline-sized cutouts covering >= 99 % of the outline area reported under excluded_cutouts with reason); filter by layers (copper layers)/nets/designators/region_mm, per-kind limit with truncated flag; no sentinels (null + unavailable reason), top-level rows_with_unavailable count and unavailable_fields histogram; fails on any source-hash or modified-flag change and never resets the flag; read_only_unchanged is unverified_document_already_modified when the document was modified before the call. Opt-in include kinds polygons (name, layer, net, pour index, hatch, pour_state poured/needs_repour/shelved, outline segments as drawn, poured copper pieces as closed contours with holes + area; never repoured), regions (copper-layer regions not owned by a polygon: kind, copper flag, keepout, owner free/component, designator) and fills (rotated 4-point contours); region_mm = contour bbox intersect; simplify_mm / max_contour_points apply Ramer-Douglas-Peucker and state it per contour and in simplification (hole topology checked and counted, bbox from unsimplified contours); pad offset_mm from the hole; regions/fills on plane layers are voids (copper=false). Opt-in tracks/arcs (copper-layer lines: net, layer, width, length, owner free/component; hatched-pour strokes and non-copper lines skipped and counted; keepout or plane-layer lines copper=false) and components (designator, side layer, location, rotation, pattern, BoundingRectangle bounds) for Mac-side spatial queries (etch pcb under/gaps/clearance).",
         "family": "pcb-state",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.counterholes.apply",
+        "description": "Hash-bound apply of the pcb.counterholes.plan request on plated or non-plated pad holes, then save, reopen, re-plan to empty and restore otherwise. Via counterholes are read-only.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.counterholes.plan",
+        "description": "Plan pad counterholes: targets [{pad (designator-pad) or at_mm [x, y] (board mm from the board origin), counterholes [{type counterbore|countersink, side top|bottom, diameter_nm, depth_nm or angle_degrees}]}]; read-only.",
+        "family": "pcb-construction",
         "maturity": "available",
         "mutating": false
       },
@@ -1039,6 +1305,34 @@
         "mutating": true
       },
       {
+        "action": "pcb.dfm_fix.apply",
+        "description": "Apply reviewed DFM fixes only with allow_copper_changes=true, the file hash and the plan hash; typed via/track writers, native clearance ActualCheck on the new copper before save, save/reopen re-plan (fixed findings gone, nothing new) and rollback.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.dfm_fix.plan",
+        "description": "Plan opt-in DFM copper fixes from the board's own rules: annular ring (grow a simple via land) and acute angle (miter a two-track corner); every fix is checked against the clearance, angle, ring and via-style rules on the planned geometry and refused when it could create a new violation, short or open. Footprint pads are reported only.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.diff_pairs.apply",
+        "description": "Hash-bound differential pairs from nets: create, rename, re-pole or delete native pairs and set the optional differential-pair class, then save, reopen and re-plan to empty; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.diff_pairs.plan",
+        "description": "Read-only differential-pair plan from nets: pairs found by suffix patterns (_P/_N, +/-, _DP/_DN or any A/B) and/or explicit positive/negative nets, compared with the native pairs and one optional differential-pair class (create/update/delete/noop, blockers); also lists look-alike nets no pair covers, single legs, and every pair's dominant Differential Pairs Routing rule with findings (missing, default scope only, disabled, not impedance-driven when the stack has differential impedance profiles).",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.drc",
         "description": "Run typed native batch DRC, clear prior transient violation objects, fail closed on missing reports, prove PcbDoc bytes unchanged, and return a hashed report plus typed rule/primitive violation pairs. Shelved or modified-but-unpoured polygons return a structured operator-decision blocker before Altium can open its modal warning.; plus a dedicated in-memory Component Clearance (kind 24) batch pass by default (collision_check / collision_max_violations / collision_rule_policy), options restored and re-read; drc_passed requires both passes.",
         "family": "validation",
@@ -1047,7 +1341,7 @@
       },
       {
         "action": "pcb.drill_pairs.apply",
-        "description": "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification.",
+        "description": "Hash-bound merge or explicit replace of native drill pairs with rollback and exact save/reopen verification; every pair needs {start_layer, stop_layer, kind} and a non-empty substack_ids (native layer-stack substack ids, as pcb.drill_pairs.inspect lists them).",
         "family": "pcb-construction",
         "maturity": "available",
         "mutating": true
@@ -1082,10 +1376,24 @@
       },
       {
         "action": "pcb.eco_from_schematic",
-        "description": "Apply an exact approved native ECO plan through Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback.",
+        "description": "Apply an exact approved native ECO plan; Altium's typed Difference.CreateECO and silent ChangeManager execution path with no UI automation, one project-pair journal, compile/reinspection, empty-second-plan proof and all-resource rollback.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
+      },
+      {
+        "action": "pcb.enclosure.apply",
+        "description": "Apply a pcb.enclosure.plan (plan_sha256 + expected_sha256): add, replace or remove the etch-owned free enclosure bodies with backup, rollback and a forced close/reopen re-plan that must be empty; other bodies are never touched.",
+        "family": "import-export",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.enclosure.plan",
+        "description": "Plan enclosure STEP models as etch-owned free 3D bodies on a board (identifier enclosure:<id>, board-origin nm, model rotation, z, standoff, layer, opacity): hash-bound create/replace/remove ops against a headless model-factory load of each STEP inside the board folder; empty plan when the board already matches.",
+        "family": "import-export",
+        "maturity": "available",
+        "mutating": false
       },
       {
         "action": "pcb.exchange.discover",
@@ -1096,7 +1404,7 @@
       },
       {
         "action": "pcb.export",
-        "description": "Run installed native DXF/IDF/STEP exporters or route manufacturing exchange formats through a native OutJob.",
+        "description": "Run installed native DXF/IDF exporters; route STEP through a project OutJob's ExportSTEP outputer (project_path + outjob_path + output_directory) when no native STEP export command is registered, and route manufacturing exchange formats through a native OutJob.",
         "family": "import-export",
         "maturity": "available-native-guarded",
         "mutating": false
@@ -1137,6 +1445,41 @@
         "mutating": false
       },
       {
+        "action": "pcb.groups.apply",
+        "description": "Apply a pcb.groups.plan exactly: component poses (and optional component classes/rooms) in one native transaction, safe-save, reopen and exact pose readback, native DRC with the component-clearance pass before and after; nothing is unioned or locked; any failure restores the original file.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.groups.derive",
+        "description": "Read-only component pre-grouping from the board netlist and component classes: anchor ICs and connectors with the parts that serve them (regulator inductor/bootstrap/feedback/input/output parts, crystal and load capacitors, connector protection and filters, LED and resistor, decoupling spread over rail pins, pull-ups/pull-downs/series parts), each with the pin it serves and a reason, plus unassigned parts and a compact table; editable input for pcb.groups.plan.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.groups.move",
+        "description": "Translate named components rigidly by a delta (a normal move of a selection, e.g. one group's members; locked parts only with allow_locked and they stay locked) with save/reopen readback, DRC before and after and rollback.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.groups.plan",
+        "description": "Read-only hash-bound placement of accepted groups: each satellite beside the anchor pin it serves (two-pin parts turned so the shared-net pad faces the pin), courtyards apart, groups dropped side by side into a caller-given rectangle (on or off the board); locked parts move only with allow_locked and stay locked; optional component class and confinement room per group.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.holes.inspect",
+        "description": "Inspect per-hole back drilling (stop layers, unused stubs, oversize), counterholes on pads and vias, and the back-drilling rules.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.impedance.apply",
         "description": "Define persistent master-layer-stack single-ended/differential impedance profiles and per-layer transmission lines.",
         "family": "pcb",
@@ -1145,7 +1488,7 @@
       },
       {
         "action": "pcb.import",
-        "description": "Import DXF headlessly through Altium.Dxf plus typed IPCB factories, or run installed IDF/IPC-2581 importers, with explicit units/layers, rollback and PcbDoc readback.",
+        "description": "Import DXF headlessly through Altium.Dxf plus typed IPCB factories; or run installed IDF/IPC-2581 importers, with explicit units/layers, rollback and PcbDoc readback.",
         "family": "import-export",
         "maturity": "available-native-guarded",
         "mutating": true
@@ -1159,7 +1502,14 @@
       },
       {
         "action": "pcb.inspect",
-        "description": "Inspect board outline, physical bounds, layer stack, rules and controlled-impedance state.",
+        "description": "Inspect board outline (also as board_outline_segments_nm in Altium's own line/arc segment order, ready for pcb.board_shape.apply, with board_outline_warnings naming a self-touching vertex), physical bounds, layer stack, rules and controlled-impedance state.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.layout.replicate.plan",
+        "description": "Multi-channel layout replication (copy room formats): from a source room, plan every matched channel part's pose, the room shape and optionally the channel copper for the target rooms; apply with pcb.room.apply.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1200,6 +1550,76 @@
         "mutating": false
       },
       {
+        "action": "pcb.mechanical_layers.apply",
+        "description": "Set mechanical layers and component layer pairs; object API: enable, rename and set the kind of mechanical layers, add/remove component layer pairs and set their pair kind; dry_run plans, re-plan is empty when applied; hash guard, save/reopen readback, rollback.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.mechanical_layers.inspect",
+        "description": "List mechanical layers and component layer pairs; layers: native identity Mechanical N, name, enabled, kind; pairs: top/bottom/kind; compact: used or renamed layers only, all=true for every layer; read-only. Layer sets: design.pcb.pull.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.movie3d.probe",
+        "description": "Diagnostic: run PCB:AddNewKeyFrame (MovieIndex) on a PcbDoc's current view by process call, no input events; report modified flags and file hashes, save only on request.",
+        "family": "output",
+        "maturity": "available-diagnostic",
+        "mutating": true
+      },
+      {
+        "action": "pcb.pads.unused.apply",
+        "description": "Hash-bound remove/restore of unused pad shapes through the via/pad stack (IsPadRemoved per layer), save, reopen and re-plan to empty; optional DRC delta; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.pads.unused.plan",
+        "description": "Read-only plan of unused pad shapes on vias and through-hole pads: per signal layer, remove the pad where no same-net copper touches it (inner layers by default) or restore removed pads.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.padvia_links.inspect",
+        "description": "Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.panel.apply",
+        "description": "Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.panel.inspect",
+        "description": "Inspect a panel PcbDoc: native embedded board arrays (source document, row/column count and spacing, rotation, mirror, origin mode), outline, fiducials, tooling holes, V-score lines and routed cutouts.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.panel.plan",
+        "description": "Lay out an N x M panel of a source board (rails, fiducials, tooling holes, V-score or routed tabs) and compare it with the panel PcbDoc; a converged panel plans no changes.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.placement.plan",
+        "description": "Read-only deterministic placement proposal for named components or a room's members inside the room or a rectangle: courtyards never overlap, parts stay inside the room and board and off keepouts, grid snap, connected parts close, decoupling capacitors at their IC pin, connectors flush on the board edge the room reaches with their opening outward, locked parts never moved; returns design.pcb.apply pose edits and a ratsnest score. Mode native scores Altium's Arrange Within Room on a scratch copy.",
+        "family": "pcb-state",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.planes.apply",
         "description": "Manage internal planes and ownership-scoped split planes with exact rollback/readback; explicit teardrop topology uses pcb.teardrops.apply.",
         "family": "routing",
@@ -1214,8 +1634,36 @@
         "mutating": false
       },
       {
+        "action": "pcb.primitives.apply",
+        "description": "Place, replace or remove keyed free text, fills, solid regions and coordinates on a layer (net optional; layer matched by native identity, so renamed layers work) through the object API (coordinates get Altium default sizes unless given); key ledger refuses unproven keys; save/reopen readback, rollback.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.primitives.inspect",
+        "description": "List free PCB text, fills, regions and coordinates; on request (kind dimension) board dimensions with their measured value (layer/kind filters, compact rows, full=true for native detail); read-only.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.query",
         "description": "Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.reannotate.apply",
+        "description": "Write the planned PCB designators and back-annotate the SchDocs through the object APIs, save, reopen, read back and re-plan to empty; rollback from backups on any mismatch.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.reannotate.plan",
+        "description": "Positional PCB re-annotation plan (top then bottom, processing order, start index); with the back-annotation to the project's SchDocs by old designator.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1230,6 +1678,13 @@
       {
         "action": "pcb.room.inspect",
         "description": "Inspect native block-instance component classes, placements and ownership-tagged layout primitives.",
+        "family": "pcb",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.room.plan",
+        "description": "Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a room by a line; the edits go through design.pcb.plan/apply.",
         "family": "pcb",
         "maturity": "available",
         "mutating": false
@@ -1256,8 +1711,64 @@
         "mutating": true
       },
       {
+        "action": "pcb.routing.context",
+        "description": "Read-only routing context for a caller that routes itself: unrouted connections with pad positions, the dominant width/clearance/via/diff-pair rules per net and layer from Altium's rule engine, copper layers, pads and nearby copper as compact tables (board frame, mm); etch does not route.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.corridors",
+        "description": "Read-only free-corridor query for a caller that routes itself: per signal layer, the bands of offsets from a from-to line in which a straight track of the net's rule width (or width_mm) keeps the clearance rule to all other-net copper, keepouts and the board outline; each band with its bounding obstacles, a centreline, how many parallel tracks fit, and an ActualCheck re-check; own-net copper is no obstacle; etch does not route.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.fanout.apply",
+        "description": "Refused for now: FANOUT_APPLY_NO_COPPER. Live Altium 26.10 runs created no copper; place fanout copper with pcb.routing.topology.apply. Candidate roots only: Altium's fanout of 1..16 components (optionally kept to 1..32 nets) with style, direction, BGA direction and via placement (temporary scoped Fanout Control rule, removed before save) and the Fanout Options check boxes (declared dialog, then OK); new vias/tracks adopted as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.routing.fanout.plan",
+        "description": "Fanout plan for 1..16 components; optionally 1..32 of their nets: pads per net with and without copper, the Fanout Control rules in force, the options the apply sets; noop when every selected pad already has copper.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.routing.inspect",
         "description": "Alias of pcb.advanced.inspect (identical payload): inspect native net/differential-pair routed lengths plus pad package length, propagation delay, native From-To topology and compiled xSignal-class membership; endpoint intent is managed through design.pcb while tuning geometry remains observe-only.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.interactive.inspect",
+        "description": "Read-only interactive router preferences: the typed legacy conflict mode, the corner style and the router-related exported option keys (the session conflict mode is not in any public option).",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.paths.check",
+        "description": "Read-only check of planned tracks, arcs and vias (built in memory, never added) against the board's copper and each other with the dominant clearance rule (enabled + scope + ActualCheck); returns only the violations with location and rule.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.process.apply",
+        "description": "Candidate roots only: run one Altium router command as a process call on a native selection, no input events (fanout of one component, ActiveRoute on the connections of 1..8 nets, gloss or retrace of one owned route or of the owned copper of 1..8 nets); adopt the new copper as etch-owned, DRC delta, save/reopen readback, rollback on failure.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.routing.quality",
+        "description": "Read-only routing quality report as raw metrics per net, net class and region (no single score): routed length against the Manhattan pad tree, vias, corners (90-degree, acute), stubs, neck-downs, widths outside the width rule, unrouted connections, and per differential pair length skew, coupled length and gaps; returns the rule values used.",
         "family": "routing",
         "maturity": "available",
         "mutating": false
@@ -1277,36 +1788,57 @@
         "mutating": false
       },
       {
+        "action": "pcb.routing.tuning.apply",
+        "description": "Hash-bound length tuning with explicit native tracks; one etch tuning ownership per net (re-tune in place), polygon repour, save/reopen routed-length readback within tolerance, empty re-plan and no new DRC violations; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.routing.tuning.plan",
+        "description": "Read-only length-tuning plan per net (target_length_nm or match_net) or differential pair (shorter leg to the longer): native routed length, tolerance, noop/tune/retune/remove/blocked and the mitred accordion geometry that fits a straight track of the net with the clearance rule, other copper, keepouts and the board outline.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.routing.vias.suggest",
+        "description": "Read-only via-site suggestions next to pads or a pad row: per pad the legal through-via centres along each direction from the pad edge (rule via size, clearance to other-net copper, keepouts and the board outline, a clear straight escape track, no solder mask sliver), ranked by escape length, each re-checked with ActualCheck; rank-1 sites of earlier pads count as obstacles for later ones.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "pcb.rules.apply",
-        "description": "Create, replace or remove typed scalar design rules with save/reopen readback and rollback.; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
+        "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "pcb.rules.export",
-        "description": "Export a board's design rules to a .RUL file with Altium's own rule file writer (on 26.12 the writer's rule selector lists no rule and nothing is written: the action then fails closed); readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
+        "description": "Export a board's design rules to a .RUL file through Altium's own Rules Editor (Export Rules..., every rule checked, the save dialog, then Cancel on the editor); every dialog is declared and anything else fails closed; readback of the file's rule names against the board's native rules; the PcbDoc is not changed. The file is a pcb.rules.import input.",
         "family": "pcb",
-        "maturity": "available-experimental",
+        "maturity": "available",
         "mutating": false
       },
       {
         "action": "pcb.rules.import",
-        "description": "Import an Altium-authored .RUL file through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure.",
+        "description": "Import an Altium-authored .RUL file; through Altium's own Rules Editor (Import Rules..., all file rules, Default Rule Set) with mode replace-all (default), add or add-replace; every dialog is declared and anything else fails closed; native save, close/reopen, full rule and clearance-matrix census with a per-mode oracle, byte-exact rollback on failure.",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "pcb.silkscreen.apply",
-        "description": "Apply designator/comment autoposition and Altium's silkscreen clipping, with save/reopen readback.",
+        "description": "Apply designator/comment autoposition, Altium's silkscreen clipping or collision-free designator placement (auto), with save/reopen readback.",
         "family": "routing",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "pcb.silkscreen.plan",
-        "description": "Plan designator/comment autoposition and silkscreen clipping for all or named components.",
+        "description": "Plan designator/comment autoposition, silkscreen clipping or collision-free designator placement (auto) with silk rule lint for all or named components.",
         "family": "routing",
         "maturity": "available",
         "mutating": false
@@ -1341,7 +1873,7 @@
       },
       {
         "action": "pcb.teardrops.apply",
-        "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions with idempotent ownership and exact save/reopen verification.",
+        "description": "Apply reviewed explicit teardrop contours as native net-bound copper regions; idempotent ownership, a DRC guard (rollback on new violations) and exact save/reopen verification; an all-noop apply writes nothing.",
         "family": "routing",
         "maturity": "available",
         "mutating": true
@@ -1368,6 +1900,13 @@
         "mutating": false
       },
       {
+        "action": "pcb.testpoints.release",
+        "description": "Clear testpoint flags that pcb.testpoints.allocate set, given its chosen rows; other rows are refused. The board carries no etch mark on the flag, so a flag a human set on the same pad/via is cleared too.",
+        "family": "validation",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "pcb.testpoints.validate",
         "description": "Validate net coverage, physical access, minimum size and native fabrication testpoint rules.",
         "family": "validation",
@@ -1384,6 +1923,69 @@
       {
         "action": "pcb.unions.inspect",
         "description": "Inspect the native union table and every UnionIndex group with member fingerprints, and classify which groups etch owns.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.unroute.apply",
+        "description": "Hash-bound un-route: delete the scope's track/arc/via copper through the object API, save, reopen and re-select to empty; optional DRC delta; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.unroute.plan",
+        "description": "Read-only un-route selection by scope (all, net, connection between two pads, component, room): free track/arc/via copper with counts per kind and net and a selection hash; polygon, component and native smart-union copper is never selected unless asked.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.via_fence.apply",
+        "description": "Hash-bound via fence/shield generators: place the planned vias through the object API under one ownership index per generator, save, reopen and re-plan to noop; optional DRC delta; restores the file otherwise.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.via_fence.plan",
+        "description": "Read-only via fence/shield generator plan: deterministic via sites along a net's copper (fence, offset + pitch, one or both sides) or around a region outline (shield), each checked against Altium's clearance and board-outline rules; create, replace, delete or noop per generator.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.via_types.apply",
+        "description": "Hash-bound apply of the pcb.via_types.plan request: creates drill pairs and sets via low/high layers, then saves, reopens, re-plans to empty and restores the file otherwise.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.via_types.inspect",
+        "description": "Inspect the layer-stack via types (native drill pairs); with the vias that use each, the via spans that have no type yet, and the pad/via template links.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.via_types.plan",
+        "description": "Plan via-type changes: create types {start_layer, stop_layer, kind}, from_used (one type per used via span without one) and assign vias (net or at_mm [x, y], board millimetres from the board origin) to a span; read-only.",
+        "family": "pcb-construction",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "pcb.xsignals.apply",
+        "description": "Hash-bound xSignals: create from pins or between components, rename, replace or delete native xSignals (board pin pairs) and set xSignal class members, then save, reopen and re-plan to empty; restores the file otherwise. Works on classic and Constraint Manager boards without converting them.",
+        "family": "routing",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "pcb.xsignals.plan",
+        "description": "xSignal plan; without a request it lists every native xSignal (pins, nets, classes, lengths, broken) and xSignal class. Desired xSignals come from explicit pins (U1-5 = designator-pad) and/or between components (every net joining exactly one source pad to exactly one destination pad); xSignal classes get exact member sets. Reports create/rename/replace/delete/noop, blockers, skipped multi-pin nets and the board rule system.",
         "family": "routing",
         "maturity": "available",
         "mutating": false
@@ -1425,7 +2027,7 @@
       },
       {
         "action": "project.compile.explain",
-        "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state.",
+        "description": "Explain native incremental/full compile selection from source hashes, project graph and Altium compile state. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
@@ -1439,10 +2041,17 @@
       },
       {
         "action": "project.compile_incremental",
-        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile.",
+        "description": "Compile changed native documents and prove equivalence against an optional full Altium compile. Skipped and document-incremental modes occur only on a project already open in Altium; otherwise the compile is full.",
         "family": "project",
         "maturity": "available",
         "mutating": false
+      },
+      {
+        "action": "project.constraint_manager.migrate",
+        "description": "One-way migration to the Constraint Manager, only with confirm_migration=true and a matching hash. Scope project (default): Altium's own project migration; backs up the project folder, saves, reads the rule system back from the project and every PcbDoc, restores the folder on failure. Scope board: one PcbDoc of a Constraint Manager project on a candidate target, through Altium's registered Constraint Manager commands (open the board's Constraint Manager, save it); any dialog fails the action; backs up the folder, saves, reads the board back from a fresh open (Constraint Manager, constraint data, rules equal to the classic rules it had) and restores the folder on any mismatch.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": true
       },
       {
         "action": "project.convergence.apply",
@@ -1466,6 +2075,20 @@
         "mutating": true
       },
       {
+        "action": "project.documents.compare",
+        "description": "Read-only document comparison (SchDoc vs SchDoc, PcbDoc vs PcbDoc); through Altium's own comparator IWSM_ProjectHelper.DoCompare(document1, document2, project1, project2, eCompareOnly) without the modal chooser; both projects compiled, no ECO; compact change list (id, kind, object, descriptor) and counts by kind, detail=true for typed records; all files hashed before/after. The two documents must be in two projects: pass second_project_path (copy the project folder for a second copy); a same-project pair is refused with COMPARE_SAME_PROJECT_UNSUPPORTED because Altium's comparator raises a modal error there. Project vs PCB is design.sync.check.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "project.import",
+        "description": "Import another tool's design (EAGLE; KiCad, PADS and OrCAD are refused until proven) as a new Altium project through the ImporterManager controller: CreateImporterFile, Analyze and Import with the importer's default options and no wizard or options dialog; output only into a new or empty candidate folder; native save and close/reload readback of the produced documents.",
+        "family": "project",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "project.inspect",
         "description": "Typed loaded-project document and variant inventory.",
         "family": "project",
@@ -1474,7 +2097,7 @@
       },
       {
         "action": "project.options.apply",
-        "description": "Apply an exact approved project-options plan through typed Altium project interfaces on disposable candidates, save, re-pull, require an empty second plan, and byte-exactly roll back on failure.",
+        "description": "Apply an exact project-options plan through typed Altium project interfaces on disposable canary candidates (no sealed approval there unless approval_path is given), save, re-pull, require an empty second plan, and byte-exactly roll back on failure.",
         "family": "project-state",
         "maturity": "available",
         "mutating": true
@@ -1494,6 +2117,20 @@
         "mutating": false
       },
       {
+        "action": "project.package.apply",
+        "description": "Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. Altium's Project Packager is a wizard dialog, so etch builds the bundle itself; no Altium document is written.",
+        "family": "output",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "project.package.unpack",
+        "description": "Verify a project bundle against its manifest; unpack it into an empty folder inside the work root, refusing entry names that leave the destination; returns the unpacked project path.",
+        "family": "output",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "project.parameters.apply",
         "description": "Hash-bound create, update, and remove native project variables with save and typed readback.",
         "family": "project",
@@ -1509,7 +2146,7 @@
       },
       {
         "action": "project.review",
-        "description": "Resolve and compile one project exactly once, then reuse the same compiled snapshot for Messages, stable synchronization inspection, native DRC, captures and a shared-.NET review queue in one portable hash-bound report.",
+        "description": "Resolve and compile one project exactly once; then reuse the same compiled snapshot for Messages, stable synchronization inspection, native DRC, captures and a shared-.NET review queue in one portable hash-bound report.",
         "family": "pcb-state",
         "maturity": "available",
         "mutating": false
@@ -1551,14 +2188,14 @@
       },
       {
         "action": "release.run",
-        "description": "Preflight native OutJob source/project/container bindings, generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
+        "description": "Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
         "family": "output",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "render.document",
-        "description": "Render full PcbDoc/SchDoc canvases or exact native component, room and board-region resources. Resource captures are keyed by document identity, semantic resource hash, view and renderer fingerprint so unchanged exact-bound images replay without Altium object-model access; PcbDoc uses exact-resolution native viewports and direct RenderToDC, including force-rebuilt single-layer views.; plus read-only highlight (PcbDoc filter/dim/dim-thicken/graph-thicken/net-color, SchDoc filter; cleanup proven by a restored capture equal to the baseline), pcb_region_nm and exact camera tokens (no fit, exact readback); single-layer captures of any board-stack copper layer (stack name, Mid-Layer/Internal Plane n, L<n>), optionally framed on pcb_region_nm, with a native mm<->px affine pixel_mapping (+-1 px, whole client pixels) per framed or single-layer capture; names that match different layers by different rules fail AMBIGUOUS_LAYER; sch_region_mils [x1,y1,x2,y2] (sheet mils, +y up; one 2d view, optional selected_unique_ids framing) zooms the canvas onto the region (Sch:Zoom Action=Area, checked through SCHLocationToClient, else Zoom_All) and crops the native-resolution SchDoc canvas with a SCHLocationToClient mils/mm<->px affine pixel_mapping whose position is proven per capture on drawn pin lines and body edges (position_proof, both axes, 2 px), refusing SCH_REGION_MAPPING_UNAVAILABLE/SCH_REGION_MAPPING_UNVERIFIED/SCH_REGION_HOST_MISMATCH/SCH_REGION_CANVAS_OBSCURED/SCH_REGION_DPI_UNSUPPORTED/SCH_REGION_NOT_VISIBLE; a highlighted (net) PcbDoc capture carries the same native affine pixel_mapping or an explicit {error, source} absence; highlight may add single-layer captures (layers without views); pcb_region_frame board|absolute (default absolute) reads pcb_region_nm from the board origin; a whole SchDoc sheet renders through the vector export when the build has it (window-independent), else the canvas capture refuses RENDER_CANVAS_OBSCURED when any window covers it; a viewport Altium clamps fails PCB_TEMPORARY_VIEWPORT_SIZE_MISMATCH with details.suggested (largest same-aspect size); a net-color highlight adds net-composite captures (the net copper as a solid fill + outline on the darkened frame, via the frame's native affine; per single-layer capture too); a board-frame region that only hits the board read as absolute fails RENDER_REGION_FRAME_SUSPECT; results state coordinate_frame and coordinate_origin_nm; projection orthographic|perspective sets Altium's own 3D projection; drc (PcbDoc) runs Altium's batch DRC first and captures Altium's own violation display (DRC Error Markers and DRC Detail Markers layers), then clears the transient violations; colours are always Altium's current view configuration, the net composite fill is the colour Altium draws the highlighted net in.",
+        "description": "Render full PcbDoc/SchDoc canvases (and Harness Design WirDoc/LdrDoc sheets, same 2D sheet path) or exact native component, room and board-region resources. Resource captures are keyed by document identity, semantic resource hash, view and renderer fingerprint so unchanged exact-bound images replay without Altium object-model access; PcbDoc uses exact-resolution native viewports and direct RenderToDC, including force-rebuilt single-layer views.; plus read-only highlight (PcbDoc filter/dim/dim-thicken/graph-thicken/net-color, SchDoc filter; cleanup proven by a restored capture equal to the baseline), pcb_region_nm and exact camera tokens (no fit, exact readback); single-layer captures of any board-stack copper layer (stack name, Mid-Layer/Internal Plane n, L<n>), optionally framed on pcb_region_nm, with a native mm<->px affine pixel_mapping (+-1 px, whole client pixels) per framed or single-layer capture; names that match different layers by different rules fail AMBIGUOUS_LAYER; sch_region_mils [x1,y1,x2,y2] (sheet mils, +y up; one 2d view, optional selected_unique_ids framing) zooms the canvas onto the region (Sch:Zoom Action=Area, checked through SCHLocationToClient, else Zoom_All) and crops the native-resolution SchDoc canvas with a SCHLocationToClient mils/mm<->px affine pixel_mapping whose position is proven per capture on drawn pin lines and body edges (position_proof, both axes, 2 px), refusing SCH_REGION_MAPPING_UNAVAILABLE/SCH_REGION_MAPPING_UNVERIFIED/SCH_REGION_HOST_MISMATCH/SCH_REGION_CANVAS_OBSCURED/SCH_REGION_DPI_UNSUPPORTED/SCH_REGION_NOT_VISIBLE; a highlighted (net) PcbDoc capture carries the same native affine pixel_mapping or an explicit {error, source} absence; highlight may add single-layer captures (layers without views); pcb_region_frame board|absolute (default absolute) reads pcb_region_nm from the board origin; a whole SchDoc sheet renders through the vector export when the build has it (window-independent), else the canvas capture refuses RENDER_CANVAS_OBSCURED when any window covers it; a viewport Altium clamps fails PCB_TEMPORARY_VIEWPORT_SIZE_MISMATCH with details.suggested (largest same-aspect size); a net-color highlight adds net-composite captures (the net copper as a solid fill + outline on the darkened frame, via the frame's native affine; per single-layer capture too); a board-frame region that only hits the board read as absolute fails RENDER_REGION_FRAME_SUSPECT; results state coordinate_frame and coordinate_origin_nm; projection orthographic|perspective sets Altium's own 3D projection; drc (PcbDoc) runs Altium's batch DRC first and captures Altium's own violation display (DRC Error Markers and DRC Detail Markers layers), then clears the transient violations; colours are always Altium's current view configuration, the net composite fill is the colour Altium draws the highlighted net in.",
         "family": "render",
         "maturity": "available",
         "mutating": false
@@ -1620,22 +2257,99 @@
         "mutating": true
       },
       {
+        "action": "schematic.annotate.apply",
+        "description": "Write exactly the planned designators through the SCH object API, save, reopen, read every designator back and re-plan to empty; rollback from backups on any mismatch.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.annotate.plan",
+        "description": "Annotate schematics plan: old -> new designators for unannotated parts (or reset all / duplicates), processing order, locked designators kept, scope = listed SchDocs or a project's SchDocs.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.apply",
-        "description": "Backup-first SchDoc wire/bus/label/port/power/graphic authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply.",
+        "description": "Backup-first SchDoc wire/bus/label/port/power/graphic/directive (No ERC, differential pair, parameter set, blanket, compile mask, note) authoring with safe-save, close/reopen read-back and rollback; T/Y junctions are persisted as wire topology by schematic.sheet_plan.apply.",
         "family": "schematic",
         "maturity": "available",
         "mutating": true
       },
       {
         "action": "schematic.block.apply",
-        "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback.",
+        "description": "Create or update native reusable/hierarchical block instances with rollback and close/reopen readback; instances equal to the SchDoc are skipped and an all-equal apply returns unchanged without saving.",
         "family": "schematic",
         "maturity": "available",
         "mutating": true
       },
       {
+        "action": "schematic.block.from_sheet",
+        "description": "Create sheet symbol from sheet: read a child SchDoc's ports and return a block instance (entries on the 100 mil grid, outputs right) for schematic.block.plan/apply.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.block.inspect",
         "description": "Inspect native reusable and hierarchical sheet symbols, entries and parameters.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.block.plan",
+        "description": "Read-only desired-state plan for sheet symbols and entries: per instance create/update/unchanged/conflict with field differences, deletions, and the SchDoc hash for schematic.block.apply.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.block.sheet_from_symbol.apply",
+        "description": "Create sheet from sheet symbol: new child SchDoc made by Altium, one port per sheet entry, added to the project; parent hash-bound, project backup, rollback, close/reopen port readback; repeat apply = unchanged.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.block.sheet_from_symbol.plan",
+        "description": "Create sheet from sheet symbol, plan: the child SchDoc named by the symbol's file name, one port per entry, and its state (create/add_to_project/unchanged/conflict).",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.block.sync.apply",
+        "description": "Synchronize sheet entries and ports: apply a sync plan to the parent and child SchDoc (both hash-bound, backed up, restored on failure); close/reopen re-plan must be unchanged; repeat apply = unchanged.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.block.sync.plan",
+        "description": "Synchronize sheet entries and ports, plan: for one sheet symbol and its existing child SchDoc, the renames, I/O-type fixes and missing ports/entries (direction both/to_sheet/to_symbol; nothing deleted) with both file hashes.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.channels.apply",
+        "description": "Apply a hash-bound channels plan (sheet-symbol Repeat designators, project channel naming), compile, empty second plan, compiled channel readback, rollback.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.channels.inspect",
+        "description": "Compile a multi-channel project; read back its Repeat() sheet symbols, channel naming options and compiled channels (physical designators per channel).",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.channels.plan",
+        "description": "Multi-channel plan: Repeat(name,first,last) on sheet symbols and the project channel/room naming options against the live project.",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
@@ -1732,8 +2446,36 @@
         "mutating": false
       },
       {
+        "action": "schematic.pin_swap_groups.apply",
+        "description": "Set swap groups on placed schematic pins (pin, part, part-pin and differential-pair swap IDs), hash-bound, with safe-save, close/reopen readback and byte-exact rollback.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.pin_swap_groups.inspect",
+        "description": "Read the swap groups of placed schematic pins (pin, part, part-pin and differential-pair swap IDs) without mutation.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.plan",
-        "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion.",
+        "description": "Hash-bound desired-state SchDoc primitive plan with stable-ID ownership and protected deletion; compare=true re-plans against the open sheet (noop/pending/conflict/missing per operation).",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "schematic.port_refs.apply",
+        "description": "Add or remove port cross references for the whole project through Altium's own Port Cross Reference command; hash-bound to the sheet set, checks the in-session readback, rolls back on mismatch. Session-only: Altium does not keep them in the saved sheets.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.port_refs.inspect",
+        "description": "Read every port of the project's schematic sheets with its in-session cross reference text (empty after a reload: Altium does not keep port cross references in the file), plus the sheet-set hash that schematic.port_refs.apply binds to.",
         "family": "schematic",
         "maturity": "available",
         "mutating": false
@@ -1802,6 +2544,20 @@
         "mutating": false
       },
       {
+        "action": "schematic.sheets.apply",
+        "description": "Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot sheet template (template_mode=reference: file reference only; redraw: Altium redraws/replaces the template via Sch:ChangeCurrentTemplate, removal through the object API) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "schematic.sheets.inspect",
+        "description": "Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
         "action": "schematic.state.plan",
         "description": "Host-side observe-ownership plan against schematic bundles; no Altium object-model access.",
         "family": "schematic-state",
@@ -1816,8 +2572,57 @@
         "mutating": false
       },
       {
+        "action": "schematic.unions.inspect",
+        "description": "Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists.",
+        "family": "schematic",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "settings.apply",
+        "description": "Apply a settings plan: typed backup of every reviewed key, expected-value write, readback, full rollback on any mismatch, receipt. R2 items need a sealed operator approval of the plan hash; restart-effect items need accept_restart.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "settings.export",
+        "description": "Portable profile of every reviewed, writable preference value (strings and denied names never read), stored under the instance work root.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "settings.import",
+        "description": "Turn a settings profile into a hash-bound plan against the current values; never writes. Unreviewed or unknown keys are listed and skipped; denied keys refuse.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "settings.inspect",
+        "description": "Reviewed Altium preferences: risk class, approval tier (low/approval) and effect (live/restart), fingerprints, the engine fingerprint and the routes of project/document settings owned by their typed writers; denied names are never read.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "settings.plan",
+        "description": "Hash-bound plan of {section, key, to} preference changes against the current values (from, to, risk, tier, effect per item); denied keys refuse, unreviewed keys stay read-only, project/document settings route to their typed writers.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": false
+      },
+      {
+        "action": "settings.restore",
+        "description": "Write the prior values of a settings receipt back (expected current = the applied values) from its typed backup, with readback and rollback; writes a restore receipt.",
+        "family": "system",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
         "action": "si_pi.carriers.capture",
-        "description": "Capture opaque primary IPC-2581 and secondary ODB++ carriers from isolated native Folder Structure media, bound to exact project, PCB, verified managed layer-stack, variant, OutJob and generator-settings hashes; payloads are never parsed or rewritten.",
+        "description": "Capture opaque primary IPC-2581 and secondary ODB++ carriers; isolated native Folder Structure media, bound to exact project, PCB, verified managed layer-stack, variant, OutJob and generator-settings hashes; payloads are never parsed or rewritten.",
         "family": "output",
         "maturity": "available",
         "mutating": true
@@ -1880,7 +2685,7 @@
       },
       {
         "action": "sync.self_write_guard.probe",
-        "description": "Prove the cross-assembly self-write lease and exact file-hash suppression state without modifying the candidate document.",
+        "description": "Self-write guard probe: Prove the cross-assembly self-write lease and exact file-hash suppression state without modifying the candidate document.",
         "family": "sync",
         "maturity": "available-diagnostic",
         "mutating": false
@@ -1928,6 +2733,20 @@
         "mutating": false
       },
       {
+        "action": "system.script.apply",
+        "description": "Destructive: run one host-allowlisted script entry procedure under a sealed approval of the exact system.script.plan, via the ScriptingSystem:RunScript process call; receipt keeps script hash, entry and the open-document pull before/after diff.",
+        "family": "system",
+        "maturity": "available-experimental",
+        "mutating": true
+      },
+      {
+        "action": "system.script.plan",
+        "description": "Read-only: hash a DelphiScript/VBScript/JScript file, refuse unless the SHA-256 is on the host script allowlist, and save a plan (script hash, entry, open-document pull) for approval.",
+        "family": "system",
+        "maturity": "available-experimental",
+        "mutating": false
+      },
+      {
         "action": "system.server_commands",
         "description": "Read an installed Altium server's registered process commands and parameters through typed SDK metadata.",
         "family": "system",
@@ -1957,7 +2776,7 @@
       },
       {
         "action": "system.upgrade_gate.run",
-        "description": "Run the reviewed compact compatibility candidate, verify complete action/family coverage and atomically authorize this exact provider fingerprint for candidate applies.",
+        "description": "Run the reviewed compact compatibility candidate; verify complete action/family coverage and atomically authorize this exact provider fingerprint for candidate applies.",
         "family": "system",
         "maturity": "available",
         "mutating": false
@@ -2020,10 +2839,24 @@
       },
       {
         "action": "vcs.push",
-        "description": "Push the linked Git project through Altium's typed native Git VCS API; requires a configured SSH/HTTPS upstream (Altium rejects local push targets).",
+        "description": "Push the linked Git project through Altium's typed native Git VCS API; requires a configured upstream (SSH/HTTPS, or a local bare repository).",
         "family": "vcs",
         "maturity": "available-native-guarded",
         "mutating": true
+      },
+      {
+        "action": "vcs.refs.apply",
+        "description": "Apply a reviewed vcs.refs.plan with the installed Git CLI (non-interactive, credentials redacted); switch and pull close and reopen the changed open documents natively, pull never merges or rebases.",
+        "family": "vcs",
+        "maturity": "available",
+        "mutating": true
+      },
+      {
+        "action": "vcs.refs.plan",
+        "description": "Plan a hash-bound branch create/switch/delete, tag create (annotated with a message, lightweight without)/delete, fetch or fast-forward-only pull; reports typed refusals (dirty tree, unsaved or open project documents, unmerged branch, existing ref).",
+        "family": "vcs",
+        "maturity": "available",
+        "mutating": false
       },
       {
         "action": "vcs.revert",
@@ -2083,7 +2916,7 @@
       },
       {
         "action": "workspace.close_project",
-        "description": "Close an explicit project through the native workspace and verify it is no longer loaded.",
+        "description": "Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded.",
         "family": "workspace",
         "maturity": "available",
         "mutating": true
@@ -2118,7 +2951,7 @@
       },
       {
         "action": "workspace.save_manually_edited_sheet",
-        "description": "One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup.",
+        "description": "Save an operator-edited sheet: One-time candidate-only native save of the operator-edited Top or Digital sheet with exact disk-hash preflight and byte-exact backup.",
         "family": "workspace",
         "maturity": "available",
         "mutating": true
@@ -2131,8 +2964,8 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:1b6627fa109c1dbeea49564b165359e324d1ce34bfd7b41456d6cd3455f00f54",
-    "host_sha256": "sha256:5bf6650236efffe6c548a0f8486e38dedbd5778f1474f29ad4900d6ffa0ca3ec",
+    "content_hash": "sha256:f1b59f77692dffffa563d4b45d0bd620c990654e2e94d9a4e61020a35f858929",
+    "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
         "name": "Altium.Dxf.dll",
@@ -2190,12 +3023,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:453b1f490c4204f7eef3dd835be88139193ef90108a758b41376d02b04b51fa2",
+    "provider_data_sha256": "sha256:0cef1979cea69aa365f78e207613eec72658b9609da1a7ecfa2b61b21f20b620",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:8dfd3b86e05d5dc545688a506aeb268d4b236fdcb141ae2b9a9ea92287b41ab9"
+    "worker_sha256": "sha256:ca110fa5adc4b590340fa841b441ea344a116b0be835622cf93c5c7cad307df6"
   },
-  "provider_fingerprint": "sha256:1b6627fa109c1dbeea49564b165359e324d1ce34bfd7b41456d6cd3455f00f54",
+  "provider_fingerprint": "sha256:f1b59f77692dffffa563d4b45d0bd620c990654e2e94d9a4e61020a35f858929",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }

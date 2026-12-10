@@ -11,12 +11,13 @@ internal static class JobJournal
 {
     private static readonly string Root = Path.Combine(ServerConfig.Root, "jobs");
     private static readonly object Gate = new();
-    internal static object StartupRecovery { get; private set; } = new { interrupted = Array.Empty<string>(), stale_document_locks = Array.Empty<object>() };
+    internal static object StartupRecovery { get; private set; } = new { interrupted = Array.Empty<string>(), restart_rollback = Array.Empty<object>(), stale_document_locks = Array.Empty<object>() };
 
     internal static void Initialize()
     {
         Directory.CreateDirectory(Root);
         var interrupted = new List<string>();
+        var rollbacks = new List<object>();
         lock (Gate)
             foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
             {
@@ -29,6 +30,17 @@ internal static class JobJournal
                     node!["status"] = "interrupted";
                     node["completed_utc"] = DateTimeOffset.UtcNow;
                     node["recovery_reason"] = "Altium host restarted before a terminal receipt was written";
+                    var id = Path.GetFileNameWithoutExtension(path);
+                    if (RestoreAfterRestart(id) is { } rollback)
+                    {
+                        node["restart_rollback"] = rollback;
+                        var summary = Etch.ProviderData.RestartRollbackCore.Summary(rollback);
+                        rollbacks.Add(new { job_id = id, status = summary["status"]!.GetValue<string>(), reason = summary["reason"]?.GetValue<string>(), restored_paths = summary["restored_paths"]!.DeepClone() });
+                        if (rollback["status"]!.GetValue<string>() == "needs_attention")
+                            node["error"] = JsonSerializer.SerializeToNode(new ApiError("JOB_RESTART_ROLLBACK_NEEDS_ATTENTION",
+                                "The host restarted during this job; files it had written could not be restored safely and were left as found.",
+                                new { files = rollback["files"]!.DeepClone() }), JsonOptions.Default);
+                    }
                     WriteAtomic(path, node);
                     interrupted.Add(Path.GetFileNameWithoutExtension(path));
                 }
@@ -38,9 +50,52 @@ internal static class JobJournal
         StartupRecovery = new
         {
             interrupted = interrupted.ToArray(),
+            restart_rollback = rollbacks.ToArray(),
             stale_document_locks = stale
         };
     }
+
+    /// <summary>Bind (null: unbind) the restart-rollback recorder to the running job: each native save an action records
+    /// goes into the job's ledger (JOURNAL-NO-RESTART-ROLLBACK).</summary>
+    internal static void AttachRollback(string? jobId)
+    {
+        if (jobId is null)
+        {
+            Etch.ProviderData.RestartRollbackCore.Attach(null);
+            return;
+        }
+        var ledger = RollbackLedgerPath(jobId);
+        Etch.ProviderData.RestartRollbackCore.Attach((path, backup, pre, post) =>
+        {
+            lock (Gate)
+                Etch.ProviderData.RestartRollbackCore.Append(ledger, new(path, backup, pre, post));
+        });
+    }
+
+    /// <summary>The job reached a terminal status: its ledger is no longer a restart-rollback candidate.</summary>
+    internal static void ClearRollback(string jobId)
+    {
+        try { lock (Gate) File.Delete(RollbackLedgerPath(jobId)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { AutomationModule.WriteDiagnostic("job-rollback-clear-error", jobId + Environment.NewLine + ex); }
+    }
+
+    private static JsonObject? RestoreAfterRestart(string jobId)
+    {
+        var ledger = RollbackLedgerPath(jobId);
+        if (!File.Exists(ledger))
+            return null;
+        JsonObject result;
+        try { result = Etch.ProviderData.RestartRollbackCore.Restore(ledger); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            result = new JsonObject { { "status", "needs_attention" }, { "files", new JsonArray() }, { "error", ex.Message }, { "ledger", ledger } };
+        }
+        if (result["status"]!.GetValue<string>() != "needs_attention")
+            File.Delete(ledger);   // a flagged ledger stays for the operator
+        return result;
+    }
+
+    private static string RollbackLedgerPath(string jobId) => Path.Combine(Root, jobId + ".rollback-ledger");
 
     internal static string RequestHash(string action, JsonElement parameters) => Hash(Encoding.UTF8.GetBytes(action + "\n" + JsonSerializer.Serialize(parameters, JsonOptions.Default)));
     internal static void Persist(ManagedJob job, string? statusOverride = null)
@@ -139,6 +194,10 @@ internal static class JobJournal
             completedUtc = Optional("completed_utc"),
             error = Optional("error"),
             recoveryReason = Optional("recovery_reason"),
+            // JOB-RB-VIEW1: the restart-rollback outcome of an interrupted job ({status, reason, restored_paths}), as /v1/recovery lists it.
+            restart_rollback = root.TryGetProperty("restart_rollback", out var rollback) && rollback.ValueKind == JsonValueKind.Object
+                ? Etch.ProviderData.RestartRollbackCore.Summary(JsonNode.Parse(rollback.GetRawText())!.AsObject())
+                : null,
             durable_journal = true
         };
     }
@@ -173,7 +232,7 @@ internal sealed class DocumentLease : IDisposable
         var lease = new DocumentLease(job.Id);
         try
         {
-            foreach (var path in Paths(job.Params).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
+            foreach (var path in Paths(job.Params, job.Action).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(value => value, StringComparer.OrdinalIgnoreCase))
             {
                 var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()))).ToLowerInvariant();
                 // Journals/manifests are instance-local, but document ownership is not.
@@ -255,24 +314,15 @@ internal sealed class DocumentLease : IDisposable
         return recovered.ToArray();
     }
 
-    private static IEnumerable<string> Paths(JsonElement value, string? key = null)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-            foreach (var property in value.EnumerateObject())
-                foreach (var path in Paths(property.Value, property.Name))
-                    yield return path;
-        else if (value.ValueKind == JsonValueKind.Array)
-            foreach (var item in value.EnumerateArray())
-                foreach (var path in Paths(item, key))
-                    yield return path;
-        else if (value.ValueKind == JsonValueKind.String && key is not null &&
-            (key.Contains("path", StringComparison.OrdinalIgnoreCase) || key is "project" or "pcb" or "pcblib" or "schlib" or "schdoc") && key != "expected_paths")
-        {
-            var supplied = value.GetString();
-            if (!string.IsNullOrWhiteSpace(supplied))
-                yield return ServerConfig.Load().RequireAllowedPath(supplied);
-        }
-    }
+    /// <summary>The declared document paths of a job's parameters (fields naming a path, project or document), each through
+    /// the allowed-roots guard. A project-relative output folder of <paramref name="action"/>
+    /// (<see cref="Etch.ProviderData.OutputFolderCore.LeftToAction"/>) is left to the action, which resolves it against
+    /// the project folder first.</summary>
+    /// <summary>The allowed-root-checked document paths of a job's params (lease targets). Only keys the action
+    /// catalogue declares as file paths are checked (<see cref="Etch.ProviderData.DeclaredPathKeys"/>), so a nested
+    /// plan field such as <c>source_hierarchical_path</c> ("Top\CH2") is data, not a path.</summary>
+    internal static IEnumerable<string> Paths(JsonElement value, string? action = null, string? key = null) =>
+        Etch.ProviderData.DeclaredPathKeys.GuardedPaths(value, action, key, supplied => ServerConfig.Load().RequireAllowedPath(supplied));
     private static (int pid, string? job, string? path) ReadOwner(string manifest)
     {
         using var value = JsonDocument.Parse(File.ReadAllText(manifest));

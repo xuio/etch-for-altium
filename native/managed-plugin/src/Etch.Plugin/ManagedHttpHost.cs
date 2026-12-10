@@ -3,6 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -110,6 +111,7 @@ internal sealed class ManagedHttpHost : IDisposable
                     work_root = ServerConfig.DailyWorkRoot,
                     process_id = Environment.ProcessId,
                     worker = ReloadableWorkerHost.BriefStatus(),
+                    host_build = HostPin.Health(),
                     dialog_policy = DialogPolicyMonitor.HealthSummary(),
                     lifecycle = DocumentLifecycle.HealthSummary(),
                     notifications = AltiumNotifications.Health(),
@@ -154,10 +156,23 @@ internal sealed class ManagedHttpHost : IDisposable
             }
             // JSON-bodied route POSTs: the body is read once (bounded) so the route signature and the handler see the same bytes.
             byte[]? routeBody = null;
-            if (context.Request.HttpMethod == "POST" && path is "/v1/altium-compat/records" or "/v1/upgrade-check/cleanup" or "/v1/profile/start")
+            if (context.Request.HttpMethod == "POST" && path is "/v1/altium-compat/records" or "/v1/upgrade-check/cleanup" or "/v1/profile/start"
+                    or "/v1/artifacts/batch/hashes" or "/v1/artifacts/batch/read" or "/v1/artifacts/batch/write")
                 routeBody = await ReadBoundedBody(context.Request).ConfigureAwait(false);
             if (RequestSignatureCore.Needed(Config.RequireSignedRequests, context.Request.HttpMethod, path) == RequestSignatureCore.Kind.Route)
                 await ValidateRouteSignature(context.Request, path, routeBody).ConfigureAwait(false);
+            // Batched artifact routes: one signed request (one replay-cache nonce) moves many small content-addressed
+            // files; every item keeps its own sha256 check, exactly like the single-file routes.
+            if (context.Request.HttpMethod == "POST" && path.StartsWith("/v1/artifacts/batch/", StringComparison.Ordinal))
+            {
+                var batch = ParseBody(routeBody ?? throw new ApiException(404, "ROUTE_NOT_FOUND", $"No route for POST {path}."));
+                switch (path)
+                {
+                    case "/v1/artifacts/batch/hashes": await Write(context, 200, await BatchHashes(batch).ConfigureAwait(false)); return;
+                    case "/v1/artifacts/batch/read": await Write(context, 200, await BatchRead(batch).ConfigureAwait(false)); return;
+                    case "/v1/artifacts/batch/write": await Write(context, 201, await BatchWrite(batch).ConfigureAwait(false)); return;
+                }
+            }
             if (path == "/v1/altium-compat" && context.Request.HttpMethod == "GET")
             {
                 await Write(context, 200, AltiumCompat.Summary(ReloadableWorkerHost.Capabilities()));
@@ -891,7 +906,7 @@ internal sealed class ManagedHttpHost : IDisposable
             });
         await using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream).ConfigureAwait(false)).ToLowerInvariant();
-        if (!actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedSha256, actual))
             throw new ApiException(409, "ARTIFACT_HASH_MISMATCH", "Artifact hash changed before download.", new
             {
                 expected = expectedSha256,
@@ -906,6 +921,139 @@ internal sealed class ManagedHttpHost : IDisposable
         await stream.CopyToAsync(context.Response.OutputStream).ConfigureAwait(false);
     }
 
+    internal const int ArtifactBatchMaxItems = 512;
+    internal const long ArtifactBatchMaxBytes = 8L * 1024 * 1024;
+
+    private static async Task CheckOverwrite(string path, string? expectedCurrentSha256, bool overwrite)
+    {
+        if (!File.Exists(path))
+            return;
+        if (!overwrite)
+            throw new ApiException(409, "ARTIFACT_EXISTS", "Destination exists; set overwrite=true and bind expected_current_sha256.");
+        if (string.IsNullOrWhiteSpace(expectedCurrentSha256) || expectedCurrentSha256.Length != 64 || expectedCurrentSha256.Any(value => !Uri.IsHexDigit(value)))
+            throw new ApiException(400, "EXPECTED_CURRENT_HASH_REQUIRED", "Overwriting requires expected_current_sha256.");
+        using var current = File.OpenRead(path);
+        var currentHash = Convert.ToHexString(await SHA256.HashDataAsync(current).ConfigureAwait(false)).ToLowerInvariant();
+        if (!FileSha256.Matches(expectedCurrentSha256, currentHash))
+            throw new ApiException(409, "ARTIFACT_STATE_STALE", "Destination changed before upload.", new
+            {
+                expected = expectedCurrentSha256,
+                actual = currentHash
+            });
+    }
+
+    private static List<JsonElement> BatchItems(JsonElement body)
+    {
+        JsonFields.Only(body, "artifact batch", "items");
+        if (!body.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "ARTIFACT_BATCH_ITEMS_REQUIRED", "items must be an array.");
+        var list = items.EnumerateArray().ToList();
+        if (list.Count is 0 or > ArtifactBatchMaxItems)
+            throw new ApiException(413, "ARTIFACT_BATCH_TOO_LARGE", $"items must hold 1 to {ArtifactBatchMaxItems} entries.", new { count = list.Count, maximum = ArtifactBatchMaxItems });
+        if (list.Any(item => item.ValueKind != JsonValueKind.Object))
+            throw new ApiException(400, "ARTIFACT_BATCH_ITEM_INVALID", "Every item must be a JSON object.");
+        return list;
+    }
+
+    private static string BatchText(JsonElement item, string name, string code) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text
+            ? text : throw new ApiException(400, code, $"{name} is required.");
+
+    private static string BatchHash(JsonElement item, string name)
+    {
+        var value = BatchText(item, name, "ARTIFACT_HASH_REQUIRED");
+        if (value.Length != 64 || value.Any(character => !Uri.IsHexDigit(character)))
+            throw new ApiException(400, "ARTIFACT_HASH_INVALID", $"{name} must be 64 hexadecimal characters.");
+        return value.ToLowerInvariant();
+    }
+
+    private static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+    /// <summary>POST /v1/artifacts/batch/hashes {items:[{path}]}: the sha256 of each allowlisted file, null when absent.</summary>
+    private async Task<object> BatchHashes(JsonElement body)
+    {
+        var result = new List<object>();
+        foreach (var item in BatchItems(body))
+        {
+            var supplied = BatchText(item, "path", "ARTIFACT_PATH_REQUIRED");
+            var artifact = Config.RequireAllowedPath(supplied);
+            string? sha256 = null;
+            if (File.Exists(artifact))
+            {
+                await using var stream = File.Open(artifact, FileMode.Open, FileAccess.Read, FileShare.Read);
+                sha256 = Convert.ToHexString(await SHA256.HashDataAsync(stream).ConfigureAwait(false)).ToLowerInvariant();
+            }
+            result.Add(new { path = supplied, sha256 });
+        }
+        return new { items = result };
+    }
+
+    /// <summary>POST /v1/artifacts/batch/read {items:[{path, sha256}]}: every file hash-checked (409 on the first
+    /// mismatch, 404 on the first missing file), returned base64; at most ArtifactBatchMaxBytes in total.</summary>
+    private async Task<object> BatchRead(JsonElement body)
+    {
+        using var profSpan = Prof.Span("artifact.batch.read");
+        var result = new List<object>();
+        long total = 0;
+        foreach (var item in BatchItems(body))
+        {
+            var supplied = BatchText(item, "path", "ARTIFACT_PATH_REQUIRED");
+            var expected = BatchHash(item, "sha256");
+            var artifact = Config.RequireAllowedPath(supplied);
+            if (!File.Exists(artifact))
+                throw new ApiException(404, "ARTIFACT_NOT_FOUND", artifact, new { path = supplied });
+            total += new FileInfo(artifact).Length;
+            if (total > ArtifactBatchMaxBytes)
+                throw new ApiException(413, "ARTIFACT_BATCH_TOO_LARGE", "Batch exceeds the read byte limit; send fewer items.", new { maximum = ArtifactBatchMaxBytes });
+            var bytes = await File.ReadAllBytesAsync(artifact).ConfigureAwait(false);
+            var actual = Sha256Hex(bytes);
+            if (actual != expected)
+                throw new ApiException(409, "ARTIFACT_HASH_MISMATCH", "Artifact hash changed before download.", new { path = supplied, expected, actual });
+            result.Add(new { path = supplied, sha256 = actual, content_base64 = Convert.ToBase64String(bytes) });
+        }
+        return new { items = result };
+    }
+
+    /// <summary>POST /v1/artifacts/batch/write {items:[{path, sha256, content_base64, overwrite?, expected_current_sha256?}]}:
+    /// every item is checked first (declared sha256 = decoded bytes, overwrite/current-hash binding as the single route),
+    /// then each file is written atomically (temp + move). Nothing is written when any check fails.</summary>
+    private async Task<object> BatchWrite(JsonElement body)
+    {
+        using var profSpan = Prof.Span("artifact.batch.write");
+        var staged = new List<(string Supplied, string Artifact, string Sha256, byte[] Bytes)>();
+        foreach (var item in BatchItems(body))
+        {
+            var supplied = BatchText(item, "path", "ARTIFACT_PATH_REQUIRED");
+            var expected = BatchHash(item, "sha256");
+            var artifact = Config.RequireAllowedPath(supplied);
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(BatchText(item, "content_base64", "ARTIFACT_CONTENT_REQUIRED")); }
+            catch (FormatException) { throw new ApiException(400, "ARTIFACT_CONTENT_INVALID", "content_base64 is not base64.", new { path = supplied }); }
+            var actual = Sha256Hex(bytes);
+            if (actual != expected)
+                throw new ApiException(409, "ARTIFACT_UPLOAD_HASH_MISMATCH", "Uploaded artifact did not match its declared SHA-256.", new { path = supplied, expected, actual });
+            var overwrite = item.TryGetProperty("overwrite", out var flag) && flag.ValueKind == JsonValueKind.True;
+            var current = item.TryGetProperty("expected_current_sha256", out var currentValue) && currentValue.ValueKind == JsonValueKind.String ? currentValue.GetString() : null;
+            await CheckOverwrite(artifact, current, overwrite).ConfigureAwait(false);
+            staged.Add((supplied, artifact, expected, bytes));
+        }
+        var result = new List<object>();
+        foreach (var (supplied, artifact, sha256, bytes) in staged)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(artifact)!);
+            var temporary = artifact + "." + Guid.NewGuid().ToString("N") + ".upload";
+            try
+            {
+                await File.WriteAllBytesAsync(temporary, bytes).ConfigureAwait(false);
+                File.Move(temporary, artifact, true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            SelfTestCanary.Ledger.Record(artifact, sha256, ServerConfig.InstanceId);
+            result.Add(new { path = supplied, sha256, bytes = bytes.LongLength });
+        }
+        return new { status = "uploaded", items = result, atomic = "per_item" };
+    }
+
     private static async Task ReceiveArtifact(HttpListenerContext context, string path, string expectedSha256, string? expectedCurrentSha256, bool overwrite)
     {
         using var profSpan = Prof.Span("artifact.upload");
@@ -918,21 +1066,7 @@ internal sealed class ManagedHttpHost : IDisposable
                 bytes = context.Request.ContentLength64,
                 maximum
             });
-        if (File.Exists(path))
-        {
-            if (!overwrite)
-                throw new ApiException(409, "ARTIFACT_EXISTS", "Destination exists; set overwrite=true and bind expected_current_sha256.");
-            if (string.IsNullOrWhiteSpace(expectedCurrentSha256) || expectedCurrentSha256.Length != 64 || expectedCurrentSha256.Any(value => !Uri.IsHexDigit(value)))
-                throw new ApiException(400, "EXPECTED_CURRENT_HASH_REQUIRED", "Overwriting requires expected_current_sha256.");
-            using var current = File.OpenRead(path);
-            var currentHash = Convert.ToHexString(await SHA256.HashDataAsync(current).ConfigureAwait(false)).ToLowerInvariant();
-            if (!currentHash.Equals(expectedCurrentSha256, StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(409, "ARTIFACT_STATE_STALE", "Destination changed before upload.", new
-                {
-                    expected = expectedCurrentSha256,
-                    actual = currentHash
-                });
-        }
+        await CheckOverwrite(path, expectedCurrentSha256, overwrite).ConfigureAwait(false);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".upload";
         try
@@ -942,7 +1076,7 @@ internal sealed class ManagedHttpHost : IDisposable
             await using (var verify = File.OpenRead(temporary))
             {
                 var actual = Convert.ToHexString(await SHA256.HashDataAsync(verify).ConfigureAwait(false)).ToLowerInvariant();
-                if (!actual.Equals(expectedSha256, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expectedSha256, actual))
                     throw new ApiException(409, "ARTIFACT_UPLOAD_HASH_MISMATCH", "Uploaded artifact did not match its declared SHA-256.", new
                     {
                         expected = expectedSha256,
@@ -1000,6 +1134,9 @@ internal static class OpenApiDocument
             ["/v1/dialog-policy/dismiss"] = new { post = new { summary = "system.dialog.dismiss: run the plugin's shipped dismiss helper on the latched dialog (signed; no latch clear)" } },
             ["/v1/activity/wait"] = new { get = new { summary = "Wait for stable Altium idle state" } },
             ["/v1/artifacts/content"] = new { get = new { summary = "Download one allowlisted hash-bound artifact" }, post = new { summary = "Atomically upload one allowlisted hash-bound artifact" } },
+            ["/v1/artifacts/batch/hashes"] = new { post = new { summary = "SHA-256 of up to 512 allowlisted files (null when absent) in one signed request" } },
+            ["/v1/artifacts/batch/read"] = new { post = new { summary = "Download up to 512 hash-bound artifacts (8 MiB total, base64) in one signed request" } },
+            ["/v1/artifacts/batch/write"] = new { post = new { summary = "Upload up to 512 hash-bound artifacts (base64, request size limit) in one signed request; all checked before any write" } },
             ["/v1/ui/snapshot.png"] = new { get = new { summary = "Capture the live Altium window or active dialog without UI-thread dispatch" } },
             ["/v1/capabilities"] = new { get = new { summary = "Typed action maturity" } },
             ["/v1/access-log"] = new { get = new { summary = "Read the access log (newest first; ?limit=1..1000&since=ISO time); read-only, nothing writes or clears it over HTTP" } },

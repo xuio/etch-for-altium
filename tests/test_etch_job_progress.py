@@ -58,6 +58,39 @@ WIRED = {
     "outjob.run (activity)": ("OutJobActions.cs", "outjob.native-dispatch", "AutomationModule.ReportActivity("),
 }
 
+# design.draftsman.drawing.apply: every step after the per-operation loop reports itself (DRAFT-STALL: a 600 s gap
+# after "4/4 add_item" named no step). Signature -> the steps that must follow it, in order.
+DRAFTSMAN_STEPS = {
+    "internal static object Apply(IClient client": ["open_project", "readback", "receipt", "close_project"],
+    "private static JsonArray Mutate(IClient client, Input input, JsonArray operations, int faultAfter)\n    {":
+        ["open", "open_pcb", "update_board", "finish_items", "snap_dimensions", "save", "close"],
+}
+
+
+@pytest.mark.parametrize("signature", sorted(DRAFTSMAN_STEPS))
+def test_draftsman_apply_reports_every_step(signature):
+    source = _read(SRC / "DraftsmanDrawingActions.cs")
+    body = source[source.index(signature):]
+    body = body[:body.index("\n    }\n") + 6]
+    steps = re.findall(r'Step\("([a-z_]+)"', body)
+    assert steps == DRAFTSMAN_STEPS[signature], steps
+    helper = _body(source, "private static void Step(string step, string message)", 1)
+    assert 'AutomationModule.ReportActivity("draftsman." + step, "Draftsman: " + message)' in helper
+
+
+def test_host_keeps_a_per_job_activity_trail():
+    dispatcher = _body(_read(SRC / "MainThreadDispatcher.cs"), "private void RunJob(", 260)
+    assert "Trail = JobActivityLog.Start(job.Id)," in dispatcher
+    assert "job.Progress?.Trail?.End(finalOutcome);" in dispatcher
+    core = _read(SRC / "JobProgressCore.cs")
+    assert "Trail?.Observe(kind, label, done, total);" in _body(core, "internal void Sink(int kind", 4)
+    assert "internal const int MaxLines = 500;" in core and "internal const int MaxLabelChars = 200;" in core
+    log = _read(SRC / "JobErrorLog.cs")
+    assert 'internal const string Pattern = "job-*-activity.jsonl";' in log
+    assert "Prune(Folder, DateTime.UtcNow, JobActivityLog.Pattern)" in log
+    append = _body(log, "internal static void Append(string folder", 20)
+    assert "FileAttributes.ReparsePoint" in append and "FileMode.Append" in append
+
 
 @pytest.mark.parametrize("name", sorted(WIRED))
 def test_wired_action_calls_the_reporter(name):
@@ -257,4 +290,5 @@ def test_self_test_lines_carry_the_family_count():
 def test_mcp_job_status_mentions_progress_and_passes_it_through():
     source = (ROOT / "src/etch_for_altium/mcp_server.py").read_text(encoding="utf-8")
     assert re.search(r'"name": "etch_job", "description": "[^"]*progress \{label, done, total, rate, eta_s', source)
-    assert '"etch_job": lambda: self.bridge.get_job(arguments["job_id"])' in source   # the host's object, unchanged
+    assert '"etch_job": lambda: self._job_tool(arguments)' in source
+    assert "        if wait <= 0:\n            return self.bridge.get_job(job_id)\n" in source   # the host's object, unchanged

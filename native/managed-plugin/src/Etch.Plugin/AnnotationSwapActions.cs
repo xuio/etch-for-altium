@@ -1,11 +1,9 @@
 using System.Security.Cryptography;
 using System.IO;
 using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Windows.Automation;
 using Altium.WorkspaceManager.Core;
 using Altium.WorkspaceManager.Changes;
 using Altium.WorkspaceManager.DataModel;
@@ -28,7 +26,6 @@ internal static partial class AnnotationSwapActions
     private const string Version = SavedPlanInputs.AnnotationSwapVersion;
     private const string Authority = "Altium native logical/physical annotation ECOs, declared PinSwapper execution routes with transaction-scoped PCB:PinSwap plus PCB-specific component/pad swap metadata, complete native comparator ECOs, and board-wide pad/net verification";
     private static string PhysicalDialogMarker => Path.Combine(ServerConfig.Root, "physical-annotation-dialog.active");
-    private static readonly ConcurrentDictionary<string, JsonArray> PadStateCache = new(StringComparer.Ordinal);
 
     internal static object Inspect(IClient client, JsonElement parameters)
     {
@@ -39,7 +36,7 @@ internal static partial class AnnotationSwapActions
 
     internal static object Plan(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "design.annotation_swap.plan params", "project_path", "pcb_path", "expected_project_sha256", "expected_pcb_sha256", "schematic_update_method", "operations", "expected_netlist_delta", "plan_path", "artifact_path");
+        JsonFields.Only(parameters, "design.annotation_swap.plan params", "project_path", "pcb_path", "expected_project_sha256", "expected_pcb_sha256", "schematic_update_method", "operations", "expected_netlist_delta", "sync_preflight", "plan_path", "artifact_path");
         JsonFields.Require(parameters, "project_path", "pcb_path", "expected_project_sha256", "expected_pcb_sha256", "plan_path");
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
@@ -49,8 +46,10 @@ internal static partial class AnnotationSwapActions
         var operations = Array(parameters, "operations");
         var expectedDelta = Array(parameters, "expected_netlist_delta");
         var updateMethod = JsonFields.String(parameters, "schematic_update_method");
+        var syncPreflight = SyncPreflightPolicy(JsonFields.String(parameters, "sync_preflight"));
         var context = Context(client, parameters, true);
-        var plan = BuildPlan(client, context, operations, expectedDelta, updateMethod);
+        RequireUserClean(context);
+        var plan = BuildPlan(client, context, operations, expectedDelta, updateMethod, syncPreflight);
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         Write(planPath, plan);
         return new
@@ -60,6 +59,7 @@ internal static partial class AnnotationSwapActions
             plan_hash = plan["content_hash"]!.GetValue<string>(),
             operation_count = operations.Length,
             blocker_count = plan["blockers"]!.AsArray().Count,
+            compile_effect = context.CompileEffect,
             required_tier = "elevated",
             authority = Authority
         };
@@ -80,6 +80,12 @@ internal static partial class AnnotationSwapActions
             throw new ApiException(400, "SAVE_ROUTE_INVALID", "safe-file-save|native-save-prompt");
         var planPath = config.RequireAllowedPath(Required(parameters, "plan_path"));
         var expected = Required(parameters, "expected_plan_hash");
+        // Candidate-target rule (as design.pcb.apply, ServerConfig.IsCandidateOrDaily): a project pair below
+        // <work root>\canaries\ or below the daily work root, never below a release root, applies without the
+        // sealed approval when none is supplied; every derived resource must pass the same test and the receipt
+        // says approval=candidate-target. A release-root target keeps the sealed approval unchanged.
+        var candidateTarget = !testOnly && !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _)
+            && ServerConfig.IsCandidateOrDaily(projectPath) && ServerConfig.IsCandidateOrDaily(pcbPath);
         if (testOnly)
             TestHostApproval.Preflight(parameters);
         else
@@ -90,15 +96,18 @@ internal static partial class AnnotationSwapActions
         var operations = saved["operations"]!.AsArray().OfType<JsonObject>().Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
         var expectedDelta = saved["expected_netlist_delta"]!.AsArray().OfType<JsonObject>().Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
         var updateMethod = saved["schematic_update_method"]?.GetValue<string>();
+        var syncPreflight = SyncPreflightPolicy(saved["sync_preflight"]?.GetValue<string>());
         var executionRoute = SwapExecutionRoute(operations);
-        var pcbOriginRoute = executionRoute.Route is "native-pin-pairs" or "selection-command" or "computed-coordinate" or "full-interactive";
+        var pcbOriginRoute = executionRoute.Route is "typed-pad-net" or "native-pin-pairs" or "selection-command";
         var initial = Context(client, JsonSerializer.SerializeToElement(new
         {
             project_path = projectPath,
             pcb_path = pcbPath
         }, JsonOptions.Default), true);
-        var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod);
-        if (fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        var preApplySheets = initial.PreCompileSheets;
+        var compileEffect = initial.CompileEffect;
+        var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
+        if (!FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_STALE", "Saved annotation/swap plan no longer reproduces from native state.", new
             {
                 expected,
@@ -127,7 +136,15 @@ internal static partial class AnnotationSwapActions
             artifact_path = preflightArtifact
         }, JsonOptions.Default));
         var preflightSummary = SyncDifferences(preflightArtifact);
-        var preflightDifferences = pcbOriginRoute ? preflightSummary.SourceActionable : preflightSummary.Total;
+        if (syncPreflight != "refuse" && !pcbOriginRoute)
+            throw new ApiException(409, "SYNC_PREFLIGHT_POLICY_ROUTE_UNSUPPORTED", "sync_preflight=keep-unrelated applies only to PCB-origin swap routes (update-schematic direction).", new { execution_route = executionRoute.Route });
+        // sync_preflight=keep-unrelated (plan-bound): source-actionable differences that existed before the swap and
+        // carry no connectivity impact stay as they are. Update Schematics skips exactly these stable IDs and the
+        // post-sync check accepts only them; a connectivity difference still refuses.
+        var keptDifferenceIds = syncPreflight == "keep-unrelated" ? UnrelatedSourceDifferenceIds(preflightArtifact, null) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // keep-unrelated: board-only differences the preflight already held (no schematic action) are not the swap's.
+        var preexistingTargetOnlyIds = syncPreflight == "keep-unrelated" ? PreexistingTargetOnlyIds(preflightArtifact) : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var preflightDifferences = (pcbOriginRoute ? preflightSummary.SourceActionable : preflightSummary.Total) - keptDifferenceIds.Count;
         if (preflightDifferences != 0)
             throw new ApiException(409, "ANNOTATION_SWAP_PREFLIGHT_SYNC_DIRTY", "Native state must be clean in the declared transaction's update direction before annotation/swap apply.", new
             {
@@ -136,14 +153,18 @@ internal static partial class AnnotationSwapActions
                 total_native_difference_count = preflightSummary.Total,
                 source_actionable_difference_count = preflightSummary.SourceActionable,
                 target_only_difference_count = preflightSummary.TargetOnly,
+                kept_unrelated_difference_count = keptDifferenceIds.Count,
                 artifact_path = preflightArtifact
             });
-        var attribution = testOnly ? TestHostApproval.Require(parameters, saved) : ApprovalAttributionActions.Require(parameters, saved);
+        var attribution = candidateTarget ? null : testOnly ? TestHostApproval.Require(parameters, saved) : ApprovalAttributionActions.Require(parameters, saved);
         var physicalRequested = operations.Any(IsPhysicalAnnotation);
         var resources = Resources(initial.Project, projectPath, pcbPath, physicalRequested);
+        if (candidateTarget)
+            RequireCandidateResources(resources);
         if (testOnly)
             TestHostApproval.RequireCanaryResources(resources);
-        RequireClean(client, resources);
+        RequireUserClean(initial);
+        RequireCompileUnchanged(initial, "initial-compile");
         var backups = Backup(resources);
         var beforeNet = NetState(initial.Flattened);
         var beforePadState = PcbPadStateMap(saved["board_pad_state"]!.AsArray());
@@ -163,8 +184,8 @@ internal static partial class AnnotationSwapActions
             report_path = preflightDrcReport
         }, JsonOptions.Default)), JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Native preflight DRC returned an invalid receipt.");
         var nativeSyncActionCount = 0;
-        var journal = new JsonObject { { "schema", "org.etch.annotation-swap-transaction-journal" }, { "version", Version }, { "status", "prepared" }, { "plan_hash", expected }, { "execution_route", executionRoute.Route }, { "execution_command", executionRoute.Command }, { "preflight_sync_summary", new JsonObject { { "direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "difference_count", preflightDifferences }, { "total_native_difference_count", preflightSummary.Total }, { "source_actionable_difference_count", preflightSummary.SourceActionable }, { "target_only_difference_count", preflightSummary.TargetOnly }, { "artifact_path", preflightArtifact } } }, { "resources", new JsonArray(backups.Select(entry => (JsonNode?)new JsonObject { { "path", entry.Path }, { "existed", entry.Existed }, { "backup", entry.BackupPath }, { "sha256", entry.Sha256 is null ? null : "sha256:" + entry.Sha256 } }).ToArray()) }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
-        if (attribution.TestOnly)
+        var journal = new JsonObject { { "schema", "org.etch.annotation-swap-transaction-journal" }, { "version", Version }, { "status", "prepared" }, { "plan_hash", expected }, { "execution_route", executionRoute.Route }, { "execution_command", executionRoute.Command }, { "preflight_sync_summary", new JsonObject { { "direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "difference_count", preflightDifferences }, { "total_native_difference_count", preflightSummary.Total }, { "source_actionable_difference_count", preflightSummary.SourceActionable }, { "target_only_difference_count", preflightSummary.TargetOnly }, { "sync_preflight", syncPreflight }, { "kept_difference_ids", new JsonArray(keptDifferenceIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "artifact_path", preflightArtifact } } }, { "resources", new JsonArray(backups.Select(entry => (JsonNode?)new JsonObject { { "path", entry.Path }, { "existed", entry.Existed }, { "backup", entry.BackupPath }, { "sha256", entry.Sha256 is null ? null : "sha256:" + entry.Sha256 } }).ToArray()) }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        if (attribution?.TestOnly == true)
         {
             journal["test_only"] = true;
             journal["test_instance_id"] = attribution.TestInstanceId;
@@ -199,7 +220,7 @@ internal static partial class AnnotationSwapActions
             var modificationCount = 0;
             var nativeExecuteReturn = false;
             JsonObject routeEvidence;
-            if (executionRoute.Route is "native-pin-pairs" or "selection-command" or "computed-coordinate" or "full-interactive")
+            if (executionRoute.Route is "typed-pad-net" or "native-pin-pairs" or "selection-command")
             {
                 PinSwapCommandScope? optionScope = null;
                 Exception? executionFailure = null;
@@ -209,7 +230,7 @@ internal static partial class AnnotationSwapActions
                     // board PinPairsManager consumes the PCB-specific component flag
                     // and registered pin-pair topology directly and must not be gated
                     // by editor-mode state.  Only interactive routes enter that mode.
-                    if (executionRoute.Route is "selection-command" or "computed-coordinate")
+                    if (executionRoute.Route is "selection-command")
                     {
                         phase = "enable-interactive-pin-swap-mode";
                         optionScope = BeginPinSwapCommandScope(client, initial.PcbPath);
@@ -218,17 +239,15 @@ internal static partial class AnnotationSwapActions
                     }
                     phase = executionRoute.Route switch
                     {
+                        "typed-pad-net" => "typed-pad-net",
                         "native-pin-pairs" => "native-pin-pairs-manager",
-                        "selection-command" => "native-selection-command",
-                        "full-interactive" => "native-full-interactive",
-                        _ => "native-computed-coordinate"
+                        _ => "native-selection-command"
                     };
                     routeEvidence = executionRoute.Route switch
                     {
+                        "typed-pad-net" => ExecuteTypedPadNets(client, initial, operations),
                         "native-pin-pairs" => ExecuteNativePinPairs(client, initial, operations, saved),
-                        "selection-command" => ExecuteSelectedCommand(client, initial, saved, executionRoute.Command!),
-                        "full-interactive" => ExecuteComputedCoordinate(client, initial, saved, executionRoute.Command!, journal, journalPath, true),
-                        _ => ExecuteComputedCoordinate(client, initial, saved, executionRoute.Command!, journal, journalPath, false)
+                        _ => ExecuteSelectedCommand(client, initial, saved, executionRoute.Command!)
                     };
                     nativeExecuteReturn = routeEvidence["native_command_returned"]!.GetValue<bool>();
                     modificationCount = routeEvidence["selected_pad_count"]!.GetValue<int>();
@@ -249,7 +268,7 @@ internal static partial class AnnotationSwapActions
                         catch (Exception restoreError) { journal["native_pin_swap_option_restore_error"] = restoreError.ToString(); Write(journalPath, journal); if (executionFailure is null) throw; }
                 }
                 fixtureHealth["interactive_pin_swap_mode"] = optionScope is null
-                    ? new JsonObject { { "required", executionRoute.Route == "full-interactive" }, { "reason", executionRoute.Route == "full-interactive" ? "operator-approved full interactive route owns routing-option enablement and exact native-coordinate input" : "typed IPCB_PinPairsManager route uses PCB-specific component enablement and registered board pin-pair topology" }, { "observed_command_state", JsonSerializer.SerializeToNode(PcbPinSwapCommandState(client), JsonOptions.Default) } }
+                    ? new JsonObject { { "required", false }, { "reason", executionRoute.Route == "typed-pad-net" ? "typed pad-net route reassigns the two unrouted pads directly; no editor mode, focus or input" : "typed IPCB_PinPairsManager route uses PCB-specific component enablement and registered board pin-pair topology" }, { "observed_command_state", JsonSerializer.SerializeToNode(PcbPinSwapCommandState(client), JsonOptions.Default) } }
                     : optionScope.Evidence.DeepClone();
             }
             else
@@ -311,7 +330,7 @@ internal static partial class AnnotationSwapActions
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
-            var syncApply = pcbOriginRoute ? PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
+            var syncApply = pcbOriginRoute ? NormalizingSchematicSync(afterContext.Project, () => PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
@@ -346,7 +365,8 @@ internal static partial class AnnotationSwapActions
                 artifact_path = syncArtifact
             }, JsonOptions.Default));
             var syncSummary = SyncDifferences(syncArtifact);
-            var syncDifferences = pcbOriginRoute ? syncSummary.SourceActionable : syncSummary.Total;
+            var keptAfter = keptDifferenceIds.Count == 0 ? 0 : UnrelatedSourceDifferenceIds(syncArtifact, keptDifferenceIds).Count;
+            var syncDifferences = (pcbOriginRoute ? syncSummary.SourceActionable : syncSummary.Total) - keptAfter;
             if (syncDifferences != 0)
                 throw new ApiException(422, "POST_ANNOTATION_SYNC_MISMATCH", "Native post-annotation synchronization check is not empty in the transaction's update direction.", new
                 {
@@ -365,21 +385,45 @@ internal static partial class AnnotationSwapActions
                 report_path = drcReport
             }, JsonOptions.Default));
             var drcJson = JsonSerializer.SerializeToNode(drc, JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "");
-            var drcGate = VerifyDrcNonRegression(preflightDrc, drcJson);
+            var drcGate = VerifyDrcNonRegression(preflightDrc, drcJson, DeclaresUnroute(operations) ? UnrouteDrcExemption(saved, PlannedUnrouteNets(operations, saved)) : null);
             journal["native_drc_gate"] = drcGate.DeepClone();
+            Write(journalPath, journal);
+            // Proof that only intended changes were saved: drop the final compile's in-memory state (object diff
+            // empty, checked first), reopen the sheets from disk and compare them with the pre-apply readback.
+            phase = "sheet-readback";
+            RequireCompileUnchanged(afterContext, "final-compile");
+            foreach (var path in preApplySheets.Keys)
+            {
+                if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
+                    open.SetModified(false);
+                Close(client, path);
+                if (IClientHelper.OpenDocument(client, "SCH", path) is null)
+                    throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
+            }
+            var sheetReadback = SheetReadback(preApplySheets, ReadSheets(client, preApplySheets.Keys, false), operations.All(op => JsonFields.String(op, "kind") == "swap"), updateMethod == "pin" ? DeclaredPinPairs(operations) : null);
+            journal["sheet_readback"] = sheetReadback.DeepClone();
             Write(journalPath, journal);
             if (physicalRequested)
                 AutomationModule.RetainNativeDependencyPaths(resources.Where(path => path.EndsWith(".Annotation", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)).ToArray());
             var after = resources.Where(File.Exists).ToDictionary(path => path, Hash, StringComparer.OrdinalIgnoreCase);
-            var receipt = new JsonObject { { "schema", "org.etch.annotation-swap-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "plan_hash", expected }, { "schematic_update_method", updateMethod }, { "fixture_health", fixtureHealth.DeepClone() }, { "verification_level", saved["verification_level"]!.DeepClone() }, { "native_execute_return", true }, { "native_modification_count", modificationCount }, { "native_pcb_sync_action_count", nativeSyncActionCount }, { "preflight_sync_difference_count", preflightDifferences }, { "preflight_sync_total_native_difference_count", preflightSummary.Total }, { "preflight_sync_source_actionable_difference_count", preflightSummary.SourceActionable }, { "preflight_sync_target_only_difference_count", preflightSummary.TargetOnly }, { "expected_netlist_delta", expectedCanonical.DeepClone() }, { "actual_netlist_delta", actualDelta.DeepClone() }, { "swap_pcb_pad_net_delta", swapDelta.DeepClone() }, { "link_verification", "passed" }, { "post_annotation_sync_direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "post_annotation_sync_difference_count", syncDifferences }, { "post_annotation_sync_total_native_difference_count", syncSummary.Total }, { "post_annotation_sync_source_actionable_difference_count", syncSummary.SourceActionable }, { "post_annotation_sync_target_only_difference_count", syncSummary.TargetOnly }, { "native_drc_preflight", preflightDrc.DeepClone() }, { "native_drc", drcJson }, { "native_drc_gate", drcGate.DeepClone() }, { "physical_annotation_requested", physicalRequested }, { "governed_modal_allowed", physicalRequested }, { "native_authority", Authority }, { "resources_after", new JsonArray(after.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => (JsonNode?)new JsonObject { { "path", pair.Key }, { "sha256", "sha256:" + pair.Value } }).ToArray()) }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            var receipt = new JsonObject { { "schema", "org.etch.annotation-swap-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "plan_hash", expected }, { "schematic_update_method", updateMethod }, { "fixture_health", fixtureHealth.DeepClone() }, { "verification_level", saved["verification_level"]!.DeepClone() }, { "native_execute_return", true }, { "native_modification_count", modificationCount }, { "native_pcb_sync_action_count", nativeSyncActionCount }, { "preflight_sync_difference_count", preflightDifferences }, { "preflight_sync_total_native_difference_count", preflightSummary.Total }, { "preflight_sync_source_actionable_difference_count", preflightSummary.SourceActionable }, { "preflight_sync_target_only_difference_count", preflightSummary.TargetOnly }, { "sync_preflight", syncPreflight }, { "preflight_kept_difference_count", keptDifferenceIds.Count }, { "expected_netlist_delta", expectedCanonical.DeepClone() }, { "actual_netlist_delta", actualDelta.DeepClone() }, { "swap_pcb_pad_net_delta", swapDelta.DeepClone() }, { "link_verification", "passed" }, { "post_annotation_sync_direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "post_annotation_sync_difference_count", syncDifferences }, { "post_annotation_sync_total_native_difference_count", syncSummary.Total }, { "post_annotation_sync_source_actionable_difference_count", syncSummary.SourceActionable }, { "post_annotation_sync_target_only_difference_count", syncSummary.TargetOnly }, { "native_drc_preflight", preflightDrc.DeepClone() }, { "native_drc", drcJson }, { "native_drc_gate", drcGate.DeepClone() }, { "physical_annotation_requested", physicalRequested }, { "governed_modal_allowed", physicalRequested }, { "native_authority", Authority }, { "resources_after", new JsonArray(after.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Select(pair => (JsonNode?)new JsonObject { { "path", pair.Key }, { "sha256", "sha256:" + pair.Value } }).ToArray()) }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+            receipt["compile_effect"] = compileEffect?.DeepClone();
+            receipt["sheet_readback"] = sheetReadback.DeepClone();
+            var unrouteSummary = UnrouteSummary(routeEvidence);
+            if (unrouteSummary is not null)
+                receipt["unroute"] = unrouteSummary.DeepClone();
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "candidate-target";
             Write(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["receipt_hash"] = receipt["content_hash"]!.DeepClone();
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Write(journalPath, journal);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             return new
             {
                 status = "converged",
@@ -392,6 +436,7 @@ internal static partial class AnnotationSwapActions
                 native_pcb_sync_action_count = nativeSyncActionCount,
                 netlist_delta = actualDelta,
                 swap_pcb_pad_net_delta = swapDelta,
+                unroute = unrouteSummary,
                 link_verification = "passed",
                 post_annotation_sync_direction = pcbOriginRoute ? "update-schematic" : "update-pcb",
                 post_annotation_sync_difference_count = syncDifferences,
@@ -410,7 +455,7 @@ internal static partial class AnnotationSwapActions
             {
                 Rollback(client, backups);
                 var restored = VerifyRestored(backups);
-                oracle = ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, expected, beforeNet);
+                oracle = ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
                 journal["in_memory_oracle"] = oracle.DeepClone();
                 journal["project_logs"] = MoveAsideProjectLogs(projectPath, logsBefore, backups);
                 journal["status"] = oracle["plan_hash_equal"]?.GetValue<bool>() == true && oracle["netlist_equal"]?.GetValue<bool>() == true ? "rolled-back" : "rollback-in-memory-dirty";
@@ -423,7 +468,7 @@ internal static partial class AnnotationSwapActions
                 journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 Write(journalPath, journal);
             }
-            catch (Exception rollback) { throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Native annotation/swap apply and rollback both failed.", new { phase, failure = "rollback-exception", apply_error = error.ToString(), rollback_error = rollback.ToString(), journal_path = journalPath }); }
+            catch (Exception rollback) { throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Native annotation/swap apply and rollback both failed.", new { phase, failure = "rollback-exception", apply_code = (error as ApiException)?.Code, apply_details = (error as ApiException)?.Details, apply_error = error.ToString(), rollback_error = rollback.ToString(), journal_path = journalPath }); }
             if (journal["status"]?.GetValue<string>() != "rolled-back")
                 throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Apply failed and the bytes were restored, but Altium still holds the executed change in memory.", new { phase, failure = "in-memory-oracle", apply_error = error.Message, apply_code = (error as ApiException)?.Code, in_memory_oracle = oracle, journal_path = journalPath });
             if (error is ApiException api && api.Code == "NETLIST_MISMATCH")
@@ -468,6 +513,7 @@ internal static partial class AnnotationSwapActions
         var operations = saved["operations"]!.AsArray().OfType<JsonObject>().Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
         var expectedDelta = saved["expected_netlist_delta"]!.AsArray().OfType<JsonObject>().Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
         var updateMethod = saved["schematic_update_method"]?.GetValue<string>();
+        var syncPreflight = SyncPreflightPolicy(saved["sync_preflight"]?.GetValue<string>());
         if (operations.Length == 0 || operations.Any(op => Required(op, "kind") != "swap" || (JsonFields.String(op, "execution_route") ?? "native-normalize") != "native-normalize"))
             throw new ApiException(409, "SWAP_TRIAL_ROUTE_UNSUPPORTED", "The trial runs only native-normalize pin swaps.");
         if (saved["pcb_swap_metadata_changes"]?.AsArray().Count is not 0)
@@ -476,13 +522,14 @@ internal static partial class AnnotationSwapActions
         var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", ""));
         _ = workspace.DM_OpenProject(projectPath, true) ?? throw new ApiException(422, "PROJECT_OPEN_FAILED", projectPath);
         var initial = Context(client, JsonSerializer.SerializeToElement(new { project_path = projectPath, pcb_path = pcbPath }, JsonOptions.Default), true);
-        var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod);
-        if (fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
+        if (!FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_STALE", "Saved annotation/swap plan no longer reproduces from native state.", new { expected, fresh = fresh["content_hash"]?.GetValue<string>() });
         if (saved["blockers"]!.AsArray().Count != 0)
             throw new ApiException(409, "ANNOTATION_SWAP_PLAN_BLOCKED", "Blocked annotation/swap plan cannot be tried.", saved["blockers"]!.DeepClone());
         var resources = Resources(initial.Project, projectPath, pcbPath, false);
-        RequireClean(client, resources);
+        RequireUserClean(initial);
+        RequireCompileUnchanged(initial, "initial-compile");
         var backups = Backup(resources);
         var beforeNet = NetState(initial.Flattened);
         var logsBefore = ProjectLogSnapshot(projectPath);
@@ -541,7 +588,7 @@ internal static partial class AnnotationSwapActions
             var afterDiscard = VerifyRestored(backups);
             Fault(fault, "discarded");
             phase = "cold-readback";
-            var cold = ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, expected, beforeNet);
+            var cold = ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
             if (cold["netlist_equal"]?.GetValue<bool>() != true)
                 throw new ApiException(422, "SWAP_TRIAL_COLD_NETLIST_MISMATCH", "Reopened compiled netlist differs from the baseline after discard.", cold);
             if (cold["plan_hash_equal"]?.GetValue<bool>() != true)
@@ -577,7 +624,7 @@ internal static partial class AnnotationSwapActions
             {
                 Rollback(client, backups);
                 restored = VerifyRestored(backups);
-                oracle = ColdReplan(client, projectPath, pcbPath, operations, expectedDelta, updateMethod, expected, beforeNet);
+                oracle = ColdReplan(client, backups, projectPath, pcbPath, operations, expectedDelta, updateMethod, syncPreflight, expected, beforeNet);
                 logs = MoveAsideProjectLogs(projectPath, logsBefore, backups);
             }
             catch (Exception rollback) { throw new ApiException(500, "SWAP_TRIAL_ROLLBACK_FAILED", "Swap trial and its rollback both failed.", new { phase, failure = "rollback-exception", trial_error = error.ToString(), rollback_error = rollback.ToString() }); }
@@ -605,21 +652,23 @@ internal static partial class AnnotationSwapActions
     /// the plan. The executed change is gone only if the re-plan reproduces the tried plan's content hash
     /// and the baseline compiled netlist; restored bytes alone do not prove that (seen live).
     /// </summary>
-    private static JsonObject ColdReplan(IClient client, string projectPath, string pcbPath, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod, string expectedPlanHash, JsonArray beforeNet)
+    private static JsonObject ColdReplan(IClient client, BackupEntry[] restored, string projectPath, string pcbPath, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod, string syncPreflight, string expectedPlanHash, JsonArray beforeNet)
     {
         var workspace = (IWorkspace)(object)(DXP.GlobalVars.DXPWorkSpace ?? throw new ApiException(503, "WORKSPACE_UNAVAILABLE", ""));
+        var closedSheets = CloseRestoredSheets(client, restored);
         _ = workspace.DM_OpenProject(projectPath, true) ?? throw new ApiException(422, "PROJECT_OPEN_FAILED", projectPath);
         var cold = Context(client, JsonSerializer.SerializeToElement(new { project_path = projectPath, pcb_path = pcbPath }, JsonOptions.Default), true);
         var coldNet = NetState(cold.Flattened);
-        var replan = BuildPlan(client, cold, operations, expectedDelta, updateMethod);
+        var replan = BuildPlan(client, cold, operations, expectedDelta, updateMethod, syncPreflight);
         var hash = replan["content_hash"]?.GetValue<string>();
         return new JsonObject
         {
             { "plan_hash", hash },
-            { "plan_hash_equal", hash == expectedPlanHash },
+            { "plan_hash_equal", FileSha256.Matches(expectedPlanHash, hash) },
             { "netlist_equal", JsonNode.DeepEquals(coldNet, beforeNet) },
             { "netlist_delta", Delta(beforeNet, coldNet) },
             { "blockers", replan["blockers"]?.DeepClone() },
+            { "closed_restored_sheets", closedSheets },
             { "authority", "same-path native reopen, full compile and plan rebuild (content hash + compiled netlist)" }
         };
     }
@@ -670,6 +719,13 @@ internal static partial class AnnotationSwapActions
             Directory.CreateDirectory(Path.GetDirectoryName(PhysicalDialogMarker)!);
             File.WriteAllText(PhysicalDialogMarker, "annotation/swap resolve+compile\n");
         }
+        // Snapshot BEFORE etch resolves or compiles: only these documents can hold the user's unsaved edits.
+        var modifiedBefore = OpenModifiedPaths(client);
+        var preSheets = new Dictionary<string, SheetState>(StringComparer.OrdinalIgnoreCase);
+        var postSheets = preSheets;
+        var compileStarted = false;
+        string[] userModified = [];
+        JsonObject? compileEffect = null;
         IProject project;
         try
         {
@@ -679,15 +735,41 @@ internal static partial class AnnotationSwapActions
             }, JsonOptions.Default));
             if (compile)
             {
-                project.DM_ClearViolations();
-                if (!project.DM_Compile())
+                var sheetPaths = PcbEcoActions.SchematicDocumentSources(project).Select(value => value.Path).ToArray();
+                // Read only what is already open (the only sheets that can hold the user's edits); opening a sheet here
+                // would mark it modified (title refresh) and the guarded compile would refuse it. Sheets the compile
+                // loads are covered by the guarded compile's own primitive census.
+                preSheets = ReadSheets(client, sheetPaths, false);
+                compileStarted = true;
+                // project.compile's guarded route, not a bare DM_Compile: it leases the sheets, lets the compile change
+                // only volatile generated parameters (else COMPILE_TRANSIENT_NATIVE_DRIFT with the object), checks the
+                // disk bytes and clears the transient modified flag on candidate sheets, so the job leaves no sheet
+                // dirty (a bare compile left a sheet the job opened modified: UNEXPECTED_MODIFIED_DOCUMENT).
+                var guarded = JsonSerializer.SerializeToElement(WorkspaceActions.Compile(client, JsonSerializer.SerializeToElement(new
+                {
+                    project_path = projectPath,
+                    load_mode = "loaded"
+                }, JsonOptions.Default), includeDiagnostics: false), JsonOptions.Default);
+                var compiled = guarded.GetProperty("success").GetBoolean();
+                postSheets = ReadSheets(client, sheetPaths, false);
+                // Record etch's own compile effect at once, also when the compile failed, so a later run never
+                // mistakes a sheet this compile left modified for the user's unsaved work.
+                var projectDocuments = new[] { projectPath, pcbPath, annotationPath }.Concat(preSheets.Keys).ToArray();
+                (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets);
+                compileEffect["transient_cleanup"] = JsonNode.Parse(guarded.GetProperty("candidate_compile_transient_cleanup").GetRawText());
+                if (!compiled)
                     throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project did not compile before annotation/swap inspection.", new
                     {
-                        violation_count = project.DM_ViolationCount()
+                        violation_count = guarded.GetProperty("violation_count").GetInt32()
                     });
             }
         }
-        finally { if (annotationExists && File.Exists(PhysicalDialogMarker)) File.Delete(PhysicalDialogMarker); }
+        finally
+        {
+            if (compileStarted && compileEffect is null)
+                RecordInterruptedCompile(client, modifiedBefore, preSheets);
+            if (annotationExists && File.Exists(PhysicalDialogMarker)) File.Delete(PhysicalDialogMarker);
+        }
         var flat = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "Compile did not expose a flattened schematic document.");
         var pcbDoc = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).FirstOrDefault(doc => doc is not null && Path.GetFullPath(doc.DM_FullPath()).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(409, "PCBDOC_NOT_IN_PROJECT", pcbPath);
         var parts = new JsonArray();
@@ -730,17 +812,20 @@ internal static partial class AnnotationSwapActions
         var pcbFlags = PcbFlags(pcbPath);
         var pcbSha = "sha256:" + Hash(pcbPath);
         var exactProvider = UpgradeGateState.Fingerprint()["content_hash"]!.GetValue<string>();
-        var padRows = CachedPcbPadRows(pcbPath, pcbSha, exactProvider);
+        var padRows = PcbPadOwnerRows(pcbPath);
         var mirror = new JsonObject { { "schema", "org.etch.annotation-swap-state" }, { "version", "1.1.0" }, { "project_path", projectPath }, { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_path", pcbPath }, { "pcb_sha256", pcbSha }, { "exact_provider_fingerprint", exactProvider }, { "compiled", true }, { "project_swap_settings", new JsonObject { { "by_pin", project.DM_GetPinSwapBy_Pin() }, { "by_netlabel", project.DM_GetPinSwapBy_Netlabel() } } }, { "annotation_settings", new JsonObject { { "sort_order", annotation.GetSortOrder().ToString() }, { "sort_location", annotation.GetSortLocation().ToString() }, { "package_completion", annotation.GetPackageCompletion().ToString() }, { "replace_subparts", annotation.GetReplaceSubparts().ToString() }, { "physical_naming_format", annotation.GetPhysicalNamingFormat() }, { "documents", orderedDocuments } } }, { "parts", orderedParts }, { "annotation_source_parts", orderedSourceParts }, { "pcb_component_swap_settings", pcbFlags }, { "pcb_pad_owner_readback", padRows }, { "netlist", NetState(flat) }, { "authority", "compiled EDP pin/net authority plus hash/provider-keyed board-wide native pad identity/net state; typed pad ownership is optional strengthening evidence only; inspect-only and non-UI" } };
         mirror["content_hash"] = ProviderDocuments.QualifiedHash(mirror);
-        return new(project, flat, pcbDoc, projectPath, pcbPath, mirror);
+        if (!compile)
+            return new(project, flat, pcbDoc, projectPath, pcbPath, mirror);
+        return new(project, flat, pcbDoc, projectPath, pcbPath, mirror) { UserModified = userModified, CompileEffect = compileEffect, PreCompileSheets = preSheets.ToDictionary(pair => pair.Key, pair => pair.Value.Loaded ? pair.Value : postSheets[pair.Key], StringComparer.OrdinalIgnoreCase) };
     }
 
     private static JsonObject Pin(INetItem pin) => new() { { "number", pin.DM_PinNumber() ?? "" }, { "name", pin.DM_PinName() ?? "" }, { "full_unique_id", pin.DM_FullUniqueId() ?? "" }, { "part_id", pin.DM_PartID() }, { "net", pin.DM_NetName() ?? "" }, { "pin_swap_id", pin.DM_PinSwapId() ?? "" }, { "part_swap_id", pin.DM_PartSwapId() ?? "" }, { "pair_swap_id", pin.DM_PairSwapId() ?? "" }, { "part_pin_swap_id", pin.DM_PartPinSwapId() ?? "" } };
 
-    private static JsonObject BuildPlan(IClient client, NativeContext context, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod)
+    private static JsonObject BuildPlan(IClient client, NativeContext context, JsonElement[] operations, JsonElement[] expectedDelta, string? updateMethod, string syncPreflight = "refuse")
     {
         var blockers = new JsonArray();
+        var unrouteNets = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var normalized = new JsonArray();
         var derivedDelta = new JsonArray();
         var authorizedSwaps = new JsonArray();
@@ -761,8 +846,11 @@ internal static partial class AnnotationSwapActions
         var consumedEndpoints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var hasSwap = operations.Any(op => op.ValueKind == JsonValueKind.Object && JsonFields.String(op, "kind") == "swap");
         var commandRegistry = hasSwap ? SwapOptimizerActions.PinSwapperRegistry(client) : new JsonArray();
-        if (hasSwap && updateMethod != "net-label")
+        if (hasSwap && updateMethod is not ("net-label" or "pin"))
             blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_INVALID", updateMethod ?? "missing"));
+        // Swaps whose Update Schematics runs with PinSwapBy_Pin (PCB-origin routes) change schematic pins: method "pin".
+        else if (hasSwap && (updateMethod == "pin") != PinUpdateRoute(operations))
+            blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_ROUTE_MISMATCH", updateMethod + " for route " + SwapExecutionRoute(operations).Route + "; PCB-origin routes (typed-pad-net, native-pin-pairs, selection-command) use \"pin\", native-normalize uses \"net-label\""));
         if (!hasSwap && updateMethod is not null)
             blockers.Add(Blocker("SCHEMATIC_UPDATE_METHOD_WITHOUT_SWAP", updateMethod));
         var pcbFlags = context.Mirror["pcb_component_swap_settings"]!.AsArray().OfType<JsonObject>().ToArray();
@@ -825,19 +913,28 @@ internal static partial class AnnotationSwapActions
             }
             if (kind == "swap")
             {
-                JsonFields.Only(op, "swap operation", "kind", "source_unique_id", "mode", "pin_pairs", "execution_route", "command", "pin_swap_command_registry_hash");
+                JsonFields.Only(op, "swap operation", "kind", "source_unique_id", "mode", "pin_pairs", "execution_route", "command", "pin_swap_command_registry_hash", "routed_copper");
+                var routedCopper = JsonFields.String(op, "routed_copper") ?? "refuse";
+                if (routedCopper is not ("refuse" or "unroute"))
+                    blockers.Add(Blocker("ROUTED_COPPER_POLICY_INVALID", routedCopper));
+                else if (routedCopper == "unroute" && (JsonFields.String(op, "execution_route") ?? "native-normalize") != "typed-pad-net")
+                    blockers.Add(Blocker("ROUTED_COPPER_UNROUTE_ROUTE_UNSUPPORTED", "routed_copper=unroute needs execution_route=typed-pad-net"));
                 var uid = Required(op, "source_unique_id");
                 var mode = Required(op, "mode");
                 if (mode is not ("pin" or "part" or "pair"))
                     blockers.Add(Blocker("SWAP_MODE_INVALID", mode));
                 var executionRoute = JsonFields.String(op, "execution_route") ?? "native-normalize";
                 var executionCommand = JsonFields.String(op, "command");
-                if (executionRoute is not ("native-normalize" or "native-pin-pairs" or "selection-command" or "computed-coordinate" or "full-interactive"))
+                if (executionRoute is not ("native-normalize" or "typed-pad-net" or "native-pin-pairs" or "selection-command"))
                     blockers.Add(Blocker("SWAP_EXECUTION_ROUTE_UNSUPPORTED", executionRoute));
                 if (executionRoute == "native-pin-pairs" && mode != "pin")
                     blockers.Add(Blocker("PIN_PAIRS_MANAGER_MODE_UNSUPPORTED", mode));
+                // A pair-to-pair swap is two pad exchanges on one component (P<->P, N<->N), the same
+                // typed writer as a pin swap; a part swap spans parts and stays on native-normalize.
+                if (executionRoute == "typed-pad-net" && mode is not ("pin" or "pair"))
+                    blockers.Add(Blocker("TYPED_PAD_NET_MODE_UNSUPPORTED", mode));
                 JsonNode commandSurface = commandRegistry.DeepClone();
-                if (executionRoute is "selection-command" or "computed-coordinate" or "full-interactive")
+                if (executionRoute is "selection-command")
                 {
                     if (mode == "pair")
                     {
@@ -863,14 +960,14 @@ internal static partial class AnnotationSwapActions
                 }
                 else if (executionCommand is not null)
                     blockers.Add(Blocker("PIN_SWAPPER_COMMAND_WITH_NATIVE_ROUTE", executionCommand));
-                var componentFlags = pcbFlags.Where(value => value["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var componentFlags = pcbFlags.Where(value => PcbKey(context.Mirror, value["source_unique_id"]!.GetValue<string>()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (componentFlags.Length != 1)
                     blockers.Add(Blocker("PCB_SWAP_TARGET_LINK_INVALID", uid));
                 else if ((mode is "pin" or "pair") && !componentFlags[0]["enable_pin_swapping"]!.GetValue<bool>())
                     blockers.Add(Blocker("PCB_PIN_SWAP_DISABLED", uid));
                 else if (mode == "part" && !componentFlags[0]["enable_part_swapping"]!.GetValue<bool>())
                     blockers.Add(Blocker("PCB_PART_SWAP_DISABLED", uid));
-                var target = parts.Where(p => p["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var target = ComponentParts(parts, uid);
                 var pins = target.SelectMany(p => p["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
                 var pairs = Array(op, "pin_pairs");
                 if (pairs.Length == 0)
@@ -925,6 +1022,11 @@ internal static partial class AnnotationSwapActions
                         derivedDelta.Add(new JsonObject { { "member", leftKey }, { "from_net", leftNet }, { "to_net", rightNet } });
                         derivedDelta.Add(new JsonObject { { "member", rightKey }, { "from_net", rightNet }, { "to_net", leftNet } });
                         var pairKey = $"{uid}/{leftKey}<->{rightKey}";
+                        if (routedCopper == "unroute")
+                        {
+                            unrouteNets.Add(leftNet);
+                            unrouteNets.Add(rightNet);
+                        }
                         var candidates = boardPads.Where(value => value.Net.Equals(leftNet, StringComparison.OrdinalIgnoreCase) || value.Net.Equals(rightNet, StringComparison.OrdinalIgnoreCase)).OrderBy(value => value.UniqueId, StringComparer.Ordinal).ToArray();
                         if (!candidates.Any(value => value.Net.Equals(leftNet, StringComparison.OrdinalIgnoreCase)))
                             blockers.Add(Blocker("PCB_SWAP_AUTHORIZED_SET_INCOMPLETE", $"{pairKey}: no pad on {leftNet}"));
@@ -940,7 +1042,7 @@ internal static partial class AnnotationSwapActions
                             var owner = context.Mirror["pcb_pad_owner_readback"]!.AsArray().OfType<JsonObject>().SingleOrDefault(value => value["kind"]?.GetValue<string>() == "pad" && string.Equals(value["pad_unique_id"]?.GetValue<string>(), pad.UniqueId, StringComparison.OrdinalIgnoreCase));
                             if (owner is null || string.IsNullOrWhiteSpace(owner["owner_unique_id"]?.GetValue<string>()) || string.IsNullOrWhiteSpace(owner["owner_source_unique_id"]?.GetValue<string>()))
                                 blockers.Add(Blocker("PCB_SWAP_PAD_OWNERSHIP_MISSING", $"{pairKey}/{pad.UniqueId}/{pad.Net}"));
-                            else if (StableUid(owner["owner_source_unique_id"]?.GetValue<string>()).Equals(uid, StringComparison.OrdinalIgnoreCase))
+                            else if (PcbKey(context.Mirror, owner["owner_source_unique_id"]?.GetValue<string>()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase))
                             {
                                 // A locked (non-moveable) pad of the swapped component must
                                 // block the plan; the swap rewrites exactly these pads' nets.
@@ -960,7 +1062,7 @@ internal static partial class AnnotationSwapActions
                                         swapMetadataChanges.Add(new JsonObject { { "pad_unique_id", pad.UniqueId }, { "pad_name", pad.Name }, { "field", "owner_part_id" }, { "from", owner["owner_part_id"]?.GetValue<int>() ?? 0 }, { "to", pcbOwnerPartId }, { "authority", "Altium PCB pad owner-part identity is zero-based; compiled schematic part identity is one-based" } });
                                 }
                             }
-                            if (pad.RoutedOrPlaneConnected)
+                            if (pad.RoutedOrPlaneConnected && routedCopper != "unroute")
                                 blockers.Add(Blocker("PCB_SWAP_PAD_ROUTED", $"{pairKey}/{pad.UniqueId}/{pad.Net}"));
                             if (authorizedOwners.TryGetValue(pad.UniqueId, out var prior) && !prior.Equals(pairKey, StringComparison.Ordinal))
                                 blockers.Add(Blocker("PCB_SWAP_AUTHORIZATION_OVERLAP", $"{pad.UniqueId}: {prior} and {pairKey}"));
@@ -995,8 +1097,27 @@ internal static partial class AnnotationSwapActions
         var nativeNormalization = NativeNormalizationPreflight(context, operations, blockers);
         var exactProvider = context.Mirror["exact_provider_fingerprint"]!.GetValue<string>();
         var pcbSha = "sha256:" + Hash(context.PcbPath);
-        var cacheKey = ProviderDocuments.QualifiedHash(new JsonObject { { "pcb_sha256", pcbSha }, { "provider_fingerprint", exactProvider } });
-        var plan = new JsonObject { { "schema", Schema }, { "version", Version }, { "project_resource", new JsonObject { { "path", context.ProjectPath }, { "sha256", "sha256:" + Hash(context.ProjectPath) } } }, { "pcb_resource", new JsonObject { { "path", context.PcbPath }, { "sha256", pcbSha } } }, { "state_hash", context.Mirror["content_hash"]!.DeepClone() }, { "schematic_update_method", updateMethod }, { "operations", normalized }, { "expected_netlist_delta", expectedCanonical }, { "derived_netlist_delta", derivedCanonical }, { "pcb_swap_metadata_changes", swapMetadataChanges }, { "differential_pair_contracts", differentialPairContracts }, { "board_pad_state", boardPadState }, { "board_pad_state_hash", ProviderDocuments.QualifiedHash(new JsonObject { { "pads", boardPadState.DeepClone() } }) }, { "pad_state_cache_key", cacheKey }, { "authorized_swaps", authorizedSwaps }, { "native_normalization_preflight", nativeNormalization }, { "authorized_pad_net_set", new JsonArray(authorizedPads.Values.Select(value => (JsonNode?)PadNode(value)).ToArray()) }, { "verification_level", "board-wide-pad-net-guard; explicit-net-label-gate; typed-component-pad-ownership; native-pad-swap-id-readback; compiled-differential-pair-membership-and-polarity" }, { "exact_provider_fingerprint", exactProvider }, { "blockers", blockers }, { "required_tier", "elevated" }, { "policy_hash", PolicyHash() }, { "provider_fingerprint", ProviderFingerprint() }, { "native_authority", Authority }, { "contract", new JsonArray("mirror native eligibility and annotation state before planning", "caller declares every annotation and exact multipart pin endpoint; etch never chooses", "both endpoint nets carry explicit schematic net labels and propagate to component-owned PCB pads", "pair mode requires exactly two native compiled differential pairs, one shared Pair Group across four pins, and positive-to-positive plus negative-to-negative mapping", "project declared schematic swap groups onto exact component-owned PCB pads through native PCB setters and prove save/reopen readback before invoking PinSwapper", "expected compiled logical netlist delta must derive exactly; declared swaps exchange the two pin nets", "capture every board pad on either declared net as the immutable authorized set", "cache pad resolution only by PcbDoc hash plus exact provider fingerprint and never re-resolve during apply", "preflight native schematic-to-PCB comparison must be empty", "logical annotation uses native annotation ECO; physical annotation uses Altium PhysicalAnnotator with one governed exact-dialog acknowledgement", "Altium NormalizePinSwaps validates and translates raw membership changes", "exactly two authorized pad identities exchange nets per declared pair and no other board pad changes net", "exact compiled netlist delta or NETLIST_MISMATCH rollback", "PCB-schematic link verification", "empty native sync check", "native PCB DRC clean", "forced failure restores the complete project pair byte-exactly and leaves approval unconsumed") } };
+        var plan = new JsonObject { { "schema", Schema }, { "version", Version }, { "project_resource", new JsonObject { { "path", context.ProjectPath }, { "sha256", "sha256:" + Hash(context.ProjectPath) } } }, { "pcb_resource", new JsonObject { { "path", context.PcbPath }, { "sha256", pcbSha } } }, { "state_hash", context.Mirror["content_hash"]!.DeepClone() }, { "schematic_update_method", updateMethod }, { "operations", normalized }, { "expected_netlist_delta", expectedCanonical }, { "derived_netlist_delta", derivedCanonical }, { "pcb_swap_metadata_changes", swapMetadataChanges }, { "differential_pair_contracts", differentialPairContracts }, { "board_pad_state", boardPadState }, { "board_pad_state_hash", ProviderDocuments.QualifiedHash(new JsonObject { { "pads", boardPadState.DeepClone() } }) }, { "authorized_swaps", authorizedSwaps }, { "native_normalization_preflight", nativeNormalization }, { "authorized_pad_net_set", new JsonArray(authorizedPads.Values.Select(value => (JsonNode?)PadNode(value)).ToArray()) }, { "verification_level", "board-wide-pad-net-guard; explicit-net-label-gate; typed-component-pad-ownership; native-pad-swap-id-readback; compiled-differential-pair-membership-and-polarity" }, { "exact_provider_fingerprint", exactProvider }, { "blockers", blockers }, { "required_tier", "elevated" }, { "policy_hash", PolicyHash() }, { "provider_fingerprint", ProviderFingerprint() }, { "native_authority", Authority }, { "contract", new JsonArray("mirror native eligibility and annotation state before planning", "caller declares every annotation and exact multipart pin endpoint; etch never chooses", "both endpoint nets carry explicit schematic net labels and propagate to component-owned PCB pads", "pair mode requires exactly two native compiled differential pairs, one shared Pair Group across four pins, and positive-to-positive plus negative-to-negative mapping", "project declared schematic swap groups onto exact component-owned PCB pads through native PCB setters and prove save/reopen readback before invoking PinSwapper", "expected compiled logical netlist delta must derive exactly; declared swaps exchange the two pin nets", "capture every board pad on either declared net as the immutable authorized set", "resolve board pad ownership fresh from the open board on every inspect (no cross-call cache) and never re-resolve during apply", "preflight native schematic-to-PCB comparison must be empty", "logical annotation uses native annotation ECO; physical annotation uses Altium PhysicalAnnotator with one governed exact-dialog acknowledgement", "Altium NormalizePinSwaps validates and translates raw membership changes", "exactly two authorized pad identities exchange nets per declared pair and no other board pad changes net", "exact compiled netlist delta or NETLIST_MISMATCH rollback", "PCB-schematic link verification", "empty native sync check", "native PCB DRC clean", "forced failure restores the complete project pair byte-exactly and leaves approval unconsumed") } };
+        if (syncPreflight != "refuse")
+            plan["sync_preflight"] = syncPreflight;
+        if (unrouteNets.Count > 0)
+        {
+            var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+            var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, context.PcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.PcbPath);
+            var census = NetCopperCensus(board, unrouteNets);
+            var rows = new JsonArray();
+            foreach (var net in unrouteNets)
+            {
+                var copper = census.TryGetValue(net, out var found) ? found : new NetCopper();
+                rows.Add(copper.ToJson(net));
+                if (copper.Fixed > 0)
+                    blockers.Add(Blocker("TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED", $"{net}: fill/region/polygon or polygon/component-owned copper cannot be unrouted"));
+                if (copper.LockedRouting > 0)
+                    blockers.Add(Blocker("PCB_SWAP_UNROUTE_LOCKED_ROUTING", $"{net}: {copper.LockedRouting} locked track/arc/via"));
+            }
+            plan["blockers"] = new JsonArray(blockers.Select(value => value?.DeepClone()).ToArray());
+            plan["unroute_copper"] = rows;
+        }
         plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
         return plan;
     }
@@ -1120,7 +1241,7 @@ internal static partial class AnnotationSwapActions
         foreach (var op in swaps)
         {
             var uid = Required(op, "source_unique_id");
-            var allPins = parts.Where(part => string.Equals(PartStableId(part), uid, StringComparison.OrdinalIgnoreCase)).SelectMany(part => Enumerable.Range(0, part.DM_PinCount()).Select(i => part.Internal_DM_Pins(i)).OfType<INetItem>()).ToArray();
+            var allPins = ComponentNativeParts(parts, uid).SelectMany(part => Enumerable.Range(0, part.DM_PinCount()).Select(i => part.Internal_DM_Pins(i)).OfType<INetItem>()).ToArray();
             foreach (var pair in Array(op, "pin_pairs"))
             {
                 var leftEndpoint = Endpoint(pair, "left");
@@ -1184,7 +1305,7 @@ internal static partial class AnnotationSwapActions
         if (routes.Length != 1)
             throw new ApiException(422, "SWAP_EXECUTION_ROUTE_MIXED", string.Join(",", routes));
         var commands = swaps.Select(value => JsonFields.String(value, "command")).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray();
-        if ((routes[0] is "selection-command" or "computed-coordinate" or "full-interactive") && commands.Length != 1)
+        if (routes[0] is "selection-command" && commands.Length != 1)
             throw new ApiException(422, "PIN_SWAPPER_COMMAND_AMBIGUOUS", "Interactive execution requires exactly one registered command.", new
             {
                 commands
@@ -1211,7 +1332,7 @@ internal static partial class AnnotationSwapActions
             foreach (var operation in operations.Where(value => Required(value, "kind") == "swap"))
             {
                 var uid = Required(operation, "source_unique_id");
-                var components = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var components = PcbComponents(board, context.PcbPath).Where(value => PcbKey(context.Mirror, value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (components.Length != 1)
                     throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new
                     {
@@ -1261,6 +1382,97 @@ internal static partial class AnnotationSwapActions
         var document = IClientHelper.GetDocumentByPath(client, context.PcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", context.PcbPath);
         document.SetModified(true);
         return new JsonObject { { "route", "native-pin-pairs" }, { "native_api", "IPCB_Board.GetState_PinPairsManager + RT_PCB.IPCB_PinPairsManager.SwapPins" }, { "native_command_returned", true }, { "selected_pad_count", padCount }, { "focus_required", false }, { "visibility_required", false }, { "pairs", evidence }, { "authority", "Altium native board pin-pairs manager over exact component-owned pads and their live PCB net objects" } };
+    }
+
+    /// <summary>Exchanges the nets of the declared unrouted pad pairs through the typed PCB
+    /// object API (<c>IPCB_Primitive.SetState_Net</c>) inside one PCB server transaction. The
+    /// caller's transaction then saves, reopens, runs Altium's reverse design update to the
+    /// schematic and verifies the exact compiled delta, pad guard, links, sync and DRC.</summary>
+    private static JsonObject ExecuteTypedPadNets(IClient client, NativeContext context, JsonElement[] operations)
+    {
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, context.PcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.PcbPath);
+        var routed = RoutedNetNames(board);
+        var census = NetCopperCensus(board, null);
+        var targets = new List<(string Uid, PinEndpoint LeftEndpoint, PinEndpoint RightEndpoint, PCB.IPCB_Pad Left, PCB.IPCB_Pad Right, PCB.IPCB_Net LeftNet, PCB.IPCB_Net RightNet, string LeftBefore, string RightBefore)>();
+        foreach (var operation in operations.Where(value => Required(value, "kind") == "swap"))
+        {
+            var uid = Required(operation, "source_unique_id");
+            var opUnroute = JsonFields.String(operation, "routed_copper") == "unroute";
+            var physical = PcbUid(context.Mirror, uid);
+            var components = PcbComponents(board, context.PcbPath).Where(value => PcbKey(context.Mirror, value.GetState_SourceUniqueId()).Equals(physical, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (components.Length != 1)
+                throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new
+                {
+                    component_count = components.Length
+                });
+            foreach (var pair in Array(operation, "pin_pairs"))
+            {
+                var leftEndpoint = Endpoint(pair, "left");
+                var rightEndpoint = Endpoint(pair, "right");
+                var left = components[0].Internal_Getstate_PadByName(leftEndpoint.Pin) as PCB.IPCB_Pad ?? throw new ApiException(422, "PCB_SWAP_PAD_MISSING", $"{uid}/{leftEndpoint.Pin}");
+                var right = components[0].Internal_Getstate_PadByName(rightEndpoint.Pin) as PCB.IPCB_Pad ?? throw new ApiException(422, "PCB_SWAP_PAD_MISSING", $"{uid}/{rightEndpoint.Pin}");
+                var leftNet = left.GetState_Net() ?? throw new ApiException(422, "PCB_SWAP_PAD_NET_MISSING", left.GetState_UniqueId() ?? leftEndpoint.Pin);
+                var rightNet = right.GetState_Net() ?? throw new ApiException(422, "PCB_SWAP_PAD_NET_MISSING", right.GetState_UniqueId() ?? rightEndpoint.Pin);
+                var leftBefore = leftNet.GetState_Name() ?? "";
+                var rightBefore = rightNet.GetState_Name() ?? "";
+                if (leftBefore.Length == 0 || rightBefore.Length == 0 || leftBefore.Equals(rightBefore, StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(422, "PCB_SWAP_PAD_NET_INVALID", $"{leftBefore}<->{rightBefore}");
+                // Exact only for unrouted endpoints: reassigning a routed net would need a
+                // connected-subgraph partition, which this route does not attempt.
+                if (opUnroute)
+                {
+                    foreach (var net in new[] { leftBefore, rightBefore })
+                        if (census.TryGetValue(net, out var copper) && (copper.Fixed > 0 || copper.LockedRouting > 0))
+                            throw new ApiException(422, copper.Fixed > 0 ? "TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED" : "PCB_SWAP_UNROUTE_LOCKED_ROUTING", "routed_copper=unroute removes only free, unlocked tracks, arcs and vias.", copper.ToJson(net));
+                }
+                else if (routed.Contains(leftBefore) || routed.Contains(rightBefore))
+                    throw new ApiException(422, "TYPED_PAD_NET_CONNECTED_COPPER_UNSUPPORTED", "The typed pad-net swap is exact only for nets without tracks, arcs, vias, fills, regions or polygons.", new
+                    {
+                        source_unique_id = uid,
+                        left_net = leftBefore,
+                        right_net = rightBefore
+                    });
+                targets.Add((uid, leftEndpoint, rightEndpoint, left, right, leftNet, rightNet, leftBefore, rightBefore));
+            }
+        }
+        // Every target resolved and validated: only now remove the declared nets' routing.
+        var unrouted = UnrouteDeclaredNets(server, board, context, operations);
+        var evidence = new JsonArray();
+        server.PreProcess();
+        try
+        {
+            foreach (var target in targets)
+            {
+                target.Left.BeginModify();
+                try { ((PCB.IPCB_Primitive)target.Left).SetState_Net(target.RightNet); }
+                finally { target.Left.EndModify(); }
+                target.Right.BeginModify();
+                try { ((PCB.IPCB_Primitive)target.Right).SetState_Net(target.LeftNet); }
+                finally { target.Right.EndModify(); }
+            }
+        }
+        finally { server.PostProcess(); }
+        foreach (var target in targets)
+        {
+            var leftAfter = target.Left.GetState_Net()?.GetState_Name() ?? "";
+            var rightAfter = target.Right.GetState_Net()?.GetState_Name() ?? "";
+            if (!leftAfter.Equals(target.RightBefore, StringComparison.OrdinalIgnoreCase) || !rightAfter.Equals(target.LeftBefore, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "TYPED_PAD_NET_SWAP_NO_MUTATION", "The typed pad-net exchange did not read back exactly.", new
+                {
+                    source_unique_id = target.Uid,
+                    left_pad = target.LeftEndpoint.Pin,
+                    right_pad = target.RightEndpoint.Pin,
+                    left_before = target.LeftBefore,
+                    right_before = target.RightBefore,
+                    left_after = leftAfter,
+                    right_after = rightAfter
+                });
+            evidence.Add(new JsonObject { { "source_unique_id", target.Uid }, { "left_pad_unique_id", target.Left.GetState_UniqueId() ?? "" }, { "left_pad_name", target.Left.GetState_Name() ?? "" }, { "right_pad_unique_id", target.Right.GetState_UniqueId() ?? "" }, { "right_pad_name", target.Right.GetState_Name() ?? "" }, { "left_net_before", target.LeftBefore }, { "right_net_before", target.RightBefore }, { "left_net_after", leftAfter }, { "right_net_after", rightAfter } });
+        }
+        var document = IClientHelper.GetDocumentByPath(client, context.PcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", context.PcbPath);
+        document.SetModified(true);
+        return new JsonObject { { "unrouted_copper", unrouted }, { "route", "typed-pad-net" }, { "native_api", "IPCB_Pad.GetState_Net + IPCB_Primitive.SetState_Net inside IPCB_ServerInterface.PreProcess/PostProcess" }, { "native_command_returned", true }, { "selected_pad_count", targets.Count * 2 }, { "focus_required", false }, { "visibility_required", false }, { "synthesized_input", false }, { "pairs", evidence }, { "authority", "typed PCB object API on exact component-owned unrouted pads; the reverse design update, compiled delta, board-wide pad guard, links, sync and DRC are verified by the transaction" } };
     }
 
     private static PinSwapCommandScope BeginPinSwapCommandScope(IClient client, string pcbPath)
@@ -1334,6 +1546,16 @@ internal static partial class AnnotationSwapActions
         scope.Evidence["restored"] = restored.Checked == scope.InitiallyChecked;
         if (!restored.Enabled || restored.Checked != scope.InitiallyChecked)
             throw new ApiException(422, "PCB_PIN_SWAP_OPTION_RESTORE_FAILED", "The transaction-scoped native PCB:PinSwap option did not restore exactly.", scope.Evidence.DeepClone());
+    }
+
+    /// <summary>Typed readout of the global interactive-routing pin-swap option (PCB:PinSwap command state) for the
+    /// given PCB document, made current through the client API; no dialog and no input.</summary>
+    internal static JsonObject PinSwapOptionReadout(IClient client, string pcbPath)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        ForegroundLease.ShowDocument(client, document);
+        var state = PcbPinSwapCommandState(client);
+        return new JsonObject { { "native_command", "PCB:PinSwap" }, { "enabled", state.Enabled }, { "checked", state.Checked }, { "visible", state.Visible }, { "caption", state.Caption }, { "authority", "IProcessLauncherHelper.GetCommandState on the PCB document made current by IClientHelper.ShowDocument; no dialog, no input" } };
     }
 
     private static PcbPinSwapState PcbPinSwapCommandState(IClient client)
@@ -1422,189 +1644,6 @@ internal static partial class AnnotationSwapActions
         return evidence;
     }
 
-    private static JsonObject ExecuteComputedCoordinate(IClient client, NativeContext context, JsonObject plan, string command, JsonObject journal, string journalPath, bool synthesizedInput)
-    {
-        var pairMode = IsPairPlan(plan);
-        var registered = pairMode ? SwapOptimizerActions.RequireDifferentialPairLauncherBinding() : SwapOptimizerActions.PinSwapperRegistry(client).OfType<JsonObject>().SingleOrDefault(value => value["name"]?.GetValue<string>() == command) ?? throw new ApiException(409, "PIN_SWAPPER_COMMAND_NOT_REGISTERED", command);
-        if (registered["parameter_count"]?.GetValue<int>() != 0)
-            throw new ApiException(409, "PIN_SWAPPER_COMMAND_PARAMETERS_UNSUPPORTED", command);
-        var ids = TargetInteractionPadIds(context, plan);
-        if (ids.Count != 2)
-            throw new ApiException(422, "PIN_SWAPPER_COORDINATE_REQUIRES_TWO_PADS", "Computed-coordinate execution requires exactly one representative pad from each declared pin or differential pair.", new
-            {
-                target_pad_count = ids.Count,
-                authorized_board_pad_count = plan["authorized_pad_net_set"]!.AsArray().Count,
-                pair_mode = pairMode
-            });
-        var document = IClientHelper.GetDocumentByPath(client, context.PcbPath) ?? IClientHelper.OpenDocument(client, "PCB", context.PcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", context.PcbPath);
-        ForegroundLease.ShowDocument(client, document);
-        document.Focus();
-        System.Windows.Forms.Application.DoEvents();
-        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
-        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, context.PcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.PcbPath);
-        var pads = new List<PCB.IPCB_Pad>();
-        var restored = new List<(PCB.IPCB_Primitive Primitive, bool Selected)>();
-        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", context.PcbPath);
-        try
-        {
-            iterator.SetState_FilterAll();
-            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
-            {
-                restored.Add((value, value.GetState_Selected()));
-                value.SetState_Selected(false);
-                if (value is PCB.IPCB_Pad pad && ids.Contains(value.GetState_UniqueId() ?? ""))
-                    pads.Add(pad);
-            }
-        }
-        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
-        if (pads.Count != 2)
-        {
-            foreach (var entry in restored)
-                entry.Primitive.SetState_Selected(entry.Selected);
-            throw new ApiException(404, "PIN_SWAPPER_PAD_COORDINATE_INCOMPLETE", "The native board did not resolve exactly two plan-authorized pads.", new
-            {
-                expected = ids.Order(StringComparer.Ordinal).ToArray(),
-                found = pads.Select(value => value.GetState_UniqueId()).Order(StringComparer.Ordinal).ToArray()
-            });
-        }
-        var graphical = PCB.IPCB_BoardHelper.GetState_MainGraphicalView(board) ?? throw new ApiException(422, "PCB_GRAPHICAL_VIEW_UNAVAILABLE", "Altium did not expose the active PCB graphical view.");
-        graphical.SetIs3D(false);
-        GraphicalInterface.IPCBGraphicalViewInterface native;
-        try
-        {
-            native = (GraphicalInterface.IPCBGraphicalViewInterface)(object)graphical;
-        }
-        catch (Exception error) { foreach (var entry in restored) entry.Primitive.SetState_Selected(entry.Selected); throw new ApiException(422, "PCB_NATIVE_VIEW_TRANSFORM_UNAVAILABLE", error.Message); }
-        var lx = pads.Min(value => value.GetState_XLocation());
-        var hx = pads.Max(value => value.GetState_XLocation());
-        var ly = pads.Min(value => value.GetState_YLocation());
-        var hy = pads.Max(value => value.GetState_YLocation());
-        var span = Math.Max(Math.Max(hx - lx, hy - ly), 100000);
-        var margin = Math.Max(50000, span);
-        native.ZoomOnRect(lx - margin, ly - margin, hx + margin, hy + margin, false, true);
-        System.Windows.Forms.Application.DoEvents();
-        var points = pads.OrderBy(value => value.GetState_Name(), StringComparer.Ordinal).Select(value => { native.PCBLocationToClient(value.GetState_XLocation(), value.GetState_YLocation(), out var x, out var y); return new PadClick(value.GetState_UniqueId() ?? "", value.GetState_Name() ?? "", value.GetState_XLocation(), value.GetState_YLocation(), x, y, x, y); }).ToArray();
-        var width = native.GraphicalViewForm_ClientWidth();
-        var height = native.GraphicalViewForm_ClientHeight();
-        if (points.Any(value => value.NativeClientX < 0 || value.NativeClientY < 0 || value.NativeClientX >= width || value.NativeClientY >= height))
-        {
-            foreach (var entry in restored)
-                entry.Primitive.SetState_Selected(entry.Selected);
-            throw new ApiException(422, "PIN_SWAPPER_COMPUTED_POINT_OUTSIDE_VIEW", "A native PCBLocationToClient result lies outside the native graphical viewport.", new
-            {
-                width,
-                height,
-                points
-            });
-        }
-        var main = new IntPtr(unchecked((long)client.GetMainWindowHandle()));
-        var canvas = ResolveCanvasWindow(main, width, height);
-        points = points.Select(value => value with { ClientX = (int)Math.Round(value.NativeClientX * canvas.Width / (double)width), ClientY = (int)Math.Round(value.NativeClientY * canvas.Height / (double)height) }).ToArray();
-        if (points.Any(value => value.ClientX < 0 || value.ClientY < 0 || value.ClientX >= canvas.Width || value.ClientY >= canvas.Height))
-        {
-            foreach (var entry in restored)
-                entry.Primitive.SetState_Selected(entry.Selected);
-            throw new ApiException(422, "PIN_SWAPPER_SCALED_POINT_OUTSIDE_CANVAS", "A DPI-scaled native point lies outside the exact PCB canvas HWND.", new
-            {
-                native_width = width,
-                native_height = height,
-                canvas_width = canvas.Width,
-                canvas_height = canvas.Height,
-                points
-            });
-        }
-        var eventArtifact = journalPath + ".canvas-events.json";
-        var coordinatePreflight = new JsonObject { { "native_view", new JsonObject { { "width", width }, { "height", height } } }, { "canvas", new JsonObject { { "hwnd", canvas.Handle.ToInt64().ToString("x") }, { "class", canvas.ClassName }, { "title", canvas.Title }, { "width", canvas.Width }, { "height", canvas.Height }, { "scale_x", canvas.Width / (double)width }, { "scale_y", canvas.Height / (double)height } } }, { "pad_points", JsonSerializer.SerializeToNode(points, JsonOptions.Default) }, { "event_artifact_path", eventArtifact }, { "input_transport", synthesizedInput ? "SendInput" : "process-owned PostMessage" }, { "authority", "native PCB object coordinates, IPCBGraphicalViewInterface transform, and exact process-owned TPCBView_GraphicalForm" } };
-        journal["coordinate_preflight"] = coordinatePreflight;
-        JsonObject? routingPreference = null;
-        var restoreRoutingPreference = false;
-        if (synthesizedInput)
-        {
-            routingPreference = SetPinSwapPreferenceViaRouting(client, main, canvas, points[0], context.PcbPath, true, "enable");
-            restoreRoutingPreference = true;
-            journal["routing_preference_setup"] = routingPreference.DeepClone();
-            Write(journalPath, journal);
-        }
-        else
-            Write(journalPath, journal);
-        var before = PcbPadStateMap(context.PcbPath);
-        var processControl = IClientHelper.GetProcessControl(client);
-        var depthBefore = processControl?.GetProcessDepth() ?? 0;
-        var started = DateTimeOffset.UtcNow;
-        var eventRows = new ConcurrentQueue<WindowEvent>();
-        using var gestureDone = new ManualResetEventSlim(false);
-        const int terminationEscapeCount = 5;
-        _ = Task.Run(() => { try { Thread.Sleep(250); if (synthesizedInput) { RequireForeground(main); foreach (var point in points) { SendNativePadClick(canvas.Handle, point, eventRows); Thread.Sleep(700); } Thread.Sleep(750); for (var index = 0; index < terminationEscapeCount; index++) { SendKey(0x1b, eventRows, $"sendinput-escape-{index + 1}"); Thread.Sleep(400); } } else foreach (var point in points) { PostCanvas(canvas.Handle, 0x0200, IntPtr.Zero, point.ClientX, point.ClientY, eventRows, point, "move"); PostCanvas(canvas.Handle, 0x0201, new IntPtr(1), point.ClientX, point.ClientY, eventRows, point, "left-down"); Thread.Sleep(35); PostCanvas(canvas.Handle, 0x0202, IntPtr.Zero, point.ClientX, point.ClientY, eventRows, point, "left-up"); Thread.Sleep(700); } } finally { var eventDocument = new JsonObject { { "schema", "org.etch.pin-swapper-canvas-events" }, { "version", Version }, { "plan_hash", plan["content_hash"]!.DeepClone() }, { "coordinate_preflight", coordinatePreflight.DeepClone() }, { "events", JsonSerializer.SerializeToNode(eventRows.ToArray(), JsonOptions.Default) }, { "command_termination", synthesizedInput ? $"SendInput(VK_ESCAPE) {terminationEscapeCount} times, delayed until Altium returns to the recurring sub-net selection loop" : "native command return" }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } }; try { Write(eventArtifact, eventDocument); } catch { } gestureDone.Set(); } });
-        Exception? failure = null;
-        var returned = false;
-        try
-        {
-            var process = "PinSwapper:" + command;
-            var processParameters = "";
-            NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), context.PcbPath, "goal:standing-autonomy-2026-08-26");
-            returned = true;
-            System.Windows.Forms.Application.DoEvents();
-        }
-        catch (Exception error) { failure = error; }
-        finally { if (!gestureDone.Wait(TimeSpan.FromSeconds(7))) failure = failure is null ? new ApiException(422, "PIN_SWAPPER_TERMINATION_INPUT_TIMEOUT", "The bounded input worker did not finish its receipted command-termination sequence.") : new AggregateException(failure, new ApiException(422, "PIN_SWAPPER_TERMINATION_INPUT_TIMEOUT", "The bounded input worker did not finish its receipted command-termination sequence.")); foreach (var entry in restored) try { entry.Primitive.SetState_Selected(entry.Selected); } catch { } if (synthesizedInput && restoreRoutingPreference) try { var restoration = SetPinSwapPreferenceViaRouting(client, main, canvas, points[0], context.PcbPath, false, "restore", true); routingPreference!["restoration"] = restoration; journal["routing_preference_setup"] = routingPreference.DeepClone(); Write(journalPath, journal); } catch (Exception error) { failure = failure is null ? error : new AggregateException(failure, error); } }
-        var after = PcbPadStateMap(context.PcbPath);
-        var changed = before.Keys.Where(id => after.TryGetValue(id, out var state) && !before[id].Net.Equals(state.Net, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).ToArray();
-        var evidence = new JsonObject { { "route", synthesizedInput ? "full-interactive" : "computed-coordinate" }, { "command", command }, { "registered_command", registered.DeepClone() }, { "selected_pad_count", pads.Count }, { "selected_pad_ids", new JsonArray(ids.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "focus_required", true }, { "visibility_required", true }, { "coordinate_authority", "IPCB_Pad X/Y + IPCBGraphicalViewInterface.ZoomOnRect + PCBLocationToClient; exact TPCBView_GraphicalForm HWND; explicit native-viewport to HWND-client scaling" }, { "canvas", new JsonObject { { "hwnd", canvas.Handle.ToInt64().ToString("x") }, { "class", canvas.ClassName }, { "title", canvas.Title }, { "client_width", canvas.Width }, { "client_height", canvas.Height }, { "native_view_width", width }, { "native_view_height", height }, { "scale_x", canvas.Width / (double)width }, { "scale_y", canvas.Height / (double)height }, { "main_hwnd", main.ToInt64().ToString("x") } } }, { "pad_points", JsonSerializer.SerializeToNode(points, JsonOptions.Default) }, { "events", JsonSerializer.SerializeToNode(eventRows.ToArray(), JsonOptions.Default) }, { "native_command_returned", returned }, { "document_modified", document.GetModified() }, { "process_depth_before", depthBefore }, { "process_depth_after", processControl?.GetProcessDepth() ?? 0 }, { "changed_pad_ids_immediate", new JsonArray(changed.Select(value => (JsonNode?)value).ToArray()) }, { "elapsed_ms", Math.Round((DateTimeOffset.UtcNow - started).TotalMilliseconds, 3) }, { "interaction_exception", synthesizedInput ? "operator-approved M-W6 Tier-3 exact native-coordinate SendInput; candidate-only; foreground verified; no pixels/search/clipboard" : "operator-approved M-W5 computed-coordinate PCB canvas only; native-derived transform; in-process HWND messages; no SendInput, screen coordinates, pixels, clipboard, or search" } };
-        var expectedEventCount = synthesizedInput ? points.Length + terminationEscapeCount : points.Length * 3;
-        if (eventRows.Count != expectedEventCount || eventRows.Any(value => !value.Posted))
-            throw new ApiException(422, "PIN_SWAPPER_COMPUTED_EVENTS_INCOMPLETE", "Not every bounded native-derived canvas event was accepted by the declared input transport.", evidence);
-        if (failure is not null)
-            throw new ApiException(422, "PIN_SWAPPER_COMPUTED_COMMAND_EXCEPTION", failure.ToString(), evidence);
-        if (changed.Length == 0 && !document.GetModified())
-            throw new ApiException(422, "PIN_SWAPPER_COMPUTED_COMMAND_NO_MUTATION", "The registered command and exact computed pad clicks completed without changing the board.", evidence);
-        return evidence;
-    }
-
-    private static CanvasWindow ResolveCanvasWindow(IntPtr main, int width, int height)
-    {
-        if (main == IntPtr.Zero || !IsWindow(main))
-            throw new ApiException(422, "ALTIUM_MAIN_WINDOW_UNAVAILABLE", "The native IClient main HWND is unavailable.");
-        var all = new List<CanvasWindow>();
-        void Add(IntPtr handle)
-        {
-            GetWindowThreadProcessId(handle, out var pid);
-            if (pid != Environment.ProcessId || !IsWindowVisible(handle))
-                return;
-            GetClientRect(handle, out var rect);
-            var w = rect.Right - rect.Left;
-            var h = rect.Bottom - rect.Top;
-            if (w < 100 || h < 100)
-                return;
-            all.Add(new(handle, WindowClass(handle), WindowText(handle), w, h));
-        }
-        EnumWindows((root, value) => { GetWindowThreadProcessId(root, out var pid); if (pid != Environment.ProcessId) return true; Add(root); EnumChildWindows(root, (handle, _) => { Add(handle); return true; }, IntPtr.Zero); return true; }, IntPtr.Zero);
-        var pcb = all.GroupBy(value => value.Handle).Select(value => value.First()).Where(value => value.ClassName.Equals("TPCBView_GraphicalForm", StringComparison.OrdinalIgnoreCase)).OrderByDescending(value => value.Width * value.Height).ToArray();
-        if (pcb.Length == 0)
-            throw new ApiException(422, "PCB_CANVAS_WINDOW_NOT_FOUND", "No visible process-owned TPCBView_GraphicalForm belongs to this Altium process.", new
-            {
-                native_view = new
-                {
-                    width,
-                    height
-                },
-                main_hwnd = main.ToInt64().ToString("x"),
-                candidates = all.OrderByDescending(value => value.Width * value.Height).Take(30).Select(value => new { hwnd = value.Handle.ToInt64().ToString("x"), @class = value.ClassName, title = value.Title, width = value.Width, height = value.Height }).ToArray()
-            });
-        var largestArea = pcb[0].Width * pcb[0].Height;
-        var largest = pcb.Where(value => value.Width * value.Height == largestArea).ToArray();
-        if (largest.Length != 1)
-            throw new ApiException(422, "PCB_CANVAS_WINDOW_AMBIGUOUS", "More than one visible process-owned PCB graphical form has the largest client area.", new
-            {
-                native_view = new
-                {
-                    width,
-                    height
-                },
-                candidates = pcb.Select(value => new { hwnd = value.Handle.ToInt64().ToString("x"), @class = value.ClassName, title = value.Title, width = value.Width, height = value.Height }).ToArray()
-            });
-        return largest[0];
-    }
-
     private static bool IsPairPlan(JsonObject plan) => plan["operations"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "swap").Any(value => value["mode"]?.GetValue<string>() == "pair");
 
     private static HashSet<string> TargetInteractionPadIds(NativeContext context, JsonObject plan)
@@ -1615,7 +1654,7 @@ internal static partial class AnnotationSwapActions
         foreach (var operation in plan["operations"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "swap"))
         {
             var uid = operation["source_unique_id"]!.GetValue<string>();
-            var matches = PcbComponents(board, context.PcbPath).Where(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var matches = PcbComponents(board, context.PcbPath).Where(value => PcbKey(context.Mirror, value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase)).ToArray();
             if (matches.Length != 1)
                 throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new
                 {
@@ -1638,185 +1677,14 @@ internal static partial class AnnotationSwapActions
         return ids;
     }
 
-    private static void PostCanvas(IntPtr handle, uint message, IntPtr wParam, int x, int y, ConcurrentQueue<WindowEvent> events, PadClick pad, string kind)
-    {
-        var lParam = new IntPtr((y << 16) | (x & 0xffff));
-        var posted = PostMessage(handle, message, wParam, lParam);
-        events.Enqueue(new(kind, pad.UniqueId, pad.Name, pad.BoardX, pad.BoardY, x, y, message, posted, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-    }
-
-    private static JsonObject SetPinSwapPreferenceViaRouting(IClient client, IntPtr main, CanvasWindow canvas, PadClick startPad, string pcbPath, bool desired, string phase, bool forceToggle = false)
-    {
-        var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
-        ForegroundLease.ShowDocument(client, document);
-        document.Focus();
-        System.Windows.Forms.Application.DoEvents();
-        var before = PcbPinSwapCommandState(client);
-        if (before.Checked == desired && !forceToggle)
-            return new JsonObject { { "status", "already-in-desired-state" }, { "phase", phase }, { "desired", desired }, { "before", JsonSerializer.SerializeToNode(before, JsonOptions.Default) }, { "after", JsonSerializer.SerializeToNode(before, JsonOptions.Default) }, { "toggled", false }, { "candidate_only", true }, { "directive_ref", "goal:standing-autonomy-2026-08-26" } };
-        Exception? workerFailure = null;
-        JsonObject? workerEvidence = null;
-        using var finished = new ManualResetEventSlim(false);
-        _ = Task.Run(() =>
-        {
-            try
-            {
-                Thread.Sleep(500);
-                RequireForeground(main);
-                var setupEvents = new ConcurrentQueue<WindowEvent>();
-                SendNativePadClick(canvas.Handle, startPad, setupEvents);
-                Thread.Sleep(500);
-                SendChord(0x10, 0x43, setupEvents, "sendinput-shift-c");
-                Thread.Sleep(250);
-                workerEvidence = new JsonObject { { "status", "shortcut-sent" }, { "phase", phase }, { "desired", desired }, { "routing_command", "PCB:ManualRoute" }, { "routing_start", JsonSerializer.SerializeToNode(setupEvents.ToArray(), JsonOptions.Default) }, { "temporary_route_cancelled", true }, { "toggle_input", "SendInput(VK_SHIFT+VK_C)" }, { "shortcut", "Shift+C" }, { "foreground_hwnd", main.ToInt64().ToString("x") }, { "foreground_verified", true }, { "candidate_only", true }, { "directive_ref", "goal:standing-autonomy-2026-08-26" }, { "authority", "official documented Interactive Routing shortcut Shift+C (Enable subnet swapping), after exact native-coordinate routing start; typed PCB:PinSwap command-state readback after native command return; every synthesized event receipted; no pixels, search, or clipboard" } };
-            }
-            catch (Exception error) { workerFailure = error; }
-            finally { try { var terminationEvents = new ConcurrentQueue<WindowEvent>(); Thread.Sleep(350); SendKey(0x1b, terminationEvents, "sendinput-routing-escape-1"); Thread.Sleep(350); SendKey(0x1b, terminationEvents, "sendinput-routing-escape-2"); if (workerEvidence is not null) workerEvidence["termination_events"] = JsonSerializer.SerializeToNode(terminationEvents.ToArray(), JsonOptions.Default); } catch (Exception error) { workerFailure ??= error; } finished.Set(); }
-        });
-        Exception? routeFailure = null;
-        try
-        {
-            var parameters = "";
-            NativeProcessPolicy.DispatchGovernedCandidate(client, "PCB:ManualRoute", ref parameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
-        }
-        catch (Exception error) { routeFailure = error; }
-        finally { finished.Wait(TimeSpan.FromSeconds(9)); System.Windows.Forms.Application.DoEvents(); }
-        if (!finished.IsSet)
-            throw new ApiException(422, "PIN_SWAP_ROUTING_OPTION_TIMEOUT", "The bounded routing-option worker did not complete; recovery is required.");
-        if (routeFailure is not null)
-            throw new ApiException(422, "PIN_SWAP_ROUTING_COMMAND_FAILED", routeFailure.ToString(), workerEvidence?.DeepClone());
-        if (workerFailure is ApiException api)
-            throw new ApiException(422, "PIN_SWAP_ROUTING_OPTION_FAILED", api.Message, api.Details);
-        if (workerFailure is not null)
-            throw new ApiException(422, "PIN_SWAP_ROUTING_OPTION_FAILED", workerFailure.ToString(), workerEvidence?.DeepClone());
-        var after = PcbPinSwapCommandState(client);
-        workerEvidence ??= new JsonObject();
-        workerEvidence["before"] = JsonSerializer.SerializeToNode(before, JsonOptions.Default);
-        workerEvidence["after"] = JsonSerializer.SerializeToNode(after, JsonOptions.Default);
-        workerEvidence["toggled_in_post_route_command_state"] = before.Checked != after.Checked;
-        workerEvidence["post_route_readback_authoritative"] = false;
-        workerEvidence["post_route_readback_reason"] = "PCB:PinSwap is context-gated and returns unchecked after the temporary route exits; the exact pad-net exchange is the effect-level acceptance authority.";
-        workerEvidence["status"] = "shortcut-completed";
-        return workerEvidence;
-    }
-
-    private static void RequireForeground(IntPtr main)
-    {
-        ForegroundLease.Acquire();
-        if (main == IntPtr.Zero || !IsWindow(main))
-            throw new ApiException(422, "ALTIUM_MAIN_WINDOW_UNAVAILABLE", "");
-        var foregroundBefore = GetForegroundWindow();
-        var foregroundThread = foregroundBefore == IntPtr.Zero ? 0 : GetWindowThreadProcessId(foregroundBefore, out _);
-        var targetThread = GetWindowThreadProcessId(main, out _);
-        var currentThread = GetCurrentThreadId();
-        var attachedForeground = false;
-        var attachedTarget = false;
-        try
-        {
-            if (foregroundThread != 0 && foregroundThread != currentThread)
-                attachedForeground = AttachThreadInput(currentThread, foregroundThread, true);
-            if (targetThread != 0 && targetThread != currentThread)
-                attachedTarget = AttachThreadInput(currentThread, targetThread, true);
-            _ = ShowWindow(main, 9);
-            _ = BringWindowToTop(main);
-            _ = SetActiveWindow(main);
-            _ = SetFocus(main);
-            _ = SetForegroundWindow(main);
-        }
-        finally
-        {
-            if (attachedTarget)
-                _ = AttachThreadInput(currentThread, targetThread, false);
-            if (attachedForeground)
-                _ = AttachThreadInput(currentThread, foregroundThread, false);
-        }
-        Thread.Sleep(150);
-        var foreground = GetForegroundWindow();
-        GetWindowThreadProcessId(foreground, out var pid);
-        if (pid != Environment.ProcessId)
-            throw new ApiException(422, "ALTIUM_FOREGROUND_REQUIRED", "The synthesized-input exception requires the exact Altium process to own the foreground.", new
-            {
-                expected_process_id = Environment.ProcessId,
-                foreground_process_id = pid,
-                main_hwnd = main.ToInt64().ToString("x"),
-                foreground_hwnd = foreground.ToInt64().ToString("x"),
-                foreground_before_hwnd = foregroundBefore.ToInt64().ToString("x"),
-                current_thread_id = currentThread,
-                target_thread_id = targetThread,
-                foreground_thread_id = foregroundThread,
-                attached_foreground = attachedForeground,
-                attached_target = attachedTarget
-            });
-    }
-
-    private static void SendKey(ushort key, ConcurrentQueue<WindowEvent>? events = null, string kind = "sendinput-key")
-    {
-        var inputs = new[] { NativeInput.Keyboard(key, false), NativeInput.Keyboard(key, true) };
-        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
-        var accepted = sent == (uint)inputs.Length;
-        events?.Enqueue(new(kind, "", "", 0, 0, 0, 0, key, accepted, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        if (!accepted)
-            throw new ApiException(422, "SYNTHESIZED_KEY_INPUT_REJECTED", $"VK 0x{key:x2}");
-    }
-
-    private static void SendChord(ushort modifier, ushort key, ConcurrentQueue<WindowEvent>? events = null, string kind = "sendinput-chord")
-    {
-        var inputs = new[] { NativeInput.Keyboard(modifier, false), NativeInput.Keyboard(key, false), NativeInput.Keyboard(key, true), NativeInput.Keyboard(modifier, true) };
-        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
-        var accepted = sent == (uint)inputs.Length;
-        events?.Enqueue(new(kind, "", "", 0, 0, 0, 0, (uint)((modifier << 16) | key), accepted, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        if (!accepted)
-            throw new ApiException(422, "SYNTHESIZED_KEY_CHORD_REJECTED", $"VK 0x{modifier:x2}+0x{key:x2}");
-    }
-
-    private static void SendNativePadClick(IntPtr canvas, PadClick pad, ConcurrentQueue<WindowEvent> events)
-    {
-        var screen = new NativePoint { X = pad.ClientX, Y = pad.ClientY };
-        if (!ClientToScreen(canvas, ref screen))
-            throw new ApiException(422, "PIN_SWAPPER_CLIENT_TO_SCREEN_FAILED", pad.UniqueId);
-        var vx = GetSystemMetrics(76);
-        var vy = GetSystemMetrics(77);
-        var vw = GetSystemMetrics(78);
-        var vh = GetSystemMetrics(79);
-        if (vw < 2 || vh < 2)
-            throw new ApiException(422, "VIRTUAL_SCREEN_BOUNDS_INVALID", $"{vx},{vy},{vw},{vh}");
-        var dx = (int)Math.Round((screen.X - vx) * 65535d / (vw - 1));
-        var dy = (int)Math.Round((screen.Y - vy) * 65535d / (vh - 1));
-        var inputs = new[] { NativeInput.Mouse(dx, dy, 0x8000 | 0x4000 | 0x0001), NativeInput.Mouse(dx, dy, 0x0002), NativeInput.Mouse(dx, dy, 0x0004) };
-        var sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<NativeInput>());
-        var accepted = sent == (uint)inputs.Length;
-        events.Enqueue(new("sendinput-move-left-click", pad.UniqueId, pad.Name, pad.BoardX, pad.BoardY, pad.ClientX, pad.ClientY, 0, accepted, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
-        if (!accepted)
-            throw new ApiException(422, "PIN_SWAPPER_SENDINPUT_REJECTED", pad.UniqueId, new
-            {
-                sent,
-                expected = inputs.Length,
-                screen_x = screen.X,
-                screen_y = screen.Y,
-                virtual_left = vx,
-                virtual_top = vy,
-                virtual_width = vw,
-                virtual_height = vh,
-                normalized_x = dx,
-                normalized_y = dy
-            });
-    }
-    private static string WindowClass(IntPtr handle)
-    {
-        var text = new StringBuilder(256);
-        _ = GetClassName(handle, text, text.Capacity);
-        return text.ToString();
-    }
-    private static string WindowText(IntPtr handle)
-    {
-        var text = new StringBuilder(256);
-        _ = GetWindowText(handle, text, text.Capacity);
-        return text.ToString();
-    }
-
     private static JsonArray ConfigurePcbSwapMetadata(IClient client, NativeContext context, JsonElement[] operations, JsonObject plan)
     {
-        var targetUids = operations.Where(value => Required(value, "kind") == "swap").Select(value => Required(value, "source_unique_id")).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        // The PCB component carries its own source unique id; schematic pins and pair endpoints are keyed by the
+        // schematic uid of the operation. Map back, or every pad looks pin-less and no metadata is written.
+        var schematicUidByPcb = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var operation in operations.Where(value => Required(value, "kind") == "swap"))
+            schematicUidByPcb[PcbUid(context.Mirror, Required(operation, "source_unique_id"))] = Required(operation, "source_unique_id");
+        var targetUids = schematicUidByPcb.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase);
         if (targetUids.Count == 0)
             return [];
         var pairEndpointKeys = operations.Where(value => Required(value, "kind") == "swap" && Required(value, "mode") == "pair").SelectMany(value => Array(value, "pin_pairs").SelectMany(pair => new[] { Endpoint(pair, "left"), Endpoint(pair, "right") }.Select(endpoint => $"{Required(value, "source_unique_id")}/{endpoint.PartId}/{endpoint.Pin}"))).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1824,7 +1692,7 @@ internal static partial class AnnotationSwapActions
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, context.PcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", context.PcbPath);
         var changes = new JsonArray();
-        var components = PcbComponents(board, context.PcbPath).Where(value => targetUids.Contains(StableUid(value.GetState_SourceUniqueId()))).ToArray();
+        var components = PcbComponents(board, context.PcbPath).Where(value => targetUids.Contains(PcbKey(context.Mirror, value.GetState_SourceUniqueId()))).ToArray();
         if (components.Length != targetUids.Count)
             throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", "Every swap target must resolve to exactly one PCB component before configuring native swap metadata.", new
             {
@@ -1836,8 +1704,10 @@ internal static partial class AnnotationSwapActions
         {
             foreach (var component in components)
             {
-                var uid = StableUid(component.GetState_SourceUniqueId());
-                var pins = context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Where(value => value["source_unique_id"]!.GetValue<string>().Equals(uid, StringComparison.OrdinalIgnoreCase)).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
+                var uid = schematicUidByPcb[PcbKey(context.Mirror, component.GetState_SourceUniqueId())];
+                var pins = ComponentParts(context.Mirror["parts"]!.AsArray().OfType<JsonObject>().ToArray(), uid).SelectMany(value => value["pins"]!.AsArray().OfType<JsonObject>()).ToArray();
+                if (pins.Length == 0)
+                    throw new ApiException(422, "PCB_SWAP_TARGET_PINS_MISSING", $"{uid}: the compiled schematic part has no pins to map onto the PCB pads.");
                 var pads = ComponentPads(board, component, context.PcbPath);
                 var pinConfigured = false;
                 var partConfigured = false;
@@ -1845,6 +1715,9 @@ internal static partial class AnnotationSwapActions
                 {
                     var name = pad.GetState_Name() ?? "";
                     var matches = pins.Where(value => value["number"]!.GetValue<string>().Equals(name, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    // A footprint pad without a schematic pin (thermal/mechanical pad) carries no swap ids: nothing to set.
+                    if (matches.Length == 0)
+                        continue;
                     if (matches.Length != 1)
                         throw new ApiException(422, "PCB_SWAP_PIN_PAD_MAP_AMBIGUOUS", $"{uid}/{name}", new
                         {
@@ -1900,10 +1773,13 @@ internal static partial class AnnotationSwapActions
             }
             catch (Exception error) { throw new ApiException(501, "NATIVE_PIN_PAIRS_MANAGER_CAST_UNAVAILABLE", error.Message); }
             manager.InvalidateAll();
-            foreach (var operation in operations.Where(value => Required(value, "kind") == "swap" && Required(value, "mode") != "pair"))
+            // The typed pad-net route exchanges the two pads' nets directly and does not
+            // consume board pin-pair topology, so it registers none.
+            var registerPinPairs = SwapExecutionRoute(operations).Route != "typed-pad-net";
+            foreach (var operation in operations.Where(value => registerPinPairs && Required(value, "kind") == "swap" && Required(value, "mode") != "pair"))
             {
                 var uid = Required(operation, "source_unique_id");
-                var component = components.Single(value => StableUid(value.GetState_SourceUniqueId()).Equals(uid, StringComparison.OrdinalIgnoreCase));
+                var component = components.Single(value => PcbKey(context.Mirror, value.GetState_SourceUniqueId()).Equals(PcbUid(context.Mirror, uid), StringComparison.OrdinalIgnoreCase));
                 foreach (var pair in Array(operation, "pin_pairs"))
                 {
                     var leftEndpoint = Endpoint(pair, "left");
@@ -1961,7 +1837,7 @@ internal static partial class AnnotationSwapActions
         {
             document.SetModified(true);
             using (EtchSelfWriteGuard.BeginSelfSave())
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             EtchSelfWriteGuard.Note(context.PcbPath);
             if (document.GetModified())
                 throw new ApiException(422, "PCB_SWAP_METADATA_SAVE_FAILED", "The PcbDoc remained modified after native swap metadata save.");
@@ -2079,11 +1955,47 @@ internal static partial class AnnotationSwapActions
         return new JsonObject { { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitive_unique_ids", new JsonArray(NativePinPairIds(pair).Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "primitives", primitives } };
     }
 
+    /// <summary>PINSWAP25: the swap's Update Schematics normalizes pin swaps; Altium only emits SwapPin rows with
+    /// PinSwapBy_Pin on, so the sync runs inside SwapOptionScope (set, sync, restore both, read back). The options
+    /// are not marked modified: the persisted values stay the net-label method set by ConfigureSwapUpdateMethod.</summary>
+    private static T NormalizingSchematicSync<T>(IProject project, Func<T> sync)
+    {
+        try
+        {
+            return SwapOptionScope.WithPinSwapByPin(
+                () => new SwapOptionScope.PinSwapOptions(project.DM_GetPinSwapBy_Pin(), project.DM_GetPinSwapBy_Netlabel()),
+                value => { project.DM_SetPinSwapBy_Pin(value.ByPin); project.DM_SetPinSwapBy_Netlabel(value.ByNetlabel); },
+                _ => sync());
+        }
+        catch (SwapOptionScope.SetMismatchException error)
+        {
+            throw new ApiException(422, "NATIVE_SWAP_OPTION_SET_FAILED", error.Message, new { before = new { by_pin = error.Before.ByPin, by_netlabel = error.Before.ByNetlabel }, during = new { by_pin = error.During.ByPin, by_netlabel = error.During.ByNetlabel } }, error);
+        }
+        catch (SwapOptionScope.RestoreMismatchException error)
+        {
+            throw new ApiException(500, "NATIVE_SWAP_OPTION_RESTORE_FAILED", error.Message, new { before = new { by_pin = error.Before.ByPin, by_netlabel = error.Before.ByNetlabel }, after = error.After is { } after ? new { by_pin = after.ByPin, by_netlabel = after.ByNetlabel } : null, sync_error = error.InnerException?.Message }, error);
+        }
+    }
+
+    private static bool PinUpdateRoute(JsonElement[] operations) => SwapExecutionRoute(operations).Route is "typed-pad-net" or "native-pin-pairs" or "selection-command";
+
+    /// <summary>Declared pin pairs of the plan's swaps (schematic source component, part, pin numbers): the only
+    /// schematic pins the "pin" update method may change.</summary>
+    private static PinSwapSheetCheck.DeclaredPair[] DeclaredPinPairs(JsonElement[] operations) =>
+        operations.Where(op => JsonFields.String(op, "kind") == "swap").SelectMany(op => Array(op, "pin_pairs").Select(pair =>
+        {
+            var left = pair.GetProperty("left");
+            var right = pair.GetProperty("right");
+            if (left.GetProperty("part_id").GetInt32() != right.GetProperty("part_id").GetInt32())
+                throw new ApiException(422, "SCHEMATIC_PIN_SWAP_CROSS_PART", "The pin update method checks pin swaps within one part.");
+            return new PinSwapSheetCheck.DeclaredPair(Required(op, "source_unique_id"), left.GetProperty("part_id").GetInt32(), left.GetProperty("pin").GetString()!, right.GetProperty("pin").GetString()!);
+        })).ToArray();
+
     private static void ConfigureSwapUpdateMethod(IProject project, string? updateMethod, JsonElement[] operations)
     {
         if (!operations.Any(value => Required(value, "kind") == "swap"))
             return;
-        if (updateMethod != "net-label")
+        if (updateMethod is not ("net-label" or "pin"))
             throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_INVALID", updateMethod ?? "missing");
         if (project.DM_GetPinSwapBy_Netlabel() && project.DM_GetPinSwapBy_Pin() == false)
             return;
@@ -2120,6 +2032,7 @@ internal static partial class AnnotationSwapActions
     {
         var schematic = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var issues = new List<string>();
+        var partRows = context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Select(part => new AnnotationLinkCore.SchematicPart(part["source_unique_id"]?.GetValue<string>() ?? "", part["designator"]?.GetValue<string>() ?? "", part["part_id"]?.GetValue<int>() ?? 0, part["max_part_count"]?.GetValue<int>() ?? 1)).ToArray();
         foreach (var group in context.Mirror["parts"]!.AsArray().OfType<JsonObject>().Where(part => part["source_unique_id"]!.GetValue<string>().Length > 0).GroupBy(part => part["source_unique_id"]!.GetValue<string>(), StringComparer.OrdinalIgnoreCase))
         {
             var names = group.Select(part => part["designator"]!.GetValue<string>()).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -2129,17 +2042,63 @@ internal static partial class AnnotationSwapActions
                 schematic[group.Key] = names[0];
         }
         var pcbRows = PcbLinkRows(context.PcbPath);
-        foreach (var group in pcbRows.Where(row => row.Uid.Length > 0).GroupBy(row => row.Uid, StringComparer.OrdinalIgnoreCase))
+        // Hierarchical boards carry the sheet-symbol path in the PCB UID ("SHEET\SUB\COMP"); link it by its leaf.
+        var keys = AnnotationLinkCore.SchematicKeys(pcbRows.Select(row => row.Uid), schematic.Keys);
+        string Key(string uid) => keys.TryGetValue(uid, out var key) ? key : uid;
+        foreach (var group in pcbRows.Where(row => row.Uid.Length > 0).GroupBy(row => Key(row.Uid), StringComparer.OrdinalIgnoreCase))
             if (group.Count() != 1)
                 issues.Add($"PCB UID {group.Key} occurs {group.Count()} times");
-        var pcb = pcbRows.Where(row => row.Uid.Length > 0).GroupBy(row => row.Uid, StringComparer.OrdinalIgnoreCase).Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Designator, StringComparer.OrdinalIgnoreCase);
+        var pcb = pcbRows.Where(row => row.Uid.Length > 0).GroupBy(row => Key(row.Uid), StringComparer.OrdinalIgnoreCase).Where(group => group.Count() == 1).ToDictionary(group => group.Key, group => group.Single().Designator, StringComparer.OrdinalIgnoreCase);
         foreach (var uid in schematic.Keys.Except(pcb.Keys, StringComparer.OrdinalIgnoreCase))
+        {
+            // A multi-part component links through one part's UID; its other parts are linked when exactly
+            // one sibling gate (same component designator) carries the PCB link with that component designator.
+            if (AnnotationLinkCore.LinkedThroughSibling(uid, partRows, pcb))
+                continue;
             issues.Add($"schematic UID {uid} has no PCB link");
+        }
         foreach (var uid in pcb.Keys.Except(schematic.Keys, StringComparer.OrdinalIgnoreCase))
-            issues.Add($"PCB UID {uid} has no schematic link");
+            issues.Add(!AnnotationLinkCore.Leaf(uid).Equals(uid, StringComparison.OrdinalIgnoreCase) && schematic.ContainsKey(AnnotationLinkCore.Leaf(uid))
+                ? $"PCB UID {uid} has no unique schematic link (leaf {AnnotationLinkCore.Leaf(uid)} is carried by several PCB components, e.g. a repeated channel)"
+                : $"PCB UID {uid} has no schematic link");
         var links = schematic.Keys.Intersect(pcb.Keys, StringComparer.OrdinalIgnoreCase).ToDictionary(uid => uid, uid => (Designator: schematic[uid], PcbDesignator: pcb[uid]), StringComparer.OrdinalIgnoreCase);
         return new(links, issues.Order(StringComparer.Ordinal).ToArray());
     }
+    /// <summary>The PCB-linked UID of the physical component that owns schematic part <paramref name="uid"/>: the UID
+    /// itself when the board carries it, else the single sibling part (same designator, multi-part component) the board
+    /// carries; otherwise the UID unchanged (the link checks then report it).</summary>
+    internal static string PcbUid(JsonObject mirror, string uid) => PcbUidCache.GetOrCreateValue(mirror).GetOrAdd(uid, key => ResolvePcbUid(mirror, key));
+
+    // Memoized per mirror (a context's mirror is not mutated after it is hashed).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, System.Collections.Concurrent.ConcurrentDictionary<string, string>> PcbUidCache = new();
+
+    private static string ResolvePcbUid(JsonObject mirror, string uid)
+    {
+        var pcbUids = PcbKeys(mirror).Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (pcbUids.Contains(uid))
+            return uid;
+        var parts = mirror["parts"]?.AsArray().OfType<JsonObject>().ToArray() ?? System.Array.Empty<JsonObject>();
+        var owner = parts.FirstOrDefault(value => (value["source_unique_id"]?.GetValue<string>() ?? "").Equals(uid, StringComparison.OrdinalIgnoreCase));
+        if (owner is null || (owner["max_part_count"]?.GetValue<int>() ?? 1) < 2)
+            return uid;
+        var designator = ComponentDesignator(owner);
+        var linked = parts.Where(value => (value["max_part_count"]?.GetValue<int>() ?? 1) > 1 && ComponentDesignator(value).Equals(designator, StringComparison.OrdinalIgnoreCase))
+            .Select(value => value["source_unique_id"]?.GetValue<string>() ?? "").Where(pcbUids.Contains).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return linked.Length == 1 ? linked[0] : uid;
+    }
+
+    /// <summary>The schematic UID a PCB component source UID links to (<see cref="AnnotationLinkCore.SchematicKeys"/>):
+    /// a hierarchical board carries the sheet-symbol path ("SHEET\SUB\COMP"), the schematic part only the leaf.</summary>
+    internal static string PcbKey(JsonObject mirror, string? pcbUid)
+    {
+        var uid = AnnotationLinkCore.Stable(pcbUid);
+        return PcbKeys(mirror).TryGetValue(uid, out var key) ? key : uid;
+    }
+    private static IReadOnlyDictionary<string, string> PcbKeys(JsonObject mirror) => PcbKeyCache.GetValue(mirror, value => AnnotationLinkCore.SchematicKeys(
+        value["pcb_component_swap_settings"]?.AsArray().OfType<JsonObject>().Select(row => row["source_unique_id"]?.GetValue<string>() ?? "") ?? [],
+        value["parts"]?.AsArray().OfType<JsonObject>().Select(part => part["source_unique_id"]?.GetValue<string>() ?? "") ?? []));
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<JsonObject, IReadOnlyDictionary<string, string>> PcbKeyCache = new();
+
     private static void RequireCompleteLinks(LinkSnapshot snapshot)
     {
         if (snapshot.Issues.Length > 0)
@@ -2191,16 +2150,6 @@ internal static partial class AnnotationSwapActions
         return rows.OrderBy(row => row.Uid, StringComparer.Ordinal).ToArray();
     }
 
-    private static JsonArray CachedPcbPadRows(string path, string pcbSha, string providerFingerprint)
-    {
-        var key = pcbSha + "|" + providerFingerprint;
-        if (PadStateCache.TryGetValue(key, out var cached))
-            return (JsonArray)cached.DeepClone();
-        var observed = PcbPadOwnerRows(path);
-        PadStateCache[key] = (JsonArray)observed.DeepClone();
-        return observed;
-    }
-
     private static PcbPadState[] BoardPadStates(JsonArray rows)
     {
         var pads = rows.OfType<JsonObject>().Where(value => value["kind"] is null || value["kind"]?.GetValue<string>() == "pad").Select(value => new PcbPadState(value["pad_unique_id"]?.GetValue<string>() ?? "", value["pad_name"]?.GetValue<string>() ?? "", value["net"]?.GetValue<string>() ?? "", value["routed_or_plane_connected"]?.GetValue<bool>() == true)).OrderBy(value => value.UniqueId, StringComparer.Ordinal).ToArray();
@@ -2239,7 +2188,70 @@ internal static partial class AnnotationSwapActions
     private static Dictionary<string, PcbPadState> PcbPadStateMap(string path) => NativeBoardPadStates(path).ToDictionary(value => value.UniqueId, StringComparer.OrdinalIgnoreCase);
     private static JsonObject PadNode(PcbPadState value) => new() { { "pad_unique_id", value.UniqueId }, { "pad_name", value.Name }, { "net", value.Net }, { "routed_or_plane_connected", value.RoutedOrPlaneConnected } };
 
+    // One board walk (components, pads, routed nets) instead of one full walk per component: the per-component scan
+    // cost components x board objects native calls (24 min on a 1046-component board). Each pad's owner is resolved
+    // once (IPCB_Pad.Component) and asked once whether PadByName(pad name) is this pad; AnnotationSwapPadOwnerCore builds
+    // the same rows in the same order. Identity preconditions not met (empty/duplicate unique ids, an owner that is
+    // not a board component) -> the per-component scan, unchanged.
     private static JsonArray PcbPadOwnerRows(string path)
+    {
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
+        var componentKind = (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject");
+        var padKind = (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject");
+        var routedKinds = new HashSet<int> { (int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eArcObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eFillObject"), (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"), (int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject") };
+        var routedNets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var components = new List<PCB.IPCB_Component>();
+        var pads = new List<PCB.IPCB_Pad>();
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", path);
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            {
+                var kind = value.Internal_GetState_ObjectID();
+                if (kind == componentKind)
+                    components.Add((PCB.IPCB_Component)value);
+                else if (kind == padKind)
+                    pads.Add((PCB.IPCB_Pad)value);
+                else if (routedKinds.Contains(kind) && AltiumCast.Pcb<PCB.IPCB_Net>((PCB.IPCB_Primitive?)((PCB.IPCB_Primitive)value).Internal_GetState_Net(), "eNetObject")?.GetState_Name() is { } routedName && !string.IsNullOrWhiteSpace(routedName))
+                    routedNets.Add(routedName);
+            }
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        var componentRows = new AnnotationSwapPadOwnerCore.Component[components.Count];
+        var componentIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < components.Count; index++)
+        {
+            var component = components[index];
+            componentRows[index] = new(component.GetState_UniqueId() ?? "", component.GetState_SourceUniqueId() ?? "", component.GetState_SourceDesignator() ?? "", PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "", component.GetState_UnionIndex());
+            if (componentRows[index].UniqueId.Length == 0 || !componentIndex.TryAdd(componentRows[index].UniqueId, index))
+                return LegacyPcbPadOwnerRows(path);
+        }
+        var padRows = new AnnotationSwapPadOwnerCore.Pad[pads.Count];
+        for (var index = 0; index < pads.Count; index++)
+        {
+            var pad = pads[index];
+            var ownerIndex = -1;
+            if (AltiumCast.Pcb<PCB.IPCB_Component>((PCB.IPCB_Primitive?)pad.Internal_GetState_Component(), "eComponentObject") is { } owner && !componentIndex.TryGetValue(owner.GetState_UniqueId() ?? "", out ownerIndex))
+                return LegacyPcbPadOwnerRows(path);
+            padRows[index] = new(pad.GetState_UniqueId() ?? "", pad.GetState_Name() ?? "", pad.GetState_Net()?.GetState_Name() ?? "", !pad.GetState_Moveable(), pad.GetState_UnionIndex(), pad.GetState_OwnerPart_ID(), pad.GetState_SwapID_Pad() ?? "", pad.GetState_SwapID_Part() ?? "", pad.GetState_SwappedPadName() ?? "", ownerIndex, ownerIndex >= 0 && OwnerPadMatches(components[ownerIndex], pad));
+        }
+        return AnnotationSwapPadOwnerCore.SingleWalkEligible(componentRows, padRows) ? AnnotationSwapPadOwnerCore.Rows(componentRows, padRows, routedNets) : LegacyPcbPadOwnerRows(path);
+    }
+
+    private static bool OwnerPadMatches(PCB.IPCB_Component component, PCB.IPCB_Pad pad)
+    {
+        var candidate = AltiumCast.Pcb<PCB.IPCB_Pad>((PCB.IPCB_Primitive?)component.Internal_Getstate_PadByName(pad.GetState_Name() ?? ""), "ePadObject");
+        if (candidate is null)
+            return false;
+        var candidateId = candidate.GetState_UniqueId() ?? "";
+        var padId = pad.GetState_UniqueId() ?? "";
+        return ReferenceEquals(candidate, pad) || (candidateId.Length > 0 && candidateId.Equals(padId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Per-component scan (one board walk per component); fallback of PcbPadOwnerRows and its equivalence reference.
+    private static JsonArray LegacyPcbPadOwnerRows(string path)
     {
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
@@ -2406,7 +2418,9 @@ internal static partial class AnnotationSwapActions
         var pads = (JsonArray)plan["authorized_pad_net_set"]!.DeepClone();
         var padIds = pads.OfType<JsonObject>().Select(value => value["pad_unique_id"]!.GetValue<string>()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var ownerRows = context.Mirror["pcb_pad_owner_readback"]!.AsArray().OfType<JsonObject>().Where(value => value["kind"]?.GetValue<string>() == "pad" && padIds.Contains(value["pad_unique_id"]?.GetValue<string>() ?? "")).ToArray();
-        var targetRows = ownerRows.Where(value => uids.Contains(StableUid(value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
+        // PCB pads carry the PCB component's source unique id, which can differ from the schematic one: map it the same way the plan does.
+        var pcbUids = uids.Select(uid => PcbUid(context.Mirror, uid)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var targetRows = ownerRows.Where(value => pcbUids.Contains(PcbKey(context.Mirror, value["owner_source_unique_id"]?.GetValue<string>()))).ToArray();
         var groupField = pairMode ? "pair_swap_id" : "pin_swap_id";
         var links = LinkState(context);
         var linksResolved = links.Issues.Length == 0;
@@ -2414,14 +2428,15 @@ internal static partial class AnnotationSwapActions
         var expectedGroups = selectedPins.Select(value => value.Pin[groupField]?.GetValue<string>() ?? "").Where(value => value.Length > 0).ToHashSet(StringComparer.Ordinal);
         var pcbGroupsAdvertised = pairMode ? targetRows.Length == endpointKeys.Count : targetRows.Length == endpointKeys.Count && targetRows.All(value => expectedGroups.Contains(value["swap_id_pad"]?.GetValue<string>() ?? ""));
         var padMappingComplete = targetRows.Length == endpointKeys.Count && targetRows.All(row => { var name = row["pad_name"]?.GetValue<string>() ?? ""; var pin = selectedPins.SingleOrDefault(value => value.Pin["number"]!.GetValue<string>().Equals(name, StringComparison.OrdinalIgnoreCase)); return pin.Pin is not null && row["owner_part_id"]?.GetValue<int>() == PcbOwnerPartId(pin.Pin["part_id"]!.GetValue<int>()); });
-        var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+        var targetNetTopology = new JsonArray(selectedPins.Select(value => CompiledNetTopology(context.Flattened, context.Mirror, value.Part["source_unique_id"]!.GetValue<string>(), value.Pin)).OrderBy(value => value["net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
         var nativePairObjects = PcbDifferentialPairEvidence(context.PcbPath, plan);
         var nativePairObjectsComplete = !pairMode || nativePairObjects.Count == plan["differential_pair_contracts"]!.AsArray().Count * 2;
         var labelsPresent = selectedPins.Length == endpointKeys.Count && selectedPins.All(value => CompiledNetHasExplicitLabel(context.Flattened, value.Pin["net"]?.GetValue<string>() ?? ""));
         var twoEndedTargetNets = targetNetTopology.Count == endpointKeys.Count && targetNetTopology.OfType<JsonObject>().All(value => value["pin_count"]!.GetValue<int>() == 2 && value["remote_component_count"]!.GetValue<int>() == 1 && value["target_pin_count"]!.GetValue<int>() == 1);
         var ownershipConfirmed = ownerRows.Length == padIds.Count && ownerRows.All(value => !string.IsNullOrWhiteSpace(value["owner_unique_id"]?.GetValue<string>()) && !string.IsNullOrWhiteSpace(value["owner_source_unique_id"]?.GetValue<string>()));
         var padsBound = pads.OfType<JsonObject>().All(value => !string.IsNullOrWhiteSpace(value["net"]?.GetValue<string>()));
-        var padsUnrouted = pads.OfType<JsonObject>().All(value => value["routed_or_plane_connected"]?.GetValue<bool>() == false);
+        var plannedUnrouteNets = PlannedUnrouteNets(operations, plan);
+        var padsUnrouted = pads.OfType<JsonObject>().All(value => value["routed_or_plane_connected"]?.GetValue<bool>() == false || plannedUnrouteNets.Contains(value["net"]?.GetValue<string>() ?? ""));
         var passed = linksResolved && groupsAdvertised && pcbGroupsAdvertised && padMappingComplete && labelsPresent && twoEndedTargetNets && ownershipConfirmed && padsBound && padsUnrouted && nativePairObjectsComplete;
         if (!passed)
             throw new ApiException(422, "SWAP_FIXTURE_HEALTH_FAILED", "The schematic-first swap fixture must expose explicit net labels, exactly two physical pins on each target net, compiled pin/pad nets, the declared swap or Pair Group, complete pad mapping and ownership, native differential-pair objects in pair mode, complete links, and unrouted pads before a native swap attempt.", new
@@ -2438,7 +2453,11 @@ internal static partial class AnnotationSwapActions
                 native_differential_pair_objects_complete = nativePairObjectsComplete,
                 ownership_confirmed = ownershipConfirmed,
                 pads_bound = padsBound,
-                pads_unrouted = padsUnrouted
+                pads_unrouted = padsUnrouted,
+                planned_unroute_nets = plannedUnrouteNets.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                pcb_target_uids = pcbUids.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                expected_swap_groups = expectedGroups.OrderBy(value => value, StringComparer.Ordinal).ToArray(),
+                target_pad_rows = new JsonArray(ownerRows.Select(row => (JsonNode?)new JsonObject { { "pad_unique_id", row["pad_unique_id"]?.DeepClone() }, { "pad_name", row["pad_name"]?.DeepClone() }, { "owner_source_unique_id", row["owner_source_unique_id"]?.DeepClone() }, { "owner_part_id", row["owner_part_id"]?.DeepClone() }, { "swap_id_pad", row["swap_id_pad"]?.DeepClone() } }).ToArray())
             });
         return new JsonObject { { "status", "passed" }, { "pair_mode", pairMode }, { "schematic_update_method", updateMethod }, { "component_links_resolved", linksResolved }, { "schematic_swap_groups_advertised", groupsAdvertised }, { "pcb_swap_groups_advertised", pcbGroupsAdvertised }, { "pcb_pad_mapping_complete", padMappingComplete }, { "explicit_net_labels_present", labelsPresent }, { "two_ended_target_nets", twoEndedTargetNets }, { "target_net_topology", targetNetTopology }, { "native_differential_pair_objects", nativePairObjects }, { "typed_pad_ownership_confirmation", ownershipConfirmed }, { "ownership_authority", "native IPCB_Component.Internal_Getstate_PadByName identity + IPCB_Pad owner-part mapping" }, { "verification_level", plan["verification_level"]!.DeepClone() }, { "authorized_pad_count", pads.Count }, { "pads_net_bound", padsBound }, { "pads_unrouted", padsUnrouted }, { "parts", parts }, { "authorized_pads", pads } };
     }
@@ -2460,7 +2479,10 @@ internal static partial class AnnotationSwapActions
         return new JsonArray(rows.OfType<JsonObject>().OrderBy(value => value["positive_net"]!.GetValue<string>(), StringComparer.Ordinal).Select(value => (JsonNode?)value.DeepClone()).ToArray());
     }
 
-    private static JsonObject CompiledNetTopology(IDocument flattened, string sourceUniqueId, JsonObject targetPin)
+    /// <summary>Compiled net of one target pin: the flattened document names each pin's part by its sheet-symbol path
+    /// ("SHEET\COMP") while the plan target is the schematic UID ("COMP"), so the target is matched through
+    /// <see cref="AnnotationLinkCore.TargetPins"/> (exact UID, else a leaf unique on the net; a repeated channel matches none).</summary>
+    private static JsonObject CompiledNetTopology(IDocument flattened, JsonObject mirror, string sourceUniqueId, JsonObject targetPin)
     {
         var netName = targetPin["net"]?.GetValue<string>() ?? "";
         var endpoints = new JsonArray();
@@ -2473,19 +2495,26 @@ internal static partial class AnnotationSwapActions
                 found = net;
                 break;
             }
+        var pins = new List<INetItem>();
         if (found is not null)
             for (var index = 0; index < found.DM_PinCount(); index++)
                 if (found.Internal_DM_Pins(index) is INetItem pin)
-                {
-                    var component = StableUid(pin.DM_PartUniqueId() ?? "");
-                    var number = pin.DM_PinNumber() ?? "";
-                    var isTarget = component.Equals(StableUid(sourceUniqueId), StringComparison.OrdinalIgnoreCase) && pin.DM_PartID() == targetPin["part_id"]!.GetValue<int>() && number.Equals(targetPin["number"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
-                    if (isTarget)
-                        targetCount++;
-                    else if (component.Length > 0)
-                        remoteComponents.Add(component);
-                    endpoints.Add(new JsonObject { { "component_source_unique_id", component }, { "designator", pin.DM_FullLogicalPartDesignator() ?? pin.DM_FullPhysicalPartDesignator() ?? "" }, { "part_id", pin.DM_PartID() }, { "pin", number }, { "target", isTarget } });
-                }
+                    pins.Add(pin);
+        var components = pins.Select(pin => StableUid(pin.DM_PartUniqueId() ?? "")).ToArray();
+        var schematicUids = mirror["parts"]?.AsArray().OfType<JsonObject>().Select(part => part["source_unique_id"]?.GetValue<string>() ?? "") ?? [];
+        var targetComponent = AnnotationLinkCore.TargetPins(components, sourceUniqueId, schematicUids);
+        for (var index = 0; index < pins.Count; index++)
+        {
+            var pin = pins[index];
+            var component = components[index];
+            var number = pin.DM_PinNumber() ?? "";
+            var isTarget = targetComponent[index] && pin.DM_PartID() == targetPin["part_id"]!.GetValue<int>() && number.Equals(targetPin["number"]!.GetValue<string>(), StringComparison.OrdinalIgnoreCase);
+            if (isTarget)
+                targetCount++;
+            else if (component.Length > 0)
+                remoteComponents.Add(component);
+            endpoints.Add(new JsonObject { { "component_source_unique_id", component }, { "designator", pin.DM_FullLogicalPartDesignator() ?? pin.DM_FullPhysicalPartDesignator() ?? "" }, { "part_id", pin.DM_PartID() }, { "pin", number }, { "target", isTarget } });
+        }
         return new JsonObject { { "net", netName }, { "pin_count", found?.DM_PinCount() ?? 0 }, { "label_count", found?.DM_NetLabelCount() ?? 0 }, { "target_pin_count", targetCount }, { "remote_component_count", remoteComponents.Count }, { "endpoints", endpoints } };
     }
 
@@ -2500,12 +2529,18 @@ internal static partial class AnnotationSwapActions
     }
 
     private static string[] Resources(IProject project, string projectPath, string pcbPath, bool physical) => new[] { projectPath, pcbPath }.Concat(PcbEcoActions.SchematicDocumentSources(project).Select(value => value.Path)).Concat(physical ? [Path.ChangeExtension(projectPath, ".Annotation")] : []).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
-    private static void RequireClean(IClient client, string[] resources)
+    /// <summary>The candidate-target exception holds only when every resource the transaction writes is itself a
+    /// candidate target (no schematic or annotation file below a release root).</summary>
+    private static void RequireCandidateResources(string[] resources)
     {
-        var dirty = resources.Where(path => IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true).ToArray();
-        if (dirty.Length > 0)
-            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing annotation/swap apply with modified native documents.", dirty);
+        var outside = resources.Where(path => !ServerConfig.IsCandidateOrDaily(path)).ToArray();
+        if (outside.Length != 0)
+            throw new ApiException(403, "ANNOTATION_SWAP_APPROVAL_REQUIRED", "A resource lies outside the candidate targets; supply approval_path.", new
+            {
+                resources = outside
+            });
     }
+
     private static BackupEntry[] Backup(string[] resources)
     {
         var root = Path.Combine(Path.GetDirectoryName(resources[0])!, EtchSidecars.Backups, "annotation-swap-" + Guid.NewGuid().ToString("N"));
@@ -2520,7 +2555,7 @@ internal static partial class AnnotationSwapActions
                 continue;
             }
             var backup = Path.Combine(root, $"{i:D3}-{Path.GetFileName(path)}");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
             result.Add(new(path, true, backup, Hash(path)));
         }
         return result.ToArray();
@@ -2530,25 +2565,51 @@ internal static partial class AnnotationSwapActions
         foreach (var path in resources.Where(path => !path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)))
         {
             var doc = IClientHelper.GetDocumentByPath(client, path);
-            if (doc?.GetModified() == true && !doc.DoSafeFileSave(""))
+            if (doc?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(doc.DoSafeFileSave("")))
                 throw new ApiException(422, "DOCUMENT_SAVE_REJECTED", path);
         }
         var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         if (forceProjectSave)
             projectDocument.SetModified(true);
-        if (projectDocument.GetModified() && !projectDocument.DoSafeFileSave(""))
+        if (projectDocument.GetModified() && !Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", project.DM_ProjectFullPath());
     }
+    /// <summary>Closes every design document and reopens only the PcbDocs. Sheets stay closed: opening a sheet in the
+    /// job marks it modified and the guarded compile that follows refuses an already-open modified sheet; it loads
+    /// closed sheets itself under its primitive-census guard. A sheet that is still modified is never discarded.</summary>
     private static void Reopen(IClient client, string[] resources)
     {
         foreach (var path in resources.Where(IsDesignDocument))
         {
+            var pcb = path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase);
+            if (!pcb && IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true)
+                throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "A candidate sheet is still modified before reopen; it is not discarded.", new { path });
             Close(client, path);
-            var kind = path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase) ? "PCB" : "SCH";
-            if (IClientHelper.OpenDocument(client, kind, path) is null)
+            if (pcb && IClientHelper.OpenDocument(client, "PCB", path) is null)
                 throw new ApiException(422, "DOCUMENT_REOPEN_FAILED", path);
         }
     }
+    /// <summary>Rollback reopens the restored documents inside this job, and opening a sheet marks it modified, so the
+    /// guarded compile would refuse it. Close each sheet this job reopened, but only when its disk bytes equal the
+    /// recorded source hash; the cold compile then loads it itself under the primitive-census guard.</summary>
+    private static JsonArray CloseRestoredSheets(IClient client, BackupEntry[] restored)
+    {
+        var rows = new JsonArray();
+        foreach (var entry in restored.Where(value => value.Existed && value.Path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase)))
+        {
+            var document = IClientHelper.GetDocumentByPath(client, entry.Path);
+            if (document is null)
+                continue;
+            var actual = Hash(entry.Path);
+            if (!actual.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_HASH_MISMATCH", entry.Path, new { expected = entry.Sha256, actual, stage = "cold-replan-close" });
+            document.SetModified(false);
+            Close(client, entry.Path);
+            rows.Add(new JsonObject { { "path", entry.Path }, { "sha256", "sha256:" + actual }, { "closed", true } });
+        }
+        return rows;
+    }
+
     private static void Rollback(IClient client, BackupEntry[] backups)
     {
         var projectPath = backups.Select(entry => entry.Path).Single(path => path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase));
@@ -2629,6 +2690,38 @@ internal static partial class AnnotationSwapActions
     private static int PcbOwnerPartId(int schematicPartId) => schematicPartId > 0 ? schematicPartId - 1 : throw new ApiException(422, "SCHEMATIC_PART_ID_INVALID", schematicPartId.ToString());
     private static JsonObject? PinByEndpoint(JsonObject[] pins, PinEndpoint endpoint) => pins.SingleOrDefault(pin => pin["part_id"]!.GetValue<int>() == endpoint.PartId && pin["number"]!.GetValue<string>().Equals(endpoint.Pin, StringComparison.OrdinalIgnoreCase));
     private static INetItem NativePin(INetItem[] pins, PinEndpoint endpoint) => pins.SingleOrDefault(pin => pin.DM_PartID() == endpoint.PartId && pin.DM_PinNumber().Equals(endpoint.Pin, StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(422, "SWAP_PIN_MISSING", $"part {endpoint.PartId} pin {endpoint.Pin}");
+    /// <summary>Every compiled part (gate) of the component that owns <paramref name="uid"/>. Each part of a
+    /// multipart component has its own source unique id, so a part swap names one of them and the
+    /// gates are joined by physical designator; a single-part component returns its own part only.</summary>
+    internal static JsonObject[] ComponentParts(JsonObject[] parts, string uid)
+    {
+        var own = parts.Where(p => (p["source_unique_id"]?.GetValue<string>() ?? "").Equals(uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var designator = own.Length == 0 ? "" : ComponentDesignator(own[0]);
+        if (own.Length == 0 || designator.Length == 0 || (own[0]["max_part_count"]?.GetValue<int>() ?? 1) < 2)
+            return own;
+        return parts.Where(p => own.Contains(p) || ((p["max_part_count"]?.GetValue<int>() ?? 1) > 1 && ComponentDesignator(p).Equals(designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    private static string ComponentDesignator(JsonObject part) =>
+        ComponentDesignator(part["designator"]?.GetValue<string>() ?? "", part["part_id"]?.GetValue<int>() ?? 0, part["max_part_count"]?.GetValue<int>() ?? 1);
+
+    /// <summary>Component designator of one gate: the full physical designator carries the gate suffix on
+    /// multipart parts (U11A, U11B, U1AA = part 27), so the suffix that matches the part id is stripped;
+    /// a designator without that suffix (all gates named U2) is returned unchanged.</summary>
+    internal static string ComponentDesignator(string full, int partId, int maxPartCount) => AnnotationLinkCore.ComponentDesignator(full, partId, maxPartCount);
+
+    private static IPart[] ComponentNativeParts(IPart[] parts, string uid)
+    {
+        var own = parts.Where(part => string.Equals(PartStableId(part), uid, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var designator = own.Length == 0 ? "" : NativeComponentDesignator(own[0]);
+        if (own.Length == 0 || designator.Length == 0 || own[0].DM_MaxPartCount() < 2)
+            return own;
+        return parts.Where(part => own.Contains(part) || (part.DM_MaxPartCount() > 1 && string.Equals(NativeComponentDesignator(part), designator, StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+
+    private static string NativeComponentDesignator(IPart part) =>
+        ComponentDesignator(part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator() ?? "", part.DM_PartID(), part.DM_MaxPartCount());
+
     private static string MemberKey(string uid, JsonObject pin) => uid + $"/part/{pin["part_id"]!.GetValue<int>()}/pin/" + pin["number"]!.GetValue<string>();
     private static string PartStableId(IPart part) => StableUid(!string.IsNullOrWhiteSpace(part.DM_UniqueIdName()) ? part.DM_UniqueIdName() : !string.IsNullOrWhiteSpace(part.DM_SourceUniqueId()) ? part.DM_SourceUniqueId() : part.DM_UniqueId());
     private static string PartStableId(RT.IPart part) => StableUid(!string.IsNullOrWhiteSpace(part.DM_UniqueIdName()) ? part.DM_UniqueIdName() : !string.IsNullOrWhiteSpace(part.DM_SourceUniqueId()) ? part.DM_SourceUniqueId() : part.DM_UniqueId());
@@ -2648,7 +2741,7 @@ internal static partial class AnnotationSwapActions
         if (expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
             expected = expected[7..];
         var actual = Hash(path);
-        if (expected.Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), System.Text.Encoding.ASCII.GetBytes(actual)))
+        if (FileSha256.Bare(expected).Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(expected)), System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(actual))))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -2661,8 +2754,8 @@ internal static partial class AnnotationSwapActions
         value["content_hash"] = ProviderDocuments.QualifiedHash(value);
         DesignMerkle.WriteBomFree(path, value, true);
     }
-    private static string ProviderFingerprint() => ProviderDocuments.QualifiedHash(new JsonObject { { "provider", "org.etch.annotation-swap" }, { "version", Version }, { "native_assemblies", new JsonArray(typeof(ProjectHelper).Assembly.GetName().Name, typeof(ChangeServiceFactory).Assembly.GetName().Name) }, { "native_methods", new JsonArray("IDMObjectHelper.Part_SetOld/NewDesignator", "IChangeManager.CreateECO_ChangeObject(eModification_AnnotateComponent)", ReOverlay.Current?.Annotation?.PhysicalAnnotatorLabel ?? "overlay physical annotator", ReOverlay.Current?.Annotation?.GenerateEcoLabel ?? "overlay ECO generation", "IChangeManager.NormalizePinSwaps", "IChangeManager.ExecuteChanges(true)", "ProjectHelper.DoCompare(eCompareOnly)", "IDifferenceManager.Action_PerformECOs(true)", "IProcessLauncher.GetCommandState/SendMessage(PCB:PinSwap)", "IPCB_Component.SetState_EnablePinSwapping", "IPCB_Pad.SetState_SwapID_Pad", "IPCB_PinPairsManager.InvalidateAll", "IPCB_PinPairsManager.Internal_CreateFromPins(Object)", "IPCB_PinPairsManager.GetPinPairOf", "IPCB_PinPair.Rebuild", "IPCB_BoardIterator complete pad/net census", "IPCB_Board batch DRC") }, { "pad_verification", "PcbDoc-hash + exact-provider-keyed authorized set; full board-wide before/after pad/net guard; typed owner required" }, { "pcb_pin_swap_state", "transaction-scoped native PCB:PinSwap checked state plus component-specific EnablePinSwapping and exact schematic swap IDs projected to component-owned PCB pads; exact declared board pin topology created and persisted before execution" }, { "governed_modal_path", "IPhysicalAnnotator.Initialize may raise the exact fingerprint-bound Eco Annotation acknowledgement; in-process policy only" }, { "misleading_stub_excluded", "IChangeManager.DM_CreateECO_SwapPin throws NotImplementedException in the installed implementation" }, { "ui_automation", "governed physical-annotation acknowledgement plus operator-approved M-W5 computed-coordinate PCB canvas clicks only" } });
-    private static string PolicyHash() => ProviderDocuments.QualifiedHash(new JsonObject { { "schema", "org.etch.annotation-swap-policy" }, { "version", Version }, { "minimum_approval_tier", "elevated" }, { "selection", "caller-declared-only" }, { "multipart_pin_identity", "source UID + part ID + pin number" }, { "expected_netlist_delta", "exact-derived two-net exchange contract for swaps" }, { "schematic_update_method", "net-label, explicit in plan and configured transactionally" }, { "native_semantics", "exact logical/physical annotation ECOs, NormalizePinSwaps, transaction-scoped PCB:PinSwap, PCB-specific component/pad swap configuration, exact native topology, native comparator propagation, and board-wide pad/net readback" }, { "pad_authorization", "all pads whose net is one of the two compiled endpoint nets; resolved once per plan and cached only by PcbDoc hash + exact provider fingerprint" }, { "transaction", "all project-pair resources and physical Annotation file with byte-exact rollback; candidate component/pad metadata is transactional and the global PCB:PinSwap command state is restored in finally" }, { "postconditions", new JsonArray("compiled logical netlist delta exact", "exactly two authorized pads mutually exchange nets per declared pair", "no other board pad changes net", "stable component links exact", "native sync empty", "native DRC clean", "PCB-specific swap metadata retained", "PCB:PinSwap command state restored") }, { "ui_automation", "governed physical-annotation acknowledgement plus operator-approved M-W5 computed-coordinate PCB canvas only" } });
+    private static string ProviderFingerprint() => ProviderDocuments.QualifiedHash(new JsonObject { { "provider", "org.etch.annotation-swap" }, { "version", Version }, { "native_assemblies", new JsonArray(typeof(ProjectHelper).Assembly.GetName().Name, typeof(ChangeServiceFactory).Assembly.GetName().Name) }, { "native_methods", new JsonArray("IDMObjectHelper.Part_SetOld/NewDesignator", "IChangeManager.CreateECO_ChangeObject(eModification_AnnotateComponent)", ReOverlay.Current?.Annotation?.PhysicalAnnotatorLabel ?? "overlay physical annotator", ReOverlay.Current?.Annotation?.GenerateEcoLabel ?? "overlay ECO generation", "IChangeManager.NormalizePinSwaps", "IChangeManager.ExecuteChanges(true)", "ProjectHelper.DoCompare(eCompareOnly)", "IDifferenceManager.Action_PerformECOs(true)", "IProcessLauncher.GetCommandState/SendMessage(PCB:PinSwap)", "IPCB_Component.SetState_EnablePinSwapping", "IPCB_Pad.SetState_SwapID_Pad", "IPCB_Primitive.SetState_Net (typed pad-net route)", "IPCB_PinPairsManager.InvalidateAll", "IPCB_PinPairsManager.Internal_CreateFromPins(Object)", "IPCB_PinPairsManager.GetPinPairOf", "IPCB_PinPair.Rebuild", "IPCB_BoardIterator complete pad/net census", "IPCB_Board batch DRC") }, { "pad_verification", "authorized set read fresh from the open board on every call; full board-wide before/after pad/net guard; typed owner required" }, { "pcb_pin_swap_state", "transaction-scoped native PCB:PinSwap checked state plus component-specific EnablePinSwapping and exact schematic swap IDs projected to component-owned PCB pads; exact declared board pin topology created and persisted before execution" }, { "governed_modal_path", "IPhysicalAnnotator.Initialize may raise the exact fingerprint-bound Eco Annotation acknowledgement; in-process policy only" }, { "misleading_stub_excluded", "IChangeManager.DM_CreateECO_SwapPin throws NotImplementedException in the installed implementation" }, { "ui_automation", "governed physical-annotation acknowledgement only; no synthesized input" } });
+    private static string PolicyHash() => ProviderDocuments.QualifiedHash(new JsonObject { { "schema", "org.etch.annotation-swap-policy" }, { "version", Version }, { "minimum_approval_tier", "elevated" }, { "selection", "caller-declared-only" }, { "multipart_pin_identity", "source UID + part ID + pin number" }, { "expected_netlist_delta", "exact-derived two-net exchange contract for swaps" }, { "schematic_update_method", "net-label, explicit in plan and configured transactionally" }, { "native_semantics", "exact logical/physical annotation ECOs, NormalizePinSwaps, transaction-scoped PCB:PinSwap, PCB-specific component/pad swap configuration, exact native topology, native comparator propagation, and board-wide pad/net readback" }, { "pad_authorization", "all pads whose net is one of the two compiled endpoint nets; resolved once per plan and cached only by PcbDoc hash + exact provider fingerprint" }, { "transaction", "all project-pair resources and physical Annotation file with byte-exact rollback; candidate component/pad metadata is transactional and the global PCB:PinSwap command state is restored in finally" }, { "postconditions", new JsonArray("compiled logical netlist delta exact", "exactly two authorized pads mutually exchange nets per declared pair", "no other board pad changes net", "stable component links exact", "native sync empty", "native DRC clean", "PCB-specific swap metadata retained", "PCB:PinSwap command state restored") }, { "ui_automation", "governed physical-annotation acknowledgement only; no synthesized input" } });
     private static SyncDifferenceSummary SyncDifferences(string artifactPath)
     {
         var value = ProviderDocuments.Read(artifactPath);
@@ -2685,14 +2778,24 @@ internal static partial class AnnotationSwapActions
         var targetOnly = rows.OfType<JsonObject>().Count(row => row["valid_update_source"]?.GetValue<bool>() != true && row["valid_update_target"]?.GetValue<bool>() == true);
         return new(total, sourceActionable, targetOnly);
     }
-    private static JsonObject VerifyDrcNonRegression(JsonObject before, JsonObject after)
+    private static JsonObject VerifyDrcNonRegression(JsonObject before, JsonObject after, UnrouteExemption? exemption = null)
     {
         var beforeTotal = before["violation_count"]?.GetValue<int>() ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Preflight DRC omitted violation_count.");
         var afterTotal = after["violation_count"]?.GetValue<int>() ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Post-apply DRC omitted violation_count.");
+        // A declared unroute (routed_copper=unroute) leaves the swapped connections as ratsnest: only un-routed-net
+        // rows on a declared unroute net whose two primitives are both authorized pads of those nets may grow; every
+        // other row, including un-routed rows elsewhere or by net alone, keeps the per-rule check.
+        bool Declared(JsonObject row) => exemption is not null && DeclaredUnroutedRow(row, exemption.PadIds, exemption.Nets);
+        var unroutedGrowth = 0;
+        if (exemption is not null)
+        {
+            unroutedGrowth = Math.Max(0, Rows(after).Count(Declared) - Rows(before).Count(Declared));
+            afterTotal -= unroutedGrowth;
+        }
         var beforeWarnings = before["warning_count"]?.GetValue<int>() ?? 0;
         var afterWarnings = after["warning_count"]?.GetValue<int>() ?? 0;
-        var beforeProfile = DrcRuleProfile(before);
-        var afterProfile = DrcRuleProfile(after);
+        var beforeProfile = DrcRuleProfile(new JsonObject { { "violations", new JsonArray(Rows(before).Where(row => !Declared(row)).Select(row => row.DeepClone()).ToArray()) } });
+        var afterProfile = DrcRuleProfile(new JsonObject { { "violations", new JsonArray(Rows(after).Where(row => !Declared(row)).Select(row => row.DeepClone()).ToArray()) } });
         var regressions = new JsonArray();
         if (afterTotal > beforeTotal)
             regressions.Add(new JsonObject { { "kind", "total-increased" }, { "before", beforeTotal }, { "after", afterTotal } });
@@ -2704,13 +2807,236 @@ internal static partial class AnnotationSwapActions
             if (pair.Value > prior)
                 regressions.Add(new JsonObject { { "kind", "rule-count-increased" }, { "rule_identity", pair.Key }, { "before", prior }, { "after", pair.Value } });
         }
-        if (before["drc_passed"]?.GetValue<bool>() == true && after["drc_passed"]?.GetValue<bool>() != true)
+        if (before["drc_passed"]?.GetValue<bool>() == true && after["drc_passed"]?.GetValue<bool>() != true && unroutedGrowth == 0)
             regressions.Add(new JsonObject { { "kind", "clean-baseline-became-dirty" } });
         var result = new JsonObject { { "status", regressions.Count == 0 ? (afterTotal == 0 ? "clean" : "baseline-nonregressed") : "regressed" }, { "before_violation_count", beforeTotal }, { "after_violation_count", afterTotal }, { "before_warning_count", beforeWarnings }, { "after_warning_count", afterWarnings }, { "before_report_sha256", before["report_sha256"]?.DeepClone() }, { "after_report_sha256", after["report_sha256"]?.DeepClone() }, { "before_rule_profile", new JsonObject(beforeProfile.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, pair.Value)).ToArray()) }, { "after_rule_profile", new JsonObject(afterProfile.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => KeyValuePair.Create<string, JsonNode?>(pair.Key, pair.Value)).ToArray()) }, { "regressions", regressions }, { "authority", "two native batch DRC runs; no increase in total, warnings, or any typed rule-identity bucket; a clean baseline must remain clean" } };
+        if (exemption is not null)
+            result["unroute_exemption"] = new JsonObject
+            {
+                { "match", "un-routed-net rule (eRule_BrokenNets) + net name from the native violation description (else short descriptor) in the declared unroute nets + both primitive pad unique ids in the authorized pad set of those nets" },
+                { "nets", new JsonArray(exemption.Nets.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) },
+                { "unrouted_growth", unroutedGrowth },
+                { "exempted_rows", new JsonArray(Rows(after).Where(Declared).Select(row => (JsonNode?)new JsonObject { { "net", UnroutedRowNet(row) }, { "pad1", (row["primitive1"] as JsonObject)?["unique_id"]?.DeepClone() }, { "pad2", (row["primitive2"] as JsonObject)?["unique_id"]?.DeepClone() }, { "description", row["description"]?.DeepClone() }, { "short_descriptor", row["short_descriptor"]?.DeepClone() } }).ToArray()) }
+            };
+        if (regressions.Count != 0)
+        {
+            // Diagnostics: the typed identity of every non-exempt post-apply row (rule kind + both primitives), so a
+            // declared-unroute row that failed to match the exemption shows why.
+            static JsonNode? Clip(JsonNode? value) => value is JsonValue v && v.TryGetValue<string>(out var text) ? (text.Length > 240 ? text[..240] : text) : null;
+            static JsonNode? Identity(JsonNode? value) => value is JsonObject o ? new JsonObject { { "object_kind", o["object_kind"]?.DeepClone() }, { "unique_id", o["unique_id"]?.DeepClone() }, { "rule_kind", o["rule_kind"]?.DeepClone() } } : null;
+            result["after_rows"] = new JsonArray(Rows(after).Where(row => !Declared(row)).Take(20).Select(row => (JsonNode?)new JsonObject { { "rule", Identity(row["rule"]) }, { "primitive1", Identity(row["primitive1"]) }, { "primitive2", Identity(row["primitive2"]) }, { "description", Clip(row["description"]) }, { "short_descriptor", Clip(row["short_descriptor"]) } }).ToArray());
+            result["exempt_pad_ids"] = exemption is null ? null : new JsonArray(exemption.PadIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray());
+        }
         if (regressions.Count != 0)
             throw new ApiException(422, "NATIVE_DRC_REGRESSION", "Native PCB DRC regressed from the transaction-bound preflight baseline.", result.DeepClone());
         return result;
     }
+    // Native TRuleKind of the Un-Routed Net rule (live readback: AD26 reports eRule_BrokenNets, never "UnRoutedNet").
+    private static bool IsUnroutedRow(JsonObject row) => (row["rule"] as JsonObject)?["rule_kind"]?.GetValue<string>() == "eRule_BrokenNets";
+    private static IEnumerable<JsonObject> Rows(JsonObject receipt) => (receipt["violations"] as JsonArray ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Native DRC receipt omitted typed violations.")).OfType<JsonObject>();
+
+    internal sealed record UnrouteExemption(IReadOnlySet<string> PadIds, IReadOnlySet<string> Nets);
+
+    /// <summary>The net of a native un-routed-net violation, from its native description or short descriptor:
+    /// the last "Net NAME" before " Between " (report form "Un-Routed Net Constraint: Net NAME Between Pad A-1(...)
+    /// ... And Pad B-2(...) ...", or the bare "Net NAME Between ..."); null when absent or ambiguous.</summary>
+    internal static string? UnroutedRowNet(JsonObject row)
+    {
+        foreach (var field in new[] { "description", "short_descriptor" })
+        {
+            var text = row[field] is JsonValue value && value.TryGetValue<string>(out var raw) ? raw : "";
+            var between = text.IndexOf(" Between ", StringComparison.Ordinal);
+            if (between < 0)
+                continue;
+            var head = text[..between];
+            var start = head.LastIndexOf("Net ", StringComparison.Ordinal);
+            if (start < 0 || (start > 0 && head[start - 1] != ' ' && head[start - 1] != ':'))
+                continue;
+            var net = head[(start + 4)..].Trim();
+            if (net.Length > 0 && !net.Any(char.IsWhiteSpace))
+                return net;
+        }
+        return null;
+    }
+
+    /// <summary>An un-routed-net row on a declared unroute net whose two native primitives are both authorized pads
+    /// of the declared unroute nets. Never by net alone.</summary>
+    internal static bool DeclaredUnroutedRow(JsonObject row, IReadOnlySet<string> padIds, IReadOnlySet<string> nets)
+    {
+        if (!IsUnroutedRow(row))
+            return false;
+        var net = UnroutedRowNet(row);
+        if (net is null || !nets.Contains(net))
+            return false;
+        var ids = new[] { row["primitive1"], row["primitive2"] }.OfType<JsonObject>().Select(value => value["unique_id"]?.GetValue<string>()).ToArray();
+        return ids.Length == 2 && ids.All(value => !string.IsNullOrEmpty(value) && padIds.Contains(value));
+    }
+
+    /// <summary>Board pads on the planned unroute nets (the authorized pad-net set holds every pad of both nets of
+    /// each pair) plus those nets: the only un-routed-net rows the DRC gate may exempt.</summary>
+    private static UnrouteExemption UnrouteDrcExemption(JsonObject plan, HashSet<string> nets)
+    {
+        var pads = (plan["authorized_pad_net_set"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+            .Where(value => nets.Contains(value["net"]?.GetValue<string>() ?? ""))
+            .Select(value => value["pad_unique_id"]?.GetValue<string>() ?? "").Where(value => value.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new UnrouteExemption(pads, nets);
+    }
+
+    internal static string SyncPreflightPolicy(string? value) => value switch
+    {
+        null or "refuse" => "refuse",
+        "keep-unrelated" => "keep-unrelated",
+        _ => throw new ApiException(400, "SYNC_PREFLIGHT_POLICY_INVALID", "sync_preflight must be refuse or keep-unrelated.", new { sync_preflight = value })
+    };
+
+    /// <summary>Stable IDs of source-actionable differences without connectivity impact (optionally only those in <paramref name="within"/>).</summary>
+    private static HashSet<string> UnrelatedSourceDifferenceIds(string artifactPath, IReadOnlySet<string>? within)
+    {
+        var rows = ProviderDocuments.Read(artifactPath)["advisory"]?["native_differences"] as JsonArray ?? throw new ApiException(500, "SYNC_ARTIFACT_INVALID", "Native synchronization artifact omitted advisory.native_differences.", new { artifact_path = artifactPath });
+        return rows.OfType<JsonObject>().Where(row => row["valid_update_source"]?.GetValue<bool>() == true && !HasConnectivityImpact(row))
+            .Select(row => row["difference_id"]?.GetValue<string>() ?? "").Where(value => value.Length > 0 && (within is null || within.Contains(value))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static HashSet<string> PreexistingTargetOnlyIds(string artifactPath)
+    {
+        var rows = ProviderDocuments.Read(artifactPath)["advisory"]?["native_differences"] as JsonArray ?? throw new ApiException(500, "SYNC_ARTIFACT_INVALID", "Native synchronization artifact omitted advisory.native_differences.", new { artifact_path = artifactPath });
+        return ReverseSyncKeepCore.PreexistingTargetOnly(rows.OfType<JsonObject>().Select(row => (row["difference_id"]?.GetValue<string>() ?? "", row["valid_update_source"]?.GetValue<bool>() == true)));
+    }
+
+    internal static bool HasConnectivityImpact(JsonObject row) => (row["impact"]?["domains"] as JsonArray)?.Any(value => string.Equals(value?.GetValue<string>(), "connectivity", StringComparison.OrdinalIgnoreCase)) != false;
+
+    /// <summary>Free, unlocked routing: unroute never removes polygon- or component-owned or locked objects.</summary>
+    private static bool Removable(PCB.IPCB_Primitive value) => !value.GetState_InPolygon() && !value.GetState_InComponent() && value.GetState_Moveable();
+
+    private sealed class NetCopper
+    {
+        internal int Track, Arc, Via, LockedRouting, Fill, Region, Polygon, Owned;
+        internal int Fixed => Fill + Region + Polygon + Owned;
+        internal int Total => Track + Arc + Via + LockedRouting + Fixed;
+        internal JsonObject ToJson(string net) => new() { { "net", net }, { "track", Track }, { "arc", Arc }, { "via", Via }, { "locked_routing", LockedRouting }, { "fill", Fill }, { "region", Region }, { "polygon", Polygon }, { "polygon_or_component_owned", Owned } };
+    }
+
+    /// <summary>Per-net copper census (null = every net): free unlocked tracks/arcs/vias, locked routing, and fixed copper.</summary>
+    private static Dictionary<string, NetCopper> NetCopperCensus(PCB.IPCB_Board board, IReadOnlySet<string>? nets)
+    {
+        var ids = new Dictionary<int, string> { [(int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject")] = "track", [(int)AltiumEnum.Value<PCB.TObjectId>("eArcObject")] = "arc", [(int)AltiumEnum.Value<PCB.TObjectId>("eViaObject")] = "via", [(int)AltiumEnum.Value<PCB.TObjectId>("eFillObject")] = "fill", [(int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject")] = "region", [(int)AltiumEnum.Value<PCB.TObjectId>("ePolyObject")] = "polygon" };
+        var result = new Dictionary<string, NetCopper>(StringComparer.OrdinalIgnoreCase);
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "");
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+            {
+                if (!ids.TryGetValue(value.Internal_GetState_ObjectID(), out var kind))
+                    continue;
+                var primitive = (PCB.IPCB_Primitive)value;
+                var name = ((PCB.IPCB_Net?)primitive.Internal_GetState_Net())?.GetState_Name();
+                if (string.IsNullOrWhiteSpace(name) || nets is not null && !nets.Contains(name))
+                    continue;
+                if (!result.TryGetValue(name, out var copper))
+                    result[name] = copper = new NetCopper();
+                if (kind is "fill")
+                    copper.Fill++;
+                else if (kind is "region")
+                    copper.Region++;
+                else if (kind is "polygon")
+                    copper.Polygon++;
+                else if (primitive.GetState_InPolygon() || primitive.GetState_InComponent())
+                    copper.Owned++;
+                else if (!primitive.GetState_Moveable())
+                    copper.LockedRouting++;
+                else if (kind is "track")
+                    copper.Track++;
+                else if (kind is "arc")
+                    copper.Arc++;
+                else
+                    copper.Via++;
+            }
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return result;
+    }
+    /// <summary>Nets whose routed copper the plan itself removes (routed_copper=unroute): exactly the plan's
+    /// unroute_copper rows with only free, unlocked tracks/arcs/vias. Copper the plan does not remove (fills,
+    /// regions, polygons, locked routing, any other net) still fails the unrouted-pad health check.</summary>
+    internal static HashSet<string> PlannedUnrouteNets(JsonElement[] operations, JsonObject plan)
+    {
+        var nets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!DeclaresUnroute(operations))
+            return nets;
+        foreach (var row in (plan["unroute_copper"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+        {
+            int Count(string key) => row[key]?.GetValue<int>() ?? 0;
+            var net = row["net"]?.GetValue<string>();
+            if (!string.IsNullOrWhiteSpace(net) && Count("locked_routing") == 0 && Count("fill") + Count("region") + Count("polygon") + Count("polygon_or_component_owned") == 0)
+                nets.Add(net);
+        }
+        return nets;
+    }
+
+    private static bool DeclaresUnroute(JsonElement[] operations) => operations.Any(value => value.ValueKind == JsonValueKind.Object && JsonFields.String(value, "kind") == "swap" && JsonFields.String(value, "routed_copper") == "unroute");
+
+    /// <summary>routed_copper=unroute: removes the tracks, arcs and vias of both nets of every declared pad pair
+    /// (typed IPCB_Board.RemovePCBObject) so the exchange leaves ratsnest instead of mis-netted copper. Fills, regions
+    /// and polygons stay and keep the routed-copper refusal.</summary>
+    private static JsonObject UnrouteDeclaredNets(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, NativeContext context, JsonElement[] operations)
+    {
+        var nets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var operation in operations.Where(value => Required(value, "kind") == "swap" && JsonFields.String(value, "routed_copper") == "unroute"))
+        {
+            var uid = Required(operation, "source_unique_id");
+            var physical = PcbUid(context.Mirror, uid);
+            var matched = PcbComponents(board, context.PcbPath).Where(value => PcbKey(context.Mirror, value.GetState_SourceUniqueId()).Equals(physical, StringComparison.OrdinalIgnoreCase)).ToArray();
+            var component = matched.Length == 1 ? matched[0] : throw new ApiException(422, "PCB_SWAP_TARGET_LINK_INVALID", uid, new { component_count = matched.Length });
+            foreach (var pair in Array(operation, "pin_pairs"))
+                foreach (var endpoint in new[] { Endpoint(pair, "left"), Endpoint(pair, "right") })
+                {
+                    var pad = (PCB.IPCB_Pad?)component.Internal_Getstate_PadByName(endpoint.Pin) ?? throw new ApiException(422, "PCB_SWAP_PAD_MISSING", $"{uid}/{endpoint.Pin}");
+                    var name = pad.GetState_Net()?.GetState_Name();
+                    if (!string.IsNullOrWhiteSpace(name))
+                        nets.Add(name);
+                }
+        }
+        var counts = new JsonObject();
+        if (nets.Count == 0)
+            return new JsonObject { { "nets", new JsonArray() }, { "removed", counts } };
+        var kinds = new Dictionary<int, string> { [(int)AltiumEnum.Value<PCB.TObjectId>("eTrackObject")] = "eTrackObject", [(int)AltiumEnum.Value<PCB.TObjectId>("eArcObject")] = "eArcObject", [(int)AltiumEnum.Value<PCB.TObjectId>("eViaObject")] = "eViaObject" };
+        var doomed = new List<(PCB.IPCB_Primitive Primitive, string Kind)>();
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", context.PcbPath);
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                if (kinds.TryGetValue(value.Internal_GetState_ObjectID(), out var kind) && ((PCB.IPCB_Net?)((PCB.IPCB_Primitive)value).Internal_GetState_Net())?.GetState_Name() is { } net && nets.Contains(net) && Removable((PCB.IPCB_Primitive)value))
+                    doomed.Add(((PCB.IPCB_Primitive)value, kind));
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        server.PreProcess();
+        try
+        {
+            foreach (var item in doomed)
+                board.RemovePCBObject(item.Primitive);
+        }
+        finally { server.PostProcess(); }
+        foreach (var group in doomed.GroupBy(value => value.Kind, StringComparer.Ordinal))
+            counts[group.Key] = group.Count();
+        var left = NetCopperCensus(board, nets).Where(pair => pair.Value.Total > 0).ToArray();
+        if (left.Length > 0)
+            throw new ApiException(422, "PCB_UNROUTE_INCOMPLETE", "Copper is left on a declared unroute net after removal.", new JsonArray(left.Select(pair => (JsonNode?)pair.Value.ToJson(pair.Key)).ToArray()));
+        return new JsonObject { { "nets", new JsonArray(nets.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "removed", counts }, { "native_api", "IPCB_Board.RemovePCBObject inside IPCB_ServerInterface.PreProcess/PostProcess" } };
+    }
+
+    /// <summary>Top-level receipt copy of the typed route's unroute evidence (nets, removed counts per
+    /// object kind and their total); null when the plan declared no <c>routed_copper: "unroute"</c>.</summary>
+    internal static JsonObject? UnrouteSummary(JsonObject routeEvidence)
+    {
+        if (routeEvidence["unrouted_copper"] is not JsonObject unrouted || unrouted["nets"] is not JsonArray nets || nets.Count == 0)
+            return null;
+        var removed = unrouted["removed"] as JsonObject ?? new JsonObject();
+        var total = removed.Sum(pair => pair.Value?.GetValue<int>() ?? 0);
+        return new JsonObject { { "nets", nets.DeepClone() }, { "removed", removed.DeepClone() }, { "removed_total", total } };
+    }
+
     private static Dictionary<string, int> DrcRuleProfile(JsonObject receipt)
     {
         var rows = receipt["violations"] as JsonArray ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Native DRC receipt omitted typed violations.");
@@ -2752,7 +3078,15 @@ internal static partial class AnnotationSwapActions
         };
     }
 
-    internal sealed record NativeContext(IProject Project, IDocument Flattened, IDocument PcbDocument, string ProjectPath, string PcbPath, JsonObject Mirror);
+    internal sealed record NativeContext(IProject Project, IDocument Flattened, IDocument PcbDocument, string ProjectPath, string PcbPath, JsonObject Mirror)
+    {
+        /// <summary>Project documents that were modified before etch resolved or compiled anything (user edits).</summary>
+        public string[] UserModified { get; init; } = [];
+        /// <summary>What etch's own compile did to the schematic sheets (null without compile).</summary>
+        public JsonObject? CompileEffect { get; init; }
+        /// <summary>Object-level readback of every schematic sheet before etch's compile.</summary>
+        public Dictionary<string, SheetState> PreCompileSheets { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    }
     private sealed record BackupEntry(string Path, bool Existed, string? BackupPath, string? Sha256);
     private sealed record PcbLink(string Uid, string SourceDesignator, string Designator, bool PinSwap, bool PartSwap);
     private sealed record PcbPadState(string UniqueId, string Name, string Net, bool RoutedOrPlaneConnected);
@@ -2762,65 +3096,6 @@ internal static partial class AnnotationSwapActions
     private sealed record SyncDifferenceSummary(int Total, int SourceActionable, int TargetOnly);
     private sealed record PcbPinSwapState(bool Enabled, bool Checked, bool Visible, string Caption, string Image);
     private sealed record LinkSnapshot(Dictionary<string, (string Designator, string PcbDesignator)> Links, string[] Issues);
-    private sealed record PadClick(string UniqueId, string Name, int BoardX, int BoardY, int NativeClientX, int NativeClientY, int ClientX, int ClientY);
-    private sealed record WindowEvent(string Kind, string PadUniqueId, string PadName, int BoardX, int BoardY, int ClientX, int ClientY, uint Message, bool Posted, long UnixMs);
-    private sealed record CanvasWindow(IntPtr Handle, string ClassName, string Title, int Width, int Height);
-    private delegate bool EnumWindowsProc(IntPtr handle, IntPtr value);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr value);
-    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr value);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out int processId);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr handle, out NativeRect rect);
-    [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr handle, ref NativePoint point);
-    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr handle, int command);
-    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint attach, uint attachTo, bool value);
-    [DllImport("user32.dll")] private static extern IntPtr SetActiveWindow(IntPtr handle);
-    [DllImport("user32.dll")] private static extern IntPtr SetFocus(IntPtr handle);
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
-    [DllImport("user32.dll", SetLastError = true)] private static extern uint SendInput(uint count, NativeInput[] inputs, int size);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr handle, StringBuilder value, int count);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr handle, StringBuilder value, int count);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeInput
-    {
-        public uint Type; public NativeInputUnion Data;
-        public static NativeInput Keyboard(ushort key, bool up) => new() { Type = 1, Data = new NativeInputUnion { Keyboard = new NativeKeyboardInput { VirtualKey = key, Flags = up ? 2u : 0u } } };
-        public static NativeInput Mouse(int x, int y, uint flags) => new() { Type = 0, Data = new NativeInputUnion { Mouse = new NativeMouseInput { X = x, Y = y, Flags = flags } } };
-    }
-    [StructLayout(LayoutKind.Explicit)]
-    private struct NativeInputUnion
-    {
-        [FieldOffset(0)] public NativeMouseInput Mouse; [FieldOffset(0)] public NativeKeyboardInput Keyboard; [FieldOffset(0)] public NativeHardwareInput Hardware;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeMouseInput
-    {
-        public int X, Y; public uint MouseData, Flags, Time; public IntPtr ExtraInfo;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeKeyboardInput
-    {
-        public ushort VirtualKey, Scan; public uint Flags, Time; public IntPtr ExtraInfo;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeHardwareInput
-    {
-        public uint Message; public ushort ParameterLow, ParameterHigh;
-    }
-    private struct NativeRect
-    {
-        public int Left, Top, Right, Bottom;
-    }
-    private struct NativePoint
-    {
-        public int X, Y;
-    }
 }
 
 internal interface IAnnotationRe

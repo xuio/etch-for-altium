@@ -68,8 +68,8 @@ internal static class DesignPcbStateActions
         using var stateLock = ProviderStateLock.Acquire(input.Path, "design.pcb.apply");
 
         var (freshPlan, request) = Build(input, candidateTarget: candidateTarget && input.ApprovalLedgerPath is null);
-        if (freshPlan["content_hash"]?.GetValue<string>() != expectedPlanHash
-            || savedPlan["content_hash"]?.GetValue<string>() != expectedPlanHash
+        if (!FileSha256.Matches(expectedPlanHash, freshPlan["content_hash"]?.GetValue<string>())
+            || !FileSha256.Matches(expectedPlanHash, savedPlan["content_hash"]?.GetValue<string>())
             || !JsonNode.DeepEquals(savedPlan, freshPlan))
             throw new ApiException(409, "DESIGN_PLAN_STALE", "Saved, recomputed and expected plan identities must match exactly.",
                 new
@@ -100,6 +100,8 @@ internal static class DesignPcbStateActions
                 || address.StartsWith("pcb/polygon/", StringComparison.Ordinal)
                 || address == "pcb/polygon-manager/main"
                 || address.StartsWith("pcb/keepout/", StringComparison.Ordinal)
+                || address.StartsWith("pcb/dimension/", StringComparison.Ordinal)
+                || PcbFreePrimitiveState.IsAddress(address)
                 || address == "pcb/document/main" || address.StartsWith("pcb/grid/", StringComparison.Ordinal)
                 || address.StartsWith("pcb/guide/", StringComparison.Ordinal) || address.StartsWith("pcb/layer-set/", StringComparison.Ordinal))).ToArray();
         if (unsupported.Length != 0)
@@ -144,6 +146,9 @@ internal static class DesignPcbStateActions
         var gridResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "grid" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
         var guideResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "guide" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
         var layerSetResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "layer-set" && resource["ownership"]?.GetValue<string>() == "managed").ToArray();
+        // Every layer set the desired root still names, observed or managed: only a set missing from it is a delete.
+        var desiredLayerSetNames = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "layer-set")
+            .Select(resource => resource["spec"]?["name"]?.GetValue<string>() ?? "").Where(name => name.Length > 0).ToArray();
         var stackResource = desiredIndex.GetValueOrDefault("pcb/layer-stack/physical");
         var desiredLayers = stackResource?["spec"]?["layers"]?.AsArray().OfType<JsonObject>().ToArray();
         if (operationAddresses.Contains("pcb/layer-stack/physical") && desiredLayers is null)
@@ -172,7 +177,28 @@ internal static class DesignPcbStateActions
         if (polygonManagerAffected && polygonManagerResource is null)
             throw new ApiException(422, "POLYGON_MANAGER_DELETE_UNSUPPORTED", "pcb/polygon-manager/main");
         var keepoutsAffected = operationAddresses.Any(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal));
+        var keepoutDeleteAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "delete")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         var keepoutResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "keepout" && resource["ownership"]?.GetValue<string>() == "managed")
+            .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
+        var dimensionsAffected = operationAddresses.Any(address => address.StartsWith("pcb/dimension/", StringComparison.Ordinal));
+        var dimensionDeleteAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "delete")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(address => address.StartsWith("pcb/dimension/", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var dimensionResources = desiredIndex.Values.Where(resource => resource["resource_type"]?.GetValue<string>() == "dimension" && resource["ownership"]?.GetValue<string>() == "managed")
+            .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
+        // Free text/fill/region (C04): only the planned managed ones are written (in place when they exist).
+        var freePrimitivesAffected = operationAddresses.Any(PcbFreePrimitiveState.IsAddress);
+        var freePrimitiveDeleteAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "delete")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(PcbFreePrimitiveState.IsAddress).ToHashSet(StringComparer.Ordinal);
+        var freePrimitiveAdoptAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "adopt")
+            .Select(operation => operation["address"]!.GetValue<string>()).Where(PcbFreePrimitiveState.IsAddress).ToHashSet(StringComparer.Ordinal);
+        // Keepout and dimension adopts (C04-ADOPT) store ownership on the existing object: no remove + recreate.
+        var keepoutDimensionAdoptAddresses = operations.Where(operation => operation["action"]?.GetValue<string>() == "adopt")
+            .Select(operation => operation["address"]!.GetValue<string>())
+            .Where(address => address.StartsWith("pcb/keepout/", StringComparison.Ordinal) || address.StartsWith("pcb/dimension/", StringComparison.Ordinal))
+            .ToHashSet(StringComparer.Ordinal);
+        var freePrimitiveResources = operationAddresses.Where(address => PcbFreePrimitiveState.IsAddress(address) && desiredIndex.ContainsKey(address))
+            .Select(address => desiredIndex[address]).Where(resource => resource["ownership"]?.GetValue<string>() == "managed")
             .OrderBy(resource => resource["address"]!.GetValue<string>(), StringComparer.Ordinal).ToArray();
         ValidateDifferentialPairs(differentialPairResources, desiredIndex);
         ValidateXSignals(xsignalResources, desiredIndex);
@@ -184,12 +210,15 @@ internal static class DesignPcbStateActions
             ValidatePolygonManager(polygonManagerResource!, desiredIndex);
         if (keepoutsAffected)
             PcbKeepoutState.Validate(keepoutResources);
+        if (dimensionsAffected)
+            PcbDimensionState.Validate(dimensionResources);
+        if (freePrimitivesAffected)
+            PcbFreePrimitiveState.Validate(freePrimitiveResources);
         ValidateRules(ruleResources);
 
-        var beforeResourceHashes = ResourceHashes(observedCollections);
         var backup = journalPath + ".native.bak";
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
-        File.Copy(input.Path, backup, true);
+        { File.Copy(input.Path, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.Path, backup); }
         var journal = new JsonObject
         {
             ["schema"] = "org.etch.design-transaction-journal",
@@ -206,6 +235,8 @@ internal static class DesignPcbStateActions
         var faultAfter = JsonFields.String(parameters, "fault_after");
         var setters = 0;
         var polygonRepourCount = 0;
+        string[] reanalyzedNets = [];
+        var movedComponentKeys = new HashSet<string>(StringComparer.Ordinal);
         try
         {
             var document = open ?? IClientHelper.OpenDocument(client, "PCB", input.Path)
@@ -213,16 +244,18 @@ internal static class DesignPcbStateActions
             var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
             var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, input.Path)
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", input.Path);
+            if (ruleResources.Length > 0)
+                PcbRuleSystem.RequireClassic(board, "design.pcb.apply", input.Path);
             journal["status"] = "mutating";
             StampWrite(journalPath, journal);
             server.PreProcess();
             try
             {
                 PcbDocumentResources.Apply(board, server, documentResource ?? new JsonObject(), gridResources, guideResources, layerSetResources,
-                    documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
+                    desiredLayerSetNames, documentAffected, gridsAffected, guidesAffected, layerSetsAffected, () => Fault(ref setters, faultAfter));
                 ApplyDifferentialPairs(board, server, differentialPairResources, desiredIndex, () => Fault(ref setters, faultAfter));
                 ApplyXSignals(board, server, xsignalResources, desiredIndex, () => Fault(ref setters, faultAfter));
-                ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));
+                movedComponentKeys = ApplyComponents(board, componentResources, observedIndex, () => Fault(ref setters, faultAfter));
                 DeleteRooms(board, roomDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 DeleteClasses(board, classDeleteAddresses, observedIndex, () => Fault(ref setters, faultAfter));
                 ApplyClasses(board, server, classResources, desiredIndex, () => Fault(ref setters, faultAfter));
@@ -254,12 +287,26 @@ internal static class DesignPcbStateActions
                         FinalizePolygonShelving(polygonManagerState.Value.Polygons, polygonManagerState.Value.Shelved, () => Fault(ref setters, faultAfter));
                 }
                 if (keepoutsAffected)
-                    PcbKeepoutState.Apply(board, server, keepoutResources, () => Fault(ref setters, faultAfter));
+                    PcbKeepoutState.Apply(board, server, keepoutResources, keepoutDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
+                        keepoutDimensionAdoptAddresses);
+                if (dimensionsAffected)
+                    PcbDimensionState.Apply(board, server, dimensionResources, dimensionDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
+                        keepoutDimensionAdoptAddresses);
+                if (freePrimitivesAffected)
+                    PcbFreePrimitiveState.Apply(board, server, freePrimitiveResources, freePrimitiveDeleteAddresses, observedIndex.Values, () => Fault(ref setters, faultAfter),
+                        freePrimitiveAdoptAddresses);
             }
             finally { server.PostProcess(); }
+            // A component moved through its X/Y state keeps (and the save writes) its nets' connection lines at the old
+            // pad positions. The next open then finds them stale, and the first connectivity refresh rebuilds them and
+            // sets the document's modified flag, so every read-only inspection of the saved board failed its guard.
+            // Analysing the moved components' nets before the save writes the current connection lines.
+            if (movedComponentKeys.Count != 0)
+                using (Prof.Span("design_pcb.reanalyze_nets"))
+                    reanalyzedNets = ReanalyzeNetsOf(board, movedComponentKeys);
             var profSave = Prof.Span("design_pcb.save_reopen");
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, input.Path);
             _ = IClientHelper.OpenDocument(client, "PCB", input.Path) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", input.Path);
             profSave.Dispose();
@@ -290,13 +337,15 @@ internal static class DesignPcbStateActions
                         summary = secondPlan["summary"]?.DeepClone(),
                         blockers = secondPlan["blockers"]?.DeepClone()
                     });
-            var afterResourceHashes = ResourceHashes(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
-            var unrelated = UnrelatedChanges(beforeResourceHashes, afterResourceHashes, affectedAddresses);
+            // A moved component carries its own footprint copper with it: route segments tagged with the component's
+            // key are expected to change; anything else outside the operation set is churn and fails the apply.
+            var afterIndex = Index(DesignMerkle.ReadCollections(Path.Combine(input.ObservedRoot, "manifest.json"), input.ObservedRoot));
+            var componentKeys = DesignChurnCore.OperationComponentKeys(observedIndex, operationAddresses);
+            var (footprintChanges, unrelated) = DesignChurnCore.Classify(observedIndex, afterIndex, affectedAddresses, componentKeys, RetentionHash);
             if (unrelated.Length != 0)
-                throw new ApiException(422, "UNRELATED_BOARD_CHURN", "PcbDoc board-setup apply changed unrelated IR resources.", new
-                {
-                    changes = unrelated
-                });
+                throw new ApiException(422, "UNRELATED_BOARD_CHURN", $"PcbDoc board-setup apply changed {unrelated.Length} unrelated IR resource(s): "
+                    + string.Join(", ", unrelated.Take(3)) + (unrelated.Length > 3 ? ", ..." : "") + ".",
+                    DesignChurnCore.Describe(unrelated, observedIndex, afterIndex, RetentionHash));
 
             var receipt = new JsonObject
             {
@@ -311,8 +360,10 @@ internal static class DesignPcbStateActions
                 ["second_plan_hash"] = secondPlan["content_hash"]?.DeepClone(),
                 ["second_plan_empty"] = true,
                 ["unrelated_resource_changes"] = new JsonArray(),
+                ["component_footprint_changes"] = new JsonArray(footprintChanges.Select(value => (JsonNode?)value).ToArray()),
                 ["rollback_exercised"] = false,
                 ["native_polygon_repour_count"] = polygonRepourCount,
+                ["reanalyzed_nets"] = new JsonArray(reanalyzedNets.Select(value => (JsonNode?)value).ToArray()),
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
             if (attribution is not null)
@@ -335,8 +386,10 @@ internal static class DesignPcbStateActions
                 second_plan_hash = secondPlan["content_hash"]?.GetValue<string>(),
                 second_plan_empty = true,
                 unrelated_resource_changes = 0,
+                component_footprint_changes = footprintChanges,
                 receipt_path = receiptPath,
                 native_polygon_repour_count = polygonRepourCount,
+                reanalyzed_nets = reanalyzedNets,
                 journal_path = journalPath,
                 backup_path = backup,
                 authority = "single serial PCBServer transaction, safe-save close/reopen, forced native re-export, empty second plan and exact unrelated-resource retention"
@@ -441,8 +494,8 @@ internal static class DesignPcbStateActions
                 throw new ApiException(422, "DUPLICATE_CLASS_NAME", name);
             if (spec["generated"]?.GetValue<bool>() == true)
                 throw new ApiException(409, "GENERATED_CLASS_OBSERVE_ONLY", name);
-            var kind = Required(spec, "class_kind");
-            if (kind is not ("net" or "component" or "differential-pair" or "xsignal"))
+            var kind = CanonicalKind(Required(spec, "class_kind"));
+            if (kind is not ("net" or "component" or "differential-pair" or "from-to"))
                 throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kind);
             var members = spec["member_addresses"]?.AsArray().Select(item => item?.GetValue<string>() ?? "").ToArray()
                 ?? throw new ApiException(422, "CLASS_MEMBERS_INVALID", name);
@@ -450,7 +503,7 @@ internal static class DesignPcbStateActions
                 throw new ApiException(422, "DUPLICATE_CLASS_MEMBER", name);
             foreach (var address in members)
             {
-                if (!desired.TryGetValue(address, out var member) || member["resource_type"]?.GetValue<string>() != kind)
+                if (!desired.TryGetValue(address, out var member) || CanonicalKind(member["resource_type"]?.GetValue<string>()) != kind)
                     throw new ApiException(422, "CLASS_MEMBER_ADDRESS_INVALID", address, new
                     {
                         class_name = name,
@@ -508,7 +561,7 @@ internal static class DesignPcbStateActions
                 "net" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net"),
                 "component" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"),
                 "differential-pair" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"),
-                "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
+                "from-to" or "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
                 _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kindName)
             };
             var desiredUniqueId = resource["altium"]?["properties"]?["native_unique_id"]?.GetValue<string>() ?? "";
@@ -601,7 +654,7 @@ internal static class DesignPcbStateActions
         var library = PCB.IPCB_BoardHelper.GetState_PadViaLibrary(board) ?? throw new ApiException(422, "PAD_VIA_LIBRARY_UNAVAILABLE", "");
         var manager = PCB.IPCB_ServerInterfaceHelper.GetState_PadViaLibraryManager(server) ?? throw new ApiException(422, "PAD_VIA_LIBRARY_MANAGER_UNAVAILABLE", "");
         var existing = Enumerable.Range(0, library.GetState_Count()).Select(index => PCB.IPCB_PadViaLibraryHelper.GetState_Template(library, index))
-            .Where(value => value is PCB.IPCB_ViaTemplate).ToDictionary(value => value.GetState_TemplateName() ?? "", StringComparer.OrdinalIgnoreCase);
+            .Where(value => AltiumCast.ViaTemplate(value) is not null).ToDictionary(value => value.GetState_TemplateName() ?? "", StringComparer.OrdinalIgnoreCase);
         var layerStack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var layers = NativeLayers(layerStack).ToDictionary(LayerId);
         foreach (var resource in resources)
@@ -615,7 +668,7 @@ internal static class DesignPcbStateActions
                 PCB.IPCB_PadViaLibraryHelper.AddTemplate_1(library, template);
                 setter();
             }
-            if (template is not PCB.IPCB_ViaTemplate via)
+            if (AltiumCast.ViaTemplate(template) is not { } via)
                 throw new ApiException(422, "VIA_PROFILE_TYPE_MISMATCH", name);
             template.SetState_TemplateName(name);
             template.SetState_TemplateDescription(spec["description"]?.GetValue<string>() ?? "");
@@ -702,12 +755,15 @@ internal static class DesignPcbStateActions
         }
     }
 
+    // "xsignal" is the pre-rename name of the From-To resource and class kind; accepted as an alias for one release.
+    internal static string CanonicalKind(string? kind) => kind == "xsignal" ? "from-to" : kind ?? "";
+
     private static string NativeMemberName(JsonObject resource, string kind) => kind switch
     {
         "net" => Required(resource["spec"]!.AsObject(), "net_name"),
         "component" => Required(resource["spec"]!.AsObject(), "designator"),
         "differential-pair" => Required(resource["spec"]!.AsObject(), "name"),
-        "xsignal" => Required(resource["altium"]!["properties"]!.AsObject(), "native_from_pad") + " -> "
+        "from-to" or "xsignal" => Required(resource["altium"]!["properties"]!.AsObject(), "native_from_pad") + " -> "
             + Required(resource["altium"]!["properties"]!.AsObject(), "native_to_pad"),
         _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kind)
     };
@@ -832,7 +888,10 @@ internal static class DesignPcbStateActions
                 new
                 {
                     blockers = loss["blockers"]?.DeepClone(),
-                    reviewed_observe_only = loss["reviewed_observe_only"]?.DeepClone()
+                    reviewed_observe_only = loss["reviewed_observe_only"]?.DeepClone(),
+                    hint = loss["blockers"]?.ToJsonString().Contains("PLANE_NET_UNRESOLVED", StringComparison.Ordinal) == true
+                        ? "An internal plane carries a net that has no net resource address. Give every added internal-plane layer its plane_net_address (the address of a net resource in the same bundle) when you add it."
+                        : null
                 });
     }
 
@@ -950,10 +1009,12 @@ internal static class DesignPcbStateActions
         }
     }
 
-    private static void ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed, Action setter)
+    /// <summary>Moves the components and returns their correlation keys (the moved set whose nets need analysing).</summary>
+    private static HashSet<string> ApplyComponents(PCB.IPCB_Board board, JsonObject[] resources, Dictionary<string, JsonObject> observed, Action setter)
     {
+        var moved = new HashSet<string>(StringComparer.Ordinal);
         if (resources.Length == 0)
-            return;
+            return moved;
         var native = PcbRuleActions.Objects(board).Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
             .Cast<PCB.IPCB_Component>().ToArray();
         foreach (var resource in resources)
@@ -990,9 +1051,15 @@ internal static class DesignPcbStateActions
             }
             finally { primitive.EndModify(); }
             group.SetState_PrimitiveLock(spec["locked"]!.GetValue<bool>());
+            moved.Add(key);
             setter();
         }
+        return moved;
     }
+
+    /// <summary>The moved components' nets analysed before the save (PcbConnectionLines); returns the net names, sorted.</summary>
+    internal static string[] ReanalyzeNetsOf(PCB.IPCB_Board board, HashSet<string> componentKeys)
+        => PcbConnectionLines.ReanalyzeNetsOf(board, owner => componentKeys.Contains(PcbMirrorActions.ComponentKey(owner)));
 
     private static void DeleteRooms(PCB.IPCB_Board board, string[] addresses, Dictionary<string, JsonObject> observed, Action setter)
     {
@@ -1034,7 +1101,7 @@ internal static class DesignPcbStateActions
                 "net" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Net"),
                 "component" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_Component"),
                 "differential-pair" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_DifferentialPair"),
-                "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
+                "from-to" or "xsignal" => AltiumEnum.Value<PCB.TClassMemberKind>("eClassMemberKind_FromTo"),
                 _ => throw new ApiException(409, "CLASS_KIND_UNPROMOTED", kindName)
             };
             var matches = native.Where(value => PCB.IPCB_ObjectClassHelper.GetState_MemberKind(value) == kind
@@ -1068,6 +1135,7 @@ internal static class DesignPcbStateActions
         Dictionary<string, JsonObject> desired, Dictionary<string, JsonObject> observed, Action setter)
     {
         var native = NativeRooms(board);
+        var written = new List<(string Name, int Priority, PCB.IPCB_ConfinementConstraint Room)>();
         foreach (var resource in resources)
         {
             var address = Required(resource, "address");
@@ -1120,7 +1188,10 @@ internal static class DesignPcbStateActions
                 });
             }
             setter();
-            var expectedPriority = spec["priority"]!.GetValue<int>();
+            written.Add((name, spec["priority"]!.GetValue<int>(), room));
+        }
+        // Altium renumbers every confinement rule when one is added, so priorities are checked once all room writes are done.
+        foreach (var (name, expectedPriority, room) in written)
             if (room.Priority() != expectedPriority)
                 throw new ApiException(409, "ROOM_PRIORITY_UNACHIEVABLE", name,
                     new
@@ -1129,7 +1200,6 @@ internal static class DesignPcbStateActions
                         actual = room.Priority(),
                         authority = "native confinement-rule ordering"
                     });
-        }
     }
 
     private static void ValidatePolygons(JsonObject[] resources, Dictionary<string, JsonObject> desired)
@@ -1503,7 +1573,11 @@ internal static class DesignPcbStateActions
                 dielectric.SetState_DielectricMaterial(Required(dielectricSpec, "material"));
                 dielectric.SetState_DielectricHeight(NativeUnits.NanometersToCoord(Positive(dielectricSpec, "height_nm")));
                 dielectric.SetState_DielectricConstant(Positive(dielectricSpec, "dielectric_constant_ppm") / 1_000_000d);
-                dielectric.SetState_DielectricLossTangent(NonNegative(dielectricSpec, "loss_tangent_ppb") / 1_000_000_000d);
+                var lossTangent = NonNegative(dielectricSpec, "loss_tangent_ppb") / 1_000_000_000d;
+                dielectric.SetState_DielectricLossTangent(lossTangent);
+                if (Math.Abs(dielectric.GetState_DielectricLossTangent() - lossTangent) > 1e-12)
+                    throw new ApiException(422, "LOSS_TANGENT_NOT_WRITABLE", $"Altium kept loss tangent {dielectric.GetState_DielectricLossTangent()} on '{Required(spec, "name")}' after etch wrote {lossTangent}.",
+                        new { layer = Required(spec, "name"), written = lossTangent, read_back = dielectric.GetState_DielectricLossTangent(), stage = "in-memory" });
                 PCB.IPCB_DielectricLayerHelper.SetState_DielectricType(dielectric, (PCB.TDielectricType)RequiredInt(dielectricSpec, "type"));
                 dielectric.SetState_IsStiffener(dielectricSpec["is_stiffener"]?.GetValue<bool>() ?? false);
                 setter();
@@ -1544,7 +1618,13 @@ internal static class DesignPcbStateActions
                 throw new ApiException(422, "LAYER_ID_INVALID", id.ToString());
             var role = Required(layer, "role");
             if ((role == "internal-plane") != IsPlane(id))
-                throw new ApiException(422, "LAYER_ROLE_MISMATCH", Required(layer, "name"));
+            {
+                var expectedRole = IsPlane(id) ? "internal-plane" : "signal";
+                throw new ApiException(422, "LAYER_ROLE_MISMATCH",
+                    $"Layer '{Required(layer, "name")}' (layer_id {id}, {AltiumEnum.NameOf((PCB.TV6_Layer)id)}) needs role '{expectedRole}', not '{role}'. " +
+                    "Internal planes (eV6_InternalPlane1..16) take role 'internal-plane' and a plane_net_address (the address of a net resource, or null for no net); every other copper layer takes 'signal'.",
+                    new { name = Required(layer, "name"), layer_id = id, role, expected_role = expectedRole });
+            }
             if (layer["copper_thickness_nm"]?.GetValue<long>() is long copper && copper <= 0)
                 throw new ApiException(422, "COPPER_THICKNESS_INVALID", copper.ToString());
             if (layer["dielectric"] is JsonObject dielectric)
@@ -1581,7 +1661,6 @@ internal static class DesignPcbStateActions
             throw new ApiException(500, "INJECTED_FAULT", "Deliberate board-state rollback fault after first native setter.");
     }
     private static Dictionary<string, JsonObject> Index(JsonObject collections) => collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []).ToDictionary(resource => resource["address"]!.GetValue<string>(), resource => resource, StringComparer.Ordinal);
-    private static Dictionary<string, string> ResourceHashes(JsonObject collections) => Index(collections).ToDictionary(pair => pair.Key, pair => RetentionHash(pair.Value), StringComparer.Ordinal);
     private static string RetentionHash(JsonObject resource)
     {
         var copy = resource.DeepClone().AsObject();
@@ -1614,7 +1693,6 @@ internal static class DesignPcbStateActions
         else if (parent is JsonArray arrayParent && int.TryParse(segments[^1], out var offset) && offset >= 0 && offset < arrayParent.Count)
             arrayParent.RemoveAt(offset);
     }
-    private static object[] UnrelatedChanges(Dictionary<string, string> before, Dictionary<string, string> after, HashSet<string> affected) => before.Keys.Union(after.Keys, StringComparer.Ordinal).Where(address => !affected.Contains(address) && before.GetValueOrDefault(address) != after.GetValueOrDefault(address)).Order(StringComparer.Ordinal).Select(address => (object)new { address, before_hash = before.GetValueOrDefault(address), after_hash = after.GetValueOrDefault(address) }).ToArray();
     private static void StampWrite(string path, JsonObject value)
     {
         value.Remove("content_hash");

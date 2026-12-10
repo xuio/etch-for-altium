@@ -803,7 +803,16 @@ def build_from_source(altium: AltiumInstall, *, root: Path = TOOL_ROOT, script_r
     exe = etch_platform.find_tool("dotnet")
     arguments = ["-SourceRoot", str(root), "-AltiumSystem", altium.system] + (["-Dotnet", exe] if exe else [])
     script_runner(root / product.BUILD_SCRIPT, arguments)
-    return root / product.PLUGIN_BUILD_OUTPUT
+    return plugin_build_output(root)
+
+
+def plugin_build_output(root: Path = TOOL_ROOT) -> Path:
+    """The Release folder the last plugin build wrote. build-plugin.ps1 compiles for the .NET runtime of the Altium it
+    builds against (src/AltiumRuntime.props), so a build against Altium 26.12 lands in net10.0-windows; released builds
+    (26.10.1.5 reference set) stay in net8.0-windows (product.PLUGIN_BUILD_OUTPUT, also the answer before any build)."""
+    default = root / product.PLUGIN_BUILD_OUTPUT
+    built = [d for d in default.parent.glob("net*-windows") if (d / product.PLUGIN_DLL).is_file()]
+    return max(built, key=lambda d: (d / product.PLUGIN_DLL).stat().st_mtime_ns) if built else default
 
 
 def write_local_config(path: Path, *, instance_id: str = "default", dry_run: bool = False) -> tuple[bool, str]:
@@ -1046,11 +1055,15 @@ def pe_file_version(path: Path) -> str | None:
     return value if re.fullmatch(r"\d+(\.\d+){1,3}", value) else None
 
 
-def stale_dev_workers(release_version: str, root: Path | None = None) -> list[tuple[Path, str | None]]:
+def stale_dev_workers(release_version: str, root: Path | None = None, *,
+                      release_worker_sha256: str | None = None) -> list[tuple[Path, str | None]]:
     """Per-instance dev workers (``<plugin root>\\worker\\current`` and ``instances\\<id>\\worker\\current``, staged by
     `etch dev reload`) older than the release being installed. The plugin loads such a worker instead of the
     release's own, so after an upgrade the instance would silently keep running the old actions. A worker whose
-    version cannot be read counts as stale. Links are never followed."""
+    version cannot be read counts as stale. With ``release_worker_sha256`` (the release package's worker) every staged
+    worker whose SHA-256 differs is stale too, whatever its version: a dev build stamped with the release version
+    (or a newer one) would otherwise keep shadowing the release; a byte-identical copy (the installer puts one in
+    the default instance's ``worker\\current``) is the release and stays. Links are never followed."""
     root = root or etch_platform.plugin_root()
     folders = [root / "worker" / "current"]
     instances = root / "instances"
@@ -1064,20 +1077,28 @@ def stale_dev_workers(release_version: str, root: Path | None = None) -> list[tu
         version = pe_file_version(folder / WORKER_DLL)
         if version is None or _version_key(version) < release:
             stale.append((folder, version))
+        elif release_worker_sha256 and _sha256(folder / WORKER_DLL).lower() != release_worker_sha256.lower():
+            stale.append((folder, version))
     return stale
 
 
 def retire_stale_dev_workers(release_version: str | None, *, dry_run: bool, step: Callable[[str], None],
-                             root: Path | None = None, now: datetime | None = None) -> list[dict[str, str | None]]:
-    """Rename every stale per-instance dev worker folder to ``worker\\retired-<UTC time>-<version>`` (never delete:
-    a developer can rename it back). The plugin then loads the release's worker at the next Altium start."""
+                             root: Path | None = None, now: datetime | None = None,
+                             release_worker_sha256: str | None = None) -> list[dict[str, str | None]]:
+    """Rename every stale per-instance dev worker folder to ``worker\\retired-<UTC time>-<version>`` (a dev build
+    not older than the release, retired because its SHA-256 differs from the release worker:
+    ``retired-<UTC time>-<version>-dev``); never delete: a developer can rename it back. The plugin then loads the
+    release's worker at the next Altium start."""
     if not release_version:
         return []
     stamp = (now or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
+    release = _version_key(release_version)
     retired = []
-    for folder, version in stale_dev_workers(release_version, root):
-        target = folder.parent / f"retired-{stamp}-{version or 'unknown'}"
-        step(f"retire the per-instance dev worker {folder} ({version or 'unknown version'}, older than {release_version}): "
+    for folder, version in stale_dev_workers(release_version, root, release_worker_sha256=release_worker_sha256):
+        older = version is None or _version_key(version) < release
+        target = folder.parent / f"retired-{stamp}-{version or 'unknown'}{'' if older else '-dev'}"
+        why = f"older than {release_version}" if older else f"a dev build, not the {release_version} release worker"
+        step(f"retire the per-instance dev worker {folder} ({version or 'unknown version'}, {why}): "
              f"rename it to {target.name}")
         if not dry_run:
             if os.path.lexists(target):
@@ -1114,7 +1135,8 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
     from .etch_ops import active_bar_advisory, format_doctor
     if from_source:
         step(f"build the plugin from {TOOL_ROOT} against {altium.system} ({product.BUILD_SCRIPT})")
-        source_root, build_output = TOOL_ROOT, TOOL_ROOT / product.PLUGIN_BUILD_OUTPUT
+        # A dry run shows and hashes the folder the real run would deploy (the same pick as after the build).
+        source_root, build_output = TOOL_ROOT, plugin_build_output(TOOL_ROOT)
         if not dry:
             check_source_root(TOOL_ROOT, allow_writable=bool(getattr(args, "allow_writable_source", False)), log=log)
             # Refuse before the (long) build, not after it: the build output is a new DLL, so it is always installed.
@@ -1185,9 +1207,11 @@ def _install_and_configure(args: argparse.Namespace, altium: AltiumInstall, resu
         step(f"register the plugin: {product.INSTALL_SCRIPT} {' '.join(arguments)}")
         if not dry:
             result["install"] = script_runner(source_root / product.INSTALL_SCRIPT, arguments)
-    # A per-instance dev worker staged by `etch dev reload` wins over the release's worker: retire the old ones.
+    # A per-instance dev worker staged by `etch dev reload` wins over the release's worker: retire every one that is
+    # older than the release or not byte-identical to the release worker.
     release_version = __version__ if from_source else (result.get("package") or {}).get("etch_version")
-    if retired := retire_stale_dev_workers(release_version, dry_run=dry, step=step):
+    if retired := retire_stale_dev_workers(release_version, dry_run=dry, step=step,
+                                           release_worker_sha256=payload.get(product.WORKER_DLL)):
         result["retired_dev_workers"] = retired
         if running and up_to_date:
             log("restart Altium to load the release worker in place of the retired dev worker(s)")

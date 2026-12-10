@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The exact Altium-free directive rules the Worker compiles (same pattern as ActiveBomPlanTests). -->
+    <Compile Include="..\..\src\Etch.Plugin\SchematicDirectivePlan.cs" Link="SchematicDirectivePlan.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\PluginReliabilityCore.cs" Link="PluginReliabilityCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\SheetHierarchyPlan.cs" Link="SheetHierarchyPlan.cs" />
+  </ItemGroup>
+</Project>

@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import io
 import json
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 import math
 import ntpath
 import os
@@ -51,7 +52,7 @@ def dialog(bridge: ManagedBridge, action: str) -> dict:
         return bridge._request("POST", "/v1/dialog-policy/clear", {})
     if action == "dismiss":
         from . import etch_dialogs
-        watch = etch_dialogs.DialogWatch(etch_daily.load_settings().state_dir, log=lambda line: None)
+        watch = etch_dialogs.DialogWatch(etch_daily.load_settings().state_dir, log=lambda line: None, dismiss=True)
         watch.bridge = bridge
         result = watch(True)
         return result or {"status": "no blocking dialog"}
@@ -68,8 +69,41 @@ def _run(command: list[str]) -> str:
     output = "\n".join(line for line in (result.stdout + result.stderr).splitlines()
                        if "post-quantum" not in line and "store now" not in line and "openssh.com/pq" not in line)
     if result.returncode != 0:
-        raise RuntimeError(f"{' '.join(command[:2])} failed ({result.returncode}):\n{output[-4000:]}")
+        tail = output[-4000:]
+        # build-plugin.ps1's error/log lines survive the truncation (VM-BUILD-SILENT), bounded like the rest
+        head = [line.lstrip() for line in output[:-4000].splitlines()]
+        marks = ([line for line in head if line.startswith(_BUILD_ERROR_MARK)][:_BUILD_ERRORS_SHOWN]
+                 + [line for line in head if line.startswith(_BUILD_LOG_MARK)][-1:])
+        kept = "\n".join(line[:300] for line in marks)
+        raise RuntimeError(f"{' '.join(command[:2])} failed ({result.returncode}):\n{kept + chr(10) if kept else ''}{tail}")
     return output
+
+
+#: Lines windows/build-plugin.ps1 prints (Write-Host, so no caller's capture drops them) when the dotnet build fails.
+_BUILD_ERROR_MARK = "ETCH_BUILD_ERROR: "
+_BUILD_LOG_MARK = "ETCH_BUILD_LOG: "
+_BUILD_ERRORS_SHOWN = 20
+
+
+def _host_build_failure(output: str) -> str | None:
+    """A compact message for a failed host-side plugin build (first compiler errors + the kept log path), or None
+    when ``output`` shows no build failure."""
+    errors: list[str] = []
+    log = ""
+    for line in output.splitlines():
+        line = line.strip()
+        if line.startswith(_BUILD_ERROR_MARK):
+            error = line[len(_BUILD_ERROR_MARK):].strip()[:300]
+            if error not in errors:
+                errors.append(error)
+        elif line.startswith(_BUILD_LOG_MARK):
+            log = line[len(_BUILD_LOG_MARK):].strip()
+    if not errors and not log:
+        return None
+    shown = errors[:_BUILD_ERRORS_SHOWN]
+    more = f"\n... {len(errors) - len(shown)} more" if len(errors) > len(shown) else ""
+    return ("managed plugin build failed on the host; first compiler errors:\n" + ("\n".join(shown) or "(none parsed)")
+            + more + f"\nbuild log (host): {log or 'not kept'}")
 
 
 def re_overlay_root() -> Path | None:
@@ -87,20 +121,68 @@ def re_overlay_root() -> Path | None:
     return parent if usable else None
 
 
+class OverlayPairMismatch(RuntimeError):
+    """OVERLAY_PAIR_MISMATCH: the private overlay is paired with an etch commit this tree does not contain."""
+
+
+_PAIR_SUBJECT = re.compile(r"^Pair etch ([0-9a-f]{7,40})\b")
+
+
+def _overlay_pair_tree() -> Path:
+    return TOOL_ROOT
+
+
+def _git_out(repo: Path, *args: str) -> tuple[int, str]:
+    try:
+        done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return -1, ""
+    return done.returncode, done.stdout.strip()
+
+
+def check_overlay_pair(overlay: Path, tree: Path) -> str | None:
+    """Fail fast when the private overlay does not match this etch tree (VM-BUILD-SILENT2).
+
+    The pair line lives in the overlay checkout's git history: the latest commit whose subject is
+    ``Pair etch <sha>`` names the etch commit the overlay was built against. That commit must be this tree's
+    HEAD or an ancestor of it; otherwise the host build fails late with interface errors (CS0535). Returns
+    the paired sha, or None when nothing can be checked (no git, overlay not a checkout, no Pair commit,
+    tree not a checkout) or ETCH_OVERLAY_PAIR_CHECK=0."""
+    if os.environ.get("ETCH_OVERLAY_PAIR_CHECK") == "0" or shutil.which("git") is None:
+        return None
+    rc, line = _git_out(overlay, "log", "-1", "--format=%h %s", "--grep=^Pair etch ", "HEAD")
+    match = _PAIR_SUBJECT.match(line.partition(" ")[2]) if rc == 0 and line else None
+    if match is None:
+        return None
+    paired, pair_commit = match.group(1), line.partition(" ")[0]
+    rc, head = _git_out(tree, "rev-parse", "--short=8", "HEAD")
+    if rc != 0 or not head:
+        return None
+    rc, _ = _git_out(tree, "merge-base", "--is-ancestor", paired, "HEAD")
+    if rc != 0:
+        why = "is not this etch tree's HEAD or an ancestor of it" if rc == 1 else "is unknown to this etch tree (fetch?)"
+        raise OverlayPairMismatch(
+            f"OVERLAY_PAIR_MISMATCH: the private overlay {overlay} is paired with etch {paired} (overlay commit "
+            f"{pair_commit} \"Pair etch {paired}\"), which {why}; etch tree {tree} is at {head}. Check out the overlay "
+            f"commit paired with this tree (git log --grep='^Pair etch'), or set ETCH_OVERLAY_PAIR_CHECK=0 to build anyway")
+    return paired
+
+
 def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "default",
-               health: dict | None = None) -> dict:
+               health: dict | None = None, previous: bool = False) -> dict:
     """Ship native/, windows/, config/ to the host and run the matching host script.
 
     ``reload`` rebuilds and hot-reloads the worker (worker-only changes, ~25 s);
     ``install`` rebuilds, installs a new host release and restarts Altium (~50 s).
-    A named instance only reloads its own Worker: the host release is shared, so
-    ``install`` goes through the default instance with every secondary closed.
+    ``install`` on the default instance installs the shared host release (every secondary closed, all restart).
+    ``install`` on a named instance installs a host build for that instance only (a host pin): only its Altium
+    restarts, the other instances keep running on their own builds. ``previous`` (install, named instance only)
+    puts the instance back on its previous pinned build, or on the shared build when it has none.
     """
     from .etch_instances import validate_instance
     instance_id = validate_instance(instance_id)
-    if mode == "install" and instance_id != "default":
-        raise ValueError("Host installation is shared: close other instances and install through default; "
-                         "use --instance for Worker reload only")
+    if previous and (mode != "install" or instance_id == "default"):
+        raise ValueError("--previous goes with `etch dev install` for a named instance (--instance <id>)")
     script = {"reload": "etch-dev-reload.ps1", "install": "etch-dev-install-host.ps1"}[mode]
     if mode == "reload":
         refusal = dev_reload_refusal(_target_health() if health is None else health)
@@ -108,7 +190,7 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
             raise RuntimeError(refusal)
     host_incoming = HOST_INCOMING if instance_id == "default" else f"{HOST_INCOMING}-instances/{instance_id}"
     if target is None and etch_daily.is_local_mode():
-        return _dev_deploy_local(script, host_incoming, instance_id)
+        return _dev_deploy_local(script, host_incoming, instance_id, previous=previous)
     target = target or host_ssh_target()
     etch_platform.require_tool("ssh", "deploy to the host")
     started = time.monotonic()
@@ -131,22 +213,79 @@ def dev_deploy(mode: str, *, target: str | None = None, instance_id: str = "defa
             _run(["scp", "-q", "-o", "BatchMode=yes", str(TOOL_ROOT / "windows" / script), f"{target}:{remote}/{script}"])
         # No -WorkRoot: the script picks it (admin-only %ProgramData%\\Etch\\receipts when elevated, never C:\\Etch).
         selected = "" if instance_id == "default" else f" -InstanceId {instance_id}"
+        if previous:
+            selected += " -Previous"
         if mode == "install":   # the health check after the install probes the client's target URL
             host = target.rsplit("@", 1)[-1]
-            selected += f" -BaseUri {_settings_url() or f'https://{host}:8766'}"
-        output = _run(["ssh", "-o", "BatchMode=yes", target,
-                       f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
-                       f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
+            selected += f" -BaseUri {_instance_base_uri(_settings_url() or f'https://{host}:8766', instance_id)}"
+        try:
+            output = _run(["ssh", "-o", "BatchMode=yes", target,
+                           f"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{staging}\\{script}\" "
+                           f"-Archive \"{staging}\\etch-dev.tar.gz\"{selected}"])
+        except RuntimeError as failure:
+            # VM-BUILD-SILENT: name the compiler errors instead of only "build failed with exit code 1".
+            build = _host_build_failure(str(failure))
+            if build:
+                raise RuntimeError(build) from None
+            raise
     finally:
         try:
             _run(["ssh", "-o", "BatchMode=yes", target,
                   f"powershell -NoProfile -NonInteractive -Command \"Remove-Item -LiteralPath '{staging}' -Recurse -Force\""])
         except RuntimeError:
             pass
-    start = output.rfind("{")
-    result = json.loads(output[start:]) if start >= 0 else {"output": output[-2000:]}
+    result = dev_deploy_result(output)
     result["wall_seconds"] = round(time.monotonic() - started, 1)
     return result
+
+
+def dev_deploy_result(output: str) -> dict:
+    """The host script's summary from its stdout (INSTALL-CLIENT-MULTIJSON): the LAST top-level JSON object.
+
+    The summary is pretty-printed with nested objects (``host_build.instance_pins``), so it is never parsed from the
+    last ``{``. Earlier JSON values go to ``remote_events``, non-JSON lines (tail) to ``remote_diagnostics``. Without
+    any JSON object the script still exited 0: the result keeps the output tail and names the missing summary in
+    ``summary_error`` instead of raising (rc unchanged)."""
+    values, stray = etch_platform.json_values(output)
+    last = max((index for index, value in enumerate(values) if isinstance(value, dict)), default=None)
+    if last is None:
+        return {"output": output[-2000:], "summary_error": {
+            "code": "DEV_DEPLOY_NO_SUMMARY",
+            "message": f"the host script printed no JSON summary object on stdout ({len(values)} other JSON value(s), "
+                       f"{len(stray)} text line(s)); see output"}}
+    result = dict(values[last])
+    events = values[:last] + values[last + 1:]
+    if events:
+        result["remote_events"] = events
+    if stray:
+        result["remote_diagnostics"] = stray[-50:]
+    return result
+
+
+def host_build_check(health: dict) -> tuple[str, str, str, str] | None:
+    """The `etch doctor` host-build row from ``/v1/health`` ``host_build`` (None for plugins without it): fail when
+    this instance has a host pin that is not loaded (it silently runs another build), warn when instances run
+    different host builds (allowed: per-instance install) or a pin cannot be read, else ok."""
+    build = health.get("host_build") if isinstance(health, dict) else None
+    if not isinstance(build, dict):
+        return None
+    loaded, registered = build.get("release_id"), build.get("registered_release_id")
+    pin = build.get("pin") if isinstance(build.get("pin"), dict) else None
+    pins = build.get("instance_pins") if isinstance(build.get("instance_pins"), dict) else {}
+    if pin is not None and (pin.get("error") or not pin.get("loaded")):
+        return ("fail", "host build", f"instance pin {pin.get('release_id') or '(unreadable)'} not loaded"
+                f"{': ' + str(pin['error']) if pin.get('error') else ''}; running {build.get('source')} build {loaded}",
+                "re-run `etch dev install --instance <id>`, or `etch dev install --instance <id> --previous` to go back")
+    unreadable = sorted(str(name) for name, release in pins.items() if not release)
+    if unreadable:
+        return ("warn", "host build", f"{loaded} ({build.get('source')}); unreadable host pin(s): {', '.join(unreadable)}",
+                "re-install those instances with `etch dev install --instance <id>` or `--previous` (an unreadable pin is set aside)")
+    differing = {str(name): str(release) for name, release in sorted(pins.items()) if release != registered}
+    if differing:
+        return ("warn", "host build", f"{loaded} ({build.get('source')}); instances on their own build: "
+                + ", ".join(f"{name} {release}" for name, release in differing.items()) + f"; shared {registered}",
+                "allowed (per-instance install); `etch dev install --instance <id> --previous` returns one")
+    return ("ok", "host build", f"{loaded} ({build.get('source') or 'shared'})", "")
 
 
 def worker_check(worker: dict) -> tuple[str, str, str, str]:
@@ -169,7 +308,7 @@ def _version_tuple(value: Any) -> tuple[int, ...] | None:
 
 def worker_build_check(worker: dict, *, local_release: str | None = None) -> tuple[str, str, str, str] | None:
     """The `etch doctor` worker-build row: fail when the loaded worker is a per-instance dev worker (staged by
-    `etch dev reload`) older than the installed release. From ``/v1/health`` ``worker.build`` (plugin 1.8.2+);
+    `etch dev reload`) older than the installed release, warn when any other dev worker shadows an installed release. From ``/v1/health`` ``worker.build`` (plugin 1.8.2+);
     an older plugin reports only ``worker.version``, which local doctor compares with this etch (the installed
     release on the host). None when there is nothing to report."""
     build = worker.get("build") if isinstance(worker.get("build"), dict) else None
@@ -180,8 +319,12 @@ def worker_build_check(worker: dict, *, local_release: str | None = None) -> tup
             return ("fail", "worker build", f"per-instance dev worker {build.get('worker_version')} is older than the "
                     f"installed release {build.get('host_version')}", hint)
         if build.get("source") == "instance-dev":
-            return ("ok", "worker build", f"per-instance dev worker {build.get('worker_version')} "
-                    f"(installed release {build.get('host_version')})", "")
+            if build.get("host_version"):
+                return ("warn", "worker build", f"per-instance dev worker {build.get('worker_version')} shadows the "
+                        f"installed release {build.get('host_version')} (staged by `etch dev reload`)",
+                        "fine while developing; otherwise run `etch setup` on the host (it renames dev workers that "
+                        "differ from the release worker out of the way) and restart Altium")
+            return ("ok", "worker build", f"per-instance dev worker {build.get('worker_version')}", "")
         return "ok", "worker build", f"release worker {build.get('worker_version')}", ""
     loaded, release = _version_tuple(worker.get("version")), _version_tuple(local_release)
     if loaded and release and loaded < release:
@@ -228,13 +371,20 @@ def dev_reload_refusal(health: dict | None) -> str | None:
     return None
 
 
+def _instance_base_uri(url: str, instance_id: str) -> str:
+    """The URL the dev install probes for ``instance_id``: a named instance answers below ``/instances/<id>``, the host
+    root is the default instance (whatever instance path the client's settings URL names)."""
+    base = url.split("/instances/", 1)[0]
+    return base if instance_id == "default" else f"{base}/instances/{instance_id}"
+
+
 def _settings_url() -> str | None:
     """The selected target's base URL from the client settings, or None."""
     try:
         url = str(etch_daily.load_settings().url or "").rstrip("/")
     except Exception:  # noqa: BLE001 - settings are optional here; the script keeps its default
         return None
-    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+", url) else None
+    return url if re.fullmatch(r"https?://[A-Za-z0-9.\-\[\]:]+(/instances/[a-z][a-z0-9-]{0,31})?", url) else None
 
 
 def _target_health() -> dict | None:
@@ -250,25 +400,51 @@ def _target_health() -> dict | None:
         return None
 
 
+def _build_identity() -> dict | None:
+    """Commit and dirty flag of the tool tree for the host build stamp (etch-build-identity.json; worker.build).
+
+    Read here, on the developer machine, at pack time; the host build and the worker never call git. None when
+    TOOL_ROOT is not a git checkout or git is missing (the build then reports commit null / kind as passed).
+    """
+    try:
+        head = subprocess.run(["git", "-C", str(TOOL_ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
+                              timeout=20, check=True).stdout.strip()
+        status = subprocess.run(["git", "-C", str(TOOL_ROOT), "status", "--porcelain"],
+                                capture_output=True, text=True, timeout=60, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if not re.fullmatch(r"[0-9a-f]{40}", head):
+        return None
+    return {"commit": head, "dirty": bool(status.strip())}
+
+
 def _dev_archive(archive: Path) -> None:
     """Pack DEV_SOURCES, plus the private RE overlay when one is found above the tree (remote and local deploy)."""
+    overlay = re_overlay_root()
+    if overlay is not None:  # a stale overlay only fails late on the host (CS0535): refuse before packing
+        check_overlay_pair(overlay, _overlay_pair_tree())
     with tarfile.open(archive, "w:gz") as tar:
         for name in DEV_SOURCES:
             tar.add(TOOL_ROOT / name, arcname=name,
                     filter=lambda info: None if Path(info.name).name in {"bin", "obj", ".DS_Store"} else info)
+        identity = _build_identity()
+        if identity is not None:  # build stamp (build-plugin.ps1 reads it): system.ping / health worker.build
+            data = json.dumps(identity, sort_keys=True).encode()
+            info = tarfile.TarInfo("etch-build-identity.json")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
         keys = etch_site.dev_server_keys()
         if keys is not None:  # site policy keys (dev_server_keys): the host script applies them before Altium starts
             if not keys.is_file():
                 raise RuntimeError(f"dev_server_keys file not found: {keys}")
             tar.add(keys, arcname="etch-dev-server-keys.json")
-        overlay = re_overlay_root()
         if overlay is not None:  # private overlay found above the tree: stage it so the host build includes it
             tar.add(overlay / "etch-overlay.props", arcname="etch-overlay/etch-overlay.props")
             tar.add(overlay / "etch-re-overlay", arcname="etch-overlay/etch-re-overlay",
                     filter=lambda info: None if Path(info.name).name in {"bin", "obj", ".DS_Store", "__pycache__", "tests"} else info)
 
 
-def _dev_deploy_local(script: str, host_incoming: str, instance_id: str) -> dict:
+def _dev_deploy_local(script: str, host_incoming: str, instance_id: str, *, previous: bool = False) -> dict:
     """Local mode: the same host script, run by PowerShell on this machine (no ssh/scp)."""
     started = time.monotonic()
     missing = [name for name in DEV_SOURCES if not (TOOL_ROOT / name).exists()]
@@ -285,8 +461,12 @@ def _dev_deploy_local(script: str, host_incoming: str, instance_id: str) -> dict
         arguments = ["-Archive", str(staging / "etch-dev.tar.gz")]
         if instance_id != "default":   # no -WorkRoot: the script picks an admin-only one when elevated
             arguments += ["-InstanceId", instance_id]
-        if script == "etch-dev-install-host.ps1" and (base_uri := _settings_url()):
-            arguments += ["-BaseUri", base_uri]   # local listener from server.json (http://127.0.0.1:8766 by default)
+        if previous:
+            arguments.append("-Previous")
+        if script == "etch-dev-install-host.ps1" and ((settings := _settings_url()) or instance_id != "default"):
+            # Local listener from the settings URL (the script's default http://127.0.0.1:8766 otherwise), with the
+            # same instance path as the remote mode: the host root answers as 'default'.
+            arguments += ["-BaseUri", _instance_base_uri(settings or "http://127.0.0.1:8766", instance_id)]
         done = etch_platform.run_powershell(str(staging / script), file=True, arguments=arguments)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -388,6 +568,7 @@ def selftest(bridge: ManagedBridge, settings: etch_daily.EtchSettings,
 # --------------------------------------------------------------------------- daily project verbs
 
 _LEVELS = {0: "info", 1: "warning", 2: "error", 3: "fatal"}
+_SEVERITY = ("info", "warning", "error", "fatal")
 _DIAGNOSTICS_PAGE = 5000      # the native page maximum
 
 
@@ -412,26 +593,44 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
     active = [item for item in violations if not item.get("suppressed")]
     levels = [_LEVELS.get(int(item.get("error_level", 0)), "info") for item in active]
     suppressed = [_LEVELS.get(int(item.get("error_level", 0)), "info") for item in violations if item.get("suppressed")]
-    seen = {str(item["text"]) for item in messages}
     for item, level in zip(active, levels):        # every counted violation is listed, once
         text = ": ".join(part for part in (item.get("descriptor"), item.get("detail")) if part)
-        if level != "info" and text not in seen:
-            messages.append({"severity": level, "document": _file_name(item.get("document")), "text": text})
-            seen.add(text)
+        if level == "info":
+            continue
+        document = _file_name(item.get("document"))
+        # Altium repeats a compile message as "<descriptor>: <message>": one row per (document, text), at the higher
+        # severity of the two (a violation without a document matches the message on any document).
+        same = next((row for row in messages if str(row["text"]) in (text, str(item.get("detail") or "\0"))
+                     and (document is None or row["document"] == document)), None)
+        if same is None:
+            messages.append({"severity": level, "document": document, "text": text})
+        elif _SEVERITY.index(level) > _SEVERITY.index(same["severity"] if same["severity"] in _SEVERITY else "info"):
+            same["severity"] = level
     summary = {"project": _file_name(native), "compiled": compiled.get("success"),
                "errors": sum(level in ("error", "fatal") for level in levels),
                "warnings": levels.count("warning"),
                "suppressed": {"errors": sum(level in ("error", "fatal") for level in suppressed),
                               "warnings": suppressed.count("warning")},
                "messages": messages, "drc": []}
+    inferred: list[str] = []
     if drc:
         if pcbs is None:
             if local_dir is None:
-                raise ValueError("etch check --drc on a host project needs --pcb <host PcbDoc path>")
-            pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(local_dir.glob("*.PcbDoc"))]
+                pcbs = inferred = _project_pcbdocs(bridge, native)
+            else:
+                pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(local_dir.glob("*.PcbDoc"))]
         for pcb in pcbs:
             stem = pcb.rsplit("\\", 1)[-1].rsplit(".", 1)[0]
-            result = bridge.call("pcb.drc", {"path": pcb, "report_path": f"{directory}\\{stem}.drc.html"})
+            try:
+                result = bridge.call("pcb.drc", {"path": pcb, "report_path": f"{directory}\\{stem}.drc.html"})
+            except ManagedBridgeError as exc:
+                code = str(((exc.payload or {}).get("error") or {}).get("code") or "") if isinstance(exc.payload, dict) else ""
+                if inferred and (code == "FILE_NOT_FOUND" or code.startswith("PCBDOC_")):
+                    error = etch_daily.InputError(code, f"DRC on {_file_name(pcb)}, the PcbDoc the project lists, "
+                                                        f"failed ({exc}): pass --pcb / pcb=[<host PcbDoc path>]")
+                    error.pcb_inferred = [_file_name(path) for path in inferred]
+                    raise error from exc
+                raise
             result = result.get("result", result)
             by_rule: dict[str, int] = {}
             for violation in result.get("violations") or []:
@@ -443,6 +642,8 @@ def check(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, drc
                                    "rows": [_drc_row(violation) for violation in result.get("violations") or []
                                             if isinstance(violation, dict)],
                                    "report": _file_name(result.get("report_path"))})
+    if inferred:
+        summary["pcb_inferred"] = [_file_name(path) for path in inferred]
     summary["passed"] = bool(summary["compiled"]) and summary["errors"] == 0 and all(item["passed"] for item in summary["drc"])
     return summary
 
@@ -493,6 +694,29 @@ def _drc_row(violation: dict) -> dict:
     row = {"rule": rule.get("name") or str(message or "?").split(" (")[0].strip(), "message": message,
            "objects": [item for item in (_drc_object(violation.get("primitive1")), _drc_object(violation.get("primitive2"))) if item]}
     return {key: value for key, value in row.items() if value not in (None, "", [])}
+
+
+def _project_pcbdocs(bridge: ManagedBridge, native: str) -> list[str]:
+    """The PcbDocs a host project lists (project.inspect after the compile loaded it): one is used; none or several
+    refuse with the list, because DRC on a guessed board is worse than asking."""
+    def listed() -> list[str] | None:
+        inspected = bridge.call("project.inspect", {})
+        inspected = inspected.get("result", inspected)
+        project = next((item for item in inspected.get("projects") or []
+                        if str(item.get("path") or item.get("project_path") or "").lower() == native.lower()), None)
+        if project is None:
+            return None
+        return [str(item["path"]) for item in project.get("documents") or []
+                if item.get("path") and str(item["path"]).lower().endswith(".pcbdoc")]
+    boards = listed()
+    if boards is None:
+        from . import etch_live
+        etch_live.open_project(bridge, native, compile=False)
+        boards = listed() or []
+    if len(boards) != 1:
+        raise etch_daily.InputError("ARGUMENT_REQUIRED", f"etch check --drc on a host project needs --pcb (MCP: pcb=[...]): "
+                                    f"the project lists {len(boards)} PcbDocs" + (f": {', '.join(boards)}" if boards else ""))
+    return boards
 
 
 def _compile_violations(bridge: ManagedBridge, native: str) -> tuple[dict, list[dict]]:
@@ -799,17 +1023,47 @@ def server_proof_row(bridge_factory: Callable[[], ManagedBridge], settings, add)
     except (OSError, ValueError):
         return None                             # the config row already names what is missing
     try:
+        cap = managed_bridge.HEALTH_PRECHECK_TIMEOUT_CAP_S
         managed_bridge._check_server_proof(bridge.base_url.rstrip("/"), bridge.token,
-                                           instance_id=bridge.instance_id, ca_file=bridge.ca_file)
+                                           instance_id=bridge.instance_id, ca_file=bridge.ca_file,
+                                           timeout=min(getattr(bridge, "timeout_s", cap), cap))
     except ManagedBridgeError as exc:
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         error = error if isinstance(error, dict) else {}
+        loopback = (etch_platform.unregistered_loopback_hint(settings.url, settings.server_config)
+                    if settings.local and exc.status in (0, 503) else None)
+        if loopback:
+            add("fail", "listener", f"{error.get('code')}: {error.get('message')} on the loopback prefix", loopback)
+            return False
         add("fail", "server proof", f"{error.get('code')}: {error.get('message')}",
             "another program may hold the port, or the plugin is older or its server.json invalid: close that "
             "program or start Altium with the etch plugin (`etch setup` repairs)")
         return False
     add("ok", "server proof", "the listener proved it holds this client's token")
     return bridge
+
+
+def instance_mismatch_hint(profile_url: str, instance_id: str, actual_instance: Any) -> str:
+    """The `etch doctor` hint when ``/v1/health`` names another instance than the selected profile. A named
+    instance's url without its ``/instances/<id>`` path (profiles stored by `etch setup --connect -` before 1.8.3)
+    reaches the host's default listener: say exactly that and give the url to use."""
+    if instance_id != "default" and "/instances/" not in (urlsplit(profile_url).path or ""):
+        return (f"the profile url {profile_url} has no /instances/{instance_id} path, so it reaches the host's "
+                f"{actual_instance or 'default'} instance; set url to {profile_url.rstrip('/')}/instances/{instance_id} "
+                "in this instance's config.json (or re-run `etch setup --connect -` with this etch); no jobs submitted")
+    return "check --instance and its configured URL; no jobs submitted"
+
+
+def ignored_work_roots_check(plugin_config: Any) -> tuple[str, str, str, str] | None:
+    """`etch doctor` row when the plugin ignored additionalWorkRoots entries (outside allowedRoots or not a plain
+    folder): they are never granted and the plugin keeps serving; the host diagnostic names each one."""
+    count = plugin_config.get("ignored_work_roots") if isinstance(plugin_config, dict) else None
+    if not isinstance(count, int) or isinstance(count, bool) or count <= 0:
+        return None
+    return ("warn", "work roots", f"the plugin ignores {count} additionalWorkRoots entr{'y' if count == 1 else 'ies'} "
+            "of server.json (not a plain folder inside allowedRoots); they are never granted",
+            "see server-config-ignored-work-roots.txt in the instance's plugin folder on the host, then remove the "
+            "entry from server.json or add its folder to allowedRoots")
 
 
 def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
@@ -862,6 +1116,9 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         socket.create_connection((url.hostname, port), timeout=3).close()
         add("ok", "network", f"{url.hostname}:{port} reachable")
     except OSError as exc:
+        if settings.local and (loopback := etch_platform.unregistered_loopback_hint(settings.url, settings.server_config)):
+            add("fail", "listener", f"{url.hostname}:{port} unreachable ({exc}) on the loopback prefix", loopback)
+            return checks
         add("fail", "network", f"{url.hostname}:{port} unreachable ({exc})",
             "is Altium running here with the etch plugin loaded? (`etch setup` repairs)" if settings.local else
             "is the host running Altium with the etch plugin, and is this client on its network and in its client allowlist (`etch setup --allow-remote`)?")
@@ -891,17 +1148,21 @@ def doctor(bridge_factory: Callable[[], ManagedBridge]) -> list[dict]:
         actual_instance = health.get("instance_id")
         if actual_instance != settings.instance_id and not (actual_instance is None and settings.instance_id == "default"):
             add("fail", "instance", "endpoint identity does not match selected profile",
-                "check --instance and its configured URL; no jobs submitted")
+                instance_mismatch_hint(settings.url, settings.instance_id, actual_instance))
             return checks
         add(*worker_check(health.get("worker") or {}))
         if row := worker_build_check(health.get("worker") or {},
                                      local_release=__version__ if etch_daily.is_local_mode() else None):
+            add(*row)
+        if row := host_build_check(health):
             add(*row)
         add(*pause_check(health))
         plugin_config = health.get("config")
         if isinstance(plugin_config, dict) and plugin_config.get("status") == "invalid":
             add("fail", "plugin config", f"{plugin_config.get('error_code')}: {plugin_config.get('error')}; the plugin refuses "
                 "authenticated requests", "fix server.json on the host (see the `roots` row), or restore its backup")
+        if row := ignored_work_roots_check(plugin_config):
+            add(*row)
         notifications = health.get("notifications")
         if isinstance(notifications, dict):
             if notifications.get("subscribed"):
@@ -1228,9 +1489,11 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
 
     An output whose installed Altium exporter is broken (today: Altium's IPC-2581 extension on some builds) is
     skipped by the plugin with a warning; the warnings are returned and logged loudly. ``strict`` fails instead."""
-    native, directory, local_dir = _native_project(stager, project)
-    if local_dir is not None and "/" not in outjob and "\\" not in outjob and (local_dir / outjob).is_file():
-        native_outjob = f"{directory}\\{outjob}"          # a bare name is the project's own (already staged) OutJob
+    native, directory, _ = _native_project(stager, project)
+    if _bare_name(outjob):
+        # A bare name is the project's own OutJob: resolve it in the project's directory (staged with a local
+        # project, already on the host otherwise), never against the client's or the host worker's cwd.
+        native_outjob = f"{directory}\\{outjob}"
     elif etch_daily.is_local_file(outjob):
         local_outjob = Path(outjob).expanduser().resolve()
         native_outjob = etch_daily.slot_path(stager.settings, local_outjob)
@@ -1257,7 +1520,12 @@ def outputs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, outj
         bridge.download_artifact(path, digest, target)
         downloaded.append({"file": str(target), "bytes": target.stat().st_size})
     return {"project": native, "outjob": native_outjob, "medium": medium, "output_directory": output_directory,
-            "files": downloaded, "warnings": warnings}
+            "files": downloaded, "warnings": warnings, "bom_report_outputs": list(result.get("bom_report_outputs") or [])}
+
+
+def _bare_name(path: str) -> bool:
+    """True for a plain file name (no directory part, no drive): ``etch outputs --outjob Fab.OutJob``."""
+    return bool(path) and not any(sep in path for sep in ("/", "\\", ":")) and path not in (".", "..")
 
 
 def output_warnings(result: dict) -> list[dict]:
@@ -1278,16 +1546,35 @@ def format_output_warnings(warnings: list[dict]) -> list[str]:
     return lines
 
 
-#: `etch outputs --package`: (OutJob role, medium, container kind) per package.
+#: `etch outputs --package`: (OutJob role, medium, container kind, optional) per package. An optional medium runs
+#: only when the OutJob declares it (etch's own package OutJobs do; a template may not).
 OUTPUT_PACKAGES = {
-    "fab": (("Fabrication", "Fabrication", "folder"),),
-    "assembly": (("Assembly", "AssemblyData", "folder"), ("Assembly", "BOM", "folder")),
-    "docs": (("Assembly", "Documentation", "pdf"), ("Assembly", "AssemblyDrawing", "pdf"), ("Fabrication", "PDF", "pdf")),
+    "fab": (("Fabrication", "Fabrication", "folder", False), ("Fabrication", "ODB", "folder", True),
+            ("Fabrication", "IPC2581", "folder", True)),
+    "assembly": (("Assembly", "AssemblyData", "folder", False), ("Assembly", "BOM", "folder", False)),
+    "docs": (("Assembly", "Documentation", "pdf", False), ("Assembly", "AssemblyDrawing", "pdf", False),
+             ("Fabrication", "PDF", "pdf", False)),
 }
+#: Packages made of other packages.
+PACKAGE_GROUPS = {"manufacturing": ("fab", "assembly"), "all": ("fab", "assembly", "docs")}
+#: Outputs of the OutJob etch makes through Altium (outjob.outputs.apply) when the project has none for a role.
+#: IPC-2581 sits in its own container: outjob.run refuses it for boards with negative planes and skips it while
+#: Altium's installed exporter cannot run, and neither may stop the Gerber/drill container.
+NATIVE_PACKAGE_OUTPUTS = {
+    "Fabrication": ({"kind": "gerber", "container": "Fabrication"}, {"kind": "nc-drill", "container": "Fabrication"},
+                    {"kind": "odb", "container": "ODB"}, {"kind": "ipc-2581", "container": "IPC2581"}),
+    "Assembly": ({"kind": "pick-place", "container": "AssemblyData"}, {"kind": "step", "container": "AssemblyData"},
+                 {"kind": "bom-report", "container": "BOM"}, {"kind": "bom-report-xlsx", "container": "BOM"},
+                 {"kind": "bom", "container": "BOM"}),
+}
+#: Output names of the BOM report etch makes; used only when the run did not name its BOM report outputs.
+_BOM_REPORT_NAMES = ("Bill of Materials", "Bill of Materials (Excel)")
+#: Error codes of an optional medium that are reported as a loud warning instead of failing the package.
+_OPTIONAL_MEDIUM_SKIPS = ("OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581_")
 #: Altium's copper Gerber extensions: top, bottom, mid signal layers, internal planes.
 _COPPER_GERBER = re.compile(r"\.(GTL|GBL|G\d+|GP\d+)$", re.IGNORECASE)
 #: Template OutJobs (<role>.OutJob, e.g. Fabrication.OutJob) are optional and explicit: `etch outputs --templates DIR`
-#: or ETCH_OUTJOB_TEMPLATES. etch ships none and never looks outside the project otherwise.
+#: or ETCH_OUTJOB_TEMPLATES. Without one, etch makes a missing package OutJob through Altium itself.
 OUTJOB_TEMPLATES: Path | None = None
 
 
@@ -1301,69 +1588,160 @@ def output_package(bridge: ManagedBridge, stager: etch_daily.Stager, project: st
                    templates: str | Path | None = None, strict: bool = False) -> dict:
     """Run a project's fabrication and/or assembly OutJob media and download the files.
 
-    Both steps that change the local project need ``allow_project_changes`` and are refused otherwise,
-    before anything is written: a missing OutJob is copied in from the template folder (``templates``,
-    see ``outjob_templates``; without one a missing OutJob is an error); an OutJob
-    whose medium is not yet bound to the project is attached and bound on the host once, and the
-    updated OutJob and project file are pulled back (review them in git like any other project change).
+    ``project`` is a local .PrjPcb (staged to the host) or a host .PrjPcb path. Both steps that change the
+    project need ``allow_project_changes`` and are refused otherwise, before anything is written: a missing OutJob
+    is copied in from the template folder when one is given (``templates``, see ``outjob_templates``; local projects
+    only), else Altium makes it (``outjob.outputs.apply``: <project>-<role>.OutJob with Gerber, NC drill, ODB++ and
+    IPC-2581, or pick and place, STEP, the assembly BOM report (CSV and Excel) and the Simple BOM); an OutJob whose medium is not yet bound to the project is attached and
+    bound on the host once. For a local project the updated OutJob and project file are pulled back (review them in
+    git like any other project change).
     """
-    local = Path(project).expanduser().resolve()
-    if not local.is_file():
-        raise ValueError("etch outputs --package needs a local .PrjPcb")
+    local: Path | None = None
+    if etch_daily.is_local_file(project):
+        local = Path(project).expanduser().resolve()
+    elif not project.lower().endswith(".prjpcb"):
+        raise ValueError("etch outputs --package needs a local or host .PrjPcb")
     runs = []
     copper = None
-    names = ("fab", "assembly", "docs") if package == "all" else (package,)
+    bom = None
+    names = PACKAGE_GROUPS.get(package, (package,))
     template_dir = outjob_templates(templates)
-    for role, medium, kind in (item for name in names for item in OUTPUT_PACKAGES[name]):
-        found = sorted(local.parent.glob(f"*{role}*.OutJob"))
+    outjobs = _project_outjobs(bridge, stager, project, local)
+    for role, medium, kind, optional in (item for name in names for item in OUTPUT_PACKAGES[name]):
+        found = sorted(name for name in outjobs if role.lower() in name.lower())
         if len(found) > 1:
-            raise ValueError(f"{local.parent} has several *{role}*.OutJob files; run one with --outjob NAME --medium M")
-        template = template_dir / f"{role}.OutJob" if template_dir else None
-        if not found and (template is None or not template.is_file()):
-            raise ValueError(f"{local.parent} has no *{role}*.OutJob: add one to the project, pass --templates DIR "
-                             f"(a folder with {role}.OutJob) with --allow-project-changes, or run an existing OutJob "
-                             "with --outjob NAME --medium M")
+            raise ValueError(f"the project has several *{role}*.OutJob files ({', '.join(found)}); "
+                             "run one with --outjob NAME --medium M")
+        template = template_dir / f"{role}.OutJob" if template_dir and local else None
         if not found and not allow_project_changes:
-            raise ValueError(f"{local.parent} has no *{role}*.OutJob: `etch outputs --package {package}` would add "
-                             f"{template} to the local project and bind it (changing the .PrjPcb). "
-                             "Rerun with --allow-project-changes, or run an existing OutJob with --outjob NAME --medium M")
-        if not found:
+            how = f"add {template} to it" if template and template.is_file() else \
+                f"make {_stem(project)}-{role}.OutJob through Altium (outjob.outputs.apply)"
+            raise ValueError(f"the project has no *{role}*.OutJob: `etch outputs --package {package}` would {how} and "
+                             "bind it (changing the .PrjPcb). Rerun with --allow-project-changes, or run an existing "
+                             "OutJob with --outjob NAME --medium M")
+        if not found and template is not None and template.is_file():
             target = local.parent / f"{local.stem}-{role}.OutJob"
             shutil.copyfile(template, target)
             log(f"added {target.name} from {template} (review it before ordering boards)")
-            found = [target]
-        run = _bound_output(bridge, stager, local, found[0].name, medium, kind, destination / medium, log,
-                            allow_project_changes=allow_project_changes, strict=strict)
+            found = [target.name]
+        elif not found:
+            found = [_native_package_outjob(bridge, stager, project, local, role, log)]
+        outjobs = sorted(set(outjobs) | set(found))
+        try:
+            run = _bound_output(bridge, stager, local or project, found[0], medium, kind, destination / medium, log,
+                                allow_project_changes=allow_project_changes, strict=strict)
+        except ManagedBridgeError as exc:
+            error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+            code = str(error.get("code") or "") if isinstance(error, dict) else ""
+            if not optional or not code.startswith(_OPTIONAL_MEDIUM_SKIPS):
+                raise
+            if code != "OUTPUT_MEDIUM_NOT_DECLARED":
+                log(f"WARNING {code}: medium '{medium}' of {found[0]} was SKIPPED, no file was written. "
+                    f"{error.get('message') or ''}")
+            runs.append({"project": project, "outjob": found[0], "medium": medium, "files": [],
+                         "skipped": code, "warnings": [{"code": code, "output": medium, "message": error.get("message")}]
+                         if code != "OUTPUT_MEDIUM_NOT_DECLARED" else []})
+            continue
         runs.append(run)
         if (role, medium) == ("Fabrication", "Fabrication"):
-            copper = _copper_check(bridge, stager, local, run, log)
-    return {"project": str(local), "package": package, "outputs": runs, "copper_check": copper,
+            copper = _copper_check(bridge, stager, local or project, run, log)
+        if (role, medium) == ("Assembly", "BOM"):
+            bom = bom_check(run["files"], log, run.get("bom_report_outputs"))
+            run.setdefault("warnings", []).extend(bom.pop("warnings"))
+    return {"project": str(local or project), "package": package, "outputs": runs, "copper_check": copper,
+            "bom_check": bom,
             "files": sum(len(run["files"]) for run in runs),
             "warnings": [row for run in runs for row in run.get("warnings") or []],
             "passed": copper is None or copper["passed"]}
 
 
-def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path, run: dict,
+def _stem(project: str) -> str:
+    return ntpath.splitext(ntpath.basename(project.replace("/", "\\")))[0]
+
+
+def _project_outjobs(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, local: Path | None) -> list[str]:
+    """OutJob file names of the project: the local folder's, or the host project's attached OutJobs."""
+    if local is not None:
+        if not local.is_file():
+            raise ValueError("etch outputs --package needs a local .PrjPcb")
+        return sorted(path.name for path in local.parent.glob("*.OutJob"))
+    found = bridge.call("outjob.discover", {"project_path": project, "generator_names": ["Gerber"]})
+    found = found.get("result", found)
+    return sorted(ntpath.basename(str(row.get("path"))) for row in found.get("documents") or [] if row.get("path"))
+
+
+def _native_package_outjob(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, local: Path | None,
+                           role: str, log: Callable[[str], None]) -> str:
+    """Make <project>-<role>.OutJob through Altium (outjob.outputs.plan/apply: native new document, outputer factory,
+    project binding, save and reopen readback); returns its file name."""
+    native, directory, _ = _native_project(stager, project)
+    name = f"{_stem(native)}-{role}.OutJob"
+    path = f"{directory}\\{name}"
+    outputs = [dict(row) for row in NATIVE_PACKAGE_OUTPUTS[role]]
+    plan = bridge.call("outjob.outputs.plan", {"project_path": native, "path": path, "outputs": outputs})
+    plan = plan.get("result", plan)
+    params = {"project_path": native, "path": path, "outputs": outputs, "expected_plan_sha256": plan["plan_sha256"],
+              "expected_project_sha256": stager.remote_sha256(native)}
+    if plan.get("outjob_exists"):
+        params["expected_sha256"] = stager.remote_sha256(path)
+    applied = bridge.call("outjob.outputs.apply", params)
+    applied = applied.get("result", applied)
+    for warning in applied.get("warnings") or []:
+        log(f"WARNING {warning}")
+    if local is not None:
+        etch_daily.pull_project(stager, local)
+    log(f"made {name} through Altium ({', '.join(row['kind'] for row in outputs)}); "
+        + ("the OutJob and project file were pulled back" if local is not None else "on the host"))
+    return name
+
+
+def bom_check(files: list[dict], log: Callable[[str], None], report_outputs: list[str] | None = None) -> dict:
+    """Which BOM the assembly package carries: the assembly BOM report (CSV/Excel, one line per value, footprint and
+    part number) or only Altium's Simple BOM (the fallback, reported with a BOM_REPORT_MISSING warning).
+
+    ``report_outputs`` are the names of the run's BOM report outputs (outjob.run ``bom_report_outputs``); a report
+    writes "<output name>-<project>.<ext>", so a renamed report output is found and a Simple BOM is never taken for it."""
+    names = [Path(str(item.get("file") or "")).name for item in files]
+    outputs = [name for name in (report_outputs if report_outputs is not None else _BOM_REPORT_NAMES) if name]
+    report = sorted(name for name in names if any(name.lower().startswith(output.lower() + "-") for output in outputs))
+    simple = sorted(name for name in names if name not in report and Path(name).suffix.lower() in (".csv", ".txt", ".xlsx", ".xls", ".bom")
+                    and not name.lower().startswith("status report"))
+    check = {"report_files": report, "simple_bom_files": simple, "assembly_grade": bool(report), "warnings": []}
+    if not report:
+        message = ("the assembly BOM report was not written; only Altium's Simple BOM is in the package"
+                   if simple else "no BOM file was written")
+        log(f"WARNING BOM_REPORT_MISSING: {message}. Add a 'bom-report' output (outjob.outputs.apply) to the "
+            "Assembly OutJob for a BOM with manufacturer and part number columns.")
+        check["warnings"].append({"code": "BOM_REPORT_MISSING", "output": "BOM", "message": message})
+    return check
+
+
+def _copper_check(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path | str, run: dict,
                   log: Callable[[str], None]) -> dict | None:
     """Every copper layer of the board must have a Gerber (the stock template plots only four)."""
-    pcbs = sorted(project.parent.glob("*.PcbDoc"))
+    if isinstance(project, Path):
+        pcbs = [etch_daily.slot_path(stager.settings, path) for path in sorted(project.parent.glob("*.PcbDoc"))]
+    else:
+        guess = f"{ntpath.dirname(project)}\\{_stem(project)}.PcbDoc"
+        pcbs = [guess] if stager.remote_sha256(guess) else []
     if len(pcbs) != 1:
-        log(f"copper-layer check skipped: {len(pcbs)} PcbDoc files in {project.parent}")
+        log(f"copper-layer check skipped: {len(pcbs)} PcbDoc files next to {project}")
         return None
-    inspected = bridge.call("pcb.inspect", {"path": etch_daily.slot_path(stager.settings, pcbs[0])})
+    pcb_name = ntpath.basename(pcbs[0])
+    inspected = bridge.call("pcb.inspect", {"path": pcbs[0]})
     inspected = inspected.get("result", inspected)
     layers = [str(layer.get("name")) for layer in inspected.get("layers") or []]
     gerbers = sorted({Path(item["file"]).suffix.upper() for item in run["files"] if _COPPER_GERBER.search(item["file"])})
-    check = {"pcb": pcbs[0].name, "copper_layers": layers, "copper_gerbers": gerbers,
+    check = {"pcb": pcb_name, "copper_layers": layers, "copper_gerbers": gerbers,
              "passed": len(gerbers) == len(layers)}
     if not check["passed"]:
-        log(f"FABRICATION OUTPUT INCOMPLETE: {pcbs[0].name} has {len(layers)} copper layer(s) but only "
+        log(f"FABRICATION OUTPUT INCOMPLETE: {pcb_name} has {len(layers)} copper layer(s) but only "
             f"{len(gerbers)} copper Gerber(s) were generated ({', '.join(gerbers) or 'none'}). Fix the Gerber "
             "layer set in the project's Fabrication OutJob before ordering.")
     return check
 
 
-def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path, outjob: str, medium: str,
+def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Path | str, outjob: str, medium: str,
                   kind: str, destination: Path, log: Callable[[str], None], *, allow_project_changes: bool = False,
                   strict: bool = False) -> dict:
     try:
@@ -1375,25 +1753,35 @@ def _bound_output(bridge: ManagedBridge, stager: etch_daily.Stager, project: Pat
             raise
     if not allow_project_changes:
         # Binding rewrites the OutJob and the .PrjPcb on the host and pulls both into the local project.
-        raise ValueError(f"{outjob} medium {medium} is not bound to {project.name}: binding it would change the OutJob "
-                         "and the .PrjPcb (on the host and in the local project). Rerun with --allow-project-changes, "
-                         "or bind it in Altium")
-    native = etch_daily.slot_path(stager.settings, project)
+        raise ValueError(f"{outjob} medium {medium} is not bound to {_stem(str(project))}: binding it would change the "
+                         "OutJob and the .PrjPcb (on the host and in the local project). Rerun with "
+                         "--allow-project-changes, or bind it in Altium")
+    native = etch_daily.slot_path(stager.settings, project) if isinstance(project, Path) else project
     native_outjob = f"{ntpath.dirname(native)}\\{outjob}"
     bridge.call("outjob.attach", {"project_path": native, "path": native_outjob,
                                   "expected_project_sha256": stager.remote_sha256(native)})
     bridge.call("outjob.apply", {"project_path": native, "path": native_outjob, "target_medium": medium,
                                  "expected_sha256": stager.remote_sha256(native_outjob), "outputs": []})
-    etch_daily.pull_project(stager, project)
-    log(f"bound {outjob} medium {medium} to the project; the updated OutJob and project file were pulled back")
+    if isinstance(project, Path):
+        etch_daily.pull_project(stager, project)
+    log(f"bound {outjob} medium {medium} to the project"
+        + ("; the updated OutJob and project file were pulled back" if isinstance(project, Path) else ""))
     return outputs(bridge, stager, str(project), outjob, medium=medium, kind=kind, destination=destination,
                    strict=strict, log=log)
 
 
 def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, destination: Path,
         per_footprint: bool, no_3d: bool, log: Callable[[str], None], probe: bool = False,
-        poll_s: float = 2.0) -> dict:
-    """Run Altium's IPC footprint batch generator on the host and download the new PcbLibs."""
+        poll_s: float = 2.0, pad_shape: str = "profile") -> dict:
+    """Run Altium's IPC footprint batch generator on the host and download the new PcbLibs.
+
+    ``pad_shape="profile"`` (the default) then gives the generated footprints the drawing profile's pad shape
+    (``footprint.pad_shape``: rounded lands on leaded and QFN/DFN signal pins, the exposed pad rectangular).
+    Altium's batch generator has no pad-shape input, so etch pulls each library, rewrites the governed pads and
+    applies the result natively; ``pad_shape="wizard"`` keeps the generator's lands.
+    """
+    if pad_shape not in ("profile", "wizard"):
+        raise ValueError(f"pad_shape must be profile or wizard, not {pad_shape!r}")
     natives = []
     for item in inputs:
         if etch_daily.is_local_file(item):
@@ -1434,7 +1822,31 @@ def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, 
         target = destination / str(path).rsplit("\\", 1)[-1]
         bridge.download_artifact(str(path), digest, target)
         downloaded.append({"library": str(target), "components": library.get("components") or library.get("Components")})
+    if pad_shape == "profile" and not probe:
+        for item in downloaded:
+            item.update(round_library_pads(bridge, stager, Path(item["library"]), log=log))
     return {"session_id": session, "output_directory": output_directory, "libraries": downloaded}
+
+
+def round_library_pads(bridge: ManagedBridge, stager: etch_daily.Stager, library: Path, *,
+                       log: Callable[[str], None]) -> dict:
+    """Pull a local PcbLib, apply the profile pad shape to its bundle and, when a pad changed, apply it natively."""
+    from . import pad_convention
+    observed = library.with_name(library.stem + ".observed.json")
+    etch_daily.pull_library(stager, library, observed)
+    desired, changes = pad_convention.apply_to_bundle(json.loads(observed.read_text(encoding="utf-8")))
+    result = pad_convention.summary(changes)
+    if not changes:
+        return result
+    target = library.with_name(library.stem + ".desired.json")
+    target.write_text(json.dumps(desired, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    assets = library.with_name(library.stem + ".observed.assets")
+    value, _lines, code = apply_library(bridge, str(library), str(target), assets=assets if assets.is_dir() else None,
+                                        log=log)
+    if code != 0:
+        raise RuntimeError(f"pad-shape apply on {library.name} ended with exit {code}: {json.dumps(value)[:400]}")
+    log(f"etch: {library.name}: {result['pads_rounded']} pad(s) rounded per the drawing profile")
+    return {**result, "pad_shape_bundle": str(target)}
 
 
 # --------------------------------------------------------------------------- generated sheets (sch-layout books)
@@ -1449,7 +1861,8 @@ def _stage_input(stager: etch_daily.Stager, value: str) -> str:
 
 
 def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, project: str, target: str,
-           library: str, library_hashes: str, template: str, apply: bool, log: Callable[[str], None]) -> dict:
+           library: str, library_hashes: str, template: str, apply: bool, log: Callable[[str], None],
+           allow_warnings: list[str] | None = None) -> dict:
     """Plan (and with ``apply`` apply) an sch-layout sheet book into a project, then pull changes back.
 
     The server binds every page to its last applied native state: a sheet edited by hand
@@ -1485,7 +1898,10 @@ def sheets(bridge: ManagedBridge, stager: etch_daily.Stager, book: str, *, proje
     if apply and not summary["blockers"] and not summary["empty"]:
         applied = bridge.call("schematic.sheet_book.apply", {
             **params, "expected_plan_hash": summary["plan_hash"],
-            "receipt_path": f"{receipts}\\{stem}.apply-receipt.json"})
+            # Compile WARNING kinds this book accepts (errors never); the receipt records them.
+            **({"allowed_compile_warnings": sorted(set(allow_warnings))} if allow_warnings else {}),
+            # One receipt per apply: a fixed name would block the next incremental apply (BOOK_RECEIPT_EXISTS).
+            "receipt_path": f"{receipts}\\{stem}.apply-receipt.{datetime.now(timezone.utc):%Y%m%dT%H%M%S%fZ}.json"})
         applied = applied.get("result", applied)
         summary["applied"] = True
         summary["netlist_match"] = (applied.get("post_harness_netlist") or {}).get("match")
@@ -1614,6 +2030,12 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
             source = local_desired
             # load() returns a short-form bundle in the full form; the host only ever sees that form.
             document = library_state.load(local_desired)
+            from . import library_sparse
+            if library_sparse.is_patch(document) or library_sparse.PATCH_KEY in json.loads(
+                    local_desired.read_text(encoding="utf-8-sig")):
+                # A patch names only some resources: the rest come from its base pull, so they plan as no-op.
+                document, prepared.notes["patch"] = library_sparse.resolve_patch(local_desired, document, local_library)
+                log(f"patch {local_desired.name}: {len(prepared.notes['patch'])} named resource(s) over its base pull")
             reformed = etch_daily._is_library_bundle(document) and \
                 json.loads(local_desired.read_text(encoding="utf-8-sig")) != document
             root = etch_daily.find_asset_root(document, local_desired, local_library, assets)
@@ -1668,6 +2090,10 @@ def prepare_library(bridge: ManagedBridge, library: str, desired: str, options: 
                 target = Path(desired)
                 sibling = target.with_name(target.stem + ".restamped" + target.suffix)
                 document = library_state.load(target)
+                from . import library_sparse
+                if library_sparse.is_patch(document) or library_sparse.PATCH_KEY in json.loads(
+                        target.read_text(encoding="utf-8-sig")):
+                    document, prepared.notes["patch"] = library_sparse.resolve_patch(target, document, local_library)
                 if etch_daily._is_library_bundle(document):
                     # Same host: the short form is expanded and its model paths point at the local asset folder.
                     root = etch_daily.find_asset_root(document, target, None, assets)
@@ -1741,7 +2167,7 @@ def apply_library(bridge: ManagedBridge, library: str, desired: str, *, options:
     prepared = prepare_library(waiter, library, desired, options, restamp=not (no_restamp or release),
                                overwrite_host=overwrite_host, assets=assets, log=log)
     try:
-        if not (dry_run or strict or detach):
+        if not (dry_run or strict or detach or "patch" in prepared.notes):
             # One job: library.converge plans, approves exactly the electrical risks it finds and
             # applies; its result carries the plan library.state.plan would have returned. A plan
             # with conflicts or protected deletions falls back to the separate plan job below.
@@ -1756,6 +2182,8 @@ def apply_library(bridge: ManagedBridge, library: str, desired: str, *, options:
         planning = {key: value for key, value in {**options, **prepared.extra}.items() if key in PLAN_OPTION_KEYS}
         planning.pop("plan_path", None)
         plan = waiter.plan_library_state(prepared.library, prepared.desired, **planning)
+        from . import library_sparse
+        library_sparse.refuse_violations(plan, prepared.notes.get("patch"))
         summary = etch_daily.summarize_plan(plan)
         if on_plan is not None:
             on_plan(summary, strict)
@@ -2196,6 +2624,30 @@ RESULT_SCRATCH_DIR = "_results"
 #: (``result_file.local_path``) instead of the parsed result, unless the caller asks for it inline. The same bound as
 #: the plugin's in-memory job-result limit, so anything that would have fit inline still comes back inline.
 INLINE_RESULT_MAX_BYTES = 16 * 1024 * 1024
+#: Replies (MCP tool results, `etch call` / `etch host` output) above this size are not returned inline: a compact
+#: summary plus the path of the full reply come back instead. ETCH_REPLY_INLINE_MAX_BYTES overrides it.
+REPLY_INLINE_MAX_BYTES = 32 * 1024
+
+
+def reply_inline_max_bytes() -> int:
+    raw = os.environ.get("ETCH_REPLY_INLINE_MAX_BYTES", "").strip()
+    return max(1024, int(raw)) if raw.isdigit() else REPLY_INLINE_MAX_BYTES
+
+
+def reply_inline_forced() -> bool:
+    """ETCH_REPLY_INLINE=1 (or `etch --inline`): print every reply in full, never the spill shape."""
+    return os.environ.get("ETCH_REPLY_INLINE", "").strip() == "1"
+
+
+def spill_hint(size: int) -> str:
+    """The one paging hint of a spilled reply (MCP, `etch call`, every CLI verb)."""
+    limit = reply_inline_max_bytes() if size <= INLINE_RESULT_MAX_BYTES else INLINE_RESULT_MAX_BYTES
+    return (f"the reply is {size} bytes (over {size_text(limit)}); page it with `etch result <result_file.local_path>`"
+            " (MCP: etch_exec_read name=result; key, cursor, limit) or rerun with --inline")
+
+
+def size_text(limit: int) -> str:
+    return f"{limit // (1024 * 1024)} MiB" if limit % (1024 * 1024) == 0 else f"{limit // 1024} KiB"
 
 
 def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
@@ -2207,7 +2659,30 @@ def _local_result_path(settings: etch_daily.EtchSettings, native: str) -> Path:
 
 
 def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
-                         *, idempotency_key: str | None = None, inline: bool = False) -> dict:
+                         *, idempotency_key: str | None = None, inline: bool = False,
+                         warnings: list[dict] | None = None) -> dict:
+    """One native job for MCP (etch_exec / etch_call) and `etch call`: the shared paging names (``limit``, ``page``)
+    are mapped to the action's own params first and the result gets ``paging`` (etch_paging); then
+    :func:`_call_job_file_result`. A legacy alias (etch_mcp_catalog.LEGACY_ACTIONS) still runs and its reply carries
+    the ACTION_DEPRECATED warning first (MCP etch_exec and `etch call` share this path). ``action``/``params`` are wire
+    names (callers map canonical names first with etch_naming.resolve and pass its ``warnings``, which come next)."""
+    from . import etch_mcp_catalog, etch_paging
+    params, paging = etch_paging.to_native(action, params)
+    if action in {"schematic.apply", "harness.apply"} and not (params or {}).get("compare"):
+        from . import schematic_plan_ir as schematic_ir
+        if schematic_ir.enabled():          # SCHIR: IR plan route (ETCH_SCHEMATIC_IR=1), opt-in until live-proven
+            return {"action": action, "state": "succeeded", "route": "ir",
+                    "result": schematic_ir.routed_apply(bridge, params or {}, settings.state_dir, action=action)}
+    job = etch_paging.annotate(_call_job_file_result(bridge, settings, action, params, idempotency_key=idempotency_key,
+                                                     inline=inline), paging)
+    first = [item for item in [etch_mcp_catalog.deprecation_warning(action), *(warnings or [])] if item]
+    if first and isinstance(job, dict):
+        job = {**job, "warnings": [*first, *[item for item in job.get("warnings") or [] if item not in first]]}
+    return job
+
+
+def _call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSettings, action: str, params: dict | None,
+                          *, idempotency_key: str | None = None, inline: bool = False) -> dict:
     """``bridge.call_job``; for :data:`FILE_RESULT_ACTIONS` the result comes back as a file, never in the job reply.
 
     Without a caller ``artifact_path`` the plugin writes the result to
@@ -2237,9 +2712,8 @@ def call_job_file_result(bridge: ManagedBridge, settings: etch_daily.EtchSetting
     if inline or size <= INLINE_RESULT_MAX_BYTES:
         return {**job, "result": json.loads(local.read_text(encoding="utf-8")), "result_file": result_file}
     rest = {name: value for name, value in job.items() if name != "result"}
-    return {**rest, "result_file": result_file, "result_inline": False,
-            "hint": f"the result is {size} bytes (over {INLINE_RESULT_MAX_BYTES // (1024 * 1024)} MiB); "
-                    "read result_file.local_path, or ask for it inline (etch call --inline)"}
+    return {**rest, "result_file": result_file, "result_inline": False, "summary": {"bytes": size},
+            "hint": spill_hint(size)}
 
 
 def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, use_cache: bool = True) -> dict:
@@ -2284,6 +2758,15 @@ def export(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, us
     return document
 
 
+def erc_config(bridge: ManagedBridge, stager: etch_daily.Stager, project: str) -> dict:
+    """``etch erc-config``: the project's ERC levels and connection matrix through ``project.options.pull`` (native
+    project option getters; read-only, no compile), shaped by :func:`etch_netquery.erc_config`."""
+    from . import etch_netquery
+    native, _directory, _local = _native_project(stager, project, allow_missing_libraries=True)
+    reply = bridge.call("project.options.pull", {"project_path": native})
+    return etch_netquery.erc_config(reply.get("result", reply) if isinstance(reply, dict) else reply)
+
+
 def partial_warnings(document: dict) -> list[str]:
     """One stderr WARNING line per scope a partial export could not read."""
     return [f"WARNING: export scope {row.get('scope')} failed{' on ' + str(row['path']) if row.get('path') else ''}: "
@@ -2314,29 +2797,51 @@ def require_complete(document: dict, label: str) -> None:
 
 
 def diff(bridge: ManagedBridge, stager: etch_daily.Stager, project: str, *, before: str = "HEAD",
-         after: str | None = None, log: Callable[[str], None] = lambda _line: None, allow_partial: bool = False) -> dict:
+         after: str | None = None, log: Callable[[str], None] = lambda _line: None, allow_partial: bool = False,
+         against: str | None = None, review: Path | str | None = None,
+         review_size: tuple[int, int] | None = None) -> dict:
     """``etch diff``: semantic design changes between two git revisions (``after=None``: working tree).
+
+    ``against``: compare ``project`` as it is (local or host path, no git) with this second project (for example a
+    copy with a planned change). ``review``: also write the combined review artifact (semantic summary, route and
+    DRC delta, Altium renders with the changed objects highlighted) into that local directory
+    (:mod:`etch_review_artifact`); the result then carries ``review``.
 
     A partial export on either side is refused (its failed scopes would read as removed); with
     ``allow_partial`` the diff runs and carries ``partial`` plus both sides' ``failed_scopes``."""
-    local = Path(project).expanduser().resolve()
-    checkouts = stager.settings.state_dir / "revisions"
+    if against is not None:
+        if after is not None or before != "HEAD":
+            raise etch_daily.InputError("ARGUMENT_INVALID", "--against compares two projects; leave out --from/--to")
+        paths = {"before": project, "after": against}
+        labels = {"before": _file_name(project), "after": _file_name(against)}
+        if labels["before"] == labels["after"]:
+            labels = {"before": f"before: {labels['before']}", "after": f"after: {labels['after']}"}
+    else:
+        local = Path(project).expanduser().resolve()
+        checkouts = stager.settings.state_dir / "revisions"
 
-    def at(revision: str | None) -> str:
-        if revision is None:
-            return str(local)
-        copy = etch_design.checkout(local, revision, checkouts)
-        log(f"{revision}: {copy.parent}")
-        return str(copy)
+        def at(revision: str | None) -> str:
+            if revision is None:
+                return str(local)
+            copy = etch_design.checkout(local, revision, checkouts)
+            log(f"{revision}: {copy.parent}")
+            return str(copy)
 
-    old = export(bridge, stager, at(before))
-    new = export(bridge, stager, at(after))
+        paths = {"before": at(before), "after": at(after)}
+        labels = {"before": before, "after": after or "working tree"}
+    old = export(bridge, stager, paths["before"])
+    new = export(bridge, stager, paths["after"])
     if not allow_partial:
-        require_complete(old, f"{before}")
-        require_complete(new, after or "working tree")
+        require_complete(old, labels["before"])
+        require_complete(new, labels["after"])
     changes = etch_design.diff(old, new)
-    changes["revisions"] = {"before": before, "after": after or "working tree"}
+    changes["revisions"] = dict(labels)
     if old.get("partial") or new.get("partial"):
         changes["partial"] = True
         changes["failed_scopes"] = {"before": old.get("failed_scopes") or [], "after": new.get("failed_scopes") or []}
+    if review is not None:
+        from . import etch_review_artifact
+        changes["review"] = etch_review_artifact.build(
+            bridge, stager, before=paths["before"], after=paths["after"], labels=labels, changes=changes,
+            out=Path(review), size=review_size or etch_review_artifact.DEFAULT_SIZE, log=log)
     return changes

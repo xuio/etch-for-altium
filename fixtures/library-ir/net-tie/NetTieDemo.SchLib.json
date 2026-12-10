@@ -1,0 +1,181 @@
+{
+  "library_kind": "SchLib",
+  "library_name": "NetTieDemo",
+  "resources": [
+    {
+      "address": "schlib.symbol.net_tie",
+      "kind": "symbol",
+      "name": "NET_TIE",
+      "spec": {
+        "component_kind": "net_tie",
+        "description": "Net tie",
+        "implementations": [
+          {
+            "map_as_string": "(1:1),(2:2)",
+            "model_name": "NETTIE_0R5"
+          }
+        ],
+        "primitives": [
+          {
+            "at": [
+              "0mil",
+              "40mil"
+            ],
+            "autoposition": true,
+            "color": "#000080",
+            "justification": "Bottom Center",
+            "kind": "designator",
+            "part": -1,
+            "value": "NT?"
+          },
+          {
+            "at": [
+              "0mil",
+              "-40mil"
+            ],
+            "autoposition": true,
+            "color": "#000080",
+            "justification": "Top Center",
+            "kind": "parameter",
+            "name": "Comment",
+            "part": -1,
+            "value": "*"
+          },
+          {
+            "color": "#0000FF",
+            "kind": "polyline",
+            "line_width": "Small",
+            "vertices": [
+              [
+                "-100mil",
+                "0mil"
+              ],
+              [
+                "100mil",
+                "0mil"
+              ]
+            ]
+          },
+          {
+            "at": [
+              "-100mil",
+              "0mil"
+            ],
+            "color": "#000000",
+            "designator": "1",
+            "electrical": "Passive",
+            "kind": "pin",
+            "length": "100mil",
+            "name": "1",
+            "orientation": "180 Degrees",
+            "show_designator": false,
+            "show_name": false
+          },
+          {
+            "at": [
+              "100mil",
+              "0mil"
+            ],
+            "color": "#000000",
+            "designator": "2",
+            "electrical": "Passive",
+            "kind": "pin",
+            "length": "100mil",
+            "name": "2",
+            "orientation": "0 Degrees",
+            "show_designator": false,
+            "show_name": false
+          }
+        ]
+      }
+    },
+    {
+      "address": "schlib.symbol.net_tie_untyped",
+      "kind": "symbol",
+      "name": "NET_TIE_UNTYPED",
+      "spec": {
+        "description": "Link, component type Standard (DRC negative control)",
+        "implementations": [
+          {
+            "map_as_string": "(1:1),(2:2)",
+            "model_name": "NETTIE_0R5_UNTYPED"
+          }
+        ],
+        "primitives": [
+          {
+            "at": [
+              "0mil",
+              "40mil"
+            ],
+            "autoposition": true,
+            "color": "#000080",
+            "justification": "Bottom Center",
+            "kind": "designator",
+            "part": -1,
+            "value": "NT?"
+          },
+          {
+            "at": [
+              "0mil",
+              "-40mil"
+            ],
+            "autoposition": true,
+            "color": "#000080",
+            "justification": "Top Center",
+            "kind": "parameter",
+            "name": "Comment",
+            "part": -1,
+            "value": "*"
+          },
+          {
+            "color": "#0000FF",
+            "kind": "polyline",
+            "line_width": "Small",
+            "vertices": [
+              [
+                "-100mil",
+                "0mil"
+              ],
+              [
+                "100mil",
+                "0mil"
+              ]
+            ]
+          },
+          {
+            "at": [
+              "-100mil",
+              "0mil"
+            ],
+            "color": "#000000",
+            "designator": "1",
+            "electrical": "Passive",
+            "kind": "pin",
+            "length": "100mil",
+            "name": "1",
+            "orientation": "180 Degrees",
+            "show_designator": false,
+            "show_name": false
+          },
+          {
+            "at": [
+              "100mil",
+              "0mil"
+            ],
+            "color": "#000000",
+            "designator": "2",
+            "electrical": "Passive",
+            "kind": "pin",
+            "length": "100mil",
+            "name": "2",
+            "orientation": "0 Degrees",
+            "show_designator": false,
+            "show_name": false
+          }
+        ]
+      }
+    }
+  ],
+  "schema": "org.etch.library-bundle",
+  "version": "1.0.0"
+}

@@ -1,0 +1,130 @@
+# Error codes: retryable and next call
+
+<!-- generated from src/etch_for_altium/etch_errors.py; do not edit by hand -->
+
+Every error reply (MCP tools, `etch call`, verbs with `--json`, the CLI error envelope) carries two fields
+from one registry, next to `code` and `message`:
+
+- `retryable`: `true` when the same call can succeed later unchanged (busy host, timeout, lost connection).
+- `next`: the call that usually fixes or follows the error, as `{"mcp": ..., "cli": ...}`. It is left out
+  when the fix is not a call (the reason is listed below).
+
+A `*_STALE` refusal also returns `fresh_hash` (the file's current hash) when the host reports it: re-plan
+against it, check the plan still holds, and never pass the refused value back. Exit codes are unchanged.
+A host reply that already sets `retryable` keeps its own fields.
+
+Successful `pull`, `release plan` and `release review` replies carry `next` too (pull -> plan -> review ->
+apply): pull: `etch_plan` / `etch release plan`, plan: `etch_review` / `etch release review`, review: `etch_exec name="release apply"` / `etch release apply`.
+
+`{name}` is the action or verb that failed, `{plan}` the `.plan` action of an `.apply` (a stale verb apply
+names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair names `etch_status`),
+`{job}` the job id (without one, `etch_wait_idle`).
+
+## Codes declared one by one
+
+| Code | Retryable | Next |
+|---|---|---|
+| `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
+| `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
+| `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `CODE_CALL_CAP` | no | none: the script made more etch calls than max_calls allows; batch the reads (fewer, larger calls) or raise max_calls |
+| `CODE_SANDBOX_PROTOCOL` | no | none: an internal or integrity fault; report it with the job id |
+| `CODE_SKILLS_UNAVAILABLE` | no | none: this host keeps no saved skills; run through etch_code or etch run |
+| `CODE_SKILL_BAD` | no | none: send non-empty code and a one-line doc of at most 200 characters |
+| `CODE_SKILL_IO` | yes | none: the skill store could not be read or written; check the etch cache directory |
+| `CODE_SKILL_LIMIT` | no | none: the skill store is full: etch_api.skills.delete(name) one first |
+| `CODE_SKILL_NAME` | no | none: a skill name is a Python identifier of at most 64 characters |
+| `CODE_SKILL_SYNTAX` | no | none: the skill code does not compile: fix the syntax error and save again |
+| `CODE_SKILL_TOO_LARGE` | no | none: a skill holds at most 16 KB of code: split it or save a shorter one |
+| `CODE_SKILL_UNKNOWN` | no | none: no skill of that name: etch_api.skills.list() lists the saved ones |
+| `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
+| `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
+| `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
+| `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
+| `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
+| `DBLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `DBLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `DBLIB_NOT_AVAILABLE` | no | none: Altium returned no database library document for the path; check that the .DbLib opens in Altium (and its database provider is installed) |
+| `DBLIB_SVN_REFUSED` | no | none: an SVN database library needs a repository checkout and credentials; etch reads local .DbLib files only |
+| `DBLIB_VAULT_REFUSED` | no | none: Workspace/vault database libraries need a sign-in; etch reads local .DbLib files only |
+| `DESIGN_FILE` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `DRAFTSMAN_ANCHOR_NOT_FOUND` | no | none: move start_mm/end_mm onto a board-view point (outline vertex, pad or hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet |
+| `DRAFTSMAN_ANGULAR_LINES_PARALLEL` | no | none: move line1_mm/line2_mm onto two board-view lines that meet at an angle (not parallel, not the same line) |
+| `DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION` | no | none: the design is not in the state this call needs; read message/details |
+| `ETCH_PAUSED` | yes | `etch_wait_idle` / `etch host wait-idle` |
+| `EXEC_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
+| `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
+| `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
+| `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
+| `HOST_SLOT_OCCUPIED` | yes | `etch_wait_idle` / `etch host wait-idle` |
+| `INVALID_PARAMS` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `IPC_CSV_UNTERMINATED_QUOTE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
+| `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `LIBRARY_CMPLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `LIBRARY_CMPLIB_HASH_MISMATCH` | no | none: if_hash differs from the file's lower-case sha256; re-read the file and pass the current hash |
+| `LIBRARY_CMPLIB_LOAD_FAILED` | no | none: Altium could not load the .CmpLib into a component set; check that it opens in the Altium CmpLib editor |
+| `LIBRARY_CMPLIB_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `LIBRARY_CMPLIB_NOT_AVAILABLE` | no | none: the component library manager is not loaded in this Altium instance |
+| `LIBRARY_CMPLIB_VAULT_REFUSED` | no | none: Workspace/vault component libraries need a sign-in; etch reads local .CmpLib files only |
+| `LIBRARY_PASTE_PERCENT_PAD_ONLY` | no | none: Altium keeps a paste-mask percent on pads only; on a fill, region or track use paste_mask_expansion_mode manual or rule (details.unique_id) |
+| `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
+| `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
+| `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
+| `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `PCB_FANOUT_PLAN_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `PCB_LAYER_SET_ACTIVE_LAYER_UNREADABLE` | no | none: Altium reads no per-set active layer back, so it cannot be a desired value; drop active_layer_id from the layer-set spec |
+| `PCB_LAYER_SET_BUILTIN_READONLY` | no | none: Altium regenerates its built-in layer sets (names starting with '&') from the layer stack; edit the layer stack or a user layer set |
+| `PCB_LAYER_SET_DELETE_UNAVAILABLE` | no | none: the desired root drops a named layer set and the native API cannot delete one; keep every set in the desired root (an observe set is kept as is), delete it in Altium by hand |
+| `PCB_PAD_SWAP_IDS_INVALID` | no | none: send pad_swap_ids as [{designator, pad, swap_id_pad?, swap_id_part?}], each pad once and with at least one swap id |
+| `PCB_PAD_SWAP_PAD_AMBIGUOUS` | no | none: several pads of the component share that name; nothing was written (details.pad_matches) |
+| `PCB_PAD_SWAP_PAD_NOT_FOUND` | no | none: the named pad does not exist on exactly one PCB component; nothing was written (details.designator, details.pad); check the footprint pad names |
+| `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
+| `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
+| `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
+| `RESULT_TOO_LARGE` | no | none: the reply could not be spilled to disk; free space in the etch state folder |
+| `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |
+| `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` | no | none: a scaffold or sheet-book template must be a full path under an allowed root or a plain name under etch's template root (details.template_root); correct the template and plan again |
+| `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
+| `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `SWAP_OPTIMIZER_CONFIGURATION_DIALOG` | no | none: Altium opened its pin-swap configuration dialog; etch cancelled it and rolled the run back; configure swap information first |
+| `SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE` | no | none: an internal or integrity fault; report it with the job id |
+| `SWAP_OPTIMIZER_NO_SWAP_INFO` | no | none: no PCB component has pin swapping enabled and pad swap IDs, so the optimizer was not run (no native call); configure swap information first (details lists the counts) |
+| `UNDECLARED` | no | `etch_search query={name}` / `etch search {name}` |
+| `UNKNOWN_ACTION` | no | `etch_search query={name}` / `etch search {name}` |
+| `USAGE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `USER_STEP` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+
+## Code families (first match wins)
+
+| Pattern | Retryable | Next |
+|---|---|---|
+| `^(TIMEOUTERROR&#124;JOBWAITTIMEOUT)$` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
+| `^(CONNECTION[A-Z]*ERROR&#124;URLERROR&#124;BROKENPIPEERROR)$` | yes | `etch_doctor` / `etch doctor` |
+| `^[A-Z]+(ERROR&#124;EXCEPTION&#124;SKIPPED&#124;CONFLICT&#124;MISSING)$` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `^(CAM&#124;CIRCUIT&#124;ISLANDS&#124;VIEW&#124;ROUTE&#124;STITCH&#124;SPATIAL&#124;REUSE)_([A-Z]*ERROR)?$` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `^(ALTIUM_QUALIFICATION&#124;PACKAGE&#124;UPGRADE_CHECK&#124;UPGRADE_GATE&#124;MA\d+&#124;CARRIER&#124;CERTIFICATE)_` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `_(STALE&#124;CHANGED&#124;CHURN&#124;DRIFT&#124;DRIFTED&#124;OUTDATED&#124;EXPIRED)$` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `(_&#124;^)(TIMEOUT&#124;TIMED_OUT&#124;BUSY&#124;LOCKED&#124;IN_PROGRESS&#124;RUNNING&#124;QUEUED&#124;PENDING&#124;RETRY&#124;THROTTLED&#124;PAUSED&#124;CANCELLED&#124;CANCELED&#124;INTERRUPTED)(_&#124;$)` | yes | `etch_wait_idle` / `etch host wait-idle` |
+| `^(HOST&#124;CLIENT&#124;BRIDGE&#124;SERVER&#124;WORKER&#124;PLUGIN&#124;ALTIUM&#124;INSTANCE)_UNAVAILABLE$` | yes | `etch_doctor` / `etch doctor` |
+| `(_&#124;^)(UNREACHABLE&#124;OFFLINE&#124;NOT_RUNNING&#124;NOT_READY&#124;NOT_CONNECTED&#124;CONNECTION&#124;DISCONNECTED&#124;NOT_STARTED&#124;STOPPED&#124;CRASHED&#124;RESTART)(_&#124;$)` | yes | `etch_doctor` / `etch doctor` |
+| `(_&#124;^)UNAVAILABLE(_&#124;$)` | no | `etch_doctor` / `etch doctor` |
+| `(_&#124;^)(APPROVAL&#124;APPROVED&#124;UNAPPROVED&#124;FORBIDDEN&#124;DENIED&#124;NOT_ALLOWED&#124;BLOCKED&#124;REFUSED&#124;READ_ONLY&#124;PERMISSION&#124;UNAUTHORIZED&#124;SIGNATURE&#124;SIGNED&#124;UNSIGNED&#124;POLICY&#124;CONSENT&#124;CONFIRM&#124;USER&#124;LICEN[CS]E&#124;TRUST&#124;TRUSTED&#124;UNTRUSTED&#124;PROTECTED&#124;QUALIFIED&#124;UNQUALIFIED&#124;PROMOTED&#124;NOT_PROMOTED&#124;TEST_ONLY&#124;GATED&#124;SEALED&#124;REVOKED)(_&#124;$)` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
+| `(_&#124;^)(INVALID&#124;REQUIRED&#124;UNKNOWN&#124;UNSUPPORTED&#124;MALFORMED&#124;TYPE&#124;FIELD&#124;FIELDS&#124;EXTENSION&#124;ARGUMENT&#124;ARGUMENTS&#124;PARAM&#124;PARAMS&#124;OPTION&#124;OPTIONS&#124;FORMAT&#124;SCHEMA&#124;VERSION&#124;RANGE&#124;NEGATIVE&#124;ZERO&#124;TOO_LARGE&#124;TOO_SMALL&#124;TOO_LONG&#124;TOO_MANY&#124;TOO_FEW&#124;LARGE&#124;SMALL&#124;LONG&#124;SHORT&#124;COUNT&#124;LIMIT&#124;AMBIGUOUS&#124;MISMATCH&#124;ONLY&#124;EXCLUSIVE&#124;COMBINATION&#124;CONFLICTING&#124;UNEXPECTED&#124;NOT_APPLICABLE&#124;INAPPLICABLE&#124;SYNTAX&#124;PARSE&#124;DECODE&#124;ENCODING&#124;JSON&#124;BAD&#124;WRONG&#124;ILLEGAL&#124;OUT_OF_RANGE&#124;OVERFLOW&#124;UNITS?&#124;NAME&#124;ID&#124;KIND&#124;MODE&#124;SCOPE&#124;SELECTOR&#124;QUERY&#124;EXPRESSION&#124;PATH&#124;PATHS&#124;URL&#124;KEY&#124;CURSOR&#124;PAGE&#124;DIGEST&#124;BUDGET&#124;EXCEEDED)(_&#124;$)` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `(_&#124;^)(EXISTS&#124;EXIST&#124;ALREADY&#124;DUPLICATE&#124;DUPLICATED&#124;COLLISION&#124;COLLIDES&#124;CONFLICT&#124;CLASH&#124;OCCUPIED&#124;TAKEN&#124;IN_USE&#124;OVERLAP&#124;OVERLAPS&#124;REUSED)(_&#124;$)` | no | none: the target already exists or clashes; choose another target or pass the overwrite option |
+| `(_&#124;^)(NOT_FOUND&#124;MISSING&#124;EMPTY&#124;ABSENT&#124;NONE&#124;NO&#124;NOTHING&#124;UNRESOLVED&#124;UNREADABLE&#124;NOT_READABLE&#124;UNMATCHED&#124;ORPHAN&#124;ORPHANED&#124;DANGLING&#124;DELETED&#124;REMOVED&#124;GONE&#124;LOST&#124;UNKNOWN_\w+&#124;FILE&#124;DOCUMENT&#124;PROJECT&#124;SHEET&#124;LIBRARY&#124;COMPONENT&#124;BOARD&#124;NET&#124;LAYER&#124;TEMPLATE&#124;BUNDLE&#124;ASSETS?&#124;SOURCE&#124;TARGET&#124;DESTINATION&#124;OUTPUT&#124;INPUT)(_&#124;$)` | no | none: the input names something that does not exist or cannot be used; correct the value |
+| `(_&#124;^)(FAILED&#124;FAILURE&#124;FAIL&#124;FAULT&#124;ERROR&#124;ERRORS&#124;EXCEPTION&#124;REJECTED&#124;ABORTED&#124;INCOMPLETE&#124;PARTIAL&#124;UNVERIFIED&#124;VERIFY&#124;VERIFICATION&#124;VIOLATION&#124;VIOLATIONS&#124;CRASH&#124;LEAK&#124;LEAKED&#124;NOT_CLEAN&#124;DIRTY&#124;UNSAVED&#124;NOT_SAVED&#124;BACK&#124;ROLLED_BACK&#124;ROLLBACK&#124;RESTORE&#124;RESTORED&#124;DIVERGED&#124;DIVERGENT&#124;DIFFERS&#124;DIFFERENT&#124;UNEQUAL&#124;NOT_EQUAL&#124;LOSS&#124;LOSSY)(_&#124;$)` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `(_&#124;^)(OPEN&#124;CLOSED&#124;NOT_OPEN&#124;ACTIVE&#124;INACTIVE&#124;NOT_ACTIVE&#124;FOCUS&#124;STATE&#124;MODE&#124;DISABLED&#124;ENABLED&#124;NOT_ENABLED&#124;HIDDEN&#124;VISIBLE&#124;READ&#124;WRITE&#124;SAVE&#124;COMPILE&#124;COMPILED&#124;NOT_COMPILED&#124;ANNOTATED&#124;UNANNOTATED&#124;DIALOG&#124;MODAL&#124;UI&#124;WINDOW&#124;FOREGROUND&#124;SESSION&#124;INSTANCE&#124;HOST&#124;PLUGIN&#124;SERVER&#124;CLIENT&#124;BRIDGE&#124;OVERLAY&#124;RE&#124;NATIVE&#124;MANAGED&#124;WORKER&#124;CAPABILITY&#124;FEATURE&#124;NOT_IMPLEMENTED&#124;UNIMPLEMENTED&#124;DEPRECATED&#124;LEGACY&#124;NOT_SUPPORTED&#124;NOT_IN_DOMAIN(_\d+)?)(_&#124;$)` | no | none: the design is not in the state this call needs; read message/details |
+| `(_&#124;^)(INTERNAL&#124;INTEGRITY&#124;CORRUPT&#124;CORRUPTED&#124;HASH&#124;CHECKSUM&#124;SHA256&#124;BINDING&#124;BINDINGS&#124;ASSERT&#124;ASSERTION&#124;BUG&#124;UNREACHABLE_CODE&#124;INVARIANT&#124;PANIC)(_&#124;$)` | no | none: an internal or integrity fault; report it with the job id |
+| `(_&#124;^)(MUTATED&#124;MODIFIED&#124;REGRESSION&#124;DELTA&#124;REVERTED&#124;TRUNCATED&#124;UNCHANGED&#124;READBACK&#124;PRESENT&#124;UNPROVEN&#124;NONDETERMINISTIC&#124;IMPLAUSIBLE&#124;NULL&#124;VOID&#124;UNBOUNDED&#124;SUSPECT&#124;DIFF&#124;NOT_STABLE&#124;NOT_WRITTEN&#124;NOT_CREATED&#124;NOT_DURABLE&#124;NOT_OBSERVED&#124;NOT_REACHED&#124;NOT_ENUMERATED&#124;NOT_SUCCEEDED&#124;REPLAYED)(_&#124;$)` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
+| `(_&#124;^)(FULL&#124;STABILIZE&#124;STALLED&#124;OBSCURED&#124;EXHAUSTED)(_&#124;$)` | yes | `etch_wait_idle` / `etch host wait-idle` |
+| `(_&#124;^)NOT_(FRESH&#124;CURRENT)(_&#124;$)` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `(_&#124;^)(REQUIRES&#124;NEEDS&#124;NOT_A&#124;SAME&#124;IDENTICAL&#124;EQUAL&#124;NONFINITE&#124;NONPHYSICAL&#124;DEGENERATE&#124;ASYMMETRIC&#124;DISJOINT&#124;ROTATION&#124;FORM&#124;NOT_LOCAL&#124;BROAD&#124;NOT_RELATIVE&#124;NOT_IN&#124;EXCLUDED&#124;UNBOUND&#124;CYCLE&#124;RECURSION&#124;MIXED&#124;REPEATED&#124;NESTED&#124;UNSAFE&#124;OUTSIDE&#124;INSIDE&#124;NOT_REPRESENTABLE&#124;FIXED&#124;RENAMED&#124;NOT_STEP&#124;NOT_PRJPCB&#124;NOT_INSTALLER&#124;NOT_CUSTOM&#124;NOT_ONE_TO_ONE&#124;REDUNDANT&#124;NONCANONICAL&#124;EXTRA&#124;LINK&#124;LAST&#124;CHOICE&#124;DELEGATED&#124;UNACHIEVABLE&#124;PRIORITY&#124;INPUTS&#124;USE_EXPLICIT&#124;NOT_AFFINE&#124;NOT_ALLOWLISTED&#124;COVERED&#124;ROUTED&#124;REFERENCED&#124;INCOMPATIBLE&#124;UNPROMOTED&#124;MUTATING&#124;BOUND&#124;POINTS&#124;NOT_BREP&#124;DURABLE)(_&#124;$)` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `(_&#124;^)(NOT_[A-Z0-9_]+&#124;HAS_[A-Z0-9_]+&#124;DETACHED&#124;SHARED&#124;ISOLATED&#124;PRIVATE&#124;REPARSE_POINT&#124;ROOT)(_&#124;$&#124;[A-Z0-9_]*$)` | no | none: the design is not in the state this call needs; read message/details |
+
+tests/test_error_registry.py fails when an emitted code matches neither table.

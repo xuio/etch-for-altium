@@ -56,6 +56,11 @@ def exact_duplicate_primitive_groups(primitives: list[dict]) -> list[dict]:
 IU_PER_MM = Decimal("393700.7874015748031496062992")
 
 
+def _active():
+    from . import drawing_profile
+    return drawing_profile.active()
+
+
 def _profile_mm(dotted: str, profile=None) -> int:
     from . import drawing_profile
     return int(IU_PER_MM * Decimal(str((profile or drawing_profile.active()).get(dotted))))
@@ -485,8 +490,9 @@ def validate_native_model_pose(render_directory: Path, policy_path: Path,
 
 
 def designator_text_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
-    """footprint.designator: exactly one ``.Designator`` string, its height, stroke and rotation; no literal
-    reference or value text (docs/DRAWING-PROFILE.md)."""
+    """footprint.designator: the number of ``.Designator`` strings the profile allows (etch-default: none; the
+    component designator comes from the board), their height, stroke and rotation when a house profile names
+    them; no literal reference or value text (docs/DRAWING-PROFILE.md)."""
     from . import drawing_profile
     p = profile or drawing_profile.active()
     rule = p.get("footprint.designator")
@@ -494,17 +500,19 @@ def designator_text_findings(name: str, primitives: list[dict], profile=None) ->
     special = [item for item in texts if item.get("is_designator") or str(item.get("text", "")).strip() == rule["text"]]
     out = []
     if len(special) != int(rule["count"]):
-        out.append({"footprint": name, "check": "footprint_designator", "reason": f"{len(special)} {rule['text']} strings, expected {rule['count']}"})
+        reason = (f"{len(special)} {rule['text']} string(s); the footprint carries none (the board places the designator)"
+                  if int(rule["count"]) == 0 else f"{len(special)} {rule['text']} strings, expected {rule['count']}")
+        out.append({"footprint": name, "check": "footprint_designator", "reason": reason})
     mil = 10_000
-    for item in special:
+    for item in special if int(rule["count"]) else []:
         height = int(item.get("size_internal") or item.get("height_internal") or 0)
         stroke = int(item.get("width_internal") or 0)
         rotation = float(str(item.get("rotation_deg", "0")) or 0)
-        if height and height != int(rule["height_mil"]) * mil:
+        if "height_mil" in rule and height and height != int(rule["height_mil"]) * mil:
             out.append({"footprint": name, "check": "footprint_designator", "reason": f"height {height / mil:g} mil, expected {rule['height_mil']}"})
-        if stroke and stroke != int(rule["stroke_mil"]) * mil:
+        if "stroke_mil" in rule and stroke and stroke != int(rule["stroke_mil"]) * mil:
             out.append({"footprint": name, "check": "footprint_designator", "reason": f"stroke {stroke / mil:g} mil, expected {rule['stroke_mil']}"})
-        if rotation % 360 != float(rule["rotation_degrees"]):
+        if "rotation_degrees" in rule and rotation % 360 != float(rule["rotation_degrees"]):
             out.append({"footprint": name, "check": "footprint_designator", "reason": f"rotation {rotation:g}, expected {rule['rotation_degrees']}"})
     if p.get("footprint.literal_reference_or_value_text_forbidden", False):
         for item in texts:
@@ -513,6 +521,108 @@ def designator_text_findings(name: str, primitives: list[dict], profile=None) ->
             if value.startswith(".") or re.fullmatch(r"[A-Z]{1,3}\d+|[A-Z]{1,3}\?", value):
                 out.append({"footprint": name, "check": "footprint_literal_text", "reason": f"text {value!r} on {item.get('layer')}"})
     return out
+
+
+def _layer_key(layer: object) -> str:
+    """Layer names compared without spaces or case (``Mechanical 15`` == ``Mechanical15``)."""
+    return str(layer or "").replace(" ", "").lower()
+
+
+def _copper_pads(primitives: list[dict]) -> list[dict]:
+    return [item for item in primitives if item.get("kind") == "pad"
+            and _layer_key(item.get("layer")) in {"toplayer", "bottomlayer", "multilayer"}]
+
+
+def _pad_area(pad: dict) -> int:
+    box = bounds(pad)
+    return 0 if box is None else (box[2] - box[0]) * (box[3] - box[1])
+
+
+def courtyard_findings(name: str, primitives: list[dict], profile=None, courtyard_layer: str | None = None) -> list[dict]:
+    """footprint.courtyard_line_width_mm and footprint.courtyard_margin_mm on the courtyard layer
+    (``footprint.layers.courtyard``): every courtyard track or arc has the profile line width, and the courtyard
+    encloses the copper lands by the margin."""
+    from . import drawing_profile
+    p = profile or drawing_profile.active()
+    layers = {_layer_key(courtyard_layer)} if courtyard_layer else {_layer_key(x) for x in p.get("footprint.layers.courtyard")}
+    width = _profile_mm("footprint.courtyard_line_width_mm", p)
+    margin = _profile_mm("footprint.courtyard_margin_mm", p)
+    lines = [item for item in primitives if _layer_key(item.get("layer")) in layers and item.get("kind") in {"track", "arc"}]
+    out = []
+    odd = sorted({int(item.get("width_internal", 0) or 0) for item in lines} - {width})
+    if odd:
+        out.append({"footprint": name, "check": "courtyard_line_width",
+                    "expected_mm": str(p.get("footprint.courtyard_line_width_mm")),
+                    "observed_mm": [str(Decimal(value) / IU_PER_MM) for value in odd]})
+    outer = union(box for item in primitives if _layer_key(item.get("layer")) in layers and (box := bounds(item)))
+    lands = union(box for pad in _copper_pads(primitives) if (box := bounds(pad)))
+    if lands is not None and (outer is None or not contains(outer, lands, margin - 2)):  # 2 IU: serializer rounding
+        out.append({"footprint": name, "check": "courtyard_margin",
+                    "required_margin_mm": str(p.get("footprint.courtyard_margin_mm")),
+                    "reason": "no courtyard" if outer is None else "the courtyard does not enclose the lands by the margin"})
+    return out
+
+
+def is_exposed_pad(pad: dict, pads: list[dict], profile=None) -> bool:
+    """An exposed (thermal) pad: a named exposed-pad designator, or a land at least the profile's area ratio larger
+    than the median land of the footprint (footprint.mask_and_paste)."""
+    from . import drawing_profile
+    rule = (profile or drawing_profile.active()).get("footprint.mask_and_paste")
+    if str(pad.get("designator", "")).upper() in {str(x).upper() for x in rule["exposed_pad_designators"]}:
+        return True
+    areas = sorted(_pad_area(item) for item in pads)
+    if len(areas) < 3: return False
+    median = areas[len(areas) // 2]
+    return median > 0 and _pad_area(pad) >= int(rule["exposed_pad_min_area_ratio"]) * median
+
+
+def mask_paste_findings(name: str, primitives: list[dict], profile=None, *, declared_mask_overrides: bool = False) -> list[dict]:
+    """footprint.mask_and_paste: solder mask and paste come from the board rules; the only per-pad override is a
+    paste reduction (negative expansion or paste switched off for split apertures) on an exposed pad.
+    ``declared_mask_overrides`` exempts a footprint whose mask override a library policy names."""
+    from . import drawing_profile
+    p = profile or drawing_profile.active()
+    rule = p.get("footprint.mask_and_paste")
+    pads = _copper_pads(primitives)
+    out = []
+    for pad in pads:
+        designator = str(pad.get("designator"))
+        if rule["solder_mask"] == "from_board_rules" and not declared_mask_overrides \
+                and pad.get("solder_mask_expansion_mode", "rule") not in ("rule", None):
+            out.append({"footprint": name, "check": "per_pad_solder_mask", "pad": designator,
+                        "reason": f"solder mask {pad.get('solder_mask_expansion_mode')} on the pad; it comes from the board rules"})
+        if rule["paste"] != "from_board_rules" or int(pad.get("hole_size_internal", 0) or 0) > 0:
+            continue
+        manual = pad.get("paste_mask_expansion_mode", "rule") not in ("rule", None)
+        disabled = pad.get("paste_mask_enabled", True) is False
+        if not (manual or disabled): continue
+        reduction = disabled or int(pad.get("paste_mask_expansion_internal", 0) or 0) < 0
+        if not (reduction and is_exposed_pad(pad, pads, p)):
+            out.append({"footprint": name, "check": "per_pad_paste", "pad": designator,
+                        "reason": "paste override on a pad that is not an exposed pad, or not a reduction; paste comes "
+                                  "from the board rules"})
+    return out
+
+
+def pin1_marker_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
+    """footprint.pin1_marker: etch-default accepts any pin-1 mark (dot, chamfer, line, number) and does not judge
+    its form; a house profile may require a filled top-overlay dot on every footprint with more pads than
+    ``applies_above_pad_count``."""
+    from . import drawing_profile
+    rule = (profile or drawing_profile.active()).get("footprint.pin1_marker")
+    if not rule.get("filled_overlay_dot_required"): return []
+    numbered = {str(pad.get("designator")) for pad in _copper_pads(primitives)} - {"", "0", "NP"}
+    if len(numbered) <= int(rule["applies_above_pad_count"]): return []
+    dots = [item for item in primitives if _layer_key(item.get("layer")) == "topoverlay" and item.get("kind") == "arc"
+            and int(item.get("radius_internal", 0) or 0) <= int(item.get("width_internal", 0) or 0) * 1.01]
+    if dots: return []
+    return [{"footprint": name, "check": "pin1_marker", "reason": "no filled top-overlay pin-1 dot (the profile requires one)"}]
+
+
+def pad_shape_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
+    """footprint.pad_shape: rounded lands on leaded and QFN/DFN signal pins, rectangular exposed pad."""
+    from .pad_convention import pad_shape_findings as findings
+    return findings(name, primitives, profile)
 
 
 def extrusion_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
@@ -524,6 +634,121 @@ def extrusion_findings(name: str, primitives: list[dict], profile=None) -> list[
     return [{"footprint": name, "check": "no_simple_extruded_3d_bodies", "reason": "component body is a simple extrusion"}
             for item in bodies if not item.get("embedded")]
 
+
+
+_COPPER_LAYERS = {"toplayer", "bottomlayer", "multilayer"}
+_NET_TIE_TEXT = re.compile(r"net[\s_-]*tie", re.IGNORECASE)
+
+
+def _copper_box(item: dict) -> tuple[int, int, int, int] | None:
+    if item.get("kind") == "region":
+        points = [point for point in item.get("main_contour") or [] if isinstance(point, (list, tuple)) and len(point) == 2]
+        try:
+            xs, ys = [int(point[0]) for point in points], [int(point[1]) for point in points]
+        except (TypeError, ValueError):
+            return None
+        return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+    return bounds(item)
+
+
+def _copper_touch(left: dict, right: dict) -> bool:
+    """Two copper primitives of one footprint touch (pads by shape, a track against a pad by its centre line and
+    width, anything else by its bounding box)."""
+    layers = {_layer_key(left.get("layer")), _layer_key(right.get("layer"))}
+    if not layers <= _COPPER_LAYERS or (len(layers) == 2 and "multilayer" not in layers):
+        return False
+    if left.get("kind") == "pad" and right.get("kind") == "pad":
+        return pads_overlap(left, right)
+    pad, other = (left, right) if left.get("kind") == "pad" else (right, left) if right.get("kind") == "pad" else (None, None)
+    if pad is not None and other.get("kind") == "track":
+        start = (float(other["x1_internal"]), float(other["y1_internal"]))
+        end = (float(other["x2_internal"]), float(other["y2_internal"]))
+        return _segment_pad_distance_internal(pad, start, end) <= int(other.get("width_internal", 0)) / 2
+    a, b = _copper_box(left), _copper_box(right)
+    return a is not None and b is not None and box_gap(a, b) == (0, 0)
+
+
+def joined_pad_groups(primitives: list[dict]) -> list[list[str]]:
+    """Pad designators that copper inside the footprint joins together, one sorted list per group of two or more
+    different designators (a net-tie pattern). Pads that share a designator are one pin and do not count."""
+    copper = [item for item in primitives if _layer_key(item.get("layer")) in _COPPER_LAYERS
+              and item.get("kind") in {"pad", "track", "arc", "fill", "region"} and not item.get("keepout")]
+    parent = list(range(len(copper)))
+
+    def find(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+    for i in range(len(copper)):
+        for j in range(i + 1, len(copper)):
+            if find(i) != find(j) and _copper_touch(copper[i], copper[j]):
+                parent[find(i)] = find(j)
+    groups: dict[int, set[str]] = {}
+    for index, item in enumerate(copper):
+        if item.get("kind") == "pad" and str(item.get("designator") or "") not in ("", "0"):
+            groups.setdefault(find(index), set()).add(str(item["designator"]))
+    return sorted(sorted(group) for group in groups.values() if len(group) > 1)
+
+
+def net_tie_findings(name: str, spec: dict, description: str = "") -> list[dict]:
+    """footprint.net_tie: copper that joins pads of different designators makes the footprint a net tie, and
+    Altium accepts that joint (no short-circuit violation) only when the footprint's component type is Net Tie;
+    a footprint typed Net Tie must join its pads; a footprint named or described as a net tie must be typed so."""
+    from .library_form import NET_TIE_KINDS
+    kind = str(spec.get("component_kind") or "standard")
+    primitives = spec.get("primitives") or []
+    groups = joined_pad_groups(primitives)
+    pins = {str(pad.get("designator")) for pad in _copper_pads(primitives)} - {"", "0"}
+    named = bool(_NET_TIE_TEXT.search(f"{name} {description or spec.get('description') or ''}"))
+    out = []
+    if groups and kind not in NET_TIE_KINDS:
+        # Every pin joined (a pure tie) or a net-tie name: an error. A partial joint (a tab joined to the pin of the
+        # same net, SOT-223 style) is legal on a board, so it is only a warning.
+        pure = len(groups) == 1 and set(groups[0]) == pins
+        out.append({"footprint": name, "check": "net_tie_component_kind", "severity": "error" if pure or named else "warning",
+                    "reason": f"copper joins pads {' / '.join('+'.join(group) for group in groups)} but the component type is "
+                              f"{kind}; set component_kind net_tie (or net_tie_bom) or Altium's DRC reports the joint as a short circuit"})
+    elif kind in NET_TIE_KINDS and not groups:
+        out.append({"footprint": name, "check": "net_tie_joint", "severity": "error",
+                    "reason": f"component type {kind} but no copper joins two pads of different designators"})
+    elif not groups and kind not in NET_TIE_KINDS and named:
+        out.append({"footprint": name, "check": "net_tie_component_kind", "severity": "error",
+                    "reason": f"named or described as a net tie but the component type is {kind} and no copper joins its pads"})
+    return out
+
+
+def lint_footprint_bundle(bundle: dict, profile=None) -> dict:
+    """The drawing-profile footprint rules on every footprint of a PcbLib bundle (short or full form): designator
+    string, courtyard line width and margin, mask and paste from the rules, pin-1 marker, no simple extrusions,
+    net-tie component type, pad shape. The same report shape as :func:`etch_for_altium.symbol_lint.lint_bundle`."""
+    from . import drawing_profile
+    from .library_form import expand
+    p = profile or drawing_profile.active()
+    findings: list[dict] = []
+    count = 0
+    for resource in expand(bundle).get("resources", []):
+        if resource.get("kind") != "footprint": continue
+        count += 1
+        name, primitives = resource["name"], resource.get("spec", {}).get("primitives", [])
+        for found in (designator_text_findings(name, primitives, p) + courtyard_findings(name, primitives, p)
+                      + mask_paste_findings(name, primitives, p) + pin1_marker_findings(name, primitives, p)
+                      + extrusion_findings(name, primitives, p) + net_tie_findings(name, resource.get("spec", {}))
+                      + pad_shape_findings(name, primitives, p)):
+            findings.append({"footprint": name, "rule": found["check"], "severity": found.get("severity", "error"),
+                             "message": found.get("reason") or json.dumps({k: v for k, v in found.items()
+                                                                          if k not in ("footprint", "check")})})
+    errors = [f for f in findings if f["severity"] == "error"]
+    return {"status": "clean" if not errors else "violations", "footprints": count, "errors": len(errors),
+            "warnings": len(findings) - len(errors), "findings": findings, "profile": p.identity()}
+
+
+def format_footprint_findings(report: dict) -> list[str]:
+    lines = [f"{f['footprint']}: {f['rule']} {f['message']}" for f in report["findings"]]
+    profile = report.get("profile") or {}
+    used = f" [drawing profile {profile['name']} {profile['hash'][:12]}]" if profile else ""
+    lines.append(f"{report['footprints']} footprint(s), {report['errors']} error(s), {report['warnings']} warning(s){used}")
+    return lines
 
 def validate(bundle: dict, source_root: Path, profile=None) -> dict:
     layout = _layout(profile)
@@ -692,7 +917,15 @@ def validate(bundle: dict, source_root: Path, profile=None) -> dict:
             target is None or outer is None or not contains(outer, target, courtyard_margin)
         ):
             findings.append({"footprint": name, "check": "courtyard_encloses_land_and_body",
-                             "required_margin_mm": "0.12"})
+                             "required_margin_mm": str((profile or _active()).get("footprint.courtyard_margin_mm"))})
+        check_counts["courtyard_line_width"] = check_counts.get("courtyard_line_width", 0) + 1
+        findings.extend(item for item in courtyard_findings(name, primitives, profile, courtyard_layer)
+                        if item["check"] == "courtyard_line_width")
+        check_counts["mask_and_paste_from_rules"] = check_counts.get("mask_and_paste_from_rules", 0) + 1
+        findings.extend(mask_paste_findings(name, primitives, profile, declared_mask_overrides=bool(matched_nsmd)
+                                            or source_name in zero_mask_exceptions))
+        check_counts["pin1_marker"] = check_counts.get("pin1_marker", 0) + 1
+        findings.extend(pin1_marker_findings(name, primitives, profile))
 
         paste = [box for item in primitives if item.get("layer") in {"TopPaste", "BottomPaste"}
                  and (box := bounds(item))]

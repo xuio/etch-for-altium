@@ -64,7 +64,10 @@ def test_books_write_per_document_title_blocks() -> None:
 def test_project_parameters_accept_prefixed_hashes() -> None:
     # F19: "sha256:<hex>" from other receipts is accepted as well as bare hex.
     source = _source("ProjectParameterActions.cs")
-    assert 'expected.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)' in source
+    # FINDFIX5: the shared normalizer strips the prefix (any case); a malformed value is HASH_INVALID.
+    assert 'FileSha256.Bare(Required(parameters, "expected_sha256"))' in source
+    core = (Path(__file__).resolve().parents[1] / "native/managed-plugin/src/Etch.ProviderData/PluginReliabilityCore.cs").read_text(encoding="utf-8")
+    assert 'text.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) ? text[7..] : text' in core
 
 
 def test_sheet_plan_title_block_accepts_number_and_drawn_by() -> None:

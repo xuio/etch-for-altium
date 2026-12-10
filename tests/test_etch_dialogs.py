@@ -19,12 +19,32 @@ def test_watch_dismisses_latched_dialog_once_per_incident(tmp_path, monkeypatch)
     calls = []
     monkeypatch.setattr(etch_dialogs, "dismiss", lambda bridge, found, state_dir: calls.append(found) or
                         {"title": "Error", "class": "TMessageForm", "results": ["found=1"], "screenshots": [], "cleared": True})
-    watch = etch_dialogs.DialogWatch(tmp_path, log=lambda line: None, interval_s=0)
+    watch = etch_dialogs.DialogWatch(tmp_path, log=lambda line: None, interval_s=0, dismiss=True)
     watch.bridge = FakeBridge([{"status": "operator-attention", "last_incident": incident}])
     assert watch(False)["cleared"] is True
     watch(True)
     assert watch(True) is None                      # a dialog we cannot close is not retried forever
     assert len(calls) == 2
+
+
+def test_watch_only_reports_by_default_and_dismisses_only_when_opted_in(tmp_path, monkeypatch):
+    # Fail fast: a latched dialog was not admitted in its context, so etch reports it and never closes it on its own.
+    incident = {"dialogTitle": "Error", "dialogClass": "TShowException", "receiptPath": "r2", "classification": "blocked-context"}
+    calls, lines = [], []
+    monkeypatch.setattr(etch_dialogs, "dismiss", lambda bridge, found, state_dir: calls.append(found) or {})
+    monkeypatch.delenv("ETCH_AUTO_DISMISS_DIALOGS", raising=False)
+    assert etch_dialogs.enabled() and not etch_dialogs.auto_dismiss()
+    watch = etch_dialogs.DialogWatch(tmp_path, log=lines.append, interval_s=0)
+    watch.bridge = FakeBridge([{"status": "operator-attention", "last_incident": incident}])
+    assert watch(True) is None and watch(True) is None
+    assert calls == [] and len(lines) == 1 and "does not close it" in lines[0] and "etch dialog dismiss" in lines[0]
+    monkeypatch.setenv("ETCH_AUTO_DISMISS_DIALOGS", "1")
+    assert etch_dialogs.auto_dismiss() and etch_dialogs.DialogWatch(tmp_path).dismiss
+    monkeypatch.setenv("ETCH_AUTO_DISMISS_DIALOGS", "0")
+    assert not etch_dialogs.enabled()
+    # `etch dialog dismiss` is the explicit operator request and still closes.
+    ops = (Path(etch_dialogs.__file__).parent / "etch_ops.py").read_text(encoding="utf-8")
+    assert "DialogWatch(etch_daily.load_settings().state_dir, log=lambda line: None, dismiss=True)" in ops
 
 
 def test_watch_is_quiet_when_ready_and_throttled(tmp_path):
@@ -196,3 +216,27 @@ def test_job_warnings_are_reported_once(monkeypatch):
     bridge.wait_job("a")
     bridge.wait_job("b")
     assert seen == [text] and bridge.job_warnings == [text]
+
+
+WPF_RAW_CLASS = "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"
+
+
+def test_wpf_dialog_raw_class_reaches_the_plugin_unchanged():
+    # DISMISS-WPF-CLASS: the CLI forwards the raw GetClassName value the plugin latched; it neither drops nor canonicalizes it.
+    target = etch_dialogs._target({"dialogTitle": "Error", "dialogClass": WPF_RAW_CLASS})
+    assert target == {"title": "Error", "class": WPF_RAW_CLASS}
+    with pytest.raises(ValueError, match="DIALOG_RECOVERY_TARGET_INVALID_OR_DENIED"):
+        etch_dialogs._target({"dialogTitle": "Sign in", "dialogClass": WPF_RAW_CLASS})
+
+
+def test_plugin_recovery_class_check_allows_only_the_strict_wpf_shape():
+    root = Path(__file__).resolve().parents[1]
+    source = (root / "native/managed-plugin/src/Etch.Plugin/DialogRecovery.cs").read_text()
+    identity = (root / "native/managed-plugin/src/Etch.Plugin/DialogStructuralIdentity.cs").read_text()
+    validate = source[source.index("internal static Target Validate("):source.index("internal static async Task<object> RunAsync(")]
+    shape = validate.index("DialogStructuralIdentity.IsRecoveryWindowClass(windowClass)")
+    denied = validate.index('windowClass is "TDocumentForm" or "TApplication" || Denied.IsMatch(windowClass + "\\n" + title)')
+    assert shape < denied                                                     # shape first, main-window/account deny unchanged
+    assert "ClassPattern" not in source                                       # no second, looser class pattern
+    assert r'^HwndWrapper\[[A-Za-z0-9_.-]{1,64};;[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\]\z' in identity
+    assert r'^[A-Za-z0-9_.:#$@-]{1,128}\z' in identity                        # \z: .NET $ would accept a trailing newline

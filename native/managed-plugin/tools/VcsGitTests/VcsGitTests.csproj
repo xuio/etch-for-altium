@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Runs the plugin's exact Git ref core (VcsGitCore.cs) on any OS against temporary repositories with local bare
+       remotes only (never a network remote). Prints "PASS <case>" / "FAIL <case>: <detail>" and "<n> passed, <m> failed". -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net$([System.Environment]::Version.Major).0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <NuGetAudit>false</NuGetAudit>
+    <RollForward>Major</RollForward>
+    <RootNamespace>Etch.Plugin</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\Etch.Plugin\VcsGitCore.cs" Link="VcsGitCore.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\PluginReliabilityCore.cs" Link="PluginReliabilityCore.cs" />
+    <Compile Include="..\..\src\Etch.Plugin\GitProcess.cs" Link="GitProcess.cs" />
+  </ItemGroup>
+</Project>

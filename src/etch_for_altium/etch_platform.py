@@ -209,6 +209,38 @@ def listener_url(prefixes: Any) -> str | None:
     return urlunsplit((parts.scheme, netloc, parts.path, "", "")).rstrip("/")
 
 
+def https_listener_url(prefixes: Any) -> str | None:
+    """The plugin's https LAN prefix as a client URL (the one ``etch setup --allow-remote`` adds), else None."""
+    if not isinstance(prefixes, list):
+        return None
+    for prefix in prefixes:
+        parts = urlsplit(str(prefix))
+        if parts.scheme == "https" and parts.hostname and parts.hostname not in _WILDCARD_HOSTS:
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")).rstrip("/")
+    return None
+
+
+def unregistered_loopback_hint(url: str | None, server_path: Path | str | None) -> str | None:
+    """Hint for a local client whose plain loopback URL gets no answer (HTTP 503 / refused) although the plugin's
+    server.json lists that prefix beside an https one: the running plugin registers its prefixes when Altium
+    starts, so a listener rewritten since then (``etch setup --allow-remote``) answers on https only. The client
+    never falls back by itself: the https route is signed and pinned, and switching transports silently would hide
+    a stale listener. None when this is not that situation."""
+    if not url or not server_path or urlsplit(url).scheme != "http" or not is_loopback_url(url):
+        return None
+    try:
+        prefixes = read_server_config(Path(server_path)).get("prefixes")
+    except (OSError, ValueError):
+        return None
+    https = https_listener_url(prefixes)
+    if not https or listener_url(prefixes) != url.rstrip("/"):
+        return None
+    return (f"the plugin does not answer on {url.rstrip('/')} yet: server.json lists that loopback prefix beside "
+            f"{https}, and Altium registers listener prefixes only when it starts. Restart Altium to register the "
+            f"loopback prefix; until then use the https listener (signed, pinned local certificate): set "
+            f"ETCH_MODE=local and ETCH_URL={https}")
+
+
 class ServerConfigInvalid(ValueError):
     """The plugin's server.json is not a JSON object; the plugin refuses authenticated requests too."""
     code = "SERVER_CONFIG_INVALID"
@@ -320,6 +352,32 @@ def last_json(stdout: str) -> dict:
         if isinstance(value, dict):
             return value
     raise ValueError("no JSON result on stdout")
+
+
+def json_values(stdout: str) -> tuple[list[Any], list[str]]:
+    """Every top-level JSON object/array in ``stdout`` in order, plus the stray non-JSON text lines between them.
+
+    Tolerates any number of values, pretty-printed values with nested objects (PowerShell 5.1 ``ConvertTo-Json``),
+    CRLF line ends and non-JSON lines (icacls/robocopy chatter); a ``{``/``[`` that does not start valid JSON is
+    stray text, not an error."""
+    decoder = json.JSONDecoder()
+    values: list[Any] = []
+    stray: list[str] = []
+    text, index, gap = stdout or "", 0, 0
+    while index < len(text):
+        if text[index] in "{[":
+            try:
+                value, end = decoder.raw_decode(text, index)
+            except ValueError:
+                index += 1
+                continue
+            stray.extend(text[gap:index].splitlines())
+            values.append(value)
+            index = gap = end
+            continue
+        index += 1
+    stray.extend(text[gap:].splitlines())
+    return values, [line.strip() for line in stray if line.strip()]
 
 
 # --------------------------------------------------------------------------- file locks

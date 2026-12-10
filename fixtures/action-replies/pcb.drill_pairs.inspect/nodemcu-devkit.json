@@ -1,0 +1,68 @@
+{
+ "_recording": {
+  "action": "pcb.drill_pairs.inspect",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "f7b8513d61174115ad7ee492d86afe70",
+  "action": "pcb.drill_pairs.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:23:49.3924995+00:00",
+  "completedUtc": "2026-12-09T16:23:54.4169453+00:00",
+  "result": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "count": 1,
+   "pairs": [
+    {
+     "index": 0,
+     "startLayer": "Top Layer",
+     "startLayerId": 1,
+     "startLayerAddress": "pcb/layer-stack/physical/layer/1",
+     "stopLayer": "Bottom Layer",
+     "stopLayerId": 32,
+     "stopLayerAddress": "pcb/layer-stack/physical/layer/32",
+     "kind": "regular",
+     "isBackdrill": false,
+     "plotDrillDrawing": false,
+     "plotDrillGuide": false,
+     "inverted": false,
+     "substackIds": [
+      "{29E74612-8912-43F6-83DD-CDEDE1232D15}"
+     ]
+    }
+   ],
+   "authority": "AD26 typed IPCB_Board/IPCB_DrillLayerPair plus native pair type, inversion and substack readback"
+  },
+  "resultBytes": 656,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 428.608,
+   "lifecycle_initial_census": 1.134,
+   "queue_wait": 36.151,
+   "dispatch_preflight": 12.556,
+   "native_action": 4572.805,
+   "main_thread_total": 5022.872,
+   "messages_after_and_diff": 0.144,
+   "lifecycle_finish_receipt": 1.698,
+   "lifecycle_finish": 436.926,
+   "lifecycle_finish_census_before_close": 6.581,
+   "messages_before": 0.179,
+   "action_total": 5022.872
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

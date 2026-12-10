@@ -1,0 +1,14 @@
+<Project>
+  <!-- Altium's own runtime decides the target framework we compile against. 26.10 ships assemblies built for .NET 8
+       (System.Runtime 8.0), 26.12 for .NET 10 (System.Runtime 10.0). A net8.0 compilation cannot use references that
+       need a newer System.Runtime (csc CS1705; the Altium surface manifest sees every Altium call as an invalid
+       operation), so the framework follows the TargetFrameworkAttribute of $(AltiumSystem)\Altium.SDK.dll.
+       The release build stays on the oldest supported Altium (net8.0); the .NET 8 assembly runs on .NET 10 Altium too.
+       Override with -p:EtchAltiumRuntime=net8.0 (or another netN.0). Imported after AltiumSystem is set. -->
+  <PropertyGroup>
+    <_EtchAltiumSdkPath>$([MSBuild]::NormalizePath('$(AltiumSystem)', 'Altium.SDK.dll'))</_EtchAltiumSdkPath>
+    <EtchAltiumRuntime Condition="'$(EtchAltiumRuntime)' == '' and Exists('$(_EtchAltiumSdkPath)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_EtchAltiumSdkPath)')), '\.NETCoreApp,Version=v\d+\.\d+').Value.Replace('.NETCoreApp,Version=v', 'net'))</EtchAltiumRuntime>
+    <EtchAltiumRuntime Condition="'$(EtchAltiumRuntime)' == ''">net8.0</EtchAltiumRuntime>
+    <TargetFramework>$(EtchAltiumRuntime)-windows</TargetFramework>
+  </PropertyGroup>
+</Project>

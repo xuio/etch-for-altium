@@ -1,0 +1,503 @@
+{
+ "_recording": {
+  "action": "design.annotation_swap.inspect",
+  "args": {
+   "pcb_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.annotation_source_parts": 38,
+    "reply.result.netlist": 144,
+    "reply.result.parts": 38,
+    "reply.result.parts[].pins": 16,
+    "reply.result.pcb_component_swap_settings": 38,
+    "reply.result.pcb_pad_owner_readback": 186
+   },
+   "array_count": 6
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "7bd8e7d3f600465ca99f236057979aa5",
+  "action": "design.annotation_swap.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:35:26.6252215+00:00",
+  "completedUtc": "2026-12-09T17:35:33.3099833+00:00",
+  "result": {
+   "schema": "org.etch.annotation-swap-state",
+   "version": "1.1.0",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "project_sha256": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+   "pcb_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "pcb_sha256": "sha256:5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "exact_provider_fingerprint": "sha256:cc0ec1b852eabc8bbde128b5fb9b28a8e97a5ca43f3bf759a0fd500bd249e822",
+   "compiled": true,
+   "project_swap_settings": {
+    "by_pin": true,
+    "by_netlabel": true
+   },
+   "annotation_settings": {
+    "sort_order": "eAcrossThenDown",
+    "sort_location": "aslDesignator",
+    "package_completion": "ePackageCompletion_None",
+    "replace_subparts": "eReplaceSubparts_Off",
+    "physical_naming_format": "$Component_$RoomName",
+    "documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "enabled": true,
+      "scope": "eDocAnnotationScope_All",
+      "start": 1,
+      "suffix": "",
+      "order": 0,
+      "index_control": false
+     }
+    ]
+   },
+   "parts": [
+    {
+     "source_unique_id": "AQCBTUKG",
+     "native_source_unique_id": "",
+     "unique_id": "\\AQCBTUKG",
+     "designator": "J1",
+     "logical_designator": "J1",
+     "part_id": 1,
+     "max_part_count": 1,
+     "designator_locked": false,
+     "part_id_locked": false,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "pins": [
+      {
+       "number": "1",
+       "name": "PIN1",
+       "full_unique_id": "\\AQCBTUKG-1",
+       "part_id": 1,
+       "net": "VDDUSB",
+       "pin_swap_id": "",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "10",
+       "name": "PIN10",
+       "full_unique_id": "\\AQCBTUKG-10",
+       "part_id": 1,
+       "net": "NetJ1_10",
+       "pin_swap_id": "",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "11",
+       "name": "PIN11",
+       "full_unique_id": "\\AQCBTUKG-11",
+       "part_id": 1,
+       "net": "NetJ1_11",
+       "pin_swap_id": "",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": "1"
+      },
+      {
+       "number": "12",
+       "name": "PIN12",
+       "full_unique_id": "\\AQCBTUKG-12",
+       "part_id": 1,
+       "net": "NetJ1_12",
+       "pin_swap_id": "",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": "1"
+      },
+      {
+       "number": "13",
+       "name": "PIN13",
+       "full_unique_id": "\\AQCBTUKG-13",
+       "part_id": 1,
+       "net": "NetJ1_13",
+       "pin_swap_id": "",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": "1"
+      }
+     ]
+    },
+    {
+     "source_unique_id": "BTHYXGCL",
+     "native_source_unique_id": "",
+     "unique_id": "\\BTHYXGCL",
+     "designator": "U2",
+     "logical_designator": "U2",
+     "part_id": 1,
+     "max_part_count": 1,
+     "designator_locked": false,
+     "part_id_locked": false,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "pins": [
+      {
+       "number": "1",
+       "name": "GND",
+       "full_unique_id": "\\BTHYXGCL-1",
+       "part_id": 1,
+       "net": "GND",
+       "pin_swap_id": "1",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "10",
+       "name": "D\\S\\R\\",
+       "full_unique_id": "\\BTHYXGCL-10",
+       "part_id": 1,
+       "net": "NetU2_10",
+       "pin_swap_id": "12",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "11",
+       "name": "R\\I\\",
+       "full_unique_id": "\\BTHYXGCL-11",
+       "part_id": 1,
+       "net": "NetU2_11",
+       "pin_swap_id": "13",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "12",
+       "name": "D\\C\\D\\",
+       "full_unique_id": "\\BTHYXGCL-12",
+       "part_id": 1,
+       "net": "NetU2_12",
+       "pin_swap_id": "14",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "13",
+       "name": "D\\T\\R\\",
+       "full_unique_id": "\\BTHYXGCL-13",
+       "part_id": 1,
+       "net": "NetR13_2",
+       "pin_swap_id": "15",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      }
+     ]
+    },
+    {
+     "source_unique_id": "DBJDGVPK",
+     "native_source_unique_id": "",
+     "unique_id": "\\DBJDGVPK",
+     "designator": "C4",
+     "logical_designator": "C4",
+     "part_id": 1,
+     "max_part_count": 1,
+     "designator_locked": false,
+     "part_id_locked": false,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "pins": [
+      {
+       "number": "1",
+       "name": "1",
+       "full_unique_id": "\\DBJDGVPK-1",
+       "part_id": 1,
+       "net": "XO",
+       "pin_swap_id": "1",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "2",
+       "name": "2",
+       "full_unique_id": "\\DBJDGVPK-2",
+       "part_id": 1,
+       "net": "GND",
+       "pin_swap_id": "2",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      }
+     ]
+    },
+    {
+     "source_unique_id": "DVMSXWFB",
+     "native_source_unique_id": "",
+     "unique_id": "\\DVMSXWFB",
+     "designator": "R5",
+     "logical_designator": "R5",
+     "part_id": 1,
+     "max_part_count": 1,
+     "designator_locked": false,
+     "part_id_locked": false,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "pins": [
+      {
+       "number": "1",
+       "name": "1",
+       "full_unique_id": "\\DVMSXWFB-1",
+       "part_id": 1,
+       "net": "VDD3V3",
+       "pin_swap_id": "1",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "2",
+       "name": "2",
+       "full_unique_id": "\\DVMSXWFB-2",
+       "part_id": 1,
+       "net": "GPIO2",
+       "pin_swap_id": "2",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      }
+     ]
+    },
+    {
+     "source_unique_id": "FKGYCNRE",
+     "native_source_unique_id": "",
+     "unique_id": "\\FKGYCNRE",
+     "designator": "R2",
+     "logical_designator": "R2",
+     "part_id": 1,
+     "max_part_count": 1,
+     "designator_locked": false,
+     "part_id_locked": false,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc",
+     "pins": [
+      {
+       "number": "1",
+       "name": "1",
+       "full_unique_id": "\\FKGYCNRE-1",
+       "part_id": 1,
+       "net": "VDD3V3",
+       "pin_swap_id": "1",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      },
+      {
+       "number": "2",
+       "name": "2",
+       "full_unique_id": "\\FKGYCNRE-2",
+       "part_id": 1,
+       "net": "EN",
+       "pin_swap_id": "2",
+       "part_swap_id": "",
+       "pair_swap_id": "",
+       "part_pin_swap_id": ""
+      }
+     ]
+    }
+   ],
+   "annotation_source_parts": [
+    {
+     "source_unique_id": "AQCBTUKG",
+     "native_source_unique_id": "",
+     "unique_id": "$$$\\AQCBTUKG",
+     "unique_id_name": "AQCBTUKG",
+     "designator": "J1",
+     "part_id": 1,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc"
+    },
+    {
+     "source_unique_id": "BTHYXGCL",
+     "native_source_unique_id": "",
+     "unique_id": "$$$\\BTHYXGCL",
+     "unique_id_name": "BTHYXGCL",
+     "designator": "U2",
+     "part_id": 1,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc"
+    },
+    {
+     "source_unique_id": "DBJDGVPK",
+     "native_source_unique_id": "",
+     "unique_id": "$$$\\DBJDGVPK",
+     "unique_id_name": "DBJDGVPK",
+     "designator": "C4",
+     "part_id": 1,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc"
+    },
+    {
+     "source_unique_id": "DVMSXWFB",
+     "native_source_unique_id": "",
+     "unique_id": "$$$\\DVMSXWFB",
+     "unique_id_name": "DVMSXWFB",
+     "designator": "R5",
+     "part_id": 1,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc"
+    },
+    {
+     "source_unique_id": "FKGYCNRE",
+     "native_source_unique_id": "",
+     "unique_id": "$$$\\FKGYCNRE",
+     "unique_id_name": "FKGYCNRE",
+     "designator": "R2",
+     "part_id": 1,
+     "source_document": "nodemcu\\NODEMCU_ESP12.SchDoc"
+    }
+   ],
+   "pcb_component_swap_settings": [
+    {
+     "source_unique_id": "AQCBTUKG",
+     "source_designator": "J1",
+     "designator": "J1",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false
+    },
+    {
+     "source_unique_id": "BTHYXGCL",
+     "source_designator": "U2",
+     "designator": "U2",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false
+    },
+    {
+     "source_unique_id": "DBJDGVPK",
+     "source_designator": "C4",
+     "designator": "C4",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false
+    },
+    {
+     "source_unique_id": "DVMSXWFB",
+     "source_designator": "R5",
+     "designator": "R5",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false
+    },
+    {
+     "source_unique_id": "FKGYCNRE",
+     "source_designator": "R2",
+     "designator": "R2",
+     "enable_pin_swapping": false,
+     "enable_part_swapping": false
+    }
+   ],
+   "pcb_pad_owner_readback": [
+    {
+     "kind": "component",
+     "unique_id": "ACATXURU",
+     "source_unique_id": "\\IPOCYOVM",
+     "designator": "C11",
+     "union_index": 0
+    },
+    {
+     "kind": "component",
+     "unique_id": "AGQCLDYQ",
+     "source_unique_id": "\\LMHAQRLA",
+     "designator": "C2",
+     "union_index": 0
+    },
+    {
+     "kind": "component",
+     "unique_id": "BMIYFDPL",
+     "source_unique_id": "\\HRTYWEWD",
+     "designator": "R1",
+     "union_index": 0
+    },
+    {
+     "kind": "component",
+     "unique_id": "CLIDCRKC",
+     "source_unique_id": "\\XOJAUKEH",
+     "designator": "C8",
+     "union_index": 0
+    },
+    {
+     "kind": "component",
+     "unique_id": "EVHCAIYG",
+     "source_unique_id": "\\DBJDGVPK",
+     "designator": "C4",
+     "union_index": 0
+    }
+   ],
+   "netlist": [
+    {
+     "member": "AQCBTUKG/part/1/pin/1",
+     "net": "VDDUSB"
+    },
+    {
+     "member": "AQCBTUKG/part/1/pin/10",
+     "net": "NetJ1_10"
+    },
+    {
+     "member": "AQCBTUKG/part/1/pin/11",
+     "net": "NetJ1_11"
+    },
+    {
+     "member": "AQCBTUKG/part/1/pin/12",
+     "net": "NetJ1_12"
+    },
+    {
+     "member": "AQCBTUKG/part/1/pin/13",
+     "net": "NetJ1_13"
+    }
+   ],
+   "authority": "compiled EDP pin/net authority plus hash/provider-keyed board-wide native pad identity/net state; typed pad ownership is optional strengthening evidence only; inspect-only and non-UI",
+   "content_hash": "sha256:d7787e4d2030a423789315520bb33a3b0b58c70652fe9c2f9c7a0ed39d773b86"
+  },
+  "resultBytes": 691,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param pcb_path is an old name, removed in the next minor release: use path",
+    "param": "pcb_path",
+    "replacement": "path",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 731.375,
+   "lifecycle_initial_census": 1.875,
+   "queue_wait": 163.608,
+   "dispatch_preflight": 17.159,
+   "native_action": 5899.153,
+   "main_thread_total": 6681.994,
+   "messages_after_and_diff": 13.409,
+   "lifecycle_finish_receipt": 2.367,
+   "lifecycle_finish": 750.746,
+   "lifecycle_finish_census_before_close": 16.94,
+   "messages_before": 0.553,
+   "action_total": 6681.994
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null,
+  "result_file": {
+   "path": "<host>/design.annotation_swap.inspect.json",
+   "bytes": 199974,
+   "sha256": "9b5569aa8995907cb7c153d6f10e846440160ef0b5bf0fe2fa3ed4c1e872b330",
+   "media_type": "application/json",
+   "local_path": "<local>"
+  }
+ }
+}

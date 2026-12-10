@@ -11,9 +11,9 @@ namespace Etch.Plugin;
 internal static class ObjectRecords
 {
     internal const string Schema = "org.etch.object-record";
-    internal const string Version = "1.1.0";
+    internal const string Version = "1.2.0";
 
-    internal sealed record Owner(string kind, string? designator, string? unique_id);
+    internal sealed record Owner(string kind, string? designator, string? unique_id, string? physical_designator = null);
 
     /// <summary><c>identity</c>: <c>unique_id</c> (all schematic kinds; PCB components, pads,
     /// rooms), <c>guid</c> (other PCB objects), <c>dimension_parent</c> (generated dimension
@@ -96,7 +96,10 @@ internal static class ObjectRecords
         // multi-channel designs (R1 -> R1_CH1). Not part of the fingerprint, so 1.0.0 fingerprints stay valid.
         var physicalDesignator = component is null ? null : Empty(PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text());
         var ownerComponent = component is null ? PCB.IPCB_PrimitiveHelper.GetState_Component(primitive) : null;
-        var owner = ownerComponent is null ? null : new Owner("component", ownerComponent.GetState_SourceDesignator(), Empty(ownerComponent.GetState_UniqueId()));
+        // owner.designator is the source (logical) designator, the same for every channel of a multi-channel board;
+        // owner.physical_designator (1.2.0) is the owner's annotated Name text (R4_CHB).
+        var owner = ownerComponent is null ? null : new Owner("component", ownerComponent.GetState_SourceDesignator(), Empty(ownerComponent.GetState_UniqueId()),
+            Empty(PCB.IPCB_ComponentHelper.GetState_Name(ownerComponent)?.GetState_Text()));
         var pad = id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") ? ((PCB.IPCB_Pad)primitive).GetState_Name() : null;
         var net = RoomActions.NetName(primitive);
         var layer = RoomActions.LayerName(board, primitive);
@@ -113,11 +116,14 @@ internal static class ObjectRecords
             try { dimensionGuid = dimension is null ? null : UsableGuid(((PCB.IPCB_Primitive2)dimension).GetGUID()); }
             catch (Exception error) when (error is COMException or InvalidCastException) { unavailable.Add("dimension_guid"); }
         }
-        // S4: native UniqueIds survive save/reopen for components, pads and rooms; other PCB
-        // objects keep their public GUID; generated dimension children only through the dimension.
-        var identity = dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "dimension_parent"
-            : (component is not null || pad is not null || room) && uniqueId is not null ? "unique_id"
-            : guid is not null ? "guid"
+        // S4: native UniqueIds survive save/reopen for components, pads and rooms. Free primitives (vias, tracks, arcs, fills,
+        // regions, polygons, texts, dimension children) have no persisted identity: their public GUID regenerates on every
+        // load of a file that never stored one (live par2 1.8.6, AD26 example board: new GUID per open for every kind), so
+        // their locator identity is the content fingerprint (resolvable while the object is unchanged). guid / dimension_guid
+        // stay as per-open handles; older guid / dimension_parent locator labels still resolve.
+        var identity = (component is not null || pad is not null || room) && uniqueId is not null ? "unique_id"
+            : dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "fingerprint"
+            : guid is not null ? "fingerprint"
             : uniqueId is not null ? "unique_id" : "fingerprint_only";
         return new Record("pcb", kind, id, uniqueId, designator, physicalDesignator, owner, pad, net, layer, Millimetres(bounds),
             new Locator(documentPath, documentSha256, identity, uniqueId, guid, dimensionGuid, fingerprint), null, [.. unavailable]);

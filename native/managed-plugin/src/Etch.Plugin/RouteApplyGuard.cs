@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+
+namespace Etch.Plugin;
+
+/// <summary>Altium-free logic of the pcb.routing.topology.apply write guard: which pours a route write repours and
+/// whether the DRC after the write has violations the board did not have before. Pure functions over plain rows so
+/// the RenderLayerTests table runs exactly the code the Worker runs (PcbTopologyActions feeds the native rows).</summary>
+internal static class RouteApplyGuard
+{
+    /// <summary>One DRC row: rule name and the violation's short descriptor (or description).</summary>
+    internal sealed record DrcRow(string? Rule, string? Text);
+
+    /// <summary>One pour on the board: its index in the caller's list, net, layer name and bounding box (nm).</summary>
+    internal sealed record Pour(int Index, string? Net, string? Layer, long[] Box);
+
+    /// <summary>One piece of copper the write added, replaced or removed: net, layer name (Multi-Layer for a
+    /// through via) and bounding box (nm).</summary>
+    internal sealed record Copper(string? Net, string? Layer, long[] Box);
+
+    internal sealed record Delta(int Before, int After, IReadOnlyList<DrcRow> Added, int RemovedCount,
+        IReadOnlyDictionary<string, int> AddedByRule, int UnroutedBefore, int UnroutedAfter);
+
+    const string UnroutedHead = "Un-Routed Net Constraint: Net ";
+
+    /// <summary>The row identity of a delta (same as etch_routing_paths.violation_key): rule + descriptor, never the
+    /// per-run violation name. An unrouted connection is renamed when one end gets copper, so unrouted rows key by net.</summary>
+    internal static string Key(DrcRow row)
+    {
+        var text = row.Text ?? "";
+        if (text.StartsWith(UnroutedHead, StringComparison.Ordinal))
+        {
+            var rest = text[UnroutedHead.Length..];
+            var cut = rest.IndexOf(" Between ", StringComparison.Ordinal);
+            return (row.Rule ?? "") + "|unrouted|" + (cut < 0 ? rest : rest[..cut]);
+        }
+        return (row.Rule ?? "") + "|" + text;
+    }
+
+    /// <summary>Multiset delta: rows of <paramref name="after"/> beyond their key's count in <paramref name="before"/>.</summary>
+    internal static Delta Compare(IReadOnlyList<DrcRow> before, IReadOnlyList<DrcRow> after)
+    {
+        var countBefore = before.GroupBy(Key).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var countAfter = after.GroupBy(Key).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        List<DrcRow> Surplus(IReadOnlyList<DrcRow> rows, Dictionary<string, int> other)
+        {
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+            var result = new List<DrcRow>();
+            foreach (var row in rows)
+            {
+                var key = Key(row);
+                seen[key] = seen.GetValueOrDefault(key) + 1;
+                if (seen[key] > other.GetValueOrDefault(key))
+                    result.Add(row);
+            }
+            return result;
+        }
+        var added = Surplus(after, countBefore);
+        var removed = Surplus(before, countAfter);
+        int Unrouted(Dictionary<string, int> counts) => counts.Where(pair => pair.Key.Contains("|unrouted|", StringComparison.Ordinal)).Sum(pair => pair.Value);
+        var byRule = added.GroupBy(row => row.Rule ?? "", StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        return new(before.Count, after.Count, added, removed.Count, byRule, Unrouted(countBefore), Unrouted(countAfter));
+    }
+
+    /// <summary>True when the write must be refused: more new rows than the plan declared (allowed).</summary>
+    internal static bool Refuses(Delta delta, int allowed) => delta.Added.Count > Math.Max(0, allowed);
+
+    /// <summary>Indexes of the pours a route write repours: a pour whose box overlaps (with <paramref name="marginNm"/>)
+    /// a piece of written copper on the pour's layer, or a Multi-Layer piece (through via) on any layer. The pour's net
+    /// does not matter: a same-net pour reconnects to the new copper, another net's pour must clear it. Pours nothing
+    /// touches keep their poured state (a whole-board repour would refresh unrelated stale pours).</summary>
+    internal static int[] PoursToRepour(IReadOnlyList<Pour> pours, IReadOnlyList<Copper> copper, long marginNm, Func<string?, string?, bool> sameLayer)
+    {
+        return pours.Where(pour => copper.Any(piece =>
+                (sameLayer(piece.Layer, "Multi-Layer") || sameLayer(piece.Layer, pour.Layer)) && Overlaps(piece.Box, pour.Box, marginNm)))
+            .Select(pour => pour.Index).ToArray();
+    }
+
+    /// <summary>The copper box a route spec (pcb.routing.topology.apply family + properties, absolute nm) writes, known
+    /// before the write: track = segment plus half width, arc = full circle plus half line width (a superset), via = pad
+    /// on Multi-Layer (it touches the pours under it on every layer, as <see cref="PoursToRepour"/> reads it). Null for
+    /// an unknown family or missing geometry (the write refuses those itself).</summary>
+    internal static Copper? PlannedCopper(string? family, JsonElement props)
+    {
+        if (props.ValueKind != JsonValueKind.Object)
+            return null;
+        static bool Int(JsonElement value, out long number)
+        {
+            number = 0;
+            return value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out number);
+        }
+        string? Text(string name) => props.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        long? Number(string name) => props.TryGetProperty(name, out var value) && Int(value, out var number) ? number : null;
+        long[]? Point(string name) => props.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array && value.GetArrayLength() == 2
+            && Int(value[0], out var x) && Int(value[1], out var y) ? [x, y] : null;
+        static long[] Around(long[] a, long[] b, long half) =>
+            [Math.Min(a[0], b[0]) - half, Math.Min(a[1], b[1]) - half, Math.Max(a[0], b[0]) + half, Math.Max(a[1], b[1]) + half];
+        var net = Text("net_name");
+        switch (family)
+        {
+            case "track" when Point("start_nm") is { } start && Point("end_nm") is { } end && Number("width_nm") is { } width:
+                return new(net, Text("layer"), Around(start, end, (width + 1) / 2));
+            case "arc" when Point("center_nm") is { } center && Number("radius_nm") is { } radius && Number("line_width_nm") is { } line:
+                return new(net, Text("layer"), Around(center, center, radius + (line + 1) / 2));
+            case "via" when Point("at_nm") is { } at && Number("diameter_nm") is { } diameter:
+                return new(net, "Multi-Layer", Around(at, at, (diameter + 1) / 2));
+            default:
+                return null;
+        }
+    }
+
+    internal static bool Overlaps(long[] a, long[] b, long margin) =>
+        a[0] - margin <= b[2] && b[0] <= a[2] + margin && a[1] - margin <= b[3] && b[1] <= a[3] + margin;
+
+    /// <summary>Stale-pour rule (STITCH4 ruling): a repoured DRC baseline with rows the board before did not have shows
+    /// pours poured under older rules; refreshing them silently would leave the board with rows the write did not cause.
+    /// Returns the refusal message (the caller throws STALE_POUR_DRC_ROWS inside its rollback try), or null when there are
+    /// no stale rows or the caller opted in (allow_stale_pour_rows).</summary>
+    internal static string? StalePourRefusal(int staleRows, bool allowed) =>
+        staleRows <= 0 || allowed ? null
+            : $"Repouring the pours this write touches adds {staleRows} DRC row(s) the write does not cause (stale pours, poured under older rules); the original was restored. Repour the board first, or pass allow_stale_pour_rows=true to accept them.";
+}

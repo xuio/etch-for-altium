@@ -114,6 +114,9 @@ def test_revoke_removes_only_my_manual_records_for_the_running_build(store):
     assert [(r["kind"], r["by"], r["altium_version"]) for r in left] == [
         ("manual", "bob", "26.12.2.9"), ("manual", "alice", "27.1.0.4"), ("selftest", "alice", "26.12.2.9")]
     assert compat.revoke_manual(BUILD, by="alice") == []
+    compat.append_record("manual", ["pcb", "library"], "alice", "r", None, build=BUILD)
+    assert compat.revoke_manual(BUILD, by="alice", families=["pcb"]) == []
+    assert len(compat.revoke_manual(BUILD, by="alice", families=["library", "pcb"])) == 1
 
 
 def test_local_mode_path_sits_beside_the_plugin_canary_receipt(tmp_path, monkeypatch):
@@ -240,7 +243,7 @@ def test_a_bundled_list_signed_as_released_qualifies(store, tmp_path, monkeypatc
 
 def _args(**values):
     import argparse
-    base = dict(upgrade_action="qualify", manual=True, family=[], all=False, reason=None, revoke=False, yes=False)
+    base = dict(upgrade_action="qualify", manual=True, family=[], all=False, reason=None, revoke=False, yes=False, record=[])
     base.update(values)
     return argparse.Namespace(**base)
 
@@ -257,33 +260,146 @@ def test_qualify_manual_records_and_revoke_removes_after_confirmation(store, mon
     monkeypatch.setattr(compat, "user_name", lambda: "alice")
     out = []
     bridge = Bridge(_summary())
-    assert compat.run_cli(_args(family=["pcb"], reason="checked"), bridge, emit=out.append, ask=input) == 0
+    assert compat.run_cli(_args(family=["pcb"], reason="checked"), bridge, emit=out.append) == 0
     record = out[-1]["recorded"]
     assert (record["kind"], record["families"], record["by"], record["reason"]) == ("manual", ["pcb"], "alice", "checked")
     assert record["modules_sha256"] == MODULES and record["altium_version"] == "26.12.2.9"
     with pytest.raises(CompatError, match="unknown family"):
-        compat.run_cli(_args(family=["nope"], reason="r"), bridge, emit=out.append, ask=input)
+        compat.run_cli(_args(family=["nope"], reason="r"), bridge, emit=out.append)
     with pytest.raises(CompatError, match="--manual"):
-        compat.run_cli(_args(manual=False, all=True, reason="r"), bridge, emit=out.append, ask=input)
+        compat.run_cli(_args(manual=False, all=True, reason="r"), bridge, emit=out.append)
+    with pytest.raises(CompatError, match="--family <family>"):
+        compat.run_cli(_args(revoke=True), bridge, emit=out.append)
+    compat.run_cli(_args(revoke=True, all=True), bridge, emit=out.append)
+    assert out[-1]["dry_run"] is True and out[-1]["revoked"] == 0 and len(out[-1]["remove"]) == 1
+    assert len(compat.load_records()) == 1
+    compat.run_cli(_args(revoke=True, all=True, yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and out[-1]["altium_version"] == "26.12.2.9" and compat.load_records() == []
+
+
+def test_revoke_family_scope_dry_run_lists_exactly_what_goes(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    for families in (["pcb"], ["test"], ["pcb", "library"], ["*"]):
+        compat.append_record("manual", families, "alice", "r", None, build=BUILD)
+    bridge, out = Bridge(_summary()), []
+    compat.run_cli(_args(revoke=True, family=["pcb"]), bridge, emit=out.append)
+    dry = out[-1]
+    assert dry["dry_run"] is True and dry["revoked"] == 0 and dry["families"] == ["pcb"]
+    assert [r["families"] for r in dry["remove"]] == [["pcb"]]
+    assert [r["families"] for r in dry["keep"]] == [["test"], ["library", "pcb"], ["*"]]
+    assert len(compat.load_records()) == 4
+    compat.run_cli(_args(revoke=True, family=["pcb"], yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and out[-1]["remove"] == dry["remove"]
+    assert [r["families"] for r in compat.load_records()] == [["test"], ["library", "pcb"], ["*"]]
+    with pytest.raises(CompatError, match="not both"):
+        compat.run_cli(_args(revoke=True, family=["pcb"], all=True, yes=True), bridge, emit=out.append)
+
+
+def test_revoke_family_scope_reaches_the_plugin_with_its_own_op(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    monkeypatch.setattr(compat, "plugin_holds_records", lambda path=None: True)
+    compat.append_record("manual", ["pcb"], "alice", "r", None, build=BUILD)
+    sent = []
+    bridge = Bridge(_summary())
+    bridge.altium_compat_record = lambda body: sent.append(body) or {"status": "revoked"}
+    compat.run_cli(_args(revoke=True, family=["pcb"], yes=True), bridge, emit=[].append)
+    assert sent == [{"op": "revoke-manual-families", "record": {"families": ["pcb"], "by": "alice"}}]
+
+
+def _two_variant_bom_records():
+    older = compat.append_record("manual", ["variant-bom"], "alice", "first try", None, build=BUILD,
+                                 at="2026-12-09T00:07:51Z")
+    newer = compat.append_record("manual", ["variant-bom"], "alice", "second try", None, build=BUILD,
+                                 at="2026-12-10T00:37:47Z")
+    return older, newer
+
+
+def test_revoke_dry_run_lists_a_stable_id_per_record(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    compat.run_cli(_args(revoke=True, family=["variant-bom"]), bridge, emit=out.append)
+    ids = [r["id"] for r in out[-1]["remove"]]
+    assert ids == [compat.record_id(older), compat.record_id(newer)] and len(set(ids)) == 2
+    assert ids[0].startswith("2026-12-09T00:07:51Z-") and ids[1].startswith("2026-12-10T00:37:47Z-")
+    compat.run_cli(_args(revoke=True, family=["variant-bom"]), bridge, emit=out.append)
+    assert [r["id"] for r in out[-1]["remove"]] == ids
+    assert compat.record_id({**older, "id": "kept-id"}) == "kept-id"
+
+
+def test_revoke_one_record_by_id_keeps_the_other(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    target = compat.record_id(older)
+    compat.run_cli(_args(revoke=True, family=["variant-bom"], record=[target]), bridge, emit=out.append)
+    dry = out[-1]
+    assert dry["dry_run"] is True and [r["id"] for r in dry["remove"]] == [target]
+    assert [r["id"] for r in dry["keep"]] == [compat.record_id(newer)] and dry["records"] == [target]
+    assert len(compat.load_records()) == 2
+    compat.run_cli(_args(revoke=True, family=["variant-bom"], record=[target], yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and out[-1]["remove"] == dry["remove"]
+    assert [r["at"] for r in compat.load_records()] == ["2026-12-10T00:37:47Z"]
+
+
+def test_revoke_record_selector_accepts_recorded_at_and_needs_no_family(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    compat.run_cli(_args(revoke=True, record=["2026-12-10T00:37:47Z"], yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and [r["id"] for r in out[-1]["remove"]] == [compat.record_id(newer)]
+    assert [r["at"] for r in compat.load_records()] == ["2026-12-09T00:07:51Z"]
+
+
+def test_revoke_unknown_record_is_refused_with_the_list(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
     with pytest.raises(CompatError) as caught:
-        compat.run_cli(_args(revoke=True), bridge, emit=out.append, ask=lambda text: "n")
-    assert caught.value.code == "ALTIUM_QUALIFICATION_KEPT" and len(compat.load_records()) == 1
-    compat.run_cli(_args(revoke=True), bridge, emit=out.append, ask=lambda text: "y")
-    assert out[-1] == {"revoked": 1, "altium_version": "26.12.2.9"} and compat.load_records() == []
+        compat.run_cli(_args(revoke=True, family=["variant-bom"], record=["nope"], yes=True), bridge, emit=out.append)
+    assert caught.value.code == "ALTIUM_QUALIFICATION_RECORD" and "nope" in str(caught.value)
+    assert compat.record_id(older) in str(caught.value.hint) and compat.record_id(newer) in str(caught.value.hint)
+    assert len(compat.load_records()) == 2 and out == []
+    compat.append_record("manual", ["pcb", "library"], "alice", "wide", None, build=BUILD, at="2026-12-08T00:00:00Z")
+    wide = compat.record_id(compat.load_records()[-1])
+    with pytest.raises(CompatError, match="not removed by this revoke"):
+        compat.run_cli(_args(revoke=True, family=["pcb"], record=[wide], yes=True), bridge, emit=out.append)
+    assert len(compat.load_records()) == 3
+
+
+def test_revoke_selected_records_reach_the_plugin_with_their_own_op(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    monkeypatch.setattr(compat, "plugin_holds_records", lambda path=None: True)
+    older, newer = _two_variant_bom_records()
+    sent = []
+    bridge = Bridge(_summary())
+    bridge.altium_compat_record = lambda body: sent.append(body) or {"status": "revoked"}
+    compat.run_cli(_args(revoke=True, family=["variant-bom"], record=[compat.record_id(older)], yes=True), bridge,
+                   emit=[].append)
+    assert sent == [{"op": "revoke-manual-records", "record": {"by": "alice"},
+                     "select": [{"at": "2026-12-09T00:07:51Z", "families": ["variant-bom"], "reason": "first try"}]}]
+
+
+def test_cli_parses_repeatable_record_selector():
+    from etch_for_altium import etch_cli
+    args = etch_cli.build_parser().parse_args(["upgrade", "qualify", "--manual", "--revoke", "--record", "a",
+                                               "--record", "b"])
+    assert args.record == ["a", "b"]
 
 
 def test_status_lists_every_family(store, monkeypatch):
     compat.append_record("manual", ["pcb"], "alice", "r", None, build=BUILD)
     result = compat.status(Bridge(_summary()))
     assert result["families"]["pcb"]["qualification"] == "manual"
-    assert result["families"]["library"] == {"qualification": "unqualified"}
+    assert result["families"]["library"]["qualification"] == "unqualified"
+    assert result["families"]["library"]["why"][-1]["code"] == "no_selftest_or_manual_record"
     assert result["status"] == "warn" and "--family library" in result["hint"]
 
 
 def test_qualify_fails_clearly_when_the_plugin_is_not_reachable(store):
     down = Bridge(ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": "refused"}}))
     with pytest.raises(ManagedBridgeError):
-        compat.run_cli(_args(all=True, reason="r"), down, emit=print, ask=input)
+        compat.run_cli(_args(all=True, reason="r"), down, emit=print)
     assert not store.exists()
 
 
@@ -377,3 +493,104 @@ def test_no_record_is_written_for_an_altium_older_than_26_12(store):
 def test_doctor_fails_on_an_altium_older_than_26_12(store):
     status, name, detail, hint = compat.doctor_check(Bridge({**_summary(), "altium_version": "26.10.1.5"}))
     assert (status, name) == ("fail", "altium") and "26.10.1.5 is not supported" in detail and "26.12 or newer" in detail
+
+
+def test_the_shipped_maintainer_list_verifies_with_the_shipped_key():
+    """The bundled list is the published serial-10 list, byte for byte, and verifies with config/update-signing-key.pub."""
+    from etch_for_altium import etch_update
+    root = Path(__file__).resolve().parents[1]
+    key_text = (root / etch_update.KEY_RESOURCE).read_text(encoding="utf-8")
+    if etch_update.KEY_PLACEHOLDER_MARK in key_text:
+        pytest.skip("this checkout carries the placeholder update key")
+    data = (root / "config" / compat.LIST_ASSET).read_bytes()
+    signature = (root / "config" / (compat.LIST_ASSET + ".sig")).read_bytes()
+    doc = compat.verify_list(data, compat._signature_bytes(signature), etch_update.load_public_key(key_text))
+    assert doc["serial"] == 13
+    assert hashlib.sha256(data).hexdigest() == "61b17eb538745fe4f3e884a90e0cd11b8d03fd645d69ab0dae9ebb03fc5d49a4"
+
+
+# --------------------------------------------------------------------------- client and plugin agree (one answer)
+
+class RemoteBridge(Bridge):
+    """A plugin in remote mode: its own per-instance records decide; it accepts a pushed list or refuses it."""
+    def __init__(self, answer, refuse=None):
+        super().__init__(answer)
+        self.refuse, self.pushed = refuse, []
+
+    def altium_compat_record(self, body):
+        if self.refuse:
+            raise ManagedBridgeError(409, {"error": {"code": self.refuse, "message": "refused"}})
+        self.pushed.append(body)
+        return {"status": "recorded"}
+
+
+@pytest.fixture
+def remote(store, monkeypatch):
+    """Remote mode: the client file is the per-user cache shared by every instance, not the plugin's file."""
+    from etch_for_altium import etch_update
+    monkeypatch.setattr(compat, "plugin_holds_records", lambda path=None, env=None: True)
+    monkeypatch.setattr(etch_update, "load_public_key", lambda: KEY)
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [_list(serial=6, etch_version="1.8.2")])
+    return store
+
+
+def test_remote_status_reports_what_the_plugin_enforces_not_a_stale_client_record(remote):
+    """The per-user client file holds a maintainer record from etch 1.8.2's list entry for this very build; the 1.8.4
+    plugin has no record and refuses writes, so status and doctor must say unqualified, and why."""
+    compat.append_record("maintainer", ["*"], "maintainer list serial 6", "", {"serial": 6}, build=BUILD,
+                         etch_version="1.8.2")
+    plugin = RemoteBridge(_summary(etch_version="1.8.4", records_path="C:/instances/x/upgrade-gate/q.json"))
+    result = compat.status(plugin)
+    assert {name: value["qualification"] for name, value in result["families"].items()} == {
+        "library": "unqualified", "pcb": "unqualified"}
+    assert [reason["code"] for reason in result["families"]["pcb"]["why"]] == [
+        "no_list_entry", "no_selftest_or_manual_record"]
+    assert "no entry for etch 1.8.4 on exactly this Altium 26.12.2.9 build" in result["families"]["pcb"]["why"][0]["text"]
+    assert result["maintainer_list"] == {"loaded": True, "serial": 6, "entry_for_this_build": False}
+    assert result["qualification_source"].startswith("plugin") and result["records_file"].startswith("C:/instances/x")
+    assert plugin.pushed == []                                     # no entry for the plugin's version: nothing to push
+    assert compat.doctor_check(plugin)[2].endswith("writes qualified for 0/2 families")
+
+
+def test_remote_status_shows_a_plugin_qualification_the_client_file_lacks(remote):
+    plugin = RemoteBridge(_summary(etch_version="1.8.4", families={
+        "library": {"qualification": "manual", "record_at": "2026-12-08T00:00:00Z"},
+        "pcb": {"qualification": "unqualified"}}))
+    result = compat.status(plugin)
+    assert result["families"]["library"] == {"qualification": "manual", "at": "2026-12-08T00:00:00Z", "by": None}
+    assert result["families"]["pcb"]["qualification"] == "unqualified"
+
+
+def test_the_list_entry_is_matched_against_the_plugins_etch_version_and_pushed(remote, monkeypatch):
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [_list(serial=7, etch_version="1.8.4", families=["pcb"])])
+    plugin = RemoteBridge(_summary(etch_version="1.8.4"))
+    result = compat.status(plugin)
+    assert len(plugin.pushed) == 1 and plugin.pushed[0]["record"]["kind"] == "maintainer"
+    record = [r for r in compat.load_records() if r["kind"] == "maintainer"][0]
+    assert record["etch_version"] == "1.8.4" and record["families"] == ["pcb"]
+    # the fake plugin still answers "unqualified" for pcb, so the client says the plugin did not record it
+    assert result["families"]["pcb"]["why"][0]["code"] == "list_not_applied"
+    assert result["families"]["library"]["why"][0]["code"] == "list_entry_without_family"
+    assert result["maintainer_list"]["entry_for_this_build"] is True
+
+
+def test_a_list_the_plugin_refuses_is_reported_not_raised(remote, monkeypatch):
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [_list(serial=5, etch_version="1.8.4")])
+    result = compat.status(RemoteBridge(_summary(etch_version="1.8.4"), refuse="ALTIUM_COMPAT_SERIAL_ROLLBACK"))
+    assert "ALTIUM_COMPAT_SERIAL_ROLLBACK" in result["families"]["pcb"]["why"][0]["text"]
+
+
+def test_no_list_loaded_is_named(remote, monkeypatch):
+    monkeypatch.setattr(compat, "_candidate_lists", lambda env: [])
+    why = compat.status(RemoteBridge(_summary(etch_version="1.8.4")))["families"]["pcb"]["why"]
+    assert why[0]["code"] == "list_not_loaded" and "etch update check" in why[0]["text"]
+    assert why[1]["text"].endswith("on this etch instance")
+
+
+def test_local_mode_counts_records_like_the_plugin_whichever_etch_version_wrote_them(store):
+    """Local mode (the client file is the plugin's file): the plugin's rule, a record qualifies the build it names."""
+    compat.append_record("maintainer", ["pcb"], "maintainer list serial 2", "", {"serial": 2}, build=BUILD,
+                         etch_version="1.8.0")
+    states = compat.family_states(_summary(etch_version="1.8.4"), compat.load_records())
+    assert {name: value["qualification"] for name, value in states.items()} == {"library": "unqualified",
+                                                                               "pcb": "maintainer"}

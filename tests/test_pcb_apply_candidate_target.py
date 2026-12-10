@@ -115,3 +115,74 @@ def test_the_runtime_wrapper_adds_no_follow_and_fails_closed():
     # Apply checks and then uses the same path string (no re-resolution between check and use).
     pcb = (PLUGIN / "DesignPcbStateActions.cs").read_text(encoding="utf-8")
     assert "ServerConfig.IsCandidateOrDaily(input.Path)" in pcb and "ServerConfig.IsCandidateOrDaily(Path." not in pcb
+
+
+def test_annotation_swap_apply_takes_the_same_candidate_rule_for_every_resource():
+    source = (PLUGIN / "AnnotationSwapActions.cs").read_text(encoding="utf-8")
+    apply = source[source.index("internal static object Apply("):source.index("internal static object Trial(")]
+    assert ('var candidateTarget = !testOnly && !ApprovalAttributionActions.InComposite '
+            '&& !parameters.TryGetProperty("approval_path", out _)\n'
+            '            && ServerConfig.IsCandidateOrDaily(projectPath) && ServerConfig.IsCandidateOrDaily(pcbPath);') in apply
+    # The sealed route stays for everything else; a supplied approval is always checked.
+    assert ("var attribution = candidateTarget ? null : testOnly ? TestHostApproval.Require(parameters, saved) "
+            ": ApprovalAttributionActions.Require(parameters, saved);") in apply
+    # Every derived resource (schematics, .Annotation) must itself be a candidate, before the clean checks
+    # (unsaved user edits, etch's own compile effect) and the backup.
+    assert (apply.index("RequireCandidateResources(resources);") < apply.index("RequireUserClean(initial);")
+            < apply.index('RequireCompileUnchanged(initial, "initial-compile");') < apply.index("var backups = Backup(resources);"))
+    helper = source[source.index("private static void RequireCandidateResources("):]
+    helper = helper[:helper.index("private static BackupEntry[] Backup(")]
+    assert "!ServerConfig.IsCandidateOrDaily(path)" in helper and '"ANNOTATION_SWAP_APPROVAL_REQUIRED"' in helper
+    # The receipt names the exception; attribution is attached and committed only on the sealed route.
+    assert 'receipt["approval"] = "candidate-target";' in apply
+    assert "if (attribution is not null)\n                ApprovalAttributionActions.Commit(" in apply
+
+
+def test_project_options_apply_takes_the_design_pcb_candidate_rule():
+    # The candidate-target exception extends to project.options.apply, same check code
+    # as design.pcb.apply; RequireCandidate (canary folder only) still runs first, approvals elsewhere stay sealed.
+    source = (PLUGIN / "ProjectOptionsActions.cs").read_text(encoding="utf-8")
+    apply = source[source.index("internal static object Apply("):source.index("private static void Rollback(")]
+    assert ('var candidateTarget = !ApprovalAttributionActions.InComposite '
+            '&& !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(projectPath);') in apply
+    assert apply.index("RequireCandidate(projectPath);") < apply.index("var candidateTarget =") < apply.index("ProviderStateLock.Acquire(")
+    # Not a candidate (release root, reparse segment) or an approval supplied -> the sealed Require refuses before the backup.
+    assert "var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);" in apply
+    assert apply.index("ApprovalAttributionActions.Require(") < apply.index("File.Copy(projectPath, backup, true);")
+    assert 'receipt["approval"] = "candidate-target";' in apply
+    assert apply.count("if (attribution is not null)\n") >= 2
+    assert "IsReleasePath" not in apply
+
+
+@needs_cli
+def test_project_options_canary_is_a_candidate_and_other_roots_take_the_sealed_route():
+    canary = r"C:\Etch\canaries\instances\inst1\work\SL1opt\SL1.PrjPcb"
+    assert _candidate(canary)
+    # A release-root project is no candidate (and RequireCandidate already refuses it: no canaries root segment).
+    assert not _candidate(r"C:\Etch\release\canaries\SL1.PrjPcb")
+    source = (PLUGIN / "ProjectOptionsActions.cs").read_text(encoding="utf-8")
+    assert 'if (!EtchPaths.HasRootSegment(full, "canaries"))' in source
+    # A canary reached through a junction fails the no-follow half of IsCandidateOrDaily -> sealed approval required.
+    assert _reparse(canary, links=(r"C:\Etch\canaries\instances",))
+
+
+def test_pin_swap_option_set_takes_the_design_pcb_candidate_rule():
+    # PINSWAP13 ruling: readout AND setter share design.pcb.apply's candidate-target predicate (per-instance work root).
+    source = (PLUGIN / "SwapOptimizerActions.cs").read_text(encoding="utf-8")
+    start = source.index("internal static object PinSwapOption(")
+    body = source[start:source.index("if (readOnly)\n", start)]
+    assert "if (!ServerConfig.IsCandidateOrDaily(pcbPath))" in body
+    assert 'HasRootSegment(pcbPath, "canaries")' not in body
+    assert body.index("config.RequireAllowedPath(") < body.index("IsCandidateOrDaily(pcbPath)")
+    assert '"PIN_SWAP_OPTION_CANDIDATE_ONLY"' in body
+
+
+@needs_cli
+def test_pin_swap_option_set_accepts_instance_canaries_and_refuses_release_roots():
+    daily = r"C:\Etch\instances\par3\work"
+    assert _candidate(daily + r"\canaries\pinswap\mb12\board.PcbDoc", daily=daily)
+    assert _candidate(r"C:\Etch\canaries\pinswap12\board.PcbDoc", daily=daily)
+    assert not _candidate(r"C:\Etch\release\mb\board.PcbDoc", daily=daily, release=(r"C:\Etch\release",))
+    assert not _candidate(daily + r"\rel\board.PcbDoc", daily=daily, release=(daily + r"\rel",))
+    assert not _candidate(r"C:\Etch\examples\Mini PC\board.PcbDoc", daily=daily)   # an original outside every candidate root
+    assert not _candidate(r"C:\Etch\instances\par4\work\canaries\board.PcbDoc", daily=daily)   # another instance

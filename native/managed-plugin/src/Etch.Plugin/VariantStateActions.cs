@@ -71,7 +71,7 @@ internal static class VariantStateActions
         var ledger = VariantApprovalInputs.Read(ledgerPath);
         var approvals = VariantApprovalInputs.Core(() => VariantPlanCore.RequireApprovalLedger(ledger, request));
         var fresh = VariantApprovalInputs.Core(() => Build(input, approvals));
-        if (saved["content_hash"]?.GetValue<string>() != expected || fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "VARIANT_PLAN_STALE", "Saved and freshly reproduced variant plans are not the exact approved plan.", new
             {
                 expected,
@@ -102,7 +102,7 @@ internal static class VariantStateActions
         var affected = operations.Select(value => Required(value, "address")).ToHashSet(StringComparer.Ordinal);
         Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
         var backup = journalPath + ".native.bak";
-        File.Copy(input.ProjectPath, backup, true);
+        { File.Copy(input.ProjectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(input.ProjectPath, backup); }
         var journal = new JsonObject
         {
             ["schema"] = "org.etch.variant-transaction-journal",
@@ -123,16 +123,23 @@ internal static class VariantStateActions
         {
             journal["status"] = "mutating";
             Stamp(journalPath, journal);
-            ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter));
+            var currentBefore = ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter)).UniqueId;
             projectDocument.SetModified(true);
-            projectDocument.DoSafeFileSave("");
+            { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             CloseProject(input.ProjectPath);
             project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
             {
                 project_path = input.ProjectPath
             }, JsonOptions.Default));
+            var currentAfter = IProjectHelper.DM_CurrentProjectVariant(project)?.DM_UniqueId();
+            if (!string.Equals(currentBefore, currentAfter, StringComparison.OrdinalIgnoreCase))
+                throw new ApiException(422, "VARIANT_CURRENT_NOT_RESTORED", "The project's current variant after save/reopen is not the one before the apply.", new
+                {
+                    current_variant_before = currentBefore,
+                    current_variant_after = currentAfter
+                });
             project.DM_ClearViolations();
-            if (!project.DM_Compile())
+            if (!WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project compilation failed after variant apply.", new
                 {
                     violation_count = project.DM_ViolationCount()
@@ -167,6 +174,8 @@ internal static class VariantStateActions
                 ["native_sha256_after"] = nativeAfter,
                 ["second_plan_hash"] = second["content_hash"]?.DeepClone(),
                 ["second_plan_empty"] = true,
+                ["current_variant_before"] = currentBefore,
+                ["current_variant_after"] = currentAfter,
                 ["source_document_churn"] = new JsonArray(),
                 ["setter_count"] = setters,
                 ["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
@@ -246,19 +255,45 @@ internal static class VariantStateActions
         }
     }
 
-    private static void ApplyResources(IProject project, Dictionary<string, JsonObject> desired, JsonObject[] operations, Action setter)
+    private sealed record CurrentVariantRestore(IProjectVariant? Current, (IProjectVariant Variant, bool WasSelected)[] Flags)
+    {
+        public string? UniqueId => Current?.DM_UniqueId();
+    }
+
+    // The apply keeps the user's current variant (VARIANT-APPLY-SETS-CURRENT): the writes below may select a
+    // managed variant, so the current one ([No Variations] = null) and every WasSelected flag are recorded
+    // first and restored in a finally block. The setter fault hook is not called here, so a fault never
+    // skips the restore.
+    private static CurrentVariantRestore ApplyResources(IProject project, Dictionary<string, JsonObject> desired, JsonObject[] operations, Action setter)
     {
         var nativeProject = (Rt.IProject)(object)project;
+        var recorded = new CurrentVariantRestore(
+            IProjectHelper.DM_CurrentProjectVariant(project),
+            Enumerable.Range(0, project.DM_ProjectVariantCount()).Select(index => IProjectHelper.DM_ProjectVariants(project, index)).OfType<IProjectVariant>()
+                .Select(variant => (variant, ((Rt.IProjectVariant)(object)variant).DM_WasSelected())).ToArray());
         nativeProject.DM_BeginUpdate();
         try
         {
-            ApplyResourcesCore(project, desired, operations, setter);
+            try { ApplyResourcesCore(project, desired, operations, setter); }
+            finally { RestoreCurrentVariant(project, recorded); }
             nativeProject.DM_ProjectStructureChanged();
             setter();
             nativeProject.DM_ProjectVariantChanged();
             setter();
         }
         finally { nativeProject.DM_EndUpdate(); }
+        return recorded;
+    }
+
+    private static void RestoreCurrentVariant(IProject project, CurrentVariantRestore recorded)
+    {
+        // A variant this apply created was never selected by the user: its flag ends false.
+        foreach (var variant in Enumerable.Range(0, project.DM_ProjectVariantCount()).Select(index => IProjectHelper.DM_ProjectVariants(project, index)).OfType<IProjectVariant>())
+        {
+            var match = recorded.Flags.FirstOrDefault(pair => ReferenceEquals(pair.Variant, variant) || string.Equals(pair.Variant.DM_UniqueId(), variant.DM_UniqueId(), StringComparison.OrdinalIgnoreCase));
+            ((Rt.IProjectVariant)(object)variant).DM_SetWasSelected(match.Variant is not null && match.WasSelected);
+        }
+        IProjectHelper.DM_SetCurrentProjectVariant(project, recorded.Current!);
     }
 
     private static void ApplyResourcesCore(IProject project, Dictionary<string, JsonObject> desired, JsonObject[] operations, Action setter)
@@ -372,7 +407,7 @@ internal static class VariantStateActions
                 catch (InvalidCastException) { if (!string.IsNullOrEmpty(native["reference_group_option"]?.GetValue<string>())) throw; }
             }
             if (kind == AltiumEnum.Value<TVariationKind>("eVariation_Alternate") && (create || paths.Contains("/altium/properties/alternate_link")))
-                ApplyAlternateLink(variation, native["alternate_link"] as JsonObject ?? throw new ApiException(422, "ALTERNATE_LINK_REQUIRED", address), setter);
+                ApplyAlternateLink(variation, native["alternate_link"] as JsonObject ?? throw new ApiException(422, "ALTERNATE_LINK_REQUIRED", address), spec["alternate_part"]?.GetValue<string>() ?? "", setter);
             if (create || paths.Any(path => path.StartsWith("/spec/parameters/", StringComparison.Ordinal)))
             {
                 while (variation.DM_VariationCount() > 0)
@@ -393,7 +428,7 @@ internal static class VariantStateActions
         }
     }
 
-    private static void ApplyAlternateLink(IComponentVariation variation, JsonObject desired, Action setter)
+    private static void ApplyAlternateLink(IComponentVariation variation, JsonObject desired, string alternatePart, Action setter)
     {
         var link = IComponentVariationHelper.DM_AlternateLibraryLink(variation) ?? throw new ApiException(422, "ALTERNATE_LINK_MODEL_UNAVAILABLE", variation.DM_PhysicalDesignator());
         link.DM_SetLibIdentifierKind(desired["identifier_kind"]?.GetValue<int>() ?? 0);
@@ -423,6 +458,10 @@ internal static class VariantStateActions
         link.DM_SetIsSameFootprint(desired["same_footprint"]?.GetValue<bool>() == true);
         setter();
         ((Rt.IComponentVariation)(object)variation).DM_SetAlternateLibraryLink((Rt.IComponentLibraryLink)(object)link);
+        setter();
+        // Writing the library link leaves DM_AlternatePart empty (live par4, apply 3a04588f): set the part name again
+        // so the native variation is complete (name + link) and reads back as written.
+        variation.DM_SetAlternatePart(alternatePart);
         setter();
     }
 

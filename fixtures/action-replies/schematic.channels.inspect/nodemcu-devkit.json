@@ -1,0 +1,78 @@
+{
+ "_recording": {
+  "action": "schematic.channels.inspect",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "34cf741ff2474f8e85675431a1f44836",
+  "action": "schematic.channels.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:37:02.9846765+00:00",
+  "completedUtc": "2026-12-09T17:37:03.5711317+00:00",
+  "result": {
+   "schema": "org.etch.schematic-channels",
+   "version": "1.0.0",
+   "project": "NODEMCU_ESP12.PrjPCB",
+   "naming": {
+    "room_naming_style": "FlatNumericWithNames",
+    "designator_format": "$Component_$RoomName",
+    "room_level_separator": "_"
+   },
+   "sheets": [],
+   "compile": {
+    "violation_count": 1,
+    "modified_by_open": [],
+    "modified_by_compile": [],
+    "primitive_kinds_without_bounds": []
+   },
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=49470386db512048;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=2407616ded6c4a72",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 710,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 264.985,
+   "lifecycle_initial_census": 1.832,
+   "queue_wait": 48.267,
+   "dispatch_preflight": 16.606,
+   "native_action": 292.603,
+   "main_thread_total": 584.742,
+   "messages_after_and_diff": 0.352,
+   "lifecycle_finish_receipt": 2.912,
+   "lifecycle_finish": 274.46,
+   "lifecycle_finish_census_before_close": 6.478,
+   "messages_before": 0.287,
+   "action_total": 584.742
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

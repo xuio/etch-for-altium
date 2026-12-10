@@ -1,0 +1,239 @@
+{
+ "action": "pcb.export",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "bom_report_outputs": {
+    "type": "array"
+   },
+   "configuration_count": {
+    "type": "integer"
+   },
+   "configured_output_path": {
+    "type": "string"
+   },
+   "effective_output_base_path": {
+    "type": "string"
+   },
+   "empty_by_design_files": {
+    "items": {
+     "type": "string"
+    },
+    "type": "array"
+   },
+   "expects_bom": {
+    "type": "boolean"
+   },
+   "files": {
+    "items": {
+     "properties": {
+      "bytes": {
+       "type": "integer"
+      },
+      "last_write_utc": {
+       "type": "string"
+      },
+      "path": {
+       "type": "string"
+      },
+      "sha256": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "bytes",
+      "last_write_utc",
+      "path",
+      "sha256"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "hard_copy_submission": {
+    "type": "null"
+   },
+   "incompatible_outputs": {
+    "type": "array"
+   },
+   "missing_intermediate_warnings": {
+    "type": "array"
+   },
+   "native_fallback_used": {
+    "type": "boolean"
+   },
+   "native_hash_after_run": {
+    "type": "string"
+   },
+   "native_hash_before_run": {
+    "type": "string"
+   },
+   "native_results": {
+    "items": {
+     "properties": {
+      "accepted": {
+       "type": "boolean"
+      },
+      "generator": {
+       "type": "string"
+      },
+      "output": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "accepted",
+      "generator",
+      "output"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "native_source_files": {
+    "type": "array"
+   },
+   "open_output": {
+    "type": "boolean"
+   },
+   "outjob": {
+    "type": "string"
+   },
+   "output_directory": {
+    "type": "string"
+   },
+   "output_kind": {
+    "type": "string"
+   },
+   "output_medium": {
+    "type": "string"
+   },
+   "overwrite_existing": {
+    "type": "boolean"
+   },
+   "page_settings": {
+    "type": "array"
+   },
+   "parameters": {
+    "type": "string"
+   },
+   "process": {
+    "type": "string"
+   },
+   "project": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "silent_file_generation": {
+    "type": "boolean"
+   },
+   "skipped_outputs": {
+    "type": "array"
+   },
+   "status": {
+    "type": "string"
+   },
+   "target_medium_before_run": {
+    "type": "string"
+   },
+   "target_medium_restored": {
+    "type": "boolean"
+   },
+   "variant_name": {
+    "type": "null"
+   },
+   "variant_outputs": {
+    "type": "array"
+   },
+   "warnings": {
+    "type": "array"
+   }
+  },
+  "required": [
+   "authority",
+   "bom_report_outputs",
+   "configuration_count",
+   "configured_output_path",
+   "effective_output_base_path",
+   "empty_by_design_files",
+   "expects_bom",
+   "files",
+   "hard_copy_submission",
+   "incompatible_outputs",
+   "missing_intermediate_warnings",
+   "native_fallback_used",
+   "native_hash_after_run",
+   "native_hash_before_run",
+   "native_results",
+   "native_source_files",
+   "open_output",
+   "outjob",
+   "output_directory",
+   "output_kind",
+   "output_medium",
+   "overwrite_existing",
+   "page_settings",
+   "parameters",
+   "process",
+   "project",
+   "resource_actuals",
+   "silent_file_generation",
+   "skipped_outputs",
+   "status",
+   "target_medium_before_run",
+   "target_medium_restored",
+   "variant_name",
+   "variant_outputs",
+   "warnings"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.export/nodemcu-devkit-outjob.json",
+    "sha256": "233947cd609fdd1260571361e64a8ae82f7bec0d1aaf80a65473c7bf922d69db"
+   }
+  ],
+  "replies": 1,
+  "sha256": "2fdcc4c4b12cf955acedaa679c344b9211de696abb66c10737bb5d136f57d297"
+ },
+ "version": "1.0.0"
+}

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -90,14 +91,14 @@ internal static class LibraryTransferActions
                 preprocessed = false;
             }
             open.Destination.SetModified(true);
-            open.Destination.DoSafeFileSave("");
+            { open.Destination.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, request.DestinationPath);
             var reopened = IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath) ?? throw new ApiException(422, "LIBRARY_TRANSFER_REOPEN_FAILED", request.DestinationPath);
             var verification = request.Kind == "SchLib" ? VerifySch(request) : VerifyPcb(request);
             if (!verification.passed)
                 throw new ApiException(422, "LIBRARY_TRANSFER_READBACK_MISMATCH", "Native component clone did not survive save/close/reopen.", verification);
             var sourceAfter = HashFile(request.SourcePath);
-            if (!sourceAfter.Equals(request.ExpectedSourceSha256, StringComparison.OrdinalIgnoreCase))
+            if (!FileSha256.Matches(request.ExpectedSourceSha256, sourceAfter))
                 throw new ApiException(422, "LIBRARY_TRANSFER_SOURCE_CHANGED", "Source library changed during transfer.", new
                 {
                     expected = request.ExpectedSourceSha256,
@@ -139,7 +140,7 @@ internal static class LibraryTransferActions
                 open.Source.SetModified(false);
                 Close(client, request.DestinationPath);
                 File.Copy(backup, request.DestinationPath, true);
-                if (HashFile(request.DestinationPath) != request.ExpectedDestinationSha256)
+                if (!FileSha256.Matches(request.ExpectedDestinationSha256, HashFile(request.DestinationPath)))
                     throw new IOException("restored hash mismatch");
                 if (open.DestinationWasOpen)
                     IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath);
@@ -154,6 +155,7 @@ internal static class LibraryTransferActions
                 error = applyError.Message,
                 code = (applyError as ApiException)?.Code,
                 details = (applyError as ApiException)?.Details,
+                applied,
                 backup
             });
         }
@@ -294,13 +296,21 @@ internal static class LibraryTransferActions
             destination.AddSchComponent(clone);
             if (SCH.ISch_LibHelper.GetState_SchComponentByLibRef(destination, item.TargetName) is null)
                 throw new ApiException(422, "SCH_COMPONENT_REGISTER_FAILED", item.TargetName);
+            // AD26 component Replicate can keep the owner-attached fields (designator, parameters,
+            // implementations) but drop every ordinary symbol child (live: SpiritLevel 2N7002 lost all
+            // 3 pins, 2 polygons and 15 polylines before save). Rehydrate them natively, as placement does.
+            var rehydrated = !SchematicActions.ComponentSymbolChildrenPresent(original, clone);
+            if (rehydrated)
+                SchematicActions.ReplicateMissingSymbolChildren(original, clone);
             applied.Add(new
             {
                 item.SourceName,
                 item.TargetName,
                 action = existing is null ? "create" : "replace",
                 primitive_count = PrimitiveCount((SCH.ISch_BasicContainer)clone),
-                part_count = clone.GetState_PartCountNoPart0()
+                part_count = clone.GetState_PartCountNoPart0(),
+                rehydrated_children = rehydrated,
+                clone_by_kind = PrimitiveKindDiff.Diff(PrimitiveKinds((SCH.ISch_BasicContainer)original), PrimitiveKinds((SCH.ISch_BasicContainer)clone))
             });
         }
     }
@@ -395,15 +405,20 @@ internal static class LibraryTransferActions
                 });
                 continue;
             }
-            var sourceCount = PrimitiveCount((SCH.ISch_BasicContainer)original);
-            var targetCount = PrimitiveCount((SCH.ISch_BasicContainer)clone);
-            if (sourceCount != targetCount)
+            var sourceKinds = PrimitiveKinds((SCH.ISch_BasicContainer)original);
+            var targetKinds = PrimitiveKinds((SCH.ISch_BasicContainer)clone);
+            var sourceCount = sourceKinds.Values.Sum();
+            var targetCount = targetKinds.Values.Sum();
+            var kindRows = PrimitiveKindDiff.Diff(sourceKinds, targetKinds);
+            if (sourceCount != targetCount || kindRows.Count > 0)
                 differences.Add(new
                 {
                     target_name = item.TargetName,
                     code = "primitive-count-mismatch",
                     expected = sourceCount,
-                    actual = targetCount
+                    actual = targetCount,
+                    by_kind = kindRows,
+                    by_kind_columns = "kind,source,copy"
                 });
             if (original.GetGraphicalHash() != clone.GetGraphicalHash())
                 differences.Add(new
@@ -471,6 +486,18 @@ internal static class LibraryTransferActions
     {
         var derived = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "SELECTION", "CCSV", "CPLV", "CCWV", "CENV", "CAGV", "CPEV", "CSEV", "CPCV", "CPRV", "CPE", "CSE", "CUSE", "CSB", "CPC" };
         return string.Join('|', exported.Split('|').Where(token => !derived.Contains(token.Split('=', 2)[0])));
+    }
+    private static SortedDictionary<string, int> PrimitiveKinds(SCH.ISch_BasicContainer container)
+    {
+        var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(container) ?? throw new ApiException(422, "SCH_COMPONENT_ITERATOR_UNAVAILABLE", "");
+        var kinds = new List<string?>();
+        try
+        {
+            for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                kinds.Add(AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()));
+        }
+        finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(container, ref owned); }
+        return PrimitiveKindDiff.Count(kinds);
     }
     private static int PrimitiveCount(SCH.ISch_BasicContainer container)
     {
@@ -571,7 +598,7 @@ internal static class LibraryTransferActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from etch_for_altium import etch_daily, etch_ops, mcp_server
+from etch_for_altium import etch_async, etch_daily, etch_ops, mcp_server
 from etch_for_altium.mcp_server import McpServer, PROTOCOL_VERSION
 from test_etch_daily_cli import RISK, TOKEN, _repo, env, host, risky_plan  # noqa: F401  (env/host are fixtures)
 
@@ -80,7 +80,7 @@ def test_mcp_notification_has_no_response():
 
 # --------------------------------------------------------------------------- daily tools
 
-DAILY = ["etch_apply", "etch_pull", "etch_fetch", "etch_sheets", "etch_project_pull", "etch_project_complete", "etch_sync", "etch_doctor", "etch_clean", "etch_board", "etch_mcad", "etch_export", "etch_view", "etch_islands", "etch_trace", "etch_spatial", "etch_spice", "etch_diff", "etch_eco", "etch_check", "etch_render",
+DAILY = ["etch_apply", "etch_pull", "etch_fetch", "etch_sheets", "etch_project_pull", "etch_project_complete", "etch_sync", "etch_doctor", "etch_clean", "etch_board", "etch_mcad", "etch_export", "etch_view", "etch_islands", "etch_ask", "etch_summary", "etch_erc_config", "etch_trace", "etch_spatial", "etch_spice", "etch_diff", "etch_eco", "etch_check", "etch_render",
          "etch_ipc", "etch_outputs", "etch_selftest", "etch_dialog", "etch_status", "etch_find", "etch_show", "etch_selection", "etch_open", "etch_call", "etch_describe_warning"]
 
 
@@ -254,7 +254,8 @@ def test_call_runs_on_the_daily_client_and_returns_the_full_job():
     daily = Mock(name="daily")
     daily.call_job.return_value = {"id": "j", "status": "succeeded", "result": {"ok": True}}
     server, legacy = daily_server(daily)
-    assert call(server, "etch_call", {"action": "pcb.query", "params": {"limit": 1}})["value"]["result"] == {"ok": True}
+    assert call(server, "etch_call", {"action": "pcb.query", "params": {"limit": 1}})["value"]["result"] == {
+        "ok": True, "paging": {"limit": 1, "page": 0, "truncated": False, "next_page": None}}
     daily.call_job.assert_called_once_with("pcb.query", {"limit": 1}, idempotency_key=None)
     # Allowlist: an action outside the generated catalogue never reaches the host.
     assert call(server, "etch_call", {"action": "a", "params": {}})["isError"]
@@ -460,7 +461,7 @@ def test_etch_spatial_in_snapshot_mode_refuses_a_live_pcbdoc_but_answers_saved_j
 
 # --------------------------------------------------------------------------- hybrid surface
 
-from etch_for_altium import etch_actions, etch_mcp_catalog  # noqa: E402
+from etch_for_altium import etch_actions, etch_mcp_catalog, etch_naming  # noqa: E402
 
 LEGACY = {"etch_health", "etch_convergence_plan", "etch_convergence_apply", "etch_actions", "etch_describe",
           "etch_capabilities", "etch_activity", "etch_wait_idle", "etch_recovery", "etch_submit", "etch_job",
@@ -480,8 +481,8 @@ def test_hybrid_is_the_default_small_annotated_list(monkeypatch):
     monkeypatch.delenv("ETCH_MCP_PROFILE", raising=False)
     tools = listed(McpServer(Mock()))
     names = [tool["name"] for tool in tools]
-    assert names == ["etch_status", "etch_pull", "etch_apply", "etch_check", "etch_render", "etch_find", "etch_show",
-                     "etch_plan", "etch_review", "etch_search", "etch_describe", "etch_exec_read", "etch_exec"]
+    assert names == ["etch_status", "etch_summary", "etch_pull", "etch_apply", "etch_check", "etch_render", "etch_find", "etch_show",
+                     "etch_plan", "etch_review", "etch_job", "etch_cancel", "etch_search", "etch_describe", "etch_exec_read", "etch_exec"]
     assert len(json.dumps({"tools": tools}, separators=(",", ":"))) <= 12000          # <= ~3k tokens
     for tool in tools:
         hints = tool["annotations"]
@@ -497,7 +498,9 @@ def test_all_tools_flag_and_env_list_the_old_set(monkeypatch):
     monkeypatch.setenv("ETCH_MCP_PROFILE", "all")
     assert mcp_server.profile_from(False) == "all"
     monkeypatch.setenv("ETCH_MCP_PROFILE", "")
-    assert mcp_server.profile_from(False) == "hybrid"
+    assert mcp_server.profile_from(False) == "hybrid+code"           # default since H121: hybrid + etch_code
+    monkeypatch.setenv("ETCH_MCP_PROFILE", "hybrid")
+    assert mcp_server.profile_from(False) == "hybrid"                # one setting back to the plain hybrid list
     tools = listed(McpServer(Mock(), profile="all"))
     names = {tool["name"] for tool in tools}
     assert set(DAILY) | LEGACY <= names and not {"etch_svg", "etch_adopt"} & names
@@ -550,13 +553,18 @@ def test_every_catalog_entry_is_describable_and_verb_examples_parse():
 def test_search_finds_verbs_actions_and_tools_compactly():
     server = McpServer(Mock())
     value = call(server, "etch_search", {"query": "islands"})["value"]
-    assert value["results"][0] == {"name": "islands", "kind": "verb", "read_only": True,
+    assert value["results"][0] == {"name": "islands", "kind": "verb", "read_only": True, "sig": "islands()",
                                    "summary": value["results"][0]["summary"]}
     actions = call(server, "etch_search", {"query": "pcb.query", "kind": "action"})["value"]["results"]
     assert actions and all(row["kind"] == "action" for row in actions)
     mutating = call(server, "etch_search", {"read_only": False, "limit": 500})["value"]["results"]
     assert {"apply", "model apply", "etch_converge"} <= {row["name"] for row in mutating}
-    assert all(set(row) == {"name", "kind", "read_only", "summary"} for row in mutating)
+    assert all(set(row) in ({"name", "kind", "read_only", "summary", "sig"}, {"name", "kind", "read_only", "summary",
+                                                                             "members"}) for row in mutating)
+    pcb = next(row for row in call(server, "etch_search", {"query": "design.pcb"})["value"]["results"]
+               if row["name"] == "design.pcb")     # one row per pull/plan/apply set, the prefix named once
+    assert [member.split("(")[0] for member in pcb["members"]] == ["pull", "plan", "apply"]
+    assert call(server, "etch_search", {"query": "pcb.query"})["value"]["results"][0]["sig"] == "pcb.query(expression, path)"
     described = call(server, "etch_describe", {"name": "board pull"})["value"]
     assert described["params"][0]["name"] == "project" and described["example"]["tool"] == "etch_exec"   # writes a file
     assert call(server, "etch_describe", {"action": "pcb.query"})["value"]["kind"] == "action"   # legacy argument
@@ -608,7 +616,8 @@ def test_exec_reports_cli_errors_and_usage_errors(monkeypatch):
     assert result["isError"] and result["value"]["error"]["code"] == "NOT_FOUND" and result["value"]["log"] == ["staging"]
     monkeypatch.setattr(mcp_server, "run_cli", lambda argv: (2, "", "usage: etch check [-h]\netch check: error: bad flag\n"))
     result = call(McpServer(Mock()), "etch_exec_read", {"name": "check", "params": {"path": "x.PrjPcb"}})
-    assert result["value"]["error"] == {"code": "USAGE", "message": "bad flag"}
+    assert result["value"]["error"] == {"code": "USAGE", "message": "bad flag", "retryable": False,
+                                        "next": {"mcp": "etch_describe name=check", "cli": "etch describe check"}}
 
 
 def test_exec_runs_native_actions_on_the_daily_client_with_idempotency_keys():
@@ -691,10 +700,9 @@ def test_raw_bridge_uses_the_etch_config_in_remote_mode(env, monkeypatch, tmp_pa
 def test_host_job_warnings_extend_the_tool_warnings():
     """B4: bridge.job_warnings used to overwrite value["warnings"]."""
     daily = Mock()
-    daily.job_warnings = []
 
     def call_job(action, params, idempotency_key=None):
-        daily.job_warnings.append("host: unconfirmed Altium")
+        etch_async.note_warning("host: unconfirmed Altium")   # what ManagedBridge.wait_job does per call
         return {"status": "succeeded", "warnings": ["own: partial export"]}
     daily.call_job.side_effect = call_job
     server, _ = daily_server(daily)
@@ -751,18 +759,21 @@ def test_every_catalog_name_is_classified_against_the_human_only_and_deny_tables
     maturity = {row["action"]: row["maturity"] for row in etch_actions.catalogue()}
     for row in etch_mcp_catalog.entries(tools):
         name = row["name"]
+        wire = etch_naming.wire_name(name)      # canonical rows run as their wire action
         for tool in ("etch_exec_read", "etch_exec"):
             recorder = Recorder(monkeypatch)
             result = call(recorder.server, tool, {"name": name, "params": {}})
             value = result["value"]
             error = value.get("error") if isinstance(value, dict) else None
             code = error.get("code") if isinstance(error, dict) else None
-            if name in etch_mcp_catalog.HUMAN_ONLY:
+            if wire in etch_mcp_catalog.HUMAN_ONLY:
                 assert code == "USER_STEP" and not recorder.ran(), (tool, name)
-            elif row["kind"] == "action" and not maturity[name].startswith("available"):
+            elif row["kind"] == "action" and not maturity[wire].startswith("available"):
                 assert code == "NOT_PROMOTED" and not recorder.ran(), (tool, name)
             elif tool == "etch_exec_read" and not row["read_only"]:
-                assert code == "NOT_READ_ONLY" and not recorder.ran(), (tool, name)
+                # `settings set` without dry_run reaches a person-only action (conditional user step)
+                expected = {"NOT_READ_ONLY", "USER_STEP"} if name == "settings set" else {"NOT_READ_ONLY"}
+                assert code in expected and not recorder.ran(), (tool, name)
             # Denied params are refused on every route, before anything runs.
             recorder = Recorder(monkeypatch)
             denied = call(recorder.server, tool, {"name": name, "params": {"fault_before_member": "m"}})
@@ -901,3 +912,20 @@ def test_url_equals_form_is_explicit_and_forwarded(monkeypatch):
     monkeypatch.setenv("ETCH_MCP_CONFINE", "0")
     assert mcp_server.main(["--url=https://h:9", "--all-tools"]) == 0
     assert seen == {"url": "https://h:9", "explicit": True, "profile": "all", "cli_args": ["--url", "https://h:9"]}
+
+
+def test_search_hides_rows_that_are_not_callable_here_and_counts_them(monkeypatch):
+    """Not-promoted actions (MCP refuses them) and, in a build without the private overlay, overlay-only actions
+    stay out of search unless include_hidden; the reply counts them. The CLI flag gives the same JSON."""
+    monkeypatch.setattr(etch_mcp_catalog, "_overlay_build", lambda: False)
+    unpromoted = next(row["action"] for row in etch_actions.catalogue()
+                      if not row["maturity"].startswith("available") and not row["action"].endswith(("plan", "apply", "pull")))
+    shown = mcp_server.search_reply({"query": unpromoted})
+    assert unpromoted not in {row["name"] for row in shown["results"]} and shown["hidden"]["not_promoted"] >= 1
+    every = mcp_server.search_reply({"query": unpromoted, "include_hidden": True})
+    row = next(row for row in every["results"] if row["name"] == unpromoted)
+    assert row["hidden"] == "not promoted" and "hidden" not in every
+    overlay = next(iter(etch_actions.overlay_requirements()["unavailable"]))
+    assert overlay not in {row["name"] for row in mcp_server.search_reply({"query": overlay, "limit": 500})["results"]}
+    full = mcp_server.search_reply({"limit": 100000})
+    assert len(json.dumps(full, separators=(",", ":")).encode()) < 32 * 1024 and full["truncated_by"]

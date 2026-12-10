@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -22,7 +23,7 @@ internal static class PcbGridActions
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", "Refusing to mutate an open modified PcbDoc.");
         var expected = Required(parameters, "expected_sha256");
         var before = Hash(context.Path);
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbDoc changed after planning.", new
             {
                 expected,
@@ -82,7 +83,7 @@ internal static class PcbGridActions
             phase = "save";
             context.Board.SetState_DocumentHasChanged();
             context.Document.SetModified(true);
-            context.Document.DoSafeFileSave("");
+            { context.Document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "readback";
             var readback = Snapshot(context.Path, context.Board);
             return new
@@ -272,7 +273,7 @@ internal static class PcbGridActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var result = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, result, false);
+        { File.Copy(path, result, false); Etch.ProviderData.RestartRollbackCore.Track(path, result); }
         return result;
     }
 }

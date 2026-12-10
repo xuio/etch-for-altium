@@ -29,7 +29,8 @@ An Altium release newer than the table usually works without an etch update:
   1. `etch upgrade check`: the self test. It runs on throwaway copies of bundled fixtures, never on your
      documents, and qualifies every family that passes.
   2. `etch upgrade qualify --manual --family <family> --reason "..."`: your own decision, for example after you
-     tried the family by hand. `--revoke` takes it back.
+     tried the family by hand. `--revoke` takes it back; its dry run lists an `id` per record, and
+     `--record <id>` (repeatable; a recorded-at value also works) removes only the named records.
   3. The maintainer list: a signed list of known-good Altium builds. `etch update check` fetches the newest
      one.
 
@@ -47,7 +48,12 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
   rest of the container, and reports a loud `IPC2581_EXPORTER_BROKEN` warning with the extension's path and file
   date. `etch outputs --strict-outputs` (plugin parameter `strict_outputs`) fails instead. etch decides this from the
   exporter's own failure, not from the Altium version, so IPC-2581 comes back by itself once Altium ships a working
-  extension.
+  extension. The Fabrication OutJob that `etch outputs --package fab|manufacturing` makes keeps IPC-2581 in its own
+  `IPC2581` container, so the skip never touches the Gerber, drill and ODB++ outputs.
+- **CAM structure inspection on Altium 26.12.** `cam.verify.inspect` and `cam.verify.capture` are bound to the CAM
+  viewer build they were verified on and answer `CAM_NATIVE_ABI_UNVERIFIED` on 26.12.2.9. Check a fab package with
+  `etch cam compare <PcbDoc> --fab <folder>` (netlist compare of the copper Gerbers and NC drill against the board's
+  pads), which does not depend on the CAM viewer.
 - **Via stitching Information box.** While `pcb.stitching.apply` fills the stitching vias, Altium shows a one-button
   "Information" box. etch closes it and reports `DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`, although the vias are
   placed and saved. Confirm with `pcb.stitching.inspect`. The self test lists the stitching route as pending.
@@ -57,4 +63,5 @@ release: [ALTIUM-UPDATES.md](ALTIUM-UPDATES.md).
 - **Source builds and via-mask seeds.** Fixed after 1.8.1: the via state that needed a seed library (paste off,
   solder mask manual 2.5 mil, tented top and bottom) is made in memory, so a plugin built from a source checkout
   runs those `library.apply` steps too. With 1.8.1 and older source builds they fail with
-  `PROVIDER_VIA_SEED_RESOURCE_MISSING`; release zips are not affected.
+  `PROVIDER_VIA_SEED_RESOURCE_MISSING`; release zips are not affected. Since then no seed library is built in at
+  all: an Altium that refuses the in-memory seed answers `PROVIDER_VIA_SEED_SYNTHESIS_FAILED`.

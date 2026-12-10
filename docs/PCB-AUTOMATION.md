@@ -26,6 +26,9 @@ read back, compile/DRC and publish only after every gate passes.
 - `pcb.plan_construction` covers classes, rooms, rules, rule regions, polygons,
   planes, differential pairs, xSignals, via structures, fanout and routing
   policy as reviewable operations.
+- `pcb.xsignals.plan/apply` list, create (from pins or between two components),
+  rename and delete native xSignals and set xSignal class members, on classic and
+  Constraint Manager boards alike.
 - `pcb.validate_document`, `pcb.plan_drc_renders`,
   `pcb.validate_mechanical` and `pcb.validate_fabrication` provide deterministic
   prechecks. Native DRC, PcbDoc editor pixels, Altium 3D collision results and
@@ -65,7 +68,7 @@ Deletion is allowlisted and defaults to `prevent_destroy`.
 `pcb.room.plan_replication` maps logical block components to native components,
 transforms placement and owned geometry, and fails on stale state, missing or
 forbidden nets, locks, or manual ownership conflicts. `pcb.room.apply` publishes
-the reviewed plan through typed Altium APIs, creates `BLK_<instance>` component
-classes, tags managed geometry with deterministic native ownership indices and
+the reviewed plan through typed Altium APIs, uses the ECO's sheet component class
+per instance (moving its ECO room onto the parts) or else creates a `BLK_<instance>` class, tags managed geometry with deterministic native ownership indices and
 performs a save/close/reopen verification. Details and the native support matrix
 are in `REUSABLE-BLOCKS.md`.

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 using Importer = RT_Importer;
 using NativeExchange = RT_DotNetExpImpInterface;
 
@@ -22,7 +23,20 @@ internal static class PcbExchangeActions
         ["idf"] = ["ExportIDF", "ExportIdf"],
         ["step"] = ["ExportSTEP", "ExportStep"]
     };
-    private static readonly string[] OutJobFormats = ["gerber", "gerber-x2", "nc-drill", "odb++", "ipc-2581", "pick-place", "test-point", "bom"];
+    // Altium 26.12 census of every native import route (pcb.exchange.discover plus the PCB:Import entry list). Only
+    // DXF has a headless parser; the rest stay guarded until a dialog-free native route is proven on the host.
+    private static readonly Dictionary<string, object> NativeImportRoutes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["idf"] = new { route = "PCB:Import entry 'IDF Board' (LoadIDF filter)", headless = false, reason = "the menu entry asks for the file in a modal dialog and the ImporterManager has no IDF controller; the typed RT_Workspace.IImportDocument.FileImport exists, but on 26.12 it raises a modal Warning while it imports, so it is not headless" },
+        ["ipc-2581"] = new { route = "none", headless = false, reason = "no IPC-2581 importer is installed; IPC-2581 is export-only through an OutJob" }
+    };
+    // Formats Altium imports as a whole new project through an ImporterManager controller (the Import Wizard).
+    private static readonly Dictionary<string, string> ProjectImporterControllers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["kicad"] = "KiCad", ["eagle"] = "EAGLE", ["orcad"] = "Orcad", ["pads"] = "PADS", ["allegro"] = "AllegroPCB",
+        ["pcad"] = "PCAD", ["p-cad"] = "PCAD", ["cadstar"] = "CADSTAR", ["expedition"] = "Expedition", ["dxdesigner"] = "DxDesigner"
+    };
+    private static readonly string[] OutJobFormats = ["gerber", "gerber-x2", "nc-drill", "odb++", "ipc-2581", "pick-place", "test-point", "bom", "parasolid", "vrml", "idf"];
 
     internal static object Discover(IClient client, JsonElement parameters)
     {
@@ -99,7 +113,7 @@ internal static class PcbExchangeActions
         var boardPath = Path(parameters, "path");
         var expected = Required(parameters, "expected_sha256");
         var before = Hash(boardPath);
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", boardPath, new
             {
                 expected,
@@ -109,12 +123,18 @@ internal static class PcbExchangeActions
         if (!ImportCommands.TryGetValue(format, out var aliases))
             throw new ApiException(400, "PCB_IMPORT_FORMAT_UNSUPPORTED", format, new
             {
-                supported = ImportCommands.Keys
+                supported = ImportCommands.Keys,
+                project_importer = ProjectImporterControllers.TryGetValue(format, out var controller)
+                    ? new { controller, route = "ImporterManager controller; it creates a new Altium project rather than editing a PcbDoc", action = ProjectImportActions.Controllers.ContainsKey(format) ? "project.import" : null, probe = "pcb.exchange.discover probe_paths" }
+                    : null
             });
         var source = ServerConfig.Load().RequireAllowedPath(Required(parameters, "source_path"));
         if (!File.Exists(source))
             throw new ApiException(404, "IMPORT_SOURCE_NOT_FOUND", source);
         ValidateMapping(parameters);
+        // Non-DXF formats need a registered headless command. Resolve it before the board is opened, focused or
+        // backed up, so a host without one refuses without touching the document.
+        var nativeCommand = format == "dxf" ? default((string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters)?) : ResolveImportCommand(client, format, aliases);
         var document = IClientHelper.GetDocumentByPath(client, boardPath) ?? IClientHelper.OpenDocument(client, "PCB", boardPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", boardPath);
@@ -135,7 +155,7 @@ internal static class PcbExchangeActions
             }
             else
             {
-                var command = ResolveCommand(client, aliases);
+                var command = nativeCommand!.Value;
                 var defaults = new Dictionary<string, string> { { "FileName", source }, { "ImportFile", source }, { "Units", JsonFields.String(parameters, "units") ?? "Metric" }, { "Origin", JsonFields.String(parameters, "origin") ?? "Absolute" }, { "DisableDialog", "True" } };
                 foreach (var pair in command.DefaultParameters)
                     defaults[pair.Key] = pair.Value;
@@ -146,7 +166,7 @@ internal static class PcbExchangeActions
                 commandProcess = command.Process;
                 commandDefaults = command.DefaultParameters;
             }
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             Close(client, boardPath);
             if (IClientHelper.OpenDocument(client, "PCB", boardPath) is null)
                 throw new ApiException(422, "PCBDOC_REOPEN_FAILED", boardPath);
@@ -189,9 +209,22 @@ internal static class PcbExchangeActions
         if (OutJobFormats.Contains(format, StringComparer.OrdinalIgnoreCase))
         {
             JsonFields.Only(parameters, "pcb.export OutJob params", "format", "project_path", "outjob_path", "output_directory", "output_kind", "output_medium", "variant_name");
-            var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") }, { "output_kind", JsonFields.String(parameters, "output_kind") ?? "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "variant_name", JsonFields.String(parameters, "variant_name") }, { "overwrite_existing", true }, { "open_output", false } };
+            var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") }, { "output_kind", JsonFields.String(parameters, "output_kind") ?? "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "overwrite_existing", true }, { "open_output", false } };
+            // outjob.run refuses a JSON null variant_name, so forward it only when the caller gave one.
+            if (JsonFields.String(parameters, "variant_name") is { } variant)
+                request["variant_name"] = variant;
             return OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
         }
+        if (format == "step" && parameters.TryGetProperty("project_path", out _))
+        {
+            // Altium 26.12 registers no ExportSTEP/ExportStep process; STEP is the ExportSTEP outputer of a project OutJob
+            // (outjob.outputs.apply kind "step" adds one), generated through IWSM_Outputer with all pad holes.
+            JsonFields.Only(parameters, "pcb.export STEP OutJob params", "format", "project_path", "outjob_path", "output_directory");
+            var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "outjob_path", Required(parameters, "outjob_path") }, { "output_directory", Required(parameters, "output_directory") } };
+            return McadActions.ExportStep(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
+        }
+        if (format == "dxf" && parameters.TryGetProperty("project_path", out _))
+            return ExportDxfOutJob(client, parameters);
         JsonFields.Only(parameters, "pcb.export params", "format", "path", "output_path", "units", "origin", "layer_map", "command_parameters");
         ValidateCommandParameters(parameters);
         var boardPath = Path(parameters, "path");
@@ -205,10 +238,28 @@ internal static class PcbExchangeActions
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(output)!);
         ValidateMapping(parameters);
         var before = File.Exists(output) ? Hash(output) : null;
+        // Resolve the native command before the board is opened or focused: a host without one refuses untouched.
+        (string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters) command;
+        try { command = ResolveCommand(client, aliases); }
+        catch (ApiException error) when (format == "dxf" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
+        {
+            throw new ApiException(409, "DXF_EXPORT_NEEDS_OUTJOB", "This Altium registers no direct DXF export command; board DXF/DWG is exported by a project OutJob's 'Export AutoCAD dwg/dxf PCB' output. The board was not opened.", new
+            {
+                aliases,
+                route = "outjob.outputs.apply outputs [{kind: \"mcad\", type: \"dxf\"}] adds the 'Export AutoCAD dwg/dxf PCB' output to a project OutJob; then pcb.export format=dxf with project_path, outjob_path, output_directory and output_medium"
+            });
+        }
+        catch (ApiException error) when (format == "step" && error.Code == "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
+        {
+            throw new ApiException(409, "STEP_EXPORT_NEEDS_OUTJOB", "This Altium registers no STEP export command; STEP is exported through a project OutJob's ExportSTEP outputer. The board was not opened.", new
+            {
+                aliases,
+                route = "outjob.outputs.apply outputs [{kind: \"step\"}], then pcb.export format=step with project_path, outjob_path and output_directory (or pcb.mcad.export_step)"
+            });
+        }
         var document = IClientHelper.GetDocumentByPath(client, boardPath) ?? IClientHelper.OpenDocument(client, "PCB", boardPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", boardPath);
         ForegroundLease.ShowDocument(client, document);
         document.Focus();
-        var command = ResolveCommand(client, aliases);
         var processParameters = Parameters(parameters, new Dictionary<string, string> { { "FileName", output }, { "OutputFile", output }, { "Units", JsonFields.String(parameters, "units") ?? "Metric" }, { "Origin", JsonFields.String(parameters, "origin") ?? "Absolute" }, { "DisableDialog", "True" } });
         AutomationModule.ReportActivity("pcb.native-export", $"Exporting {format}");
         NativeProcessPolicy.Dispatch(client, command.Process, ref processParameters, IClientHelper.GetCurrentView(client));
@@ -233,6 +284,40 @@ internal static class PcbExchangeActions
             authority = "installed AD26 native exporter process plus fresh non-empty content-addressed artifact"
         };
     }
+
+    /// <summary>Board DXF/DWG through a project OutJob's 'Export AutoCAD dwg/dxf PCB' output (26.12 has no direct export
+    /// process), then a readback of every fresh .dxf/.dwg with the installed Altium.Dxf parser: the file must open and hold
+    /// a model-space entity or a layer besides the default 0. Proven live on 26.12.</summary>
+    private static object ExportDxfOutJob(IClient client, JsonElement parameters)
+    {
+        JsonFields.Only(parameters, "pcb.export DXF OutJob params", "format", "project_path", "outjob_path", "output_directory", "output_medium", "variant_name");
+        var outputDirectory = ServerConfig.Load().RequireAllowedPath(Required(parameters, "output_directory"));
+        var request = new Dictionary<string, object?> { { "project_path", Required(parameters, "project_path") }, { "path", Required(parameters, "outjob_path") }, { "output_directory", outputDirectory }, { "output_kind", "folder" }, { "output_medium", Required(parameters, "output_medium") }, { "overwrite_existing", true }, { "open_output", false } };
+        if (JsonFields.String(parameters, "variant_name") is { } variant)
+            request["variant_name"] = variant;
+        var before = DxfFiles(outputDirectory).ToDictionary(file => file.Path, file => (file.Sha256, file.WriteTicks), StringComparer.OrdinalIgnoreCase);
+        var run = OutJobActions.Run(client, JsonSerializer.SerializeToElement(request, JsonOptions.Default));
+        var fresh = Etch.ProviderData.BoardSweepCore.FreshDxfFiles(before, DxfFiles(outputDirectory));
+        if (fresh.Length == 0)
+            throw new ApiException(422, "DXF_EXPORT_MISSING", "The OutJob ran but wrote no fresh .dxf/.dwg file; check that it holds an 'Export AutoCAD dwg/dxf PCB' output in the given container.", new { output_directory = outputDirectory, run });
+        var files = fresh.Select(path => (path, content: NativeDxfImport.ReadContent(path))).Select(item => new { item.path, bytes = new FileInfo(item.path).Length, sha256 = Hash(item.path), layers = item.content.Layers, model_space_entities = item.content.ModelSpaceEntities }).ToArray();
+        if (files.FirstOrDefault(file => !Etch.ProviderData.BoardSweepCore.DxfHasContent(file.layers, file.model_space_entities)) is { } empty)
+            throw new ApiException(422, "DXF_EXPORT_EMPTY", "An exported DXF/DWG has no model-space entity and no layer besides the default 0.", new { empty.path, empty.layers, run });
+        return new
+        {
+            status = "exported",
+            format = "dxf",
+            output_directory = outputDirectory,
+            files,
+            outjob = run,
+            authority = "an OutJob 'Export AutoCAD dwg/dxf PCB' output run through outjob.run, plus Altium.Dxf parser readback of every fresh file (model-space entity or a layer besides 0)"
+        };
+    }
+
+    private static (string Path, string Sha256, long WriteTicks)[] DxfFiles(string directory) => Directory.Exists(directory)
+        ? Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories).Where(Etch.ProviderData.BoardSweepCore.IsDxfOutput)
+            .Select(path => (path, Hash(path), File.GetLastWriteTimeUtc(path).Ticks)).ToArray()
+        : [];
 
     private static (string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters) ResolveCommand(IClient client, string[] aliases)
     {
@@ -263,6 +348,21 @@ internal static class PcbExchangeActions
         {
             aliases
         });
+    }
+
+    private static (string Process, string Server, string Command, IReadOnlyDictionary<string, string> DefaultParameters) ResolveImportCommand(IClient client, string format, string[] aliases)
+    {
+        try { return ResolveCommand(client, aliases); }
+        catch (ApiException error) when (error.Code is "HEADLESS_NATIVE_IMPORT_UNAVAILABLE" or "NATIVE_EXCHANGE_COMMAND_NOT_REGISTERED")
+        {
+            throw new ApiException(409, "HEADLESS_NATIVE_IMPORT_UNAVAILABLE", $"Installed Altium has no headless native {format} importer; the PcbDoc was not opened or changed.", new
+            {
+                format,
+                aliases,
+                native_route = NativeImportRoutes.GetValueOrDefault(format),
+                cause = error.Code
+            });
+        }
     }
 
     private sealed record DynamicImportEntry(int Index, string Caption, bool Enabled, bool Visible, string ImageFile);
@@ -365,7 +465,7 @@ internal static class PcbExchangeActions
         var root = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = System.IO.Path.Combine(root, System.IO.Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void Close(IClient client, string path)

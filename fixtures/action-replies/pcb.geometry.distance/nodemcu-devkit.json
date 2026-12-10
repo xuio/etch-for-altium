@@ -1,0 +1,78 @@
+{
+ "_recording": {
+  "action": "pcb.geometry.distance",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "first": {
+    "component": "U1",
+    "pad": "1"
+   },
+   "second": {
+    "component": "U2",
+    "pad": "1"
+   }
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "9f61cdad87084a97b8f71bd523347ae8",
+  "action": "pcb.geometry.distance",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:38:03.1964294+00:00",
+  "completedUtc": "2026-12-09T17:38:09.7148541+00:00",
+  "result": {
+   "schema": "org.etch.pcb-geometry-distance",
+   "version": "1.0.0",
+   "path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "source_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "method": "geometry",
+   "distance_nm": 24020322,
+   "distance_mm": 24.020322,
+   "touching_or_overlapping": false,
+   "same_layer": true,
+   "first": {
+    "kind": "pad",
+    "pad": "1",
+    "net": "NRST",
+    "layer": "Top Layer"
+   },
+   "second": {
+    "kind": "pad",
+    "pad": "1",
+    "net": "GND",
+    "layer": "Top Layer"
+   },
+   "native_rejected": "DISTANCE_SHAPE_UNSUPPORTED",
+   "elapsed_ms": 5940.8,
+   "read_only": true,
+   "read_only_unchanged": true
+  },
+  "resultBytes": 585,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 541.548,
+   "lifecycle_initial_census": 1.153,
+   "queue_wait": 12.513,
+   "dispatch_preflight": 14.776,
+   "native_action": 5951.935,
+   "main_thread_total": 6517.042,
+   "messages_after_and_diff": 0.258,
+   "lifecycle_finish_receipt": 2.466,
+   "lifecycle_finish": 549.391,
+   "lifecycle_finish_census_before_close": 5.306,
+   "messages_before": 0.271,
+   "action_total": 6517.042
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

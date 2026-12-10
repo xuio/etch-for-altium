@@ -1,0 +1,309 @@
+{
+ "action": "outjob.compatibility_probe",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "active_bom_documents": {
+    "type": "array"
+   },
+   "authority": {
+    "type": "string"
+   },
+   "bom_document_kinds": {
+    "items": {
+     "properties": {
+      "caption": {
+       "type": "string"
+      },
+      "error": {
+       "type": "null"
+      },
+      "extension": {
+       "type": [
+        "null",
+        "string"
+       ]
+      },
+      "kind": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "caption",
+      "error",
+      "extension",
+      "kind"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "missing_project_documents": {
+    "type": "array"
+   },
+   "outjob_sha256": {
+    "type": "string"
+   },
+   "outputs": {
+    "items": {
+     "properties": {
+      "default_document_string": {
+       "type": "string"
+      },
+      "document_kind": {
+       "type": "string"
+      },
+      "document_path": {
+       "type": "string"
+      },
+      "generator_name": {
+       "type": "string"
+      },
+      "index": {
+       "type": "integer"
+      },
+      "media": {
+       "items": {
+        "properties": {
+         "can_enable": {
+          "type": "boolean"
+         },
+         "enabled": {
+          "type": "boolean"
+         },
+         "name": {
+          "type": "string"
+         },
+         "output_path": {
+          "type": "string"
+         },
+         "page_compatible": {
+          "type": "boolean"
+         }
+        },
+        "required": [
+         "can_enable",
+         "enabled",
+         "name",
+         "output_path",
+         "page_compatible"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "missing_files": {
+       "type": "boolean"
+      },
+      "native": {
+       "properties": {
+        "authority": {
+         "type": "string"
+        },
+        "current_output_generator_returned": {
+         "type": "boolean"
+        },
+        "current_output_generator_runtime_type": {
+         "type": "null"
+        },
+        "first_valid_document_returned": {
+         "type": "boolean"
+        },
+        "first_valid_document_runtime_type": {
+         "type": "string"
+        },
+        "page_options": {
+         "properties": {
+          "canonical_paper_kind": {
+           "type": "string"
+          },
+          "orientation": {
+           "type": "string"
+          },
+          "paper_kind": {
+           "type": "string"
+          },
+          "paper_kind_supported": {
+           "type": "boolean"
+          },
+          "paper_length": {
+           "type": "integer"
+          },
+          "paper_width": {
+           "type": "integer"
+          },
+          "print_kind": {
+           "type": "string"
+          },
+          "print_scale": {
+           "type": "integer"
+          },
+          "print_scale_mode": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "canonical_paper_kind",
+          "orientation",
+          "paper_kind",
+          "paper_kind_supported",
+          "paper_length",
+          "paper_width",
+          "print_kind",
+          "print_scale",
+          "print_scale_mode"
+         ],
+         "type": "object"
+        },
+        "project_configuration": {
+         "type": "boolean"
+        },
+        "supports_project_as_data_source": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "authority",
+        "current_output_generator_returned",
+        "current_output_generator_runtime_type",
+        "first_valid_document_returned",
+        "first_valid_document_runtime_type",
+        "page_options",
+        "project_configuration",
+        "supports_project_as_data_source"
+       ],
+       "type": "object"
+      },
+      "raw_document_path": {
+       "type": "string"
+      },
+      "view_name": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "default_document_string",
+      "document_kind",
+      "document_path",
+      "generator_name",
+      "index",
+      "media",
+      "missing_files",
+      "native",
+      "raw_document_path",
+      "view_name"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "path": {
+    "type": "string"
+   },
+   "project_documents": {
+    "items": {
+     "properties": {
+      "exists": {
+       "type": "boolean"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "loaded": {
+       "type": "boolean"
+      },
+      "path": {
+       "type": "string"
+      },
+      "physical": {
+       "type": "boolean"
+      },
+      "virtual_document": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "exists",
+      "kind",
+      "loaded",
+      "path",
+      "physical",
+      "virtual_document"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "active_bom_documents",
+   "authority",
+   "bom_document_kinds",
+   "missing_project_documents",
+   "outjob_sha256",
+   "outputs",
+   "path",
+   "project_documents",
+   "project_path",
+   "resource_actuals",
+   "schema",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:outjob.compatibility_probe/nodemcu-devkit-outjob.json",
+    "sha256": "9c07f878da393c849da4dd8df05a4c9b38eccd55a87b2d26df01806d7b9257b8"
+   }
+  ],
+  "replies": 1,
+  "sha256": "d224ccf9633917794bc1f7df9aab346d44d23525a59eaf2d6c2ccd8d6b26be16"
+ },
+ "version": "1.0.0"
+}

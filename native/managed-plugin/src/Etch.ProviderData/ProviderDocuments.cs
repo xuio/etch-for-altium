@@ -36,21 +36,27 @@ public static class ProviderDocuments
     {
         if (node is JsonObject obj)
         {
-            var track = obj["kind"]?.GetValue<string>() == "track" && obj["x1_internal"] is JsonNode && obj["y1_internal"] is JsonNode && obj["x2_internal"] is JsonNode && obj["y2_internal"] is JsonNode;
+            var track = TextOrNull(obj["kind"]) == "track" && obj["x1_internal"] is JsonNode && obj["y1_internal"] is JsonNode && obj["x2_internal"] is JsonNode && obj["y2_internal"] is JsonNode;
             var first = track ? (X: obj["x1_internal"]!.GetValue<int>(), Y: obj["y1_internal"]!.GetValue<int>()) : default;
             var second = track ? (X: obj["x2_internal"]!.GetValue<int>(), Y: obj["y2_internal"]!.GetValue<int>()) : default;
             var reverseTrack = track && (first.X > second.X || first.X == second.X && first.Y > second.Y);
             var result = new JsonObject();
-            var kind = obj["kind"]?.GetValue<string>();
+            var kind = TextOrNull(obj["kind"]);
             var fullCircleArc = kind == "arc" && EquivalentDirection(obj["start_deg"], obj["end_deg"]);
-            var name = obj["name"]?.GetValue<string>();
-            var textValue = obj["value"]?.GetValue<string>();
+            var name = TextOrNull(obj["name"]);
+            // Only a parameter primitive gives "value" a meaning (and must hold text); in any other JSON
+            // object (e.g. a profile exception {"value": 2600}) it is plain data.
+            var textValue = kind == "parameter" ? obj["value"]?.GetValue<string>() : null;
             var urlParameter = kind == "parameter" && (textValue?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true || textValue?.StartsWith("https://", StringComparison.OrdinalIgnoreCase) == true);
             var autoPositionedText = (kind is "parameter" or "designator") && obj["autoposition"]?.GetValue<bool>() == true;
             var hasSemanticFont = obj["font_spec"] is JsonObject;
+            // Paste sized by percent: Altium derives the expansion from the percent, so it is not identity.
+            var pastePercent = obj["paste_mask_percent"] is JsonNode;
             foreach (var pair in obj.OrderBy(value => value.Key, StringComparer.Ordinal))
             {
                 if (Volatile.Contains(pair.Key))
+                    continue;
+                if (pastePercent && pair.Key == "paste_mask_expansion_internal")
                     continue;
                 if (autoPositionedText && pair.Key == "at_internal")
                     continue;
@@ -109,6 +115,53 @@ public static class ProviderDocuments
         return node?.DeepClone() ?? JsonValue.Create((string?)null)!;
     }
 
+    /// <summary>The library-state number rule shared with the Python hash (library_state._normalize): rewrites every
+    /// integral number literal in place as an integer, so 60.0, 6e1 and 60 hash alike; non-integral numbers keep their
+    /// text. Applied only where a library bundle or desired file is read (library.state), never inside Hash/Serialize:
+    /// the generic canonical form of every other document stays byte-identical (site golden, F05G).</summary>
+    public static JsonNode? NormalizeIntegralNumbers(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(pair => pair.Key).ToList())
+                {
+                    var child = obj[key];
+                    var normalized = NormalizeIntegralNumbers(child);
+                    if (!ReferenceEquals(child, normalized))
+                        obj[key] = normalized;
+                }
+                return obj;
+            case JsonArray array:
+                for (var i = 0; i < array.Count; i++)
+                {
+                    var child = array[i];
+                    var normalized = NormalizeIntegralNumbers(child);
+                    if (!ReferenceEquals(child, normalized))
+                        array[i] = normalized;
+                }
+                return array;
+            case JsonValue scalar when TryIntegralNumber(scalar, out var integral):
+                return JsonNode.Parse(integral);
+            default:
+                return node;
+        }
+    }
+
+    private static bool TryIntegralNumber(JsonValue scalar, out string raw)
+    {
+        raw = "";
+        if (scalar.GetValueKind() != JsonValueKind.Number)
+            return false;
+        var text = scalar.ToJsonString();
+        if (text.IndexOfAny(['.', 'e', 'E']) < 0)
+            return false;
+        if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) || value != decimal.Truncate(value))
+            return false;
+        raw = value == 0m ? "0" : decimal.Truncate(value).ToString("0", CultureInfo.InvariantCulture);
+        return true;
+    }
+
     public static string Serialize(JsonNode value) => CanonicalText(value, null);
 
     public static string Hash(JsonNode value)
@@ -123,6 +176,11 @@ public static class ProviderDocuments
     public static string LegacyMaterializingHash(JsonNode value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonicalize(value).ToJsonString(Compact)))).ToLowerInvariant();
 
     public static string QualifiedHash(JsonNode value) => "sha256:" + Hash(value);
+
+    // Hash of one sub-tree (a settings family, a row list) in a fixed envelope. The envelope key must be one the
+    // canonical writer does not interpret: under "value" (parameter text, string or null only) any object or array
+    // threw "The node must be of type 'JsonValue'".
+    public static string QualifiedNodeHash(JsonNode value) => QualifiedHash(new JsonObject { { "node", value.DeepClone() } });
 
     public static void StampAndWrite(string path, JsonObject value)
     {
@@ -405,7 +463,8 @@ public static class ProviderDocuments
         var fullCircleArc = isArc && EquivalentDirection(obj["start_deg"], obj["end_deg"]);
         var commentName = StringEquals(obj["name"], "Comment");
         var valueNode = obj["value"];
-        RequireStringOrNull(valueNode);
+        if (isParameter)
+            RequireStringOrNull(valueNode);
         var urlParameter = false;
         if (isParameter && valueNode is not null)
         {
@@ -414,6 +473,7 @@ public static class ProviderDocuments
         }
         var autoPositionedText = (isParameter || isDesignator) && obj["autoposition"]?.GetValue<bool>() == true;
         var hasSemanticFont = obj["font_spec"] is JsonObject;
+        var pastePercent = obj["paste_mask_percent"] is JsonNode;
         var pairs = new KeyValuePair<string, JsonNode?>[obj.Count];
         var count = 0;
         foreach (var pair in obj)
@@ -423,6 +483,8 @@ public static class ProviderDocuments
         foreach (var pair in pairs)
         {
             if (Volatile.Contains(pair.Key))
+                continue;
+            if (pastePercent && pair.Key == "paste_mask_expansion_internal")
                 continue;
             if (autoPositionedText && pair.Key == "at_internal")
                 continue;
@@ -500,10 +562,13 @@ public static class ProviderDocuments
     {
         if (node is null)
             return false;
-        if (node is JsonValue value && value.TryGetValue<JsonElement>(out var element) && element.ValueKind == JsonValueKind.String)
-            return element.ValueEquals(expected);
-        return node.GetValue<string>() == expected;
+        if (node is JsonValue value && value.TryGetValue<JsonElement>(out var element))
+            return element.ValueKind == JsonValueKind.String && element.ValueEquals(expected);
+        // A non-text "kind"/"name" is plain data, not a primitive marker (it used to throw).
+        return TextOrNull(node) == expected;
     }
+
+    private static string? TextOrNull(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
     private static void RequireStringOrNull(JsonNode? node)
     {

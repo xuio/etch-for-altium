@@ -55,12 +55,14 @@ internal static class PcbCopperActions
             var copperLayers = stack.Select(layer => layer.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var boardRegions = filter.Include.Contains("outline") ? BoardRegionIdentities(board, outlineNotes) : [];
             var profObjects = Prof.Span("copper.objects");
+            // Hidden pad-counterhole drill objects are not vias (one rule, PcbHoleActions.CounterholeDrills).
+            var counterholeDrills = filter.Include.Contains("vias") ? new PcbHoleActions.CounterholeDrills(board) : null;
             foreach (var value in PcbRuleActions.Objects(board))
             {
                 var id = value.Internal_GetState_ObjectID();
                 if (id == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && filter.Include.Contains("pads"))
                     pads.Add(Pad(board, (PCB.IPCB_Pad)value, stack));
-                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && filter.Include.Contains("vias"))
+                else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eViaObject") && filter.Include.Contains("vias") && counterholeDrills?.Is((PCB.IPCB_Via)value) != true)
                     vias.Add(Via(board, (PCB.IPCB_Via)value, stack));
                 else if (id == (int)AltiumEnum.Value<PCB.TObjectId>("eRegionObject"))
                 {
@@ -107,7 +109,7 @@ internal static class PcbCopperActions
         }
     }
 
-    private sealed record StackLayer(string Name, string Kind, PCB.V7_LayerBase Layer, int V6);
+    internal sealed record StackLayer(string Name, string Kind, PCB.V7_LayerBase Layer, int V6);
 
     /// <summary>Electrical layers in stack order (top to bottom) with their board names.</summary>
     /// <summary>The top copper layer (first signal layer of the stack), for top-side pad getters (N10 composite).</summary>
@@ -124,7 +126,7 @@ internal static class PcbCopperActions
         return start < 0 || stop < 0 ? null : stack[Math.Min(start, stop)..(Math.Max(start, stop) + 1)].Select(layer => layer.Name).ToArray();
     }
 
-    private static StackLayer[] Stack(PCB.IPCB_Board board)
+    internal static StackLayer[] Stack(PCB.IPCB_Board board)
     {
         var stack = PCB.IPCB_BoardHelper.GetState_LayerStack_V7(board) ?? throw new ApiException(422, "LAYER_STACK_UNAVAILABLE", "");
         var result = new List<StackLayer>();
@@ -559,7 +561,7 @@ internal static class PcbCopperActions
     }
 
     /// <summary>Region copper as closed contours with holes: IPCB_RegionHelper.GetGeometricPolygon, else main contour + holes.</summary>
-    private static JsonArray RegionContours(PCB.IPCB_Region region, JsonArray unavailable)
+    internal static JsonArray RegionContours(PCB.IPCB_Region region, JsonArray unavailable)
     {
         var contours = new JsonArray();
         try

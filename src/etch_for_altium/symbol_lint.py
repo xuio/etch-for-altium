@@ -16,6 +16,8 @@ from .drawing_profile import DrawingProfile
 
 MIL = 10_000
 DIRECTION = {0: (1, 0), 1: (0, 1), 2: (-1, 0), 3: (0, -1)}
+ELECTRICAL_TYPE = {"input": 0, "bidirectional": 1, "output": 2, "open_collector": 3, "passive": 4, "hiz": 5,
+                   "open_emitter": 6, "power": 7}
 # Name rules for pins whose electrical type is not Power (a ground pin drawn as Passive, an exposed pad, a shield).
 GROUND = re.compile(r"^(A|D|P|S)?(GND|VSS|VEE|DAP|SHIELD|SH|CHASSIS|EP)(\b|_|$)")
 POWER = 7  # pin electrical type Power
@@ -65,20 +67,30 @@ def _distance(p: tuple[float, float], seg: tuple[tuple[float, float], tuple[floa
     return math.hypot(p[0] - (x1 + t * dx), p[1] - (y1 + t * dy))
 
 
-def _role(pin: dict) -> str:
-    """Supply, ground or signal. The electrical type decides first: a Power pin is a ground (ground token anywhere in
-    the name, or a pad/shield/chassis return), a signal when it is a regulator output rail, else a supply. Pins of
-    any other type keep the name rule: a start-anchored ground name is a ground; they are never a supply."""
+def _role(pin: dict, r: "style.Rules | None" = None) -> str:
+    """Supply, ground or signal. A bootstrap pin (``symbol.pin_semantics.bootstrap_pins``: BST of any type, BOOT when
+    Power or Passive, so an MCU BOOT0 strap input stays a signal) takes the profile's role, a supply by default. Then
+    the electrical type decides: a Power pin is a ground (ground token anywhere in the name, or a pad/shield/chassis
+    return), a signal when it is a regulator output rail, else a supply. Pins of any other type keep the name rule:
+    a start-anchored ground name is a ground; they are never a supply."""
+    r = r or style.rules()
     name = _plain(str(pin.get("name", ""))).upper()
-    if int(pin.get("electrical", 4)) == POWER:
+    electrical = int(pin.get("electrical", 4))
+    if (r.bootstrap_name and r.bootstrap_name.match(name)) or (
+            r.bootstrap_power_name and electrical in (POWER, ELECTRICAL_TYPE["passive"]) and r.bootstrap_power_name.match(name)):
+        return r.bootstrap_role
+    if electrical == POWER:
         if GROUND_TOKEN.search(name) or POWER_RETURN.match(name): return "ground"
         return "signal" if POWER_OUTPUT.match(name) else "supply"
     if GROUND.match(name): return "ground"
     return "signal"
 
 
-def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | None = None) -> list[dict]:
-    """Findings for one symbol given its full-form primitives, judged by the drawing profile."""
+def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | None = None, *,
+                part_class: str | None = None) -> list[dict]:
+    """Findings for one symbol given its full-form primitives, judged by the drawing profile. ``part_class`` (a
+    connector, LED, crystal ...) checks the default designator prefix; without it the class comes from the prefix
+    when that names one class only (a connector prefix, ``QZ``) or from a connector class override."""
     r = style.rules(profile)
     issues: list[dict] = []
 
@@ -92,6 +104,10 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
     prefix = re.sub(r"[?\d]+$", "", str(designators[0].get("value", ""))) if designators else ""
     all_designators = [str(p.get("designator")) for p in primitives if p.get("kind") == "pin"]
     want_font = style.text_font(prefix, all_designators, r.profile)
+    if designators:
+        cls = part_class or r.prefix_class(prefix) or ("connector" if name in r.connector_overrides else None)
+        wrong = r.prefix_finding(cls, prefix)
+        if wrong: issue("L-PREFIX", wrong, "warning")
     if not designators:
         issue("L-DESIGNATOR", "no designator primitive")
     for item in designators:
@@ -131,6 +147,12 @@ def lint_symbol(name: str, primitives: list[dict], profile: DrawingProfile | Non
         if str(item.get("name", "")).lower() not in visible and not item.get("hidden"):
             issue("L-PARAMETER", f"parameter {item.get('name')} is visible; only designator and comment show")
 
+    for pin in (p for p in primitives if p.get("kind") == "pin"):
+        if not r.nc_name.match(_plain(str(pin.get("name", ""))).upper()): continue
+        if int(pin.get("electrical", 4)) != ELECTRICAL_TYPE[r.nc_electrical]:
+            issue("L-NC", f"no-connect pin {pin.get('designator')} must be {r.nc_electrical}")
+        if r.nc_visible and pin.get("hidden"):
+            issue("L-NC", f"no-connect pin {pin.get('designator')} is hidden; no-connect pins stay visible")
     parts = sorted({int(p.get("part", 1)) for p in primitives if p.get("kind") == "pin"}) or [1]
     for part in parts:
         _lint_part(name, prefix, part, [p for p in primitives if int(p.get("part", 1)) in (part, 0) and p.get("kind") not in ("designator", "parameter")],
@@ -169,11 +191,19 @@ def _lint_part(name: str, prefix: str, part: int, prims: list[dict], all_pins: l
         _lint_glyph(where, pins, graphics, issue, r)
 
 
+def _connector_order(symbol: str, r) -> str | None:
+    """The order the profile's per-part override names for a connector (``physical``, ``functional``,
+    ``opposite-edge``), else None."""
+    override = r.connector_overrides.get(symbol)
+    if override is None: return None
+    return override if override in style.ORDERS else r.connector_orders.get(override)
+
+
 def _physical_order(symbol: str, pins: list[dict], r) -> bool:
     """A connector drawn in physical order: the profile says so, or its pins run 1..n top to bottom."""
-    override = r.connector_overrides.get(symbol)
-    if override is not None:
-        return (override if override in ("physical", "functional") else r.connector_orders.get(override)) == "physical"
+    order = _connector_order(symbol, r)
+    if order is not None:
+        return order == "physical"
     ordered = sorted(pins, key=lambda p: -p["at_internal"][1])
     keys = [style.designator_key(str(p.get("designator"))) for p in ordered]
     rows = [p["at_internal"][1] for p in ordered]
@@ -236,13 +266,15 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
     if right - left < need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the pin names need {need}")
     elif right - left > need: issue("L-BODY", f"body in {where} is {right - left:g} mil wide; the smallest fit is {need}")
     if right - left > r.max_width: issue("L-BODY", f"body in {where} exceeds {r.max_width} mil")
-    roles = {id(p): _role(p) for p in pins}
-    connector = prefix in r.connector_prefixes
+    roles = {id(p): _role(p, r) for p in pins}
+    channels = r.regulator_channels(symbol)
+    connector = r.is_connector_prefix(prefix)
     physical = connector and _physical_order(symbol, pins, r)
     power_unit = pins and all(roles[id(p)] in ("supply", "ground") for p in pins)
     supply_only = power_unit and all(roles[id(p)] == "supply" for p in pins)
-    if connector and columns["left"] and columns["right"]:
-        issue("L-PLACE", "connector pins belong on one edge (the edge facing the circuit)")
+    if connector and columns["left"] and columns["right"] and _connector_order(symbol, r) != "opposite-edge":
+        issue("L-PLACE", "connector pins belong on one edge (the edge facing the circuit); an opposite-edge-contacts "
+                         "connector names that class in symbol.connectors.part_overrides")
     for pin in pins:
         role, side = roles[id(pin)], ("left" if int(pin.get("orientation", 0)) == 2 else "right")
         if connector: continue
@@ -274,7 +306,10 @@ def _lint_boxed(symbol: str, prefix: str, part: int, where: str, pins: list[dict
             if r.unused_separate and (ua or ub) and ua != ub:
                 issue("L-GROUP", f"{na} and {nb}: NC, DNU, RFU and TEST each form their own group; leave one empty row")
                 continue
-            if (ra != rb) or (ra in ("supply", "ground") and na != nb):
+            # A regulator in part_data.regulator_channel_groups keeps its source channel groups: a channel's input
+            # rail next to its output (VCC11 / PLDO1) or channels of one family (PLDO2 / PLDO3) need no empty row.
+            in_channel = bool(channels) and ra == rb == "supply" and bool(channels.match(na.upper()) or channels.match(nb.upper()))
+            if ((ra != rb) or (ra in ("supply", "ground") and na != nb)) and not in_channel:
                 issue("L-GROUP", f"{na} and {nb} are different groups or rails on adjacent rows; leave one empty row")
             col_names = {_plain(str(o.get("name"))) for o in col}
             pair_a = na[-1:] in ("P", "N") and na[:-1] + ("N" if na.endswith("P") else "P") in col_names
@@ -293,11 +328,15 @@ _CLONE_IGNORED = {"unique_id", "primitive_id", "index", "owner_index", "implemen
 
 
 def _clone_view(primitives: list[dict]) -> list[dict]:
-    """Primitives as the clone policy compares them: parameters may be added, pin names uppercased."""
+    """Primitives as the clone policy compares them: parameters may be added, pin names uppercased. An
+    auto-positioned designator keeps that mode; its location is derived by Altium, so it is not compared
+    (``clone_import.autopositioned_text_location_is_derived``)."""
     out = []
     for item in primitives:
         if item.get("kind") == "parameter": continue
         item = {k: v for k, v in item.items() if k not in _CLONE_IGNORED}
+        if item.get("kind") == "designator" and item.get("autoposition") is True:
+            item.pop("at_internal", None)
         if item.get("kind") == "pin": item["name"] = str(item.get("name", "")).upper()
         out.append(item)
     return out
@@ -311,6 +350,30 @@ def lint_clone(name: str, primitives: list[dict], source: list[dict] | None) -> 
     if _clone_view(primitives) != _clone_view(source):
         return [{"symbol": name, "rule": "L-CLONE", "severity": "error",
                  "message": "exact library copy differs from its source beyond the permitted mutations"}]
+    return []
+
+
+_NET_TIE_TEXT = re.compile(r"net[\s_-]*tie", re.IGNORECASE)
+
+
+def net_tie_symbol_findings(name: str, spec: dict) -> list[dict]:
+    """L-NET-TIE: a symbol that is a net tie (designator prefix NT/NET, or "net tie" in its name or description)
+    carries the component type Net Tie, so the board's DRC accepts the joint and the BOM rule is explicit; a symbol
+    typed Net Tie has exactly two pins."""
+    from .library_form import NET_TIE_KINDS
+    kind = str(spec.get("component_kind") or "standard")
+    primitives = spec.get("primitives") or []
+    designators = [p for p in primitives if p.get("kind") == "designator"]
+    prefix = re.sub(r"[?\d]+$", "", str(designators[0].get("value", ""))).upper() if designators else ""
+    looks = prefix in ("NT", "NET") or bool(_NET_TIE_TEXT.search(f"{name} {spec.get('description') or ''}"))
+    if looks and kind not in NET_TIE_KINDS:
+        return [{"symbol": name, "rule": "L-NET-TIE", "severity": "error",
+                 "message": f"looks like a net tie (prefix {prefix or '-'} / name / description) but the component type is "
+                            f"{kind}; set component_kind net_tie (or net_tie_bom)"}]
+    pins = {str(p.get("designator")) for p in primitives if p.get("kind") == "pin"}
+    if kind in NET_TIE_KINDS and len(pins) < 2:
+        return [{"symbol": name, "rule": "L-NET-TIE", "severity": "error",
+                 "message": f"component type {kind} with {len(pins)} pin(s); a net tie joins two nets"}]
     return []
 
 
@@ -332,7 +395,10 @@ def lint_bundle(bundle: dict, profile: DrawingProfile | None = None, *, exact_cl
         if resource["name"] in clones:
             findings.extend(lint_clone(resource["name"], primitives, sources.get(resource["name"])))
         else:
-            findings.extend(lint_symbol(resource["name"], primitives, r.profile))
+            spec = resource.get("spec", {})
+            findings.extend(lint_symbol(resource["name"], primitives, r.profile,
+                                        part_class=resource.get("class") or spec.get("class")))
+        findings.extend(net_tie_symbol_findings(resource["name"], resource.get("spec", {})))
     report = _report(findings, len(names), r)
     report["exact_clones"] = sorted(clones & set(names))
     return report
@@ -346,7 +412,7 @@ def lint_managed_operations(operations: Iterable[dict], profile: DrawingProfile 
     for op in operations:
         if op.get("action") == "delete": continue
         count += 1
-        findings.extend(lint_symbol(op["name"], op.get("primitives", []), r.profile))
+        findings.extend(lint_symbol(op["name"], op.get("primitives", []), r.profile, part_class=op.get("class")))
     return _report(findings, count, r)
 
 
@@ -356,3 +422,13 @@ def format_findings(report: dict) -> list[str]:
     rules_used = f" [drawing profile {profile['name']} {profile['hash'][:12]}]" if profile else ""
     lines.append(f"{report['symbols']} symbol(s), {report['errors']} error(s), {report['warnings']} warning(s){rules_used}")
     return lines
+
+
+def lint_library_bundle(bundle: dict, profile: DrawingProfile | None = None) -> tuple[dict, list[str]]:
+    """``etch lint`` on a library bundle: symbols for a SchLib, the footprint drawing rules for a PcbLib."""
+    if str(bundle.get("library_kind", "")).lower() == "pcblib":
+        from .footprint_quality import format_footprint_findings, lint_footprint_bundle
+        report = lint_footprint_bundle(bundle, profile)
+        return report, format_footprint_findings(report)
+    report = lint_bundle(bundle, profile)
+    return report, format_findings(report)

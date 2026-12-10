@@ -39,10 +39,14 @@ public static class VariantPlanCore
             var action = before is null ? "create" : "update";
             if (resourceType == "component-variation")
                 for (var index = changes.Count - 1; index >= 0; index--)
-                    if (changes[index]?["path"]?.GetValue<string>() is "/altium/properties/component" or "/altium/properties/calculated_alternate_part")
+                    if (IsAltiumDerived(changes[index]?["path"]?.GetValue<string>()))
                         changes.RemoveAt(index);
             if (changes.Count == 0)
+            {
+                if (resourceType == "component-variation" && AlternateMismatch(after, before) is { } mismatch)
+                    blockers.Add(new JsonObject { ["address"] = address, ["action"] = "blocked", ["reason"] = mismatch });
                 continue;
+            }
             var beforeHash = before is null ? null : DesignMerkle.QualifiedHash(before);
             var afterHash = DesignMerkle.QualifiedHash(after);
             var tuple = Approval(address, beforeHash, afterHash);
@@ -253,6 +257,28 @@ public static class VariantPlanCore
         };
         plan["content_hash"] = DesignMerkle.QualifiedHash(plan);
         return plan;
+    }
+
+    /// <summary>Variation fields Altium derives on readback (the owning component's identity, the calculated
+    /// alternate): read-only, so they neither block a plan nor count against convergence.</summary>
+    private static bool IsAltiumDerived(string? path) => path is "/altium/properties/component" or "/altium/properties/calculated_alternate_part"
+        or "/altium/properties/alternate_link/display" or "/altium/properties/alternate_link/valid" or "/altium/properties/alternate_link/linked_to_vault"
+        || (path?.StartsWith("/altium/properties/component/", StringComparison.Ordinal) ?? false);
+
+    /// <summary>A converged variation that requests an alternate part must read back with a valid alternate
+    /// library link whose library reference is that part; otherwise the alternate link did not take. (The
+    /// component's own library reference stays the base part while another variant is current.) The part is the
+    /// desired link's symbol reference: Altium names an alternate by the linked part's Comment, so the name
+    /// (alternate_part) is not the library reference (VARIANT-ALT-NAME-LOST); a row without a link falls back to it.</summary>
+    private static string? AlternateMismatch(JsonObject desired, JsonObject? observed)
+    {
+        if (Text(desired["spec"]?["alternate_part"]) is not { Length: > 0 } name || observed is null)
+            return null;
+        var requested = Text(desired["altium"]?["properties"]?["alternate_link"]?["symbol_reference"]) is { Length: > 0 } symbol ? symbol : name;
+        var link = observed["altium"]?["properties"]?["alternate_link"] as JsonObject;
+        var actual = Text(link?["symbol_reference"]);
+        var valid = link?["valid"] is JsonValue flag && flag.TryGetValue<bool>(out var isValid) && isValid;
+        return actual == requested && valid ? null : $"alternate part not linked: alternate link library_reference is '{actual}' (valid: {valid}), requested '{requested}'";
     }
 
     private static string? UnsupportedReason(string type, string action, JsonArray changes)

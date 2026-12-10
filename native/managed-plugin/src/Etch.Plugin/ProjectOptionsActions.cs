@@ -54,6 +54,10 @@ internal static class ProjectOptionsActions
         var config = ServerConfig.Load();
         var projectPath = Path(parameters, "project_path");
         RequireCandidate(projectPath);
+        // Candidate-target rule (same check as design.pcb.apply, ServerConfig.IsCandidateOrDaily): a canary project that is
+        // never below a release root (no-follow) applies without the sealed approval when no approval is supplied; the
+        // receipt says approval=candidate-target. Anywhere else, or with an approval_path, the sealed approval stays required.
+        var candidateTarget = !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(projectPath);
         var desiredPath = Path(parameters, "desired_path");
         var planPath = Path(parameters, "plan_path");
         var journalPath = Path(parameters, "journal_path");
@@ -67,21 +71,21 @@ internal static class ProjectOptionsActions
         var desired = ReadState(desiredPath);
         var observed = Observe(projectPath);
         var fresh = BuildPlan(projectPath, desiredPath, desired, observed);
-        if (saved["content_hash"]?.GetValue<string>() != expected || fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "PROJECT_OPTIONS_PLAN_STALE", "Saved project-options plan does not reproduce from live Altium state.", new
             {
                 expected,
                 saved = saved["content_hash"]?.GetValue<string>(),
                 fresh = fresh["content_hash"]?.GetValue<string>()
             });
-        var attribution = ApprovalAttributionActions.Require(parameters, fresh);
+        var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);
         var operations = fresh["operations"]!.AsArray();
         if (operations.Count == 0)
             return NoOp(receiptPath, journalPath, fresh, attribution);
         var beforeHash = Hash(projectPath);
         var backup = journalPath + ".PrjPcb.bak";
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(backup)!);
-        File.Copy(projectPath, backup, true);
+        { File.Copy(projectPath, backup, true); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         var journal = new JsonObject { { "schema", "org.etch.project-options-transaction-journal" }, { "version", Version }, { "status", "prepared" }, { "project_path", projectPath }, { "plan_hash", expected }, { "native_sha256_before", "sha256:" + beforeHash }, { "backup_path", backup }, { "boundary_crossings", new JsonArray("candidate native project-option mutation", "TOP-tier standing candidate approval attributed to goal:standing-autonomy-2026-08-26") } };
         Stamp(journalPath, journal);
         var phase = "prepared";
@@ -104,9 +108,13 @@ internal static class ProjectOptionsActions
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "PROJECT_OPTIONS_SECOND_PLAN_NOT_EMPTY", "Unchanged project options produced a non-empty second plan.", second["operations"]?.DeepClone());
             var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "converged" }, { "project_path", projectPath }, { "plan_hash", expected }, { "project_options_hash", after["semantic_hash"]?.DeepClone() }, { "native_sha256_before", "sha256:" + beforeHash }, { "native_sha256_after", "sha256:" + Hash(projectPath) }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "operation_count", operations.Count }, { "setter_count", SetterCount(fresh["desired_state"]!.AsObject(), operations) }, { "authority", "typed IProject/IProjectProperties/IWSM_Project/IComparisonOption native getters and family-minimal setters; IWSM_Project.Save; forced native re-pull" }, { "boundary_crossings", journal["boundary_crossings"]?.DeepClone() } };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "candidate-target";
             Stamp(receiptPath, receipt);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -293,6 +301,32 @@ internal static class ProjectOptionsActions
         wsm.Save();
     }
 
+    /// <summary>The TErrorKind member name of a compile violation's kind number, or null.</summary>
+    internal static string? ErrorKindName(long id) => AltiumEnum.KindName<TErrorKind>(id);
+
+    /// <summary>The project's net identifier scope (TFlattenMode member name), or null when the project has no options.</summary>
+    internal static string? HierarchyModeName(object? project) =>
+        project is null ? null : AltiumEnum.NameOf(((RT_Workspace.IProject)project).DM_HierarchyMode());
+
+    /// <summary>Sets the project's net identifier scope to Hierarchical (sheet entry to port, power ports global), and
+    /// saves the project through the workspace.</summary>
+    internal static bool SetHierarchicalScope(object? project)
+    {
+        if (project is not IWSM_Project wsm)
+            return false;
+        var native = (RT_Workspace.IProject)project;
+        // Same write path as project.options.apply: inside a workspace update, then the workspace saves the project.
+        wsm.BeginUpdate();
+        try
+        {
+            native.DM_SetHierarchyMode(AltiumEnum.Value<TFlattenMode>("eFlatten_Hierarchical_GlobalPorts"));
+            native.DM_SetModified();
+        }
+        finally { wsm.EndUpdate(); }
+        wsm.Save();
+        return true;
+    }
+
     private static JsonArray EnumRows<TKind, TLevel>(Func<TKind, TLevel> getter) where TKind : struct, Enum where TLevel : struct, Enum => new(Enum.GetValues<TKind>().Distinct().OrderBy(value => Convert.ToInt32(value)).Select(kind => (JsonNode?)new JsonObject { { "kind", kind.ToString() }, { "kind_value", Convert.ToInt32(kind) }, { "level", getter(kind).ToString() }, { "level_value", Convert.ToInt32(getter(kind)) } }).ToArray());
     private static void ApplyEnumRows<TKind, TLevel>(JsonArray rows, Action<TKind, TLevel> setter) where TKind : struct, Enum where TLevel : struct, Enum
     {
@@ -352,7 +386,7 @@ internal static class ProjectOptionsActions
                 rows.Add(new JsonObject { { "family", family }, { "desired_hash", HashNode(desired[family]!) }, { "observed_hash", HashNode(observed[family]!) } });
         return rows;
     }
-    private static string SemanticHash(JsonObject state) => ProviderDocuments.QualifiedHash(Semantic(state)); private static string HashNode(JsonNode value) => ProviderDocuments.QualifiedHash(new JsonObject { { "value", value.DeepClone() } });
+    private static string SemanticHash(JsonObject state) => ProviderDocuments.QualifiedHash(Semantic(state)); private static string HashNode(JsonNode value) => ProviderDocuments.QualifiedNodeHash(value);
     private static string ProviderFingerprint() => ProviderDocuments.QualifiedHash(new JsonObject { { "provider", "org.etch.project-options" }, { "version", Version }, { "native_interfaces", new JsonArray("RT_Workspace.IProject", "RT_Workspace.IProjectProperties", "WS_Interfaces.IWSM_Project", "Comparators.Interfaces.IComparisonOption") }, { "ui_automation", false } });
     private static string PolicyHash() => ProviderDocuments.QualifiedHash(new JsonObject { { "schema", "org.etch.project-options-policy" }, { "version", Version }, { "minimum_approval_tier", "top" }, { "candidate_only", true }, { "production_behavior", "stop" }, { "native_authority", true }, { "full_enum_coverage_required", true }, { "second_plan_empty_required", true }, { "rollback", "byte-exact PrjPcb" } });
     internal static string CurrentSemanticHash(string projectPath) => Observe(projectPath)["semantic_hash"]!.GetValue<string>();
@@ -376,13 +410,18 @@ internal static class ProjectOptionsActions
             count += 25;
         return count;
     }
-    private static object NoOp(string receiptPath, string journalPath, JsonObject plan, ApprovalAttributionActions.Attribution attribution)
+    private static object NoOp(string receiptPath, string journalPath, JsonObject plan, ApprovalAttributionActions.Attribution? attribution)
     {
-        var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "project_options_hash", plan["observed_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "approval_consumed", true } };
-        ApprovalAttributionActions.Attach(receipt, attribution);
+        var consumed = attribution is not null;
+        var receipt = new JsonObject { { "schema", "org.etch.project-options-apply-receipt" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "project_options_hash", plan["observed_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "approval_consumed", consumed } };
+        if (attribution is not null)
+            ApprovalAttributionActions.Attach(receipt, attribution);
+        else
+            receipt["approval"] = "candidate-target";
         Stamp(receiptPath, receipt);
         // Single-use holds for a zero-change plan too: the approval is consumed, so it cannot be applied again.
-        ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+        if (attribution is not null)
+            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
         var journal = new JsonObject { { "schema", "org.etch.project-options-transaction-journal" }, { "version", Version }, { "status", "no-op" }, { "plan_hash", plan["content_hash"]?.DeepClone() }, { "receipt_path", receiptPath } };
         Stamp(journalPath, journal);
         return new
@@ -393,7 +432,7 @@ internal static class ProjectOptionsActions
             receipt_path = receiptPath,
             journal_path = journalPath,
             second_plan_empty = true,
-            approval_consumed = true
+            approval_consumed = consumed
         };
     }
     private static void Rollback(string projectPath, string backup, string expectedHash)
@@ -403,7 +442,7 @@ internal static class ProjectOptionsActions
             project_path = projectPath
         }, JsonOptions.Default));
         File.Copy(backup, projectPath, true);
-        if (Hash(projectPath) != expectedHash)
+        if (!FileSha256.Matches(expectedHash, Hash(projectPath)))
             throw new IOException("Restored PrjPcb hash mismatch.");
         _ = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
         {

@@ -20,7 +20,16 @@ internal static partial class SwapOptimizerActions
     private const string Schema = "org.etch.swap-optimizer-capability";
     private const string Version = "1.0.0";
     private static string ActiveMarker => Path.Combine(ServerConfig.Root, "swap-optimizer-dialog.active");
-    private static string PinSwapPreferencesMarker => Path.Combine(ServerConfig.Root, "pin-swap-preferences.active");
+    /// <summary>Audited structure of Altium's "Configure Swapping Information In Components" modal
+    /// (TConfigureAllPinSwap, config/dialog-structural-identities.json). Never expected: declared only as a
+    /// safety net (Cancel, then fail the run). SWAPOPT-MODAL.</summary>
+    internal const string ConfigureSwapAlias = "sha256:dcf6f275efac8c27684471d71b39b5bb99862787f92681e26f4975058397eb21";
+    /// <summary>Audited "Results From Net/Pin Optimization" acknowledgement (OK), as in the dialog-policy registry.</summary>
+    internal const string ResultsAckAlias = "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668";
+    /// <summary>"Confirm Iterative Optimizer?" (TMessageForm, &amp;No/&amp;Yes), opened by PinSwapper:RunAutoPinSwapper
+    /// when a component is eligible. Answered by the <c>iterative</c> parameter: false (default) = No, a single
+    /// optimizer pass; true = Yes, iterative passes. SWAPOPT-ITERATIVE.</summary>
+    internal const string IterativeConfirmAlias = "sha256:02dce137f9e3bca7574c17ea4cde7018a7975148da13c5200375e8f3d23bac45";
     private static readonly Regex OptimizerName = new(
         @"swap.?optimizer|optimi[sz].*(pin|part).*swap|(pin|part).*swap.*optimi[sz]|auto.*(pin|part).*swap|(pin|part).*swap.*auto",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -37,7 +46,7 @@ internal static partial class SwapOptimizerActions
             throw new ApiException(409, "PROJECT_CONTEXT_MISMATCH", projectPath);
         var before = SourceHashes(project, projectPath, pcbPath);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath, new
             {
                 violation_count = project.DM_ViolationCount()
@@ -146,289 +155,24 @@ internal static partial class SwapOptimizerActions
         });
     }
 
-    private static object ArmPreferencesDialogProbe(IClient client, JsonElement parameters, string projectPath, string pcbPath, JsonObject before, string resultPath)
-    {
-        if (File.Exists(PinSwapPreferencesMarker))
-            throw new ApiException(409, "PREFERENCES_DIALOG_ALREADY_ARMED", "A governed Preferences operation is already armed.");
-        if (File.Exists(resultPath))
-            File.Delete(resultPath);
-        var existing = ProcessWindows().Select(value => value.Handle).ToHashSet();
-        var armedUtc = DateTimeOffset.UtcNow;
-        var expiresUtc = armedUtc.AddSeconds(45);
-        var marker = new JsonObject { { "schema", "org.etch.armed-dialog-token" }, { "version", "1.0.0" }, { "action", "design.pin_swap_option.set" }, { "operation", "probe-interactive-routing-page" }, { "process_id", Environment.ProcessId }, { "candidate_only", true }, { "armed_utc", armedUtc }, { "expires_utc", expiresUtc }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "result_path", resultPath }, { "source_hashes", before.DeepClone() }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" } };
-        Directory.CreateDirectory(Path.GetDirectoryName(PinSwapPreferencesMarker)!);
-        File.WriteAllBytes(PinSwapPreferencesMarker, JsonSerializer.SerializeToUtf8Bytes(marker, JsonOptions.Indented));
-        _ = Task.Run(() =>
-        {
-            var result = new JsonObject { { "schema", "org.etch.pin-swap-preference-dialog-result" }, { "version", "1.0.0" }, { "status", "failed" }, { "armed_utc", armedUtc }, { "completed_utc", null }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "source_hashes_before", before.DeepClone() }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" } };
-            var deadline = expiresUtc;
-            IntPtr target = IntPtr.Zero;
-            while (DateTimeOffset.UtcNow < deadline)
-            {
-                target = ProcessWindows().Where(value => !existing.Contains(value.Handle)).Select(value => value.Handle).FirstOrDefault(handle => WindowTitle(handle).Contains("Preferences", StringComparison.OrdinalIgnoreCase));
-                if (target != IntPtr.Zero)
-                    break;
-                Thread.Sleep(25);
-            }
-            try
-            {
-                if (target == IntPtr.Zero)
-                    throw new InvalidOperationException("PREFERENCES_DIALOG_NOT_FOUND_BEFORE_TOKEN_EXPIRY");
-                Thread.Sleep(2000);
-                var root = AutomationElement.FromHandle(target);
-                var page = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TreeNode Interactive Routing")) ?? throw new InvalidOperationException("PREFERENCES_INTERACTIVE_ROUTING_PAGE_NOT_FOUND");
-                var pageHostBefore = PreferencesPageHost(root);
-                var activationMethod = "none";
-                if (page.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selection))
-                {
-                    ((SelectionItemPattern)selection).Select();
-                    activationMethod = "SelectionItemPattern.Select";
-                    Thread.Sleep(500);
-                }
-                var pageHostAfter = PreferencesPageHost(root);
-                if (pageHostAfter == pageHostBefore && TryLegacyDefaultAction(page))
-                {
-                    activationMethod = "LegacyIAccessiblePattern.DoDefaultAction";
-                    Thread.Sleep(750);
-                    pageHostAfter = PreferencesPageHost(root);
-                }
-                if (pageHostAfter == pageHostBefore && page.TryGetCurrentPattern(InvokePattern.Pattern, out var pageInvoke))
-                {
-                    ((InvokePattern)pageInvoke).Invoke();
-                    activationMethod = "InvokePattern.Invoke";
-                    Thread.Sleep(750);
-                    pageHostAfter = PreferencesPageHost(root);
-                }
-                JsonObject? computedNavigation = null;
-                JsonObject? computedClick = null;
-                if (pageHostAfter == pageHostBefore)
-                {
-                    var tree = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "PagesTree")) ?? throw new InvalidOperationException("PREFERENCES_PAGE_TREE_NOT_FOUND");
-                    var treeHandle = new IntPtr(tree.Current.NativeWindowHandle);
-                    if (treeHandle == IntPtr.Zero)
-                        throw new InvalidOperationException("PREFERENCES_PAGE_TREE_HANDLE_UNAVAILABLE");
-                    var search = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "SearchEdit"));
-                    var delivered = false;
-                    if (search is not null && search.TryGetCurrentPattern(ValuePattern.Pattern, out var searchValue))
-                    {
-                        ((ValuePattern)searchValue).SetValue("Interactive Routing");
-                        Thread.Sleep(750);
-                        delivered = PostTargetedKey(treeHandle, 0x24) && PostTargetedKey(treeHandle, 0x0D);
-                        computedNavigation = new JsonObject { { "search_automation_id", "SearchEdit" }, { "search_value", "Interactive Routing" }, { "target_automation_id", "PagesTree" }, { "target_native_handle", treeHandle.ToInt64() }, { "node_automation_id", "TreeNode Interactive Routing" }, { "basis", "exact UIA search control value followed by HOME/ENTER on the filtered process-owned tree" }, { "all_messages_posted", delivered }, { "message_sequence", "ValuePattern.SetValue plus process-owned WM_KEYDOWN/WM_KEYUP via PostMessage; no global input" } };
-                        activationMethod = "exact Preferences search plus process-owned filtered-tree key messages";
-                        Thread.Sleep(3000);
-                        pageHostAfter = PreferencesPageHost(root);
-                    }
-                    if (pageHostAfter == pageHostBefore)
-                    {
-                        var items = tree.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem));
-                        var targetIndex = -1;
-                        for (var itemIndex = 0; itemIndex < items.Count; itemIndex++)
-                        {
-                            if (items[itemIndex].Current.AutomationId == "TreeNode Interactive Routing")
-                            {
-                                targetIndex = itemIndex;
-                                break;
-                            }
-                        }
-                        if (targetIndex < 0)
-                            throw new InvalidOperationException("PREFERENCES_PAGE_NODE_ORDINAL_UNAVAILABLE");
-                        delivered = PostTargetedKey(treeHandle, 0x24);
-                        Thread.Sleep(250);
-                        for (var downIndex = 0; downIndex < targetIndex; downIndex++)
-                        {
-                            delivered = PostTargetedKey(treeHandle, 0x28) && delivered;
-                            Thread.Sleep(5);
-                        }
-                        delivered = PostTargetedKey(treeHandle, 0x0D) && delivered;
-                        computedNavigation = new JsonObject { { "target_automation_id", "PagesTree" }, { "target_native_handle", treeHandle.ToInt64() }, { "node_automation_id", "TreeNode Interactive Routing" }, { "basis", "exact target ordinal in the process-owned UIA ListItem sequence after search fallback" }, { "home", true }, { "down_count", targetIndex }, { "enter", true }, { "all_messages_posted", delivered }, { "message_sequence", "process-owned WM_KEYDOWN/WM_KEYUP via PostMessage; no global input" } };
-                        activationMethod = "process-owned HWND key messages from exact UIA target ordinal";
-                        Thread.Sleep(5000);
-                        pageHostAfter = PreferencesPageHost(root);
-                    }
-                    if (pageHostAfter == pageHostBefore)
-                    {
-                        var bounds = page.Current.BoundingRectangle;
-                        if (!bounds.IsEmpty && !double.IsNaN(bounds.Left) && !double.IsNaN(bounds.Top))
-                        {
-                            var screenPoint = new NativePoint { X = checked((int)Math.Round(bounds.Left + bounds.Width / 2)), Y = checked((int)Math.Round(bounds.Top + bounds.Height / 2)) };
-                            var clientPoint = screenPoint;
-                            if (!ScreenToClient(treeHandle, ref clientPoint))
-                                throw new InvalidOperationException("PREFERENCES_PAGE_COORDINATE_CONVERSION_FAILED");
-                            var packed = new IntPtr((clientPoint.X & 0xffff) | ((clientPoint.Y & 0xffff) << 16));
-                            var down = SendMessageTimeout(treeHandle, 0x0201, new UIntPtr(1), packed, 2, 1000, out _);
-                            var up = SendMessageTimeout(treeHandle, 0x0202, UIntPtr.Zero, packed, 2, 1000, out _);
-                            computedClick = new JsonObject { { "target_automation_id", "PagesTree" }, { "target_native_handle", treeHandle.ToInt64() }, { "node_automation_id", "TreeNode Interactive Routing" }, { "basis", "center of exact UIA node bounding rectangle converted from screen to target-client coordinates" }, { "screen_x", screenPoint.X }, { "screen_y", screenPoint.Y }, { "client_x", clientPoint.X }, { "client_y", clientPoint.Y }, { "down_delivered", down != IntPtr.Zero }, { "up_delivered", up != IntPtr.Zero }, { "message_sequence", "WM_LBUTTONDOWN/WM_LBUTTONUP via SendMessageTimeout" } };
-                            activationMethod = "process-owned HWND mouse messages at UIA-computed point";
-                            Thread.Sleep(1000);
-                            pageHostAfter = PreferencesPageHost(root);
-                        }
-                    }
-                }
-                if (string.IsNullOrWhiteSpace(pageHostAfter) || pageHostAfter == pageHostBefore)
-                    throw new InvalidOperationException("PREFERENCES_PAGE_ACTIVATION_FAILED:" + pageHostBefore);
-                page = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "TreeNode Interactive Routing")) ?? page;
-                var selectionReadback = page.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var selected) && ((SelectionItemPattern)selected).Current.IsSelected;
-                var elements = root.FindAll(TreeScope.Descendants, new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.CheckBox), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.RadioButton), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text), new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)));
-                var rows = new JsonArray();
-                for (var index = 0; index < elements.Count; index++)
-                {
-                    try
-                    {
-                        var current = elements[index].Current;
-                        if (!string.IsNullOrWhiteSpace(current.Name))
-                            rows.Add(new JsonObject { { "index", index }, { "automation_id", current.AutomationId ?? "" }, { "name", current.Name ?? "" }, { "class", current.ClassName ?? "" }, { "control_type", current.ControlType?.ProgrammaticName ?? "" }, { "framework", current.FrameworkId ?? "" }, { "enabled", current.IsEnabled }, { "offscreen", current.IsOffscreen }, { "native_handle", current.NativeWindowHandle } });
-                    }
-                    catch (ElementNotAvailableException) { }
-                }
-                var evidence = new JsonObject { { "window_handle", target.ToInt64() }, { "class", WindowClass(target) }, { "title", WindowTitle(target) }, { "selected_page_requested", "Interactive Routing" }, { "page_host_before", pageHostBefore }, { "page_host_after", pageHostAfter }, { "activation_method", activationMethod }, { "computed_navigation", computedNavigation }, { "computed_click", computedClick }, { "selection_item_readback", selectionReadback }, { "elements", rows }, { "dismiss_method", "UIA InvokePattern on exact btnCancel; WM_CLOSE only as bounded recovery" }, { "focus_required", false }, { "global_input", false }, { "coordinates", computedClick is not null }, { "pixels", false } };
-                var cancel = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "btnCancel"));
-                if (cancel is null || !cancel.TryGetCurrentPattern(InvokePattern.Pattern, out var invoke))
-                    throw new InvalidOperationException("PREFERENCES_CANCEL_INVOKE_UNAVAILABLE");
-                ((InvokePattern)invoke).Invoke();
-                var closeDeadline = DateTimeOffset.UtcNow.AddSeconds(3);
-                while (IsWindow(target) && DateTimeOffset.UtcNow < closeDeadline)
-                    Thread.Sleep(20);
-                if (IsWindow(target))
-                    PostMessage(target, 0x0010, IntPtr.Zero, IntPtr.Zero);
-                evidence["dismissed"] = !IsWindow(target);
-                if (IsWindow(target))
-                    throw new InvalidOperationException("PREFERENCES_DIALOG_DISMISS_TIMEOUT");
-                result["status"] = "succeeded";
-                result["dialog"] = evidence;
-            }
-            catch (Exception error) { if (IsWindow(target)) { PostMessage(target, 0x0010, IntPtr.Zero, IntPtr.Zero); var closeDeadline = DateTimeOffset.UtcNow.AddSeconds(3); while (IsWindow(target) && DateTimeOffset.UtcNow < closeDeadline) Thread.Sleep(20); } result["error"] = error.GetBaseException().Message; result["dismissed_after_failure"] = !IsWindow(target); }
-            finally
-            {
-                result["completed_utc"] = DateTimeOffset.UtcNow;
-                result["content_hash"] = ProviderDocuments.QualifiedHash(result);
-                try
-                {
-                    Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
-                    var temporary = resultPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                    File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(result, JsonOptions.Indented));
-                    File.Move(temporary, resultPath, true);
-                }
-                finally { try { if (File.Exists(PinSwapPreferencesMarker)) File.Delete(PinSwapPreferencesMarker); } catch { } }
-            }
-        });
-        var commandParameters = "";
-        NativeProcessPolicy.Dispatch(client, "Client:SetupPreferences", ref commandParameters, null);
-        var canonical = new JsonObject { { "status", "armed" }, { "native_command", "Client:SetupPreferences" }, { "result_path", resultPath }, { "armed_utc", armedUtc }, { "expires_utc", expiresUtc }, { "mutation_attempted", false }, { "candidate_only", true }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" }, { "authority", "native command queued on the Altium thread plus a short-lived exact candidate token; collection proves the process-owned UIA result after the main thread is released" } };
-        canonical["content_hash"] = ProviderDocuments.QualifiedHash(canonical);
-        return InspectionArtifacts.Complete(parameters, new JsonObject { { "schema", "org.etch.pin-swap-preference-dialog-arm" }, { "version", "1.0.0" }, { "canonical", canonical }, { "content_hash", canonical["content_hash"]!.DeepClone() } });
-    }
-
-    private static object CollectPreferencesDialogProbe(JsonElement parameters, string projectPath, string pcbPath, JsonObject before, string resultPath)
-    {
-        if (!File.Exists(resultPath))
-            throw new ApiException(409, "PREFERENCES_DIALOG_RESULT_PENDING", "The governed Preferences result is not available yet.", new
-            {
-                result_path = resultPath,
-                marker_armed = File.Exists(PinSwapPreferencesMarker)
-            });
-        JsonNode result;
-        try
-        {
-            result = JsonNode.Parse(File.ReadAllBytes(resultPath)) ?? throw new InvalidDataException("empty result");
-        }
-        catch (Exception error) { throw new ApiException(422, "PREFERENCES_DIALOG_RESULT_INVALID", error.Message); }
-        var status = result["status"]?.GetValue<string>();
-        if (status != "succeeded")
-            throw new ApiException(422, "PREFERENCES_DIALOG_PROBE_FAILED", result["error"]?.GetValue<string>() ?? "unknown governed dialog failure", new
-            {
-                result_path = resultPath,
-                result
-            });
-        var after = new JsonObject { { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_sha256", "sha256:" + Hash(pcbPath) } };
-        var expected = result["source_hashes_before"] as JsonObject ?? throw new ApiException(422, "PREFERENCES_DIALOG_RESULT_INVALID", "The governed Preferences result omitted its source hash preconditions.");
-        var expectedProject = expected["project_sha256"]?.GetValue<string>();
-        var expectedPcb = expected["pcb_sha256"]?.GetValue<string>();
-        if (after["project_sha256"]?.GetValue<string>() != expectedProject || after["pcb_sha256"]?.GetValue<string>() != expectedPcb)
-            throw new ApiException(422, "PREFERENCES_DIALOG_PROBE_MUTATED_NATIVE_FILES", "Read-only Preferences discovery changed candidate bytes.", new
-            {
-                before = expected,
-                after
-            });
-        var canonical = new JsonObject { { "status", "interactive-routing-page-observed-dismissed" }, { "native_command", "Client:SetupPreferences" }, { "dialog_result", result.DeepClone() }, { "mutation_attempted", false }, { "candidate_only", true }, { "operator_authorization", "goal:standing-autonomy-2026-08-26" }, { "authority", "native command plus exact process-owned HWND/UI Automation page selection/census and Cancel; asynchronous two-phase handling releases Altium's main thread; no focus, global input, coordinates or pixels" } };
-        canonical["content_hash"] = ProviderDocuments.QualifiedHash(canonical);
-        return InspectionArtifacts.Complete(parameters, new JsonObject { { "schema", "org.etch.pin-swap-preference-dialog-probe" }, { "version", "1.1.0" }, { "canonical", canonical }, { "content_hash", canonical["content_hash"]!.DeepClone() }, { "advisory", new JsonObject { { "project_path", projectPath }, { "pcb_path", pcbPath }, { "source_hashes", after } } } });
-    }
-
-    private static (IntPtr Handle, string Title)[] ProcessWindows()
-    {
-        var rows = new List<(IntPtr, string)>();
-        EnumWindows((handle, _) => { GetWindowThreadProcessId(handle, out var owner); if (owner == (uint)Environment.ProcessId && IsWindowVisible(handle)) rows.Add((handle, WindowTitle(handle))); return true; }, IntPtr.Zero);
-        return rows.ToArray();
-    }
-    private static string PreferencesPageHost(AutomationElement root)
-    {
-        var hosts = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ClassNameProperty, "TServerExternalFormComponentRefCount"));
-        var values = new List<string>();
-        for (var index = 0; index < hosts.Count; index++)
-        {
-            try
-            {
-                var name = hosts[index].Current.Name;
-                if (!string.IsNullOrWhiteSpace(name))
-                    values.Add(name);
-            }
-            catch (ElementNotAvailableException) { }
-        }
-        return string.Join("|", values.Order(StringComparer.Ordinal));
-    }
-    private static bool TryLegacyDefaultAction(AutomationElement element)
-    {
-        var pattern = AutomationPattern.LookupById(10018);
-        if (pattern is null || !element.TryGetCurrentPattern(pattern, out var value) || value is null)
-            return false;
-        var method = value.GetType().GetMethod("DoDefaultAction", BindingFlags.Public | BindingFlags.Instance); // public-member-reflection
-        if (method is null)
-            return false;
-        method.Invoke(value, null);
-        return true;
-    }
-    private static bool PostTargetedKey(IntPtr handle, uint virtualKey)
-    {
-        var key = new IntPtr(unchecked((long)virtualKey));
-        return PostMessage(handle, 0x0100, key, IntPtr.Zero) && PostMessage(handle, 0x0101, key, IntPtr.Zero);
-    }
-    private static string WindowClass(IntPtr handle)
-    {
-        var value = new StringBuilder(256);
-        _ = GetClassName(handle, value, value.Capacity);
-        return value.ToString();
-    }
-    private static string WindowTitle(IntPtr handle)
-    {
-        var value = new StringBuilder(512);
-        _ = GetWindowText(handle, value, value.Capacity);
-        return value.ToString();
-    }
     private delegate bool WindowCallback(IntPtr handle, IntPtr parameter);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr handle, out uint processId);
-    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr handle);
-    [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr handle);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr handle, StringBuilder value, int count);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr handle, StringBuilder value, int count);
-    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr handle, uint message, IntPtr wParam, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)]
     private struct NativePoint
     {
         internal int X; internal int Y;
     }
-    [DllImport("user32.dll")] private static extern bool ScreenToClient(IntPtr handle, ref NativePoint point);
-    [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SendMessageTimeout(IntPtr handle, uint message, UIntPtr wParam, IntPtr lParam, uint flags, uint timeout, out UIntPtr result);
 
     internal static object PinSwapOption(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "design.pin_swap_option.set params", "project_path", "pcb_path", "checked", "component_designators", "source_unique_ids", "preference_dialog_probe", "preference_dialog_phase", "preference_result_path", "artifact_path");
+        JsonFields.Only(parameters, "design.pin_swap_option.set params", "project_path", "pcb_path", "checked", "component_designators", "source_unique_ids", "preference_dialog_probe", "preference_dialog_phase", "preference_result_path", "artifact_path", "pad_swap_ids", "plan_only");
         var config = ServerConfig.Load();
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));
-        if (!EtchPaths.HasRootSegment(pcbPath, "canaries"))   // anchored at a work root, not any folder named canaries
+        var readOnly = JsonFields.Bool(parameters, "preference_dialog_probe", false);
+        // Readout and setter take the design.pcb.apply candidate-target rule (ServerConfig.IsCandidateOrDaily): the
+        // anchored canaries root or this instance's own work root, never a release root, no reparse segment on the way.
+        if (!ServerConfig.IsCandidateOrDaily(pcbPath))
             throw new ApiException(403, "PIN_SWAP_OPTION_CANDIDATE_ONLY", "The native option setter is restricted to disposable candidate documents.");
-        if (JsonFields.Bool(parameters, "preference_dialog_probe", false))
+        if (readOnly)
         {
             var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
             var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
@@ -438,19 +182,28 @@ internal static partial class SwapOptimizerActions
             var sourceBefore = new JsonObject { { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_sha256", "sha256:" + Hash(pcbPath) } };
             var resultPath = config.RequireAllowedPath(Required(parameters, "preference_result_path"));
             OutputFolderCore.RefuseDesignFile(resultPath, "preference_result_path");
-            var phase = JsonFields.String(parameters, "preference_dialog_phase") ?? "arm";
-            return phase switch
-            {
-                "arm" => ArmPreferencesDialogProbe(client, parameters, projectPath, pcbPath, sourceBefore, resultPath),
-                "collect" => CollectPreferencesDialogProbe(parameters, projectPath, pcbPath, sourceBefore, resultPath),
-                _ => throw new ApiException(400, "PREFERENCES_DIALOG_PHASE_INVALID", phase)
-            };
+            // The global option is read through the typed command state; the former Preferences-dialog walk is gone.
+            // preference_dialog_phase is accepted for compatibility and ignored.
+            var readout = new JsonObject { { "status", "read" }, { "pin_swap_option", AnnotationSwapActions.PinSwapOptionReadout(client, pcbPath) }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "source_hashes_before", sourceBefore.DeepClone() }, { "mutation_attempted", false }, { "dialog_opened", false } };
+            readout["source_hashes_after"] = new JsonObject { { "project_sha256", "sha256:" + Hash(projectPath) }, { "pcb_sha256", "sha256:" + Hash(pcbPath) } };
+            if (!JsonNode.DeepEquals(readout["source_hashes_before"], readout["source_hashes_after"]))
+                throw new ApiException(409, "PIN_SWAP_OPTION_READ_MUTATED_SOURCE", "Reading the pin-swap option changed a source file.");
+            readout["content_hash"] = ProviderDocuments.QualifiedHash(readout);
+            var readoutDocument = new JsonObject { { "schema", "org.etch.pin-swap-option-readout" }, { "version", "2.0.0" }, { "canonical", readout }, { "content_hash", readout["content_hash"]!.DeepClone() } };
+            Directory.CreateDirectory(Path.GetDirectoryName(resultPath)!);
+            File.WriteAllBytes(resultPath, JsonSerializer.SerializeToUtf8Bytes(readoutDocument, JsonOptions.Indented));
+            return InspectionArtifacts.Complete(parameters, readoutDocument);
         }
         if (!parameters.TryGetProperty("checked", out var desiredValue) || desiredValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             throw new ApiException(400, "FIELD_REQUIRED", "checked");
         var desired = desiredValue.GetBoolean();
         var designators = OptionalStringSet(parameters, "component_designators");
         var sourceUids = OptionalStringSet(parameters, "source_unique_ids");
+        // PADSWAP-SET: per-pad native swap IDs; every named component joins the explicit scope.
+        var padRequests = PadSwapRequests(parameters);
+        foreach (var request in padRequests)
+            designators.Add(request.Designator);
+        var planOnly = JsonFields.Bool(parameters, "plan_only", false);
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcbPath);
@@ -473,12 +226,58 @@ internal static partial class SwapOptimizerActions
                 source_unique_ids = sourceUids.Order(StringComparer.Ordinal).ToArray()
             });
         var before = PinSwapComponentState(board, targets, pcbPath);
+        // Plan: resolve every requested pad natively and refuse before any write.
+        var padPlan = new List<(PCB.IPCB_Pad Pad, PadSwapRequest Request)>();
+        var padChanges = new JsonArray();
+        foreach (var request in padRequests)
+        {
+            var owners = all.Where(component => (PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "") == request.Designator).ToArray();
+            var pads = owners.SelectMany(component => ComponentPads(board, component, pcbPath)).Where(pad => (pad.GetState_Name() ?? "") == request.Pad).ToArray();
+            if (owners.Length != 1 || pads.Length == 0)
+                throw new ApiException(422, "PCB_PAD_SWAP_PAD_NOT_FOUND", $"{request.Designator}/{request.Pad}: no such pad on exactly one PCB component; nothing was written.", new
+                {
+                    designator = request.Designator,
+                    pad = request.Pad,
+                    component_matches = owners.Length
+                });
+            if (pads.Length != 1)
+                throw new ApiException(422, "PCB_PAD_SWAP_PAD_AMBIGUOUS", $"{request.Designator}/{request.Pad}: several pads share this name; nothing was written.", new
+                {
+                    designator = request.Designator,
+                    pad = request.Pad,
+                    pad_matches = pads.Length
+                });
+            var pad = pads[0];
+            padPlan.Add((pad, request));
+            if (request.SwapIdPad is { } wantPad && (pad.GetState_SwapID_Pad() ?? "") != wantPad)
+                padChanges.Add(new JsonObject { { "designator", request.Designator }, { "pad", request.Pad }, { "pad_unique_id", pad.GetState_UniqueId() ?? "" }, { "field", "swap_id_pad" }, { "from", pad.GetState_SwapID_Pad() ?? "" }, { "to", wantPad } });
+            if (request.SwapIdPart is { } wantPart && (pad.GetState_SwapID_Part() ?? "") != wantPart)
+                padChanges.Add(new JsonObject { { "designator", request.Designator }, { "pad", request.Pad }, { "pad_unique_id", pad.GetState_UniqueId() ?? "" }, { "field", "swap_id_part" }, { "from", pad.GetState_SwapID_Part() ?? "" }, { "to", wantPart } });
+        }
         var changed = targets.Where(component => component.GetState_EnablePinSwapping() != desired).ToArray();
-        if (changed.Length > 0)
+        if (planOnly)
+        {
+            var plan = new JsonObject { { "schema", "org.etch.pin-swap-option-plan" }, { "version", "1.0.0" }, { "status", "planned" }, { "pcb_path", pcbPath }, { "pcb_sha256", "sha256:" + Hash(pcbPath) }, { "desired_checked", desired }, { "before", before }, { "enable_pin_swapping_changes", changed.Length }, { "pad_swap_changes", padChanges }, { "mutation_attempted", false } };
+            plan["content_hash"] = ProviderDocuments.QualifiedHash(plan);
+            return InspectionArtifacts.Complete(parameters, plan);
+        }
+        if (changed.Length > 0 || padChanges.Count > 0)
         {
             server.PreProcess();
             try
             {
+                foreach (var (pad, request) in padPlan)
+                {
+                    pad.BeginModify();
+                    try
+                    {
+                        if (request.SwapIdPad is { } wantPad)
+                            pad.SetState_SwapID_Pad(wantPad);
+                        if (request.SwapIdPart is { } wantPart)
+                            pad.SetState_SwapID_Part(wantPart);
+                    }
+                    finally { pad.EndModify(); }
+                }
                 foreach (var component in changed)
                 {
                     component.BeginModify();
@@ -492,12 +291,18 @@ internal static partial class SwapOptimizerActions
             finally { server.PostProcess(); }
             document.SetModified(true);
             using (EtchSelfWriteGuard.BeginSelfSave())
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             EtchSelfWriteGuard.Note(pcbPath);
             if (document.GetModified())
                 throw new ApiException(422, "PCB_PIN_SWAP_OPTION_SAVE_FAILED", "The candidate PcbDoc remained modified after saving its component-specific swapping option.");
         }
         var after = PinSwapComponentState(board, targets, pcbPath);
+        var padMismatch = padPlan.Where(entry => (entry.Request.SwapIdPad is { } p && (entry.Pad.GetState_SwapID_Pad() ?? "") != p) || (entry.Request.SwapIdPart is { } q && (entry.Pad.GetState_SwapID_Part() ?? "") != q)).Select(entry => $"{entry.Request.Designator}/{entry.Request.Pad}").ToArray();
+        if (padMismatch.Length > 0)
+            throw new ApiException(422, "PCB_PAD_SWAP_READBACK_FAILED", "At least one pad did not retain its native swap IDs after save.", new
+            {
+                pads = padMismatch
+            });
         if (after.OfType<JsonObject>().Any(value => value["enable_pin_swapping"]!.GetValue<bool>() != desired))
             throw new ApiException(422, "PCB_PIN_SWAP_OPTION_READBACK_FAILED", "At least one target PCB component did not retain its native EnablePinSwapping state.", new
             {
@@ -505,7 +310,7 @@ internal static partial class SwapOptimizerActions
                 before,
                 after
             });
-        var canonical = new JsonObject { { "schema", "org.etch.pin-swap-option-state" }, { "version", "2.0.0" }, { "pcb_path", pcbPath }, { "pcb_sha256", "sha256:" + Hash(pcbPath) }, { "desired_checked", desired }, { "explicit_scope", explicitlyScoped }, { "before", before }, { "after", after }, { "changed_component_count", changed.Length }, { "pin_pairs_manager", PinPairsManagerState(board) }, { "document_modified", document.GetModified() }, { "focus_required", false }, { "visibility_required", false }, { "global_interactive_routing_preference_touched", false }, { "authority", "native PCB-specific IPCB_Component EnablePinSwapping state plus board IPCB_PinPairsManager readback; no editor command, Preferences dialog, UI input, focus, or visibility" } };
+        var canonical = new JsonObject { { "schema", "org.etch.pin-swap-option-state" }, { "version", "2.0.0" }, { "pcb_path", pcbPath }, { "pcb_sha256", "sha256:" + Hash(pcbPath) }, { "desired_checked", desired }, { "explicit_scope", explicitlyScoped }, { "pad_swap_changes", padChanges }, { "before", before }, { "after", after }, { "changed_component_count", changed.Length }, { "pin_pairs_manager", PinPairsManagerState(board, targets, pcbPath) }, { "document_modified", document.GetModified() }, { "focus_required", false }, { "visibility_required", false }, { "global_interactive_routing_preference_touched", false }, { "authority", "native PCB-specific IPCB_Component EnablePinSwapping state plus board IPCB_PinPairsManager readback; no editor command, Preferences dialog, UI input, focus, or visibility" } };
         canonical["content_hash"] = ProviderDocuments.QualifiedHash(canonical);
         return InspectionArtifacts.Complete(parameters, new JsonObject { { "schema", "org.etch.pin-swap-option-receipt" }, { "version", "2.0.0" }, { "canonical", canonical }, { "content_hash", canonical["content_hash"]!.DeepClone() } });
     }
@@ -519,7 +324,7 @@ internal static partial class SwapOptimizerActions
     /// </summary>
     internal static object Run(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "design.swap_optimizer.run params", "project_path", "pcb_path", "scope", "journal_path", "receipt_path", "fault_after", "artifact_path", "discovery_only");
+        JsonFields.Only(parameters, "design.swap_optimizer.run params", "project_path", "pcb_path", "scope", "journal_path", "receipt_path", "fault_after", "artifact_path", "discovery_only", "iterative");
         var config = ServerConfig.Load();
         var projectPath = config.RequireAllowedPath(Required(parameters, "project_path"));
         var pcbPath = config.RequireAllowedPath(Required(parameters, "pcb_path"));
@@ -547,7 +352,7 @@ internal static partial class SwapOptimizerActions
         if (!Path.GetFullPath(project.DM_ProjectFullPath()).Equals(Path.GetFullPath(projectPath), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "PROJECT_CONTEXT_MISMATCH", projectPath);
         project.DM_ClearViolations();
-        if (!project.DM_Compile())
+        if (!WorkspaceActions.CompileLeased(project, client))
             throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath, new
             {
                 violation_count = project.DM_ViolationCount()
@@ -556,6 +361,24 @@ internal static partial class SwapOptimizerActions
         foreach (var source in sources)
             if (!File.Exists(source))
                 throw new ApiException(404, "FILE_NOT_FOUND", source);
+        // SWAPOPT-MODAL: read swap information natively first; no native PinSwapper command runs before this.
+        var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
+        var iterative = JsonFields.Bool(parameters, "iterative", false);
+        // TXPBitBtn ignores BM_CLICK here (PADSWAP-SET3 job 1bb164f0): press by UI Automation Invoke, which
+        // compares the accessibility name ("No"/"Yes", as the live-proven Confirm Delete Variant declaration
+        // on the same TMessageForm/TXPBitBtn "&No"/"&Yes" structure), not the Win32 caption.
+        var iterativeAnswer = iterative ? "Yes" : "No";
+        JsonObject IterativeConfirm(bool asked) => new() { { "requested", iterative }, { "asked", asked }, { "answer", asked ? iterativeAnswer : null } };
+        var iterativeAsked = false;
+        ActionDialogPolicy.Event[] dialogEvents = [];
+        // Set when the confirm was matched and is about to be answered, so a failed attempt still records it.
+        var iterativeMatched = 0;
+        var hashesBefore = sources.Select(source => "sha256:" + Hash(source)).ToArray();
+        var eligibility = SwapEligibility(client, pcbPath, out var eligibleCount);
+        if (discoveryOnly)
+            return Discovery(projectPath, pcbPath, scope, journalPath, receiptPath, sources, hashesBefore, eligibility, project.DM_ViolationCount());
+        if (eligibleCount == 0)
+            throw new ApiException(422, "SWAP_OPTIMIZER_NO_SWAP_INFO", "No PCB component has pin swapping enabled and carries native pad swap IDs; the native optimizer would open its configuration dialog, so no native command was run.", eligibility);
         var backupRoot = Path.Combine(Path.GetDirectoryName(projectPath)!, EtchSidecars.Backups, "swap-optimizer-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(backupRoot);
         var snapshots = new JsonArray();
@@ -563,12 +386,11 @@ internal static partial class SwapOptimizerActions
         {
             var source = sources[index];
             var backup = Path.Combine(backupRoot, $"{index:D3}-{Path.GetFileName(source)}");
-            File.Copy(source, backup, false);
+            { File.Copy(source, backup, false); Etch.ProviderData.RestartRollbackCore.Track(source, backup); }
             snapshots.Add(new JsonObject { { "path", source }, { "sha256", "sha256:" + Hash(source) }, { "backup_path", backup } });
         }
-        var discoveryOnly = JsonFields.Bool(parameters, "discovery_only", false);
-        var nativeCommand = discoveryOnly ? "PinSwapper:ConfigurePinSwapper" : "PinSwapper:RunAutoPinSwapper";
-        var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "prepared" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "resources", snapshots }, { "native_command", nativeCommand }, { "discovery_only", discoveryOnly }, { "operator_approval_date", "2026-08-25" }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        const string nativeCommand = "PinSwapper:RunAutoPinSwapper";
+        var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "prepared" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "resources", snapshots }, { "native_command", nativeCommand }, { "discovery_only", false }, { "swap_eligibility", eligibility.DeepClone() }, { "operator_approval_date", "2026-08-25" }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
         WriteJournal(journalPath, journal);
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
         if (document.GetModified())
@@ -582,8 +404,23 @@ internal static partial class SwapOptimizerActions
         {
             var process = nativeCommand;
             var processParameters = "";
-            NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
-            System.Windows.Forms.Application.DoEvents();
+            // Declared dialogs only: the iterative-optimizer confirmation (No unless iterative), the results
+            // acknowledgement (OK) and, as a safety net, the configuration modal (Cancel, then fail). Any other
+            // dialog is closed and fails the run.
+            using (var dialogs = ActionDialogPolicy.Start("design.swap_optimizer.run",
+                [new ActionDialogPolicy.Allow(IterativeConfirmAlias, "TMessageForm", "Confirm Iterative Optimizer?", "TXPBitBtn", iterativeAnswer, ActionDialogPolicy.ControlActivation.UiaInvoke,
+                     Prepare: new("iterative-confirm-matched", _ => { Interlocked.Exchange(ref iterativeMatched, 1); return "MATCHED"; })),
+                 new ActionDialogPolicy.Allow(ResultsAckAlias, "TMessageForm", "Results From Net/Pin Optimization", "TXPBitBtn", "OK", ActionDialogPolicy.ControlActivation.UiaInvoke),
+                 new ActionDialogPolicy.Allow(ConfigureSwapAlias, "TConfigureAllPinSwap", "Configure Swapping Information In Components", "TXPBitBtn", "Cancel")], TimeSpan.FromMinutes(10)))
+            {
+                NativeProcessPolicy.DispatchGovernedCandidate(client, process, ref processParameters, IClientHelper.GetCurrentView(client), pcbPath, "goal:standing-autonomy-2026-08-26");
+                System.Windows.Forms.Application.DoEvents();
+                var events = dialogs.Complete(TimeSpan.FromMilliseconds(300));
+                dialogEvents = events;
+                iterativeAsked = events.Any(value => value.DeclaredIdentityAlias == IterativeConfirmAlias);
+                if (events.Any(value => value.DeclaredIdentityAlias == ConfigureSwapAlias))
+                    throw new ApiException(422, "SWAP_OPTIMIZER_CONFIGURATION_DIALOG", "Altium opened its pin-swap configuration dialog; it was cancelled and the run failed.");
+            }
             modifiedAfterCommand = document.GetModified();
             if (JsonFields.String(parameters, "fault_after") == "native-command-returned")
                 throw new ApiException(422, "SWAP_OPTIMIZER_FORCED_FAULT", "Forced failure after the native optimizer returned and before any ratification.");
@@ -595,11 +432,14 @@ internal static partial class SwapOptimizerActions
                 File.Delete(ActiveMarker);
             Restore(client, project, projectPath, pcbPath, snapshots);
         }
+        iterativeAsked |= Volatile.Read(ref iterativeMatched) == 1;
         var restored = snapshots.OfType<JsonObject>().Select(value => new JsonObject { { "path", value["path"]!.DeepClone() }, { "expected_sha256", value["sha256"]!.DeepClone() }, { "actual_sha256", "sha256:" + Hash(value["path"]!.GetValue<string>()) }, { "exact", value["sha256"]!.GetValue<string>() == "sha256:" + Hash(value["path"]!.GetValue<string>()) } }).ToArray();
         if (restored.Any(value => value["exact"]!.GetValue<bool>() == false))
             throw new ApiException(500, "SWAP_OPTIMIZER_ROLLBACK_FAILED", "Candidate bytes did not restore exactly.", restored);
         journal["status"] = failure is null ? "fingerprint-walled-restored" : "forced-failure-rolled-back";
         journal["modified_after_native_command"] = modifiedAfterCommand;
+        journal["iterative_confirm"] = IterativeConfirm(iterativeAsked);
+        journal["governed_dialogs"] = GovernedDialogs(dialogEvents);
         journal["restored_resources"] = new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray());
         journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         if (failure is not null)
@@ -615,7 +455,7 @@ internal static partial class SwapOptimizerActions
                 journal_path = journalPath,
                 byte_exact = true
             });
-        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "fingerprint-walled" }, { "provider_fingerprint", RunFingerprint() }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "native_command", "PinSwapper:RunAutoPinSwapper" }, { "native_command_parameter_count", 0 }, { "governed_dialog_fingerprint", "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668" }, { "operator_approval_date", "2026-08-25" }, { "observed_outcome_enumerated", false }, { "compiled_netlist_delta", null }, { "sync_delta", null }, { "changed_objects", null }, { "ratification", "not-offered" }, { "approval_consumed", false }, { "verification_level", "compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable" }, { "wall_reasons", new JsonArray("native command is zero-parameter and exposes no machine-verifiable component-set or net-class scope", "the only observed window is a post-run acknowledgement and exposes no typed proposal or changed-object set", "AD26 board readback exposes pad nets but not exact pad-to-component ownership pairing, so Etch cannot prove that an observed exchange stayed inside one configured swap group") }, { "rollback", new JsonObject { { "byte_exact", true }, { "resources", new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray()) } } }, { "documentation", "https://www.altium.com/documentation/altium-designer/sch-pcb/swapping-pins-pairs-parts" }, { "authority", "zero-parameter native PinSwapper command + exact in-process dialog fingerprint + byte-exact candidate transaction; fail-closed without inferred proposal semantics" } };
+        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "fingerprint-walled" }, { "provider_fingerprint", RunFingerprint() }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "native_command", "PinSwapper:RunAutoPinSwapper" }, { "native_command_parameter_count", 0 }, { "iterative_confirm", IterativeConfirm(iterativeAsked) }, { "governed_dialog_fingerprint", "sha256:2b52f82931dfd448b9c6eceddb0a85b5a0ab590f1d2d935028f1c0f4bfed4668" }, { "governed_dialogs", GovernedDialogs(dialogEvents) }, { "operator_approval_date", "2026-08-25" }, { "observed_outcome_enumerated", false }, { "compiled_netlist_delta", null }, { "sync_delta", null }, { "changed_objects", null }, { "ratification", "not-offered" }, { "approval_consumed", false }, { "verification_level", "compiled-netlist+sync+empty-second-plan+drc; pad-level-ownership-pairing-unavailable" }, { "wall_reasons", new JsonArray("native command is zero-parameter and exposes no machine-verifiable component-set or net-class scope", "the only observed window is a post-run acknowledgement and exposes no typed proposal or changed-object set", "AD26 board readback exposes pad nets but not exact pad-to-component ownership pairing, so Etch cannot prove that an observed exchange stayed inside one configured swap group") }, { "rollback", new JsonObject { { "byte_exact", true }, { "resources", new JsonArray(restored.Select(value => (JsonNode?)value.DeepClone()).ToArray()) } } }, { "documentation", "https://www.altium.com/documentation/altium-designer/sch-pcb/swapping-pins-pairs-parts" }, { "authority", "zero-parameter native PinSwapper command + exact in-process dialog fingerprint + byte-exact candidate transaction; fail-closed without inferred proposal semantics" } };
         WriteJournal(receiptPath, receipt);
         return new
         {
@@ -625,8 +465,77 @@ internal static partial class SwapOptimizerActions
             journal_path = journalPath,
             approval_consumed = false,
             byte_exact_rollback = true,
+            iterative_confirm = IterativeConfirm(iterativeAsked),
             verification_level = receipt["verification_level"]!.GetValue<string>()
         };
+    }
+
+    /// <summary>Native, read-only swap information of every PCB component: pin swapping enabled and pads with
+    /// swap IDs. Eligible = both. No editor command, no dialog.</summary>
+    private static JsonObject SwapEligibility(IClient client, string pcbPath, out int eligibleCount)
+    {
+        var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", pcbPath);
+        if (document.GetModified())
+            throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcbPath);
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "");
+        var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, pcbPath) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", pcbPath);
+        var all = PcbComponents(board, pcbPath);
+        var withIds = all.Where(component => ComponentPads(board, component, pcbPath).Any(pad => !string.IsNullOrWhiteSpace(pad.GetState_SwapID_Pad()) || !string.IsNullOrWhiteSpace(pad.GetState_SwapID_Part()))).ToArray();
+        var eligible = withIds.Where(component => component.GetState_EnablePinSwapping()).ToArray();
+        eligibleCount = eligible.Length;
+        return new JsonObject
+        {
+            { "component_count", all.Length },
+            { "swap_enabled_count", all.Count(component => component.GetState_EnablePinSwapping()) },
+            { "with_pad_swap_ids_count", withIds.Length },
+            { "eligible_count", eligible.Length },
+            { "eligible_designators", new JsonArray(eligible.Select(component => (JsonNode?)(PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "")).ToArray()) },
+            { "authority", "native IPCB_Component EnablePinSwapping + IPCB_Pad SwapID_Pad/SwapID_Part readback" }
+        };
+    }
+
+    /// <summary>discovery_only: leased compile + native swap-information readback; no native PinSwapper
+    /// command, no backup, no foreground, no dialog. Sources must stay byte-identical.</summary>
+    private static object Discovery(string projectPath, string pcbPath, JsonElement scope, string journalPath, string receiptPath, string[] sources, string[] hashesBefore, JsonObject eligibility, int violationCount)
+    {
+        var resources = new JsonArray(sources.Select((source, index) => (JsonNode?)new JsonObject { { "path", source }, { "sha256_before", hashesBefore[index] }, { "sha256_after", "sha256:" + Hash(source) } }).ToArray());
+        if (resources.OfType<JsonObject>().Any(value => value["sha256_before"]!.GetValue<string>() != value["sha256_after"]!.GetValue<string>()))
+            throw new ApiException(500, "SWAP_OPTIMIZER_DISCOVERY_MUTATED_FILE", "Swap-optimizer discovery changed a source file.", resources);
+        var compile = new JsonObject { { "mode", "leased" }, { "succeeded", true }, { "violation_count", violationCount } };
+        var journal = new JsonObject { { "schema", "org.etch.swap-optimizer-transaction-journal" }, { "version", "1.0.0" }, { "status", "discovery-no-native-call" }, { "project_path", projectPath }, { "pcb_path", pcbPath }, { "scope", JsonNode.Parse(scope.GetRawText()) }, { "discovery_only", true }, { "native_command", null }, { "native_call_made", false }, { "compile", compile.DeepClone() }, { "swap_eligibility", eligibility.DeepClone() }, { "resources", resources.DeepClone() }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        WriteJournal(journalPath, journal);
+        var receipt = new JsonObject { { "schema", "org.etch.swap-optimizer-receipt" }, { "version", "1.0.0" }, { "status", "discovery" }, { "native_command", null }, { "native_call_made", false }, { "compile", compile.DeepClone() }, { "swap_eligibility", eligibility.DeepClone() }, { "byte_identical", true }, { "authority", "leased project compile + native PCB swap-information readback; no PinSwapper command (SWAPOPT-MODAL)" } };
+        WriteJournal(receiptPath, receipt);
+        return new
+        {
+            status = "discovery",
+            native_call_made = false,
+            compile,
+            swap_eligibility = eligibility,
+            optimizer_would_refuse = eligibility["eligible_count"]!.GetValue<int>() == 0,
+            byte_identical = true,
+            journal_path = journalPath,
+            receipt_path = receiptPath
+        };
+    }
+
+    /// <summary>Each declared dialog the run met: alias, declared class and title, outcome, and the control the
+    /// driver pressed (<see cref="DialogInvokedControl"/>: its own label only, never other window text).</summary>
+    private static JsonArray GovernedDialogs(IEnumerable<ActionDialogPolicy.Event> events)
+    {
+        var list = new JsonArray();
+        foreach (var value in events.Where(value => value.DeclaredIdentityAlias is not null))
+            list.Add(new JsonObject
+            {
+                ["identity_alias"] = value.DeclaredIdentityAlias,
+                ["dialog_class"] = value.DialogClass,
+                ["dialog_title"] = value.DialogTitle,
+                ["fingerprint_sha256"] = value.FingerprintSha256,
+                ["status"] = value.Status,
+                ["completed_utc"] = value.CompletedUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                ["invoked_control"] = value.InvokedControl?.ToJson()
+            });
+        return list;
     }
 
     private static void Restore(IClient client, EDP.IProject project, string projectPath, string pcbPath, JsonArray snapshots)
@@ -679,6 +588,40 @@ internal static partial class SwapOptimizerActions
     }
 
     private static object[] NativeCommands(IClient client) => PinSwapperRegistry(client).OfType<JsonObject>().Select(value => (object)value).ToArray();
+
+    private sealed record PadSwapRequest(string Designator, string Pad, string? SwapIdPad, string? SwapIdPart);
+
+    /// <summary>PADSWAP-SET: <c>pad_swap_ids</c> = [{designator, pad, swap_id_pad?, swap_id_part?}]; an omitted id keeps
+    /// the pad's current value, an empty string clears it. Malformed or duplicate entries refuse before any native read.</summary>
+    private static PadSwapRequest[] PadSwapRequests(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("pad_swap_ids", out var value) || value.ValueKind == JsonValueKind.Null)
+            return [];
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "PCB_PAD_SWAP_IDS_INVALID", "pad_swap_ids must be an array of {designator, pad, swap_id_pad?, swap_id_part?}.");
+        var requests = new List<PadSwapRequest>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var entry in value.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "PCB_PAD_SWAP_IDS_INVALID", "Every pad_swap_ids entry must be an object.");
+            JsonFields.Only(entry, "pad_swap_ids entry", "designator", "pad", "swap_id_pad", "swap_id_part");
+            var designator = JsonFields.String(entry, "designator") ?? "";
+            var pad = JsonFields.String(entry, "pad") ?? "";
+            var swapPad = JsonFields.String(entry, "swap_id_pad");
+            var swapPart = JsonFields.String(entry, "swap_id_part");
+            if (designator.Length == 0 || pad.Length == 0 || (swapPad is null && swapPart is null))
+                throw new ApiException(400, "PCB_PAD_SWAP_IDS_INVALID", "Each entry needs designator, pad and at least one of swap_id_pad / swap_id_part.", new
+                {
+                    designator,
+                    pad
+                });
+            if (!seen.Add(designator + "/" + pad))
+                throw new ApiException(400, "PCB_PAD_SWAP_IDS_INVALID", $"{designator}/{pad} is listed twice.");
+            requests.Add(new PadSwapRequest(designator, pad, swapPad, swapPart));
+        }
+        return requests.ToArray();
+    }
 
     private static HashSet<string> OptionalStringSet(JsonElement value, string name)
     {
@@ -743,7 +686,10 @@ internal static partial class SwapOptimizerActions
         return (JsonNode?)new JsonObject { { "designator", PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() ?? "" }, { "source_unique_id", component.GetState_SourceUniqueId() ?? "" }, { "enable_pin_swapping", component.GetState_EnablePinSwapping() }, { "configured_pad_count", configured.Length }, { "pads", new JsonArray(pads.Select(pad => (JsonNode?)new JsonObject { { "pad", pad.GetState_Name() ?? "" }, { "unique_id", pad.GetState_UniqueId() ?? "" }, { "pin_descriptor", pad.GetState_PinDescriptorString() ?? "" }, { "net", pad.GetState_Net()?.GetState_Name() ?? "" }, { "pin_swap_id", pad.GetState_SwapID_Pad() ?? "" }, { "part_swap_id", pad.GetState_SwapID_Part() ?? "" }, { "owner_part_id", pad.GetState_OwnerPart_ID() } }).ToArray()) }, { "pin_swap_ids", new JsonArray(configured.Select(pad => (JsonNode?)new JsonObject { { "pad", pad.GetState_Name() ?? "" }, { "pin_swap_id", pad.GetState_SwapID_Pad() ?? "" }, { "part_swap_id", pad.GetState_SwapID_Part() ?? "" } }).ToArray()) } };
     }).OrderBy(value => value!["designator"]!.GetValue<string>(), StringComparer.Ordinal).ToArray());
 
-    private static JsonObject PinPairsManagerState(PCB.IPCB_Board board)
+    /// <summary>Board pin-pair manager readback for the option receipt: counts, a SHA-256 of every pair
+    /// (name + primitive unique ids, in manager order) and only the pairs touching the target components.
+    /// A whole-board dump made one receipt 10.8 MB; the hash still proves the full manager state.</summary>
+    private static JsonObject PinPairsManagerState(PCB.IPCB_Board board, IEnumerable<PCB.IPCB_Component> targets, string pcbPath)
     {
         var native = PCB.IPCB_BoardHelper.GetState_PinPairsManager(board);
         if (native is null)
@@ -751,21 +697,33 @@ internal static partial class SwapOptimizerActions
         try
         {
             var manager = (RTP.IPCB_PinPairsManager)(object)native;
-            var pairs = new JsonArray();
-            for (var index = 0; index < manager.GetState_PinPairsCount(); index++)
+            var touchedPads = new HashSet<string>(targets.SelectMany(component => ComponentPads(board, component, pcbPath)).Select(pad => pad.GetState_UniqueId() ?? "").Where(id => id.Length > 0), StringComparer.Ordinal);
+            var touched = new JsonArray();
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            var count = manager.GetState_PinPairsCount();
+            for (var index = 0; index < count; index++)
             {
                 var pair = PCB.IPCB_PinPairsManagerHelper.GetState_PinPairs(native, index);
                 if (pair is null)
                     continue;
                 var primitives = new JsonArray();
+                var hit = false;
                 for (var primitiveIndex = 0; primitiveIndex < pair.GetState_PrimitivesCount(); primitiveIndex++)
                 {
                     var primitive = PCB.IPCB_PinPairHelper.GetPrimitives(pair, primitiveIndex);
-                    primitives.Add(new JsonObject { { "unique_id", primitive?.GetState_UniqueId() ?? "" }, { "object_id", primitive?.Internal_GetState_ObjectID() }, { "display_name", primitive is null ? "" : pair.GetPinPairItemDisplayName(primitive) } });
+                    var uid = primitive?.GetState_UniqueId() ?? "";
+                    hit |= touchedPads.Contains(uid);
+                    primitives.Add(new JsonObject { { "unique_id", uid }, { "object_id", primitive?.Internal_GetState_ObjectID() }, { "display_name", primitive is null ? "" : pair.GetPinPairItemDisplayName(primitive) } });
                 }
-                pairs.Add(new JsonObject { { "index", index }, { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitives", primitives } });
+                var row = new JsonObject { { "index", index }, { "name", pair.GetState_Name() ?? "" }, { "primitive_count", pair.GetState_PrimitivesCount() }, { "primitives", primitives } };
+                hash.AppendData(Encoding.UTF8.GetBytes(row.ToJsonString() + "\n"));
+                if (hit)
+                    // Tracks/vias of a routed pair made 14 touched rows 66 KB: keep the target pads and a hash of the list.
+                    touched.Add(new JsonObject { { "index", index }, { "name", row["name"]!.DeepClone() }, { "primitive_count", row["primitive_count"]!.DeepClone() },
+                        { "primitives_sha256", "sha256:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(primitives.ToJsonString()))).ToLowerInvariant() },
+                        { "pads", new JsonArray(primitives.OfType<JsonObject>().Where(value => touchedPads.Contains(value["unique_id"]?.GetValue<string>() ?? "")).Select(value => (JsonNode?)value.DeepClone()).ToArray()) } });
             }
-            return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "state_id", manager.StateID() }, { "pin_pair_count", manager.GetState_PinPairsCount() }, { "pin_pairs", pairs }, { "readback_error", null } };
+            return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "state_id", manager.StateID() }, { "pin_pair_count", count }, { "pin_pairs_sha256", "sha256:" + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant() }, { "touched_pin_pair_count", touched.Count }, { "touched_pin_pairs", touched }, { "readback_error", null } };
         }
         catch (Exception exception) { return new JsonObject { { "available", true }, { "runtime_type", native.GetType().FullName }, { "pin_pair_count", null }, { "readback_error", exception.GetBaseException().Message } }; }
     }

@@ -31,7 +31,7 @@ internal static class GeometryDistanceActions
 
     internal static object Distance(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.geometry.distance params", "path", "first", "second", "rule_check");
+        JsonFields.Only(parameters, "pcb.geometry.distance params", "path", "first", "second", "rule_check", "method", "full");
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", "pcb.geometry.distance requires params.path."));
         if (!path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
@@ -41,6 +41,15 @@ internal static class GeometryDistanceActions
         var first = TargetField(parameters, "first");
         var second = TargetField(parameters, "second");
         var ruleCheck = JsonFields.Bool(parameters, "rule_check", false);
+        var method = JsonFields.String(parameters, "method") ?? "auto";
+        if (method is not ("auto" or "native" or "geometry"))
+            throw new ApiException(400, "DISTANCE_METHOD_INVALID", "params.method must be auto, native or geometry.", new { method });
+        var full = JsonFields.Bool(parameters, "full", false);
+        var pointA = PointOf(first, "first");
+        var pointB = PointOf(second, "second");
+        if ((pointA is not null || pointB is not null) && (method == "native" || ruleCheck))
+            throw new ApiException(400, "DISTANCE_METHOD_INVALID", "A point_nm target is measured by the geometry method only (method auto or geometry, no rule_check).");
+        var total = System.Diagnostics.Stopwatch.StartNew();
 
         AutomationModule.LeaseDocumentPaths([path]);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)
@@ -53,8 +62,27 @@ internal static class GeometryDistanceActions
                 ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
             List<PCB.IPCB_Primitive>? objects = null;
             List<PCB.IPCB_Primitive> Objects() => objects ??= ObjectRecords.PcbObjects(board);
-            var a = Resolve(client, board, path, sha, "first", first, Objects);
-            var b = Resolve(client, board, path, sha, "second", second, Objects);
+            var a = pointA is null ? Resolve(client, board, path, sha, "first", first, Objects) : null;
+            var b = pointB is null ? Resolve(client, board, path, sha, "second", second, Objects) : null;
+            if (a is null || b is null || method == "geometry")
+                return guard.Seal(Geometric(board, path, sha, a, pointA, b, pointB, ruleCheck, full, null, total));
+            if (method == "auto")
+            {
+                try { return guard.Seal(Native(board, path, sha, a, b, ruleCheck, full, total)); }
+                catch (ApiException e) when (e.Code is "DISTANCE_SHAPE_UNSUPPORTED" or "DISTANCE_LAYERS_DISJOINT" or "DISTANCE_LAYER_CONTEXT_UNPROVEN"
+                    or "DISTANCE_ASYMMETRIC" or "DISTANCE_NONPHYSICAL")
+                {
+                    return guard.Seal(Geometric(board, path, sha, a, null, b, null, ruleCheck, full, e.Code, total));
+                }
+            }
+            return guard.Seal(Native(board, path, sha, a, b, ruleCheck, full, total));
+        }
+    }
+
+    private static object Native(PCB.IPCB_Board board, string path, string sha, Target a, Target b, bool ruleCheck, bool full,
+        System.Diagnostics.Stopwatch total)
+    {
+        {
             if (SameObject(a.Primitive, b.Primitive) || a.Record.locator.guid is { } guid && string.Equals(guid, b.Record.locator.guid, StringComparison.OrdinalIgnoreCase))
                 throw new ApiException(400, "DISTANCE_SAME_OBJECT", "first and second resolve to the same primitive.", new { first = a.Record, second = b.Record });
 
@@ -88,9 +116,23 @@ internal static class GeometryDistanceActions
                     new { distance_internal = forward, union_diagonal_internal = Math.Round(diagonal), first = a.Record, second = b.Record });
 
             var rule = ruleCheck ? RuleCheck(board, a, b) : null;
-            return guard.Seal(new
+            if (!full)
+                return new
+                {
+                    schema = Schema, version = Version, path, source_sha256 = sha, method = "native",
+                    pair = new[] { shapeA, shapeB }, layer = a.Record.layer,
+                    distance_internal = forward,
+                    distance_nm = NativeUnits.CoordToNanometers(forward),
+                    distance_mm = NativeUnits.CoordToMillimeters(forward),
+                    touching_or_overlapping = forward == 0,
+                    first = Brief(a, null), second = Brief(b, null),
+                    rule, elapsed_ms = Math.Round(total.Elapsed.TotalMilliseconds, 1), read_only = true
+                };
+            return new
             {
                 schema = Schema,
+                method = "native",
+                elapsed_ms = Math.Round(total.Elapsed.TotalMilliseconds, 1),
                 version = Version,
                 record_schema = new { schema = ObjectRecords.Schema, version = ObjectRecords.Version },
                 path,
@@ -100,6 +142,7 @@ internal static class GeometryDistanceActions
                 pair = new[] { shapeA, shapeB },
                 layer = a.Record.layer,
                 authority = Authority,
+                resolved_by = new { first = a.Form, second = b.Form },
                 distance_internal = forward,
                 distance_nm = NativeUnits.CoordToNanometers(forward),
                 distance_mm = NativeUnits.CoordToMillimeters(forward),
@@ -116,8 +159,72 @@ internal static class GeometryDistanceActions
                 distance_ms = distanceMs,
                 units = NativeUnits.Contract(),
                 read_only = true
-            });
+            };
         }
+    }
+
+    /// <summary>Copper-edge gap from the primitives' own copper geometry (tracks, arcs, pads, vias, fills, regions;
+    /// a pad or via on every layer it has copper on), or from a point; planar, so a cross-layer pair reads its 2-D gap.</summary>
+    private static object Geometric(PCB.IPCB_Board board, string path, string sha, Target? a, (double X, double Y)? pointA,
+        Target? b, (double X, double Y)? pointB, bool ruleCheck, bool full, string? nativeRejected, System.Diagnostics.Stopwatch total)
+    {
+        if (a is not null && b is not null && SameObject(a.Primitive, b.Primitive))
+            throw new ApiException(400, "DISTANCE_SAME_OBJECT", "first and second resolve to the same primitive.", new { first = a.Record, second = b.Record });
+        (RoutingGeometry.Piece[] Pieces, string? Layer, bool AllLayers, string Kind)? CopperShape(Target? target, (double X, double Y)? point)
+        {
+            if (target is null)
+                return ([new RoutingGeometry.Piece(point!.Value.X, point.Value.Y, point.Value.X, point.Value.Y, 0)], null, true, "point");
+            return PcbRoutingPathActions.GeometryOf(board, target.Primitive) ?? throw new ApiException(409, "DISTANCE_SHAPE_UNSUPPORTED",
+                $"{target.Field} is a {target.Record.kind} without copper geometry (tracks, arcs, pads, vias, fills and regions are measured).",
+                new { field = target.Field, kind = target.Record.kind });
+        }
+        var ga = CopperShape(a, pointA)!.Value;
+        var gb = CopperShape(b, pointB)!.Value;
+        var gap = Math.Round(PcbRoutingPathActions.PiecesGap(ga.Pieces, gb.Pieces));
+        var sameLayer = ga.AllLayers || gb.AllLayers || string.Equals(ga.Layer, gb.Layer, StringComparison.OrdinalIgnoreCase);
+        var rule = ruleCheck && a is not null && b is not null ? RuleCheck(board, a, b) : null;
+        var value = new Dictionary<string, object?>
+        {
+            ["schema"] = Schema, ["version"] = Version, ["path"] = path, ["source_sha256"] = sha, ["method"] = "geometry",
+            ["distance_nm"] = (long)gap, ["distance_mm"] = Math.Round(gap / 1_000_000.0, 6), ["touching_or_overlapping"] = gap <= 0,
+            ["same_layer"] = sameLayer, ["first"] = Brief(a, pointA), ["second"] = Brief(b, pointB),
+        };
+        if (nativeRejected is not null)
+            value["native_rejected"] = nativeRejected;
+        if (rule is not null)
+            value["rule"] = rule;
+        if (full)
+        {
+            value["first_record"] = a?.Record;
+            value["second_record"] = b?.Record;
+            value["authority"] = "copper geometry of each primitive (segments and polygons with a radius, absolute nm): the smallest copper-edge gap, "
+                + "clamped to 0 when touching or overlapping; planar (layers are not compared: see same_layer)";
+        }
+        value["elapsed_ms"] = Math.Round(total.Elapsed.TotalMilliseconds, 1);
+        value["read_only"] = true;
+        return value;
+    }
+
+    private static Dictionary<string, object?> Brief(Target? target, (double X, double Y)? point)
+    {
+        if (target is null)
+            return new() { ["kind"] = "point", ["point_nm"] = new[] { (long)point!.Value.X, (long)point.Value.Y } };
+        var r = target.Record;
+        var value = new Dictionary<string, object?> { ["kind"] = r.kind };
+        if (r.designator is not null) value["designator"] = r.designator;
+        if (r.pad is not null) value["pad"] = r.pad;
+        if (r.net is not null) value["net"] = r.net;
+        if (r.layer is not null) value["layer"] = r.layer;
+        return value;
+    }
+
+    private static (double X, double Y)? PointOf(JsonElement target, string field)
+    {
+        if (!target.TryGetProperty("point_nm", out var point))
+            return null;
+        if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2 || point.EnumerateArray().Any(v => v.ValueKind != JsonValueKind.Number))
+            throw new ApiException(400, "DISTANCE_TARGET_INVALID", $"{field}.point_nm must be [x, y] (absolute board coordinates in nm).");
+        return (point[0].GetDouble(), point[1].GetDouble());
     }
 
     private static readonly string[] Proven = ["track/track", "track/round-pad (single-layer SMD, eRounded, X size = Y size, no hole)"];
@@ -127,18 +234,18 @@ internal static class GeometryDistanceActions
     private static JsonElement TargetField(JsonElement parameters, string field)
     {
         if (!parameters.TryGetProperty(field, out var target) || target.ValueKind != JsonValueKind.Object)
-            throw new ApiException(400, "DISTANCE_TARGET_REQUIRED", $"params.{field} must be {{unique_id}}, {{component, pad}} or {{locator}}.");
-        JsonFields.Only(target, "pcb.geometry.distance " + field, "unique_id", "component", "pad", "locator");
-        var forms = new[] { target.TryGetProperty("locator", out _), target.TryGetProperty("unique_id", out _), target.TryGetProperty("component", out _) || target.TryGetProperty("pad", out _) };
+            throw new ApiException(400, "DISTANCE_TARGET_REQUIRED", $"params.{field} must be {{unique_id}}, {{component, pad}}, {{locator}} or {{point_nm}}.");
+        JsonFields.Only(target, "pcb.geometry.distance " + field, "unique_id", "component", "pad", "locator", "point_nm");
+        var forms = new[] { target.TryGetProperty("point_nm", out _), target.TryGetProperty("locator", out _), target.TryGetProperty("unique_id", out _), target.TryGetProperty("component", out _) || target.TryGetProperty("pad", out _) };
         if (forms.Count(value => value) != 1)
-            throw new ApiException(400, "DISTANCE_TARGET_INVALID", $"params.{field} takes exactly one form: {{unique_id}}, {{component, pad}} or {{locator}}.");
+            throw new ApiException(400, "DISTANCE_TARGET_INVALID", $"params.{field} takes exactly one form: {{unique_id}}, {{component, pad}}, {{locator}} or {{point_nm}}.");
         return target;
     }
 
     private static Target Resolve(IClient client, PCB.IPCB_Board board, string path, string sha, string field, JsonElement target, Func<List<PCB.IPCB_Primitive>> objects)
     {
         if (target.TryGetProperty("locator", out var locator))
-            return ResolveLocator(client, path, field, locator);
+            return ResolveLocator(client, board, path, sha, field, locator, objects);
         List<PCB.IPCB_Primitive> matches;
         object query;
         if (JsonFields.String(target, "unique_id") is { } uid)
@@ -154,11 +261,12 @@ internal static class GeometryDistanceActions
             var pad = JsonFields.String(target, "pad");
             if (string.IsNullOrEmpty(designator) || string.IsNullOrEmpty(pad))
                 throw new ApiException(400, "DISTANCE_TARGET_INVALID", $"{field} needs both component (designator) and pad (pad number).");
-            var owners = objects().Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject") && string.Equals(Designator((PCB.IPCB_Component)value), designator, StringComparison.OrdinalIgnoreCase)).ToList();
+            // Fast path: walk the board's top-level objects for the component, then only its own pad group
+            // (the full object walk also visits every child of every component).
+            var owners = TopLevelComponents(board).Where(value => string.Equals(Designator(value), designator, StringComparison.OrdinalIgnoreCase)).ToList();
             if (owners.Count == 0)
                 throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}: no component {designator}.", new { field, component = designator, pad });
-            matches = objects().Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject") && ((PCB.IPCB_Pad)value).GetState_Name() == pad
-                && Owner(value) is { } owner && owners.Any(candidate => SameObject(candidate, owner))).ToList();
+            matches = owners.SelectMany(ComponentPads).Where(value => value.GetState_Name() == pad).Cast<PCB.IPCB_Primitive>().ToList();
             query = new { component = designator, pad };
         }
         if (matches.Count == 0)
@@ -172,7 +280,7 @@ internal static class GeometryDistanceActions
 
     /// <summary>An object-record locator (or a whole record) from pcb.query / altium.selection.get:
     /// resolved by its identity and re-validated by fingerprint through the shared selection resolver.</summary>
-    private static Target ResolveLocator(IClient client, string path, string field, JsonElement locator)
+    private static Target ResolveLocator(IClient client, PCB.IPCB_Board board, string path, string sha, string field, JsonElement locator, Func<List<PCB.IPCB_Primitive>> objects)
     {
         if (locator.ValueKind != JsonValueKind.Object)
             throw new ApiException(400, "LOCATOR_INVALID", $"{field}.locator must be an object-record locator or record.");
@@ -189,17 +297,39 @@ internal static class GeometryDistanceActions
         {
             case "unchanged" when resolved.native is PCB.IPCB_Primitive primitive && verdict.current is not null:
                 return new Target(field, primitive, verdict.current, "locator");
-            case "missing":
-                throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}.locator no longer resolves.", new { field, verdict });
+            case "missing" or "unverifiable":
+                // Track/text GUIDs regenerate on every open of an unchanged file, so a guid (or fingerprint_only) locator from an
+                // earlier open never resolves by identity. Fall back to the reopen-stable geometry key.
+                return ByGeometryKey(board, path, sha, field, parsed[0], verdict, objects);
             case "ambiguous":
                 throw new ApiException(409, "DISTANCE_TARGET_AMBIGUOUS", $"{field}.locator identity matches several objects.", new { field, verdict });
             case "changed":
                 throw new ApiException(409, "DISTANCE_TARGET_CHANGED", $"{field} changed since its locator was read ({string.Join(", ", verdict.changed_fields)}).", new { field, verdict });
-            case "unverifiable":
-                throw new ApiException(409, "DISTANCE_TARGET_UNVERIFIABLE", $"{field}.locator is fingerprint_only and cannot be resolved to one primitive.", new { field, verdict });
             default:
                 throw new ApiException(422, "DISTANCE_TARGET_UNRESOLVED", $"{field}.locator resolved with status {verdict.status}.", new { field, verdict });
         }
+    }
+
+    /// <summary>Reopen-stable locator fallback: the locator fingerprint hashes kind, object type, designator, pad, net, layer,
+    /// bounds, owner, geometry and lock state, and no GUID, so it names the same primitive across opens of an unchanged file.
+    /// Exactly one primitive of the same kind with that key resolves; several fail as ambiguous, none as not found
+    /// (a moved or edited primitive no longer matches, so a stale locator never resolves to a changed object).</summary>
+    private static Target ByGeometryKey(PCB.IPCB_Board board, string path, string sha, string field, SelectionActions.Target target, SelectionActions.Verdict verdict, Func<List<PCB.IPCB_Primitive>> objects)
+    {
+        var key = target.locator.fingerprint_sha256;
+        var violation = (int)AltiumEnum.Value<PCB.TObjectId>("eViolationObject");
+        var candidates = objects().Where(value => value.Internal_GetState_ObjectID() != violation)
+            .Select(value => (primitive: value, record: ObjectRecords.Pcb(board, value, path, sha))).ToArray();
+        var matches = Etch.ProviderData.BoardSweepCore.KeyMatches(candidates.Select(item => (item.record.kind, item.record.locator.fingerprint_sha256)).ToArray(), target.kind, key)
+            .Take(17).Select(index => candidates[index]).ToArray();
+        var outcome = Etch.ProviderData.BoardSweepCore.KeyMatchOutcome(matches.Length);
+        if (outcome == "not_found")
+            throw new ApiException(404, "DISTANCE_TARGET_NOT_FOUND", $"{field}.locator no longer resolves, by identity or by geometry key (the primitive was moved, edited or deleted).",
+                new { field, verdict, geometry_key = key });
+        if (outcome == "ambiguous")
+            throw new ApiException(409, "DISTANCE_TARGET_AMBIGUOUS", $"{field}.locator geometry key matches {matches.Length}{(matches.Length > 16 ? "+" : "")} primitives; pass a fresh locator from pcb.query.",
+                new { field, verdict, geometry_key = key, candidates = matches.Take(16).Select(item => item.record).ToArray() });
+        return new Target(field, matches[0].primitive, matches[0].record, "locator_geometry_key");
     }
 
     // ---------------------------------------------------------------- gates
@@ -374,6 +504,36 @@ internal static class GeometryDistanceActions
     }
 
     private static double Square(double value) => value * value;
+
+    private static List<PCB.IPCB_Component> TopLevelComponents(PCB.IPCB_Board board)
+    {
+        var result = new List<PCB.IPCB_Component>();
+        var iterator = PCB.IPCB_BoardHelper.BoardIterator_Create(board) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "board");
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
+                    result.Add((PCB.IPCB_Component)value);
+        }
+        finally { var owned = iterator; PCB.IPCB_BoardHelper.BoardIterator_Destroy(board, ref owned); }
+        return result;
+    }
+
+    internal static List<PCB.IPCB_Pad> ComponentPads(PCB.IPCB_Component component)
+    {
+        var result = new List<PCB.IPCB_Pad>();
+        var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create((PCB.IPCB_Group)component) ?? throw new ApiException(422, "PCB_ITERATOR_UNAVAILABLE", "component pads");
+        try
+        {
+            iterator.SetState_FilterAll();
+            for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
+                if (value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("ePadObject"))
+                    result.Add((PCB.IPCB_Pad)value);
+        }
+        finally { var owned = iterator; PCB.IPCB_GroupHelper.GroupIterator_Destroy((PCB.IPCB_Group)component, ref owned); }
+        return result;
+    }
 
     private static PCB.IPCB_Component? Owner(PCB.IPCB_Primitive value)
     {

@@ -37,7 +37,11 @@ the deployed Altium validation fixture completes in well under one second.
 
 Native Altium actions are:
 
-- `schematic.block.inspect` and `schematic.block.apply`;
+- `schematic.block.inspect`, `schematic.block.plan` (read-only diff: create/update/unchanged/conflict) and
+  `schematic.block.apply` (an all-equal apply returns `unchanged` and saves nothing);
+- `schematic.block.from_sheet` (sheet symbol from a child sheet's ports) and
+  `schematic.block.sheet_from_symbol.plan/apply` (child sheet with one port per entry, added to the project;
+  an existing child with the same ports is `unchanged`, different ports are a `conflict`, never overwritten);
 - `pcb.room.inspect`, `pcb.room.apply` and `pcb.room.verify`.
 
 All native actions also work inside `bulk.execute`. Large inspection results in
@@ -47,8 +51,10 @@ a bulk request require an `artifact_path`, so the batch response remains bounded
 
 `block_id`, `instance_id`, logical component IDs and logical geometry IDs are
 stable. Annotation-derived designators are read-back evidence, not the primary
-identity. Each native target instance gets a `BLK_<instance_id>` component
-class. Managed PCB geometry gets a deterministic reserved `UnionIndex` derived
+identity. Each native target instance uses the component class Altium's ECO
+made for its child sheet (exactly the instance's parts); an ECO room of that
+class is moved onto the placed parts. An instance without such a class gets a
+`BLK_<instance_id>` component class. Managed PCB geometry gets a deterministic reserved `UnionIndex` derived
 from its full IR address. The planner detects ownership-index collisions before
 Altium is mutated.
 
@@ -91,6 +97,18 @@ Every routed primitive refers to a logical net whose scope is one of:
 
 Missing nets, missing components, locked targets, manual geometry and stale PCB
 hashes are conflicts. Native apply refuses an unknown Altium net or layer.
+
+### Multi-channel replication (copy room formats)
+
+`pcb.layout.replicate.plan` plans the copy of one source room onto the other
+channel rooms of a board: part poses (translation only), the room shape and,
+with `copper: true`, the source room's tracks, arcs and vias remapped to each
+target's nets. It reads only; the plan is applied with `pcb.room.apply`.
+Channel parts are matched by the last segment of their source unique id.
+Copper already on a target's mapped nets that a replication did not create
+blocks the plan (`target-room-has-copper`); remove it first or plan without
+copper. Placement operations keep each target part's own
+`source_hierarchical_path`.
 
 ## Native coverage and safety
 

@@ -53,13 +53,58 @@ def test_mask_and_silk_rule_kinds_are_written_and_read_back():
         assert f'"{kind}" => {fields}' in rules
 
 
+def test_dfm_rule_kinds_are_written_and_read_back():
+    rules = (PLUGIN / "PcbRuleActions.cs").read_text(encoding="utf-8")
+    for kind, native, fields, setter in (
+        ("minimum-annular-ring", "eRule_MinimumAnnularRing", '["min_nm"]', "((PCB.IPCB_MinimumAnnularRing)rule).SetState_Minimum("),
+        ("hole-to-hole-clearance", "eRule_HoleToHoleClearance", '["gap_nm", "allow_stacked_micro_vias"]', "holes.SetState_AllowStackedMicroVias("),
+        ("net-antennae", "eRule_NetAntennae", '["tolerance_nm"]', "SetState_NetAntennaeTolerance(Coord(p, \"tolerance_nm\"))"),
+        ("acute-angle", "eRule_AcuteAngle", '["min_angle_degrees", "check_tracks_only"]', "acute.SetState_Minimum(AcuteDegrees(p));"),
+    ):
+        assert f'["{kind}"] = AltiumEnum.Value<PCB.TRuleKind>("{native}")' in rules
+        assert f'case "{kind}":' in rules and setter in rules
+        assert f'"{native}" => (object)new' in rules
+        assert f'"{kind}" => {fields}' in rules
+    # Board Outline Clearance has a public getter only (no SetState_Gap in the SDK): it stays an unmanaged rule.
+    assert "eRule_BoardOutlineClearance" not in rules
+    assert 'throw new ApiException(400, "RULE_VALUE_OUT_OF_RANGE", "acute-angle min_angle_degrees' in rules
+    assert "if (!Etch.ProviderData.FileSha256.Matches(expected, input))" in rules
+
+
+def test_board_setup_file_names_the_dfm_rule_kinds():
+    from etch_for_altium import etch_board
+
+    for writer, altium in (("minimum-annular-ring", "MinimumAnnularRing"), ("hole-to-hole-clearance", "HoleToHoleClearance"),
+                           ("net-antennae", "NetAntennae"), ("acute-angle", "AcuteAngle")):
+        assert etch_board.RULE_KINDS[writer] == altium
+        assert etch_board.rule_kind(altium) == writer and etch_board.rule_kind("eRule_" + altium) == writer
+    current = {"rules": [{"name": "Ring", "kind": "minimum-annular-ring", "scope1": "All", "scope2": "All", "enabled": True,
+                          "comment": "", "properties": {"min_nm": 100000}},
+                         {"name": "Acid", "kind": "acute-angle", "scope1": "All", "scope2": "All", "enabled": True,
+                          "comment": "", "properties": {"min_angle_degrees": 90.0, "check_tracks_only": False}}]}
+    short = etch_board.compact(current)
+    assert [rule["kind"] for rule in short["rules"]] == ["MinimumAnnularRing", "AcuteAngle"]
+    assert short["rules"][0]["properties"] == {"min": "0.1mm"}
+    changes = etch_board.plan(current, short)
+    changes.pop("warnings")
+    assert changes == {}                                             # the pulled short form re-plans empty
+    edited = etch_board.compact(current)
+    edited["rules"][1]["properties"]["min_angle_degrees"] = 60.0
+    edited["rules"].append({"name": "Holes", "kind": "HoleToHoleClearance", "properties": {"gap": "0.25mm"}})
+    changes = etch_board.plan(current, edited)
+    assert [rule["name"] for rule in changes["rules"]["write"]] == ["Acid", "Holes"]
+    assert changes["rules"]["write"][1]["properties"] == {"gap_nm": 250000} and changes["rules"]["write"][1]["kind"] == "hole-to-hole-clearance"
+    dropped = etch_board.plan(current, {"rules": current["rules"][:1]})
+    assert dropped["rules"] == {"write": [], "remove": ["Acid"]}
+
+
 def test_reanalyze_nets_needs_no_selection_and_runs_before_the_save():
     advanced = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
     body = advanced[advanced.index("internal static object Maintain("):advanced.index("internal static object Inspect(")]
-    assert 'operation is not ("repour-all" or "reanalyze-nets" or "gloss-selected")' in body
+    assert 'operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers" or "gloss-selected")' in body
     assert body.index("board.AnalyzeNet(net);") < body.index("DoSafeFileSave")
     selection = (ROOT / "native/managed-plugin/src/Etch.ProviderData/MaintenanceSelection.cs").read_text(encoding="utf-8")
-    assert 'operation is not ("repour-all" or "reanalyze-nets")' in selection
+    assert 'operation is not ("repour-all" or "reanalyze-nets" or "reset-error-markers")' in selection
 
 
 def test_connectivity_refresh_is_skipped_when_every_net_is_valid():

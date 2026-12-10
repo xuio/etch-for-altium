@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import tarfile
 
 import pytest
+import re
 from pathlib import Path
 
 from etch_for_altium import etch_ops
@@ -150,12 +152,35 @@ def test_outputs_downloads_fresh_files_below_the_output_directory(tmp_path):
     assert result["output_directory"] == out
 
 
+@pytest.mark.parametrize("project", ["C:\\w\\p\\x.PrjPcb", "local"])
+def test_outputs_bare_outjob_name_is_the_projects_own_never_the_cwd(tmp_path, monkeypatch, project):
+    bridge = RecordingBridge({"outjob.run": {"files": []}})
+    if project == "local":
+        board = tmp_path / "board"
+        board.mkdir()
+        (board / "x.PrjPcb").write_text("")
+        monkeypatch.setattr(etch_ops, "_native_project", lambda stager, path: ("C:\\w\\p\\x.PrjPcb", "C:\\w\\p", board))
+        project = str(board / "x.PrjPcb")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "Fab.OutJob").write_text("a cwd file must not win")       # not staged, not used
+    result = etch_ops.outputs(bridge, NoStage(), project, "Fab.OutJob", medium="Fabrication", kind="folder",
+                              destination=tmp_path / "out")
+    assert result["outjob"] == "C:\\w\\p\\Fab.OutJob" and bridge.calls[0][1]["path"] == "C:\\w\\p\\Fab.OutJob"
+    assert result["output_directory"] == "C:\\w\\p\\.etch-outputs\\Fab"
+
+
+def test_outputs_bare_name_predicate():
+    assert etch_ops._bare_name("Fab.OutJob")
+    for path in ("./Fab.OutJob", "out/Fab.OutJob", "C:\\w\\Fab.OutJob", "C:Fab.OutJob", "", "..", "."):
+        assert not etch_ops._bare_name(path)
+
+
 def test_ipc_generates_by_default_and_downloads_libraries(tmp_path):
     bridge = RecordingBridge({"ipc_footprint.batch": {"session_id": "s1"},
                               "/v1/ipc-sessions/s1": {"status": "succeeded",
                                                       "generated_libraries": [{"path": "C:\\w\\.etch-ipc\\q\\q.PcbLib", "sha256": "b" * 64}]}})
     result = etch_ops.ipc(bridge, NoStage(), ["C:\\w\\q.csv"], destination=tmp_path, per_footprint=False, no_3d=True,
-                          log=lambda line: None, poll_s=0)
+                          log=lambda line: None, poll_s=0, pad_shape="wizard")
     params = bridge.calls[0][1]
     assert params["probe_only"] is False and params["no_3d_model"] is True
     assert (tmp_path / "q.PcbLib").is_file() and result["libraries"][0]["library"].endswith("q.PcbLib")
@@ -233,9 +258,10 @@ def test_first_apply_after_pull_reuses_the_pulled_host_assets(tmp_path, monkeypa
     result = etch_daily.pull_library(stager, library, tmp_path / "lib" / "x.observed.json")
     assert refreshed == [{"asset_directory": native_assets, "allow_cache": True}] and result["assets_downloaded"] == 1
     probes = []
-    monkeypatch.setattr(stager, "remote_sha256", lambda native: probes.append(native))
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: probes.append(native) or step)
     staged = etch_daily.stage_assets(stager, bundle, Path(result["asset_directory"]), native_assets)
-    assert staged["assets_uploaded"] == 0 and probes == []
+    # MODEL-CACHE-STALE: a host without batch routes gets one existence probe per folder, no upload.
+    assert staged["assets_uploaded"] == 0 and probes == [native_assets + "\\models\\a.step"]
 
 
 def test_pull_of_a_local_schdoc_refreshes_the_sheet_not_a_library(tmp_path, monkeypatch):
@@ -274,6 +300,8 @@ def test_sheets_never_applies_over_a_stale_hand_edit_and_keeps_receipts_outside_
     applied = clean.calls[1][1]
     assert applied["expected_plan_hash"] == "sha256:p" and summary["applied"] and summary["netlist_match"] is True
     assert applied["receipt_path"].startswith("C:\\w\\.etch-sheets\\Book\\") and not applied["receipt_path"].startswith("C:\\w\\p\\")
+    # one receipt per apply, so a later incremental apply of the same book is not blocked by BOOK_RECEIPT_EXISTS
+    assert re.search(r"\.apply-receipt\.\d{8}T\d{12}Z\.json$", applied["receipt_path"]), applied["receipt_path"]
 
 
 def test_staging_reverifies_a_slot_the_host_lost(tmp_path, monkeypatch):
@@ -459,7 +487,116 @@ def test_output_package_adds_missing_template_and_binds_an_unbound_medium_once(t
     assert (project.parent / "Board-Fabrication.OutJob").read_text() == "[OutputJobFile]"
     assert [action for action, _ in bridge.calls] == ["outjob.attach", "outjob.apply"]
     assert bridge.calls[1][1]["target_medium"] == "Fabrication" and bridge.calls[1][1]["path"].endswith("\\Board-Fabrication.OutJob")
-    assert runs == [("Board-Fabrication.OutJob", "Fabrication")] * 2 and pulled == [project] and value["files"] == 1
+    assert runs[:2] == [("Board-Fabrication.OutJob", "Fabrication")] * 2 and pulled == [project]
+    assert runs[2:] == [("Board-Fabrication.OutJob", "ODB"), ("Board-Fabrication.OutJob", "IPC2581")]
+
+
+def _package_stager(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+    settings = etch_daily.load_settings({"ETCH_CONFIG": str(tmp_path / "none.json"), "ETCH_STATE_DIR": str(tmp_path / "state")})
+    stager = etch_daily.Stager(RecordingBridge({}), settings, log=lambda line: None)
+    monkeypatch.setattr(stager, "remote_sha256", lambda native: "f" * 64)
+    return stager
+
+
+def test_output_package_makes_a_missing_outjob_through_altium_without_templates(tmp_path, monkeypatch):
+    from etch_for_altium import etch_daily
+
+    project = tmp_path / "board" / "Board.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    monkeypatch.setattr(etch_ops, "OUTJOB_TEMPLATES", None)
+    monkeypatch.delenv("ETCH_OUTJOB_TEMPLATES", raising=False)
+    monkeypatch.setattr(etch_ops, "_native_project", lambda stager, value: ("C:\\w\\Board.PrjPcb", "C:\\w", project.parent))
+    pulled = []
+    monkeypatch.setattr(etch_daily, "pull_project", lambda stager, path: pulled.append(path))
+    runs = []
+
+    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination, strict=False, log=None):
+        runs.append((outjob, medium))
+        return {"medium": medium, "files": []}
+
+    monkeypatch.setattr(etch_ops, "outputs", outputs)
+    bridge = RecordingBridge({"outjob.outputs.plan": {"plan_sha256": "p1", "outjob_exists": False},
+                              "outjob.outputs.apply": {"status": "applied", "warnings": ["ipc-2581: skipped while broken"]}})
+    lines = []
+
+    etch_ops.output_package(bridge, _package_stager(tmp_path, monkeypatch), str(project), "manufacturing",
+                            destination=tmp_path / "out", log=lines.append, allow_project_changes=True)
+
+    applies = [params for action, params in bridge.calls if action == "outjob.outputs.apply"]
+    assert [params["path"] for params in applies] == ["C:\\w\\Board-Fabrication.OutJob", "C:\\w\\Board-Assembly.OutJob"]
+    assert [row["kind"] for row in applies[0]["outputs"]] == ["gerber", "nc-drill", "odb", "ipc-2581"]
+    assert [row["kind"] for row in applies[1]["outputs"]] == ["pick-place", "step", "bom-report", "bom-report-xlsx", "bom"]
+    assert applies[0]["expected_plan_sha256"] == "p1" and applies[0]["expected_project_sha256"] == "f" * 64
+    assert "expected_sha256" not in applies[0] and pulled == [project, project]
+    assert [medium for _, medium in runs] == ["Fabrication", "ODB", "IPC2581", "AssemblyData", "BOM"]
+    assert any(line.startswith("WARNING ipc-2581") for line in lines)
+
+
+def test_output_package_skips_optional_media_loudly_and_fails_on_required_ones(tmp_path, monkeypatch):
+    import pytest
+    from etch_for_altium.managed_bridge import ManagedBridgeError
+
+    project = tmp_path / "board" / "Board.PrjPcb"
+    project.parent.mkdir()
+    project.write_text("[Design]")
+    (project.parent / "Board-Fabrication.OutJob").write_text("[OutputJobFile]")
+    codes = {"ODB": "OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581": "IPC2581_NEGATIVE_PLANES_UNSUPPORTED"}
+
+    def outputs(bridge, stager, project_path, outjob, *, medium, kind, destination, strict=False, log=None):
+        if medium in codes:
+            raise ManagedBridgeError(422, {"error": {"code": codes[medium], "message": "no"}})
+        return {"medium": medium, "files": []}
+
+    monkeypatch.setattr(etch_ops, "outputs", outputs)
+    lines = []
+    value = etch_ops.output_package(RecordingBridge({}), _package_stager(tmp_path, monkeypatch), str(project), "fab",
+                                    destination=tmp_path / "out", log=lines.append)
+    assert [run.get("skipped") for run in value["outputs"]] == [None, "OUTPUT_MEDIUM_NOT_DECLARED", "IPC2581_NEGATIVE_PLANES_UNSUPPORTED"]
+    assert [row["code"] for row in value["warnings"]] == ["IPC2581_NEGATIVE_PLANES_UNSUPPORTED"]
+    assert any("IPC2581_NEGATIVE_PLANES_UNSUPPORTED: medium 'IPC2581'" in line for line in lines)
+    assert not any("ODB" in line for line in lines)
+    codes["Fabrication"] = "OUTPUT_MEDIUM_NOT_DECLARED"
+    with pytest.raises(ManagedBridgeError):
+        etch_ops.output_package(RecordingBridge({}), _package_stager(tmp_path, monkeypatch), str(project), "fab",
+                                destination=tmp_path / "out", log=lines.append)
+
+
+def test_output_package_runs_a_host_project_through_its_attached_outjobs(tmp_path, monkeypatch):
+    runs = []
+    monkeypatch.setattr(etch_ops, "outputs", lambda bridge, stager, project_path, outjob, *, medium, kind, destination,
+                        strict=False, log=None: runs.append((project_path, outjob, medium)) or {"medium": medium, "files": []})
+    bridge = RecordingBridge({"outjob.discover": {"documents": [{"path": "C:\\w\\Board-Assembly.OutJob"}]},
+                              "pcb.inspect": {"layers": []}})
+    value = etch_ops.output_package(bridge, _package_stager(tmp_path, monkeypatch), "C:\\w\\Board.PrjPcb", "assembly",
+                                    destination=tmp_path / "out", log=lambda line: None)
+    assert runs == [("C:\\w\\Board.PrjPcb", "Board-Assembly.OutJob", "AssemblyData"),
+                    ("C:\\w\\Board.PrjPcb", "Board-Assembly.OutJob", "BOM")]
+    assert value["project"] == "C:\\w\\Board.PrjPcb" and value["passed"]
+    # No BOM file at all: reported, not silently passed.
+    assert value["bom_check"]["assembly_grade"] is False
+    assert [row["code"] for row in value["warnings"]] == ["BOM_REPORT_MISSING"]
+
+
+def test_bom_check_tells_the_assembly_report_from_the_simple_bom_fallback():
+    lines = []
+    report = etch_ops.bom_check([{"file": "out/BOM/Bill of Materials-Board.csv"}, {"file": "out/BOM/Bill of Materials (Excel)-Board.xlsx"},
+                                 {"file": "out/BOM/Board.csv"}, {"file": "out/BOM/Status Report.Txt"}], lines.append)
+    assert report["assembly_grade"] and report["warnings"] == [] and lines == []
+    assert report["report_files"] == ["Bill of Materials (Excel)-Board.xlsx", "Bill of Materials-Board.csv"]
+    assert report["simple_bom_files"] == ["Board.csv"]
+    # Renamed report outputs come from the run: found by their names, and a Simple BOM is never counted as one.
+    renamed = etch_ops.bom_check([{"file": "out/BOM/Assembly BOM-Board.csv"}, {"file": "out/BOM/Board.csv"},
+                                  {"file": "out/BOM/Bill of Materials-Board.csv"}], lines.append, ["Assembly BOM"])
+    assert renamed["report_files"] == ["Assembly BOM-Board.csv"]
+    assert renamed["simple_bom_files"] == ["Bill of Materials-Board.csv", "Board.csv"]
+    none_named = etch_ops.bom_check([{"file": "out/BOM/Bill of Materials-Board.csv"}], lines.append, [])
+    assert not none_named["assembly_grade"]
+    lines.clear()
+    fallback = etch_ops.bom_check([{"file": "out/BOM/Board.csv"}, {"file": "out/BOM/Board.txt"}], lines.append)
+    assert not fallback["assembly_grade"] and fallback["simple_bom_files"] == ["Board.csv", "Board.txt"]
+    assert fallback["warnings"][0]["code"] == "BOM_REPORT_MISSING" and "Simple BOM" in lines[0]
 
 
 def test_apply_with_swapped_arguments_says_so():
@@ -670,3 +807,40 @@ def test_stale_hash_line_says_the_local_file_is_unchanged(tmp_path):
     line = etch_ops._stale_hash_line(tmp_path / "conn.desired.json", "sha256:" + "a1" * 32, "sha256:" + "34" * 32)
     assert line == ("restamped conn.desired.json: content_hash a1a1a1a1a1a1… is stale after an edit; "
                     "sent a copy with 343434343434… (your file is unchanged)")
+
+
+def test_dev_deploy_build_failure_carries_the_first_compiler_errors_and_the_log_path(monkeypatch):
+    # VM-BUILD-SILENT: a host-side build failure used to reach the client as "Managed plugin build failed with exit
+    # code 1" only. build-plugin.ps1 prints ETCH_BUILD_ERROR / ETCH_BUILD_LOG lines; the reply must carry them,
+    # bounded, even when the host output is long.
+    errors = [f"ETCH_BUILD_ERROR: etch-overlay\\src\\A{i}.cs(1,1): error CS0535: 'A{i}' does not implement 'I.M()'"
+              for i in range(30)]
+    output = "\n".join(["x" * 200] * 40 + errors + errors[:3] + [
+        "ETCH_BUILD_LOG: C:\\ProgramData\\Etch\\receipts\\etch-dev\\instances\\par2\\last-build.log",
+        "Managed plugin build failed with exit code 1", "At line:1 char:1"] + ["y" * 200] * 40)
+
+    def fake_subprocess_run(command, **_):   # the real _run (its truncation) stays in the path
+        if command[0] == "ssh" and "ETCH_STAGING" in command[-1]:
+            return subprocess.CompletedProcess(command, 0, "ETCH_STAGING=D:\\Home\\op\\.etch-dev-staging\\ab", "")
+        if command[0] == "ssh" and "-File" in command[-1]:
+            return subprocess.CompletedProcess(command, 1, output, "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(etch_ops.subprocess, "run", fake_subprocess_run)
+    with pytest.raises(RuntimeError) as failure:
+        etch_ops.dev_deploy("install", target="admin@10.0.0.5", instance_id="par2", health={})
+    message = str(failure.value)
+    assert "build failed on the host" in message
+    assert "A0.cs(1,1): error CS0535" in message and "A19.cs(1,1)" in message and "A20.cs" not in message
+    assert message.count("A1.cs(1,1)") == 1
+    assert "C:\\ProgramData\\Etch\\receipts\\etch-dev\\instances\\par2\\last-build.log" in message
+    assert len(message) < 4000
+
+
+def test_build_plugin_keeps_the_log_and_names_the_errors():
+    root = Path(etch_ops.__file__).resolve().parents[2] / "windows"
+    build = (root / "build-plugin.ps1").read_text(encoding="utf-8")
+    assert "ETCH_BUILD_ERROR: " in build and "ETCH_BUILD_LOG: " in build and "Tee-Object" in build
+    for script in ("etch-dev-install-host.ps1", "etch-dev-reload.ps1"):
+        text = (root / script).read_text(encoding="utf-8")
+        assert "$env:ETCH_BUILD_LOG" in text and "last-build.log" in text, script

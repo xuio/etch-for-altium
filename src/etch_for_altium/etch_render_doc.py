@@ -51,6 +51,19 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower())
 
 
+def _bridge_error_fields(exc: BaseException) -> dict:
+    """The host's error code and details for a failed document (the manifest keeps the refusal's evidence, e.g. which
+    window covered a canvas capture), or nothing for a client-side failure."""
+    payload = getattr(exc, "payload", None)
+    if not isinstance(payload, dict):
+        return {}
+    error = payload.get("error", payload)
+    if not isinstance(error, dict):
+        return {}
+    fields = {"code": error.get("code"), "details": error.get("details")}
+    return {key: value for key, value in fields.items() if value is not None}
+
+
 def _stem(path: str) -> str:
     return PureWindowsPath(path).stem if etch_daily.is_native_path(path) else Path(path).stem
 
@@ -70,6 +83,44 @@ def parse_size(text: str | None) -> tuple[int, int] | None:
     if not (wmin <= width <= wmax and hmin <= height <= hmax):
         raise ValueError(f"--size {text}: width must be {wmin}-{wmax} and height {hmin}-{hmax} pixels")
     return width, height
+
+
+#: render.document's views (Altium's own 2D and 3D cameras); "iso" is accepted for isometric, as the host does.
+VIEW_NAMES = ("2d", "top", "bottom", "front", "back", "left", "right", "isometric")
+_VIEW_ALIASES = {"iso": "isometric"}
+
+
+def parse_views(values: list[str] | str | None) -> list[str]:
+    """``--views`` (repeatable, comma-separated) as render.document's canonical view names, in order, unique."""
+    names: list[str] = []
+    for raw in [values] if isinstance(values, str) else values or []:
+        if not isinstance(raw, str):
+            raise ValueError(f"views must be names ({', '.join(VIEW_NAMES)}), got {raw!r}")
+        for item in raw.split(","):
+            key = item.strip().lower()
+            if not key:
+                continue
+            name = _VIEW_ALIASES.get(key, key)
+            if name not in VIEW_NAMES:
+                raise ValueError(f"unknown view {item.strip()!r}; views are {', '.join(VIEW_NAMES)}")
+            if name not in names:
+                names.append(name)
+    return names
+
+
+def document_views(views: list[str] | str | None, options: dict | None) -> list[str]:
+    """The views of a document render, from ``--views`` or ``--options '{"views": [...]}'`` (one of them).
+
+    A document render takes no other ``--options`` key: each has its own flag, and a key the render would drop is
+    refused here rather than silently ignored."""
+    options = options or {}
+    unsupported = sorted(key for key in options if key != "views")
+    if unsupported:
+        raise ValueError(f"--options for a SchDoc/PcbDoc/PrjPcb render accepts only views; {', '.join(unsupported)} "
+                         "has no effect on a document (use the flags: --size, --layers, --projection, --force, ...)")
+    if views and options.get("views"):
+        raise ValueError("pass the views once: --views or --options '{\"views\": [...]}', not both")
+    return parse_views(views or options.get("views"))
 
 
 def _nm(mm: float) -> int:
@@ -234,6 +285,73 @@ def require_net(bridge: Any, document: str, net: str) -> None:
     raise ValueError(f"unknown net {net!r} in {document}{_close(net, nets)}")
 
 
+HIGHLIGHT_MODES = ("dim", "filter", "dim-thicken", "graph-thicken")
+"""Altium's own highlight methods for a query focus (net-color is the --net-only default)."""
+
+
+def _query_name(kind: str, flag: str, name: str) -> str:
+    """``Kind('name')``: one Altium query term. Names with spaces are fine inside the quotes; Altium's query
+    language has no escape for a quote inside one, so such a name is refused (use --query with your own term)."""
+    name = name.strip()
+    if not name:
+        raise ValueError(f"{flag}: empty name")
+    if "'" in name:
+        raise ValueError(f"{flag} {name!r} contains a quote; Altium's query strings cannot escape it "
+                         "(write the term yourself with --query)")
+    return f"{kind}('{name}')"
+
+
+def _names(values: list[str] | str | None, *, split: bool) -> list[str]:
+    """Flag values in order, duplicates dropped; designators may be comma lists (names stay whole: a class name may
+    contain a comma). An empty value stays, so _query_name refuses it."""
+    raw = [values] if isinstance(values, str) else list(values or [])
+    items = [part.strip() for value in raw for part in (value.split(",") if split else [value])]
+    return list(dict.fromkeys(item for item in items if item or not split))
+
+
+def highlight_focus(*, net: str | None = None, highlight_parts: list[str] | None = None,
+                    net_classes: list[str] | None = None, component_classes: list[str] | None = None,
+                    query: str | None = None, mode: str | None = None, sch: bool = False) -> dict | None:
+    """The ``render.document`` ``highlight`` object for the focus flags, or None without a focus.
+
+    ``--net`` alone keeps Altium's net-color highlight (the net in its colour, the rest dimmed). Any other focus
+    (``--highlight-part`` -> ``InComponent``, ``--net-class`` -> ``InNetClass``, ``--component-class`` ->
+    ``InComponentClass``, ``--query`` verbatim, ``--net`` -> ``InNet`` when combined) is one Altium query, the terms
+    joined with ``Or``, shown with Altium's own highlight method ``mode`` (default dim: the matches stand out, the rest
+    dimmed). A SchDoc takes ``--query`` only, in the schematic dialect, with Altium's filter highlight."""
+    parts = _names(highlight_parts, split=True)
+    nets_c = _names(net_classes, split=False)
+    comps_c = _names(component_classes, split=False)
+    query = query.strip() if isinstance(query, str) else query
+    if query == "":
+        raise ValueError("--query: empty expression")
+    if mode is not None and mode not in HIGHLIGHT_MODES:
+        raise ValueError(f"--highlight-mode must be one of {', '.join(HIGHLIGHT_MODES)}, got {mode!r}")
+    if sch:
+        used = [flag for flag, value in {"--net": net, "--highlight-part": parts, "--net-class": nets_c,
+                                         "--component-class": comps_c}.items() if value]
+        if used:
+            raise ValueError(f"{', '.join(used)} apply to a PcbDoc only; a SchDoc highlight takes --query "
+                             "(schematic query, e.g. \"IsPart\")")
+        if mode not in (None, "filter"):
+            raise ValueError("a SchDoc highlight supports only --highlight-mode filter (Altium's schematic filter)")
+        return {"mode": "filter", "expression": query} if query else None
+    if not (net or parts or nets_c or comps_c or query):
+        if mode is not None:
+            raise ValueError("--highlight-mode needs a focus: --net, --highlight-part, --net-class, --component-class "
+                             "or --query")
+        return None
+    if net and not (parts or nets_c or comps_c or query) and mode is None:
+        return {"mode": "net-color", "net_name": net}
+    terms = ([_query_name("InNet", "--net", net)] if net else []) \
+        + [_query_name("InComponent", "--highlight-part", name) for name in parts] \
+        + [_query_name("InNetClass", "--net-class", name) for name in nets_c] \
+        + [_query_name("InComponentClass", "--component-class", name) for name in comps_c]
+    if query:
+        terms.append(f"({query})" if terms else query)    # parenthesised: its own And/Or bind inside it
+    return {"mode": mode or "dim", "expression": " Or ".join(terms)}
+
+
 # ----------------------------------------------------------------------------- resolving documents
 
 def _find_project(document: Path) -> Path | None:
@@ -330,25 +448,45 @@ def resolve(bridge: Any, stager: etch_daily.Stager | None, target: str, *, all_s
 
 # ----------------------------------------------------------------------------- rendering
 
-def _check_selectors(target: str, *, layers, parts, net, region) -> None:
+def _framed_views(views: list[str] | None) -> bool:
+    """Views other than the plain single 2d capture (3D cameras, or more than one view)."""
+    return bool(views) and views != ["2d"]
+
+
+def _check_selectors(target: str, *, layers, parts, net, region, highlight: dict | None = None,
+                     views: list[str] | None = None, violation: int | None = None) -> None:
     """Up-front selector checks, before anything is staged or rendered."""
+    if _framed_views(views) and _suffix(target) == ".schdoc":
+        raise ValueError(f"--views {','.join(views)}: a SchDoc renders 2d only")
+    if _framed_views(views):
+        framed = [flag for flag, value in {"--part": parts, "--region": region, "--violation": violation is not None,
+                                           "--net/highlight focus": highlight}.items() if value]
+        if framed:
+            raise ValueError(f"{', '.join(framed)} frame or highlight one 2d capture; Altium's render does not apply "
+                             f"them to --views {','.join(views)} (render the 3D views without them)")
     used = [flag for flag, value in {"--net": net, "--layers": layers}.items() if value]
     if used and _suffix(target) == ".schdoc":
         raise ValueError(f"{', '.join(used)} apply to a PcbDoc only; {_stem(target)} is a SchDoc "
                          "(a SchDoc renders the whole sheet, or crops it with --part/--region)")
     if parts and region:
         raise ValueError("pass either --part or --region, not both")
+    if highlight and _suffix(target) == ".schdoc" and (parts or region):
+        raise ValueError("a SchDoc highlight (--query) renders the whole sheet; leave out --part/--region")
 
 
 def _document_params(bridge: Any, document: str, host_output: str, *, size, layers, parts, margin, net, region,
                      force: bool, sch_crop: bool = False, region_absolute: bool = False, drc: bool = False,
-                     violation: int | None = None, projection: str | None = None) -> tuple[dict, dict]:
+                     violation: int | None = None, projection: str | None = None,
+                     highlight: dict | None = None, views: list[str] | None = None) -> tuple[dict, dict]:
     params: dict[str, Any] = {"path": document, "output_directory": host_output}
     if size:
         params["width"], params["height"] = size
     if force:
         params["force"] = True
     selection: dict[str, Any] = {}
+    if views and _suffix(document) == ".pcbdoc":
+        params["views"] = list(views)
+        selection["views"] = list(views)
     if _suffix(document) == ".pcbdoc":
         if projection:
             params["projection"] = projection
@@ -364,10 +502,14 @@ def _document_params(bridge: Any, document: str, host_output: str, *, size, laye
         crop, selection = sch_region_params(bridge, document, parts, margin, region)
         params.update(crop)
         return params, selection
+    if sch_crop and _suffix(document) == ".schdoc" and highlight:
+        params["highlight"] = dict(highlight)
+        return params, {"highlight": dict(highlight)}
     if _suffix(document) != ".pcbdoc":
         # a project's SchDocs (--all-sheets) render whole; the PcbDoc selectors apply to its PcbDocs only
-        ignored = [flag for flag, value in {"--part": parts, "--net": net, "--region": region, "--layers": layers}.items()
-                   if value]
+        ignored = [flag for flag, value in {"--part": parts, "--net": net, "--region": region, "--layers": layers,
+                                            "highlight": highlight and highlight.get("expression"),
+                                            "--views": _framed_views(views)}.items() if value]
         if ignored:
             selection["ignored"] = ignored
         return params, selection
@@ -385,8 +527,11 @@ def _document_params(bridge: Any, document: str, host_output: str, *, size, laye
         selection["region_mm"] = [value / 1_000_000 for value in region]
     if net:
         require_net(bridge, document, net)
-        params["highlight"] = {"mode": "net-color", "net_name": net}
         selection["net"] = net
+    if highlight:
+        params["highlight"] = dict(highlight)
+        if highlight.get("expression"):
+            selection["highlight"] = dict(highlight)
     return params, selection
 
 
@@ -553,13 +698,23 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                      all_sheets: bool = False, pdf: bool = False, force: bool = False, overwrite_host: bool = False,
                      log: Callable[[str], None] = lambda _line: None, stager: etch_daily.Stager | None = None,
                      settings: Any = None, drc: bool = False, violation: int | None = None,
-                     projection: str | None = None) -> dict:
+                     projection: str | None = None, highlight_parts: list[str] | None = None,
+                     net_classes: list[str] | None = None, component_classes: list[str] | None = None,
+                     query: str | None = None, highlight_mode: str | None = None,
+                     views: list[str] | None = None) -> dict:
     """Render a SchDoc/PcbDoc/PrjPcb natively and leave the images + manifest.json in a local directory.
 
     ``drc``: the PcbDoc capture shows Altium's own DRC display (the host runs Altium's batch DRC first; its violation
     markers, e.g. the Net Antennae marker, are drawn by Altium). ``violation`` (1-based, the order of ``etch check
     --drc`` rows) frames that violation's objects + ``margin`` and implies ``drc``. ``projection`` is Altium's own 3D
-    projection for 3D views ("orthographic" default, or "perspective")."""
+    projection for 3D views ("orthographic" default, or "perspective"). The focus flags (``net``, ``highlight_parts``,
+    ``net_classes``, ``component_classes``, ``query``, ``highlight_mode``) become one Altium highlight
+    (:func:`highlight_focus`). ``views`` (PcbDoc; :func:`parse_views` names) are Altium's own cameras, e.g.
+    ``["isometric"]`` or ``["2d", "top", "isometric"]``; the default is the one 2d capture."""
+    views = parse_views(views)
+    focus = highlight_focus(net=net, highlight_parts=highlight_parts, net_classes=net_classes,
+                                component_classes=component_classes, query=query, mode=highlight_mode,
+                                sch=_suffix(target) == ".schdoc")
     _check_style(target, drc=drc, violation=violation, projection=projection, parts=parts, region=region)
     if all_sheets and _suffix(target) != ".prjpcb":
         raise ValueError("--all-sheets applies to a .PrjPcb")
@@ -568,7 +723,8 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
     if output_directory and etch_daily.is_host_path(output_directory):
         raise ValueError(f"etch render writes into a directory on this machine; {output_directory} is a Windows host "
                          "path: omit it or pass a local directory")
-    _check_selectors(target, layers=layers, parts=parts, net=net, region=region)
+    _check_selectors(target, layers=layers, parts=parts, net=net, region=region, highlight=focus, views=views,
+                     violation=violation)
     if pdf:
         try:
             import PIL.Image  # noqa: F401  (assemble_pdf needs it; fail before anything is staged or rendered)
@@ -594,7 +750,8 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
                                                  margin=margin, net=net, region=region, force=force,
                                                  region_absolute=region_absolute,
                                                  sch_crop=_suffix(target) == ".schdoc", drc=drc,
-                                                 violation=violation, projection=projection)
+                                                 violation=violation, projection=projection, highlight=focus,
+                                                 views=views)
             try:
                 job = bridge.call_job("render.document", params)
             except ManagedBridgeError as exc:
@@ -632,8 +789,9 @@ def render_documents(bridge: Any, target: str, output_directory: str | None, *, 
             raise
         except (ValueError, ManagedBridgeError, OSError) as exc:
             log(f"{stem}: FAILED: {exc}")
-            errors.append({"document": document, "error": str(exc)})
-            rendered.append({"document": document, "error": str(exc), "files": []})
+            entry = {"document": document, "error": str(exc), **_bridge_error_fields(exc)}
+            errors.append(entry)
+            rendered.append({**entry, "files": []})
             continue
         log(f"{stem}: {len(files)} capture(s), job {job.get('id')}")
         # render.document puts the highlight block on the capture node (captures[i].highlight), not on the result.

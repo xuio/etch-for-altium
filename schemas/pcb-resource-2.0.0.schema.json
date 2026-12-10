@@ -24,7 +24,7 @@
     "schema": {"const": "org.etch.pcb-resource"},
     "version": {"const": "2.0.0"},
     "address": {"type": "string", "minLength": 1},
-    "resource_type": {"enum": ["document", "layer-stack", "board-geometry", "via-profile", "impedance-profile", "rule", "class", "component", "net", "differential-pair", "connection", "copper-feature", "polygon", "room", "xsignal", "testpoint", "variant-reference", "graphic", "native-extension"]},
+    "resource_type": {"enum": ["document", "layer-stack", "board-geometry", "via-profile", "impedance-profile", "rule", "class", "component", "net", "differential-pair", "connection", "copper-feature", "polygon", "room", "from-to", "xsignal", "testpoint", "variant-reference", "graphic", "native-extension"]},
     "ownership": {"enum": ["managed", "imported", "observe"]},
     "ignore_changes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^/"}},
     "spec": {

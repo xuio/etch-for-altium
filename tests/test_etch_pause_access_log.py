@@ -102,10 +102,12 @@ def test_no_route_or_other_caller_can_change_the_pause():
 
 def test_dispatcher_refuses_at_enqueue_replay_and_dequeue():
     dispatcher = _read("MainThreadDispatcher.cs")
+    # Enqueue and Replay share one admission method, which checks the pause.
+    admit = dispatcher[dispatcher.index("private static ActionCapability AdmitAction("):]
+    assert "EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);" in admit[:1500]
     enqueue = dispatcher[dispatcher.index("internal ManagedJob Enqueue("):dispatcher.index("internal ManagedJob? Get(")]
-    assert "EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);" in enqueue
     replay = dispatcher[dispatcher.index("internal ManagedJob Replay("):]
-    assert "EtchPause.RequireJobAllowed(" in replay[:600]
+    assert "var capability = AdmitAction(request);" in enqueue[:300] and "var capability = AdmitAction(request);" in replay[:300]
     drain = dispatcher[dispatcher.index("private void RunJob("):]
     assert drain.index("EtchPause.RequireJobAllowed(job.Action") < drain.index("AltiumCompat.Preflight(") < drain.index("DocumentLease.Acquire(")
     complete = dispatcher[dispatcher.index("private void Complete("):]
@@ -320,6 +322,10 @@ def test_doctor_row_and_job_hint():
     "progress api: queued job shows its place",
     "progress api: finished jobs carry no progress",
     "progress api: a running job before its first report",
+    "activity trail: one line per step change, then the end",
+    "activity trail: time, elapsed and count fields",
+    "activity trail: bounded lines and labels, end always written",
+    "activity trail: a failing writer never throws into the job",
     "progress facade: a batch keeps its own count; nested reports become the detail",
     "progress facade: dispatch/idle activity is ignored",
     "progress facade: a throwing sink never reaches the action",

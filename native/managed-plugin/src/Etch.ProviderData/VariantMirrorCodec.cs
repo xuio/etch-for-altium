@@ -146,12 +146,17 @@ public static class VariantMirrorCodec
                 if (alternateLink is not null)
                     RequireOnly(alternateLink, "alternate library link", "identifier_kind", "library_identifier", "symbol_reference", "design_item_id", "source_library", "database_table", "vault_guid", "item_guid", "revision_guid", "footprint", "same_footprint", "display", "valid", "linked_to_vault");
                 if (kind == "alternate" && (string.IsNullOrWhiteSpace(alternatePart) || alternateLink?["valid"]?.GetValue<bool>() != true))
-                    blockers.Add(Blocker("COMPONENT_VARIATION_ALTERNATE_INVALID", name + ":" + designator));
+                    // The detail names the failed condition(s): the loss report is all a rolled-back apply keeps.
+                    blockers.Add(Blocker("COMPONENT_VARIATION_ALTERNATE_INVALID", name + ":" + designator
+                        + " alternate_part=" + (string.IsNullOrWhiteSpace(alternatePart) ? "empty" : "set")
+                        + " link=" + (alternateLink is null ? "missing" : alternateLink["valid"]?.GetValue<bool>() == true ? "valid" : "invalid")));
                 var alternateLinkMeaningful = AlternateLinkMeaningful(alternateLink);
-                if (kind != "alternate" && (!string.IsNullOrEmpty(alternatePart) || alternateLinkMeaningful))
+                var variationParameters = Object(variation, "parameters", "component-variation parameters");
+                // Altium reports the varied Comment as AlternatePart on a non-alternate variation (the writer sets it
+                // empty); that echo is not an alternate part, anything else still is an inconsistency.
+                if (kind != "alternate" && ((!string.IsNullOrEmpty(alternatePart) && !CommentEcho(variationParameters, alternatePart)) || alternateLinkMeaningful))
                     blockers.Add(Blocker("COMPONENT_VARIATION_ALTERNATE_INCONSISTENT", name + ":" + designator));
                 var canonicalAlternateLink = kind == "alternate" || alternateLinkMeaningful ? alternateLink : null;
-                var variationParameters = Object(variation, "parameters", "component-variation parameters");
                 resources.Add(Resource(variantAddress + "/" + componentAddress, "component-variation", new JsonObject
                 {
                     ["variant_address"] = variantAddress,
@@ -272,6 +277,10 @@ public static class VariantMirrorCodec
         return value;
     }
     private static Dictionary<string, JsonObject> Index(JsonArray? values) => (values?.OfType<JsonObject>() ?? []).ToDictionary(value => Required(value, "address"), value => value, StringComparer.Ordinal);
+    private static bool CommentEcho(JsonObject parameters, string alternatePart) =>
+        parameters.Any(pair => string.Equals(pair.Key, "Comment", StringComparison.OrdinalIgnoreCase) &&
+            pair.Value is JsonValue item && item.TryGetValue<string>(out var text) && string.Equals(text, alternatePart, StringComparison.Ordinal));
+
     private static bool AlternateLinkMeaningful(JsonObject? value)
     {
         if (value is null)
@@ -283,6 +292,27 @@ public static class VariantMirrorCodec
     }
     private static JsonObject Object(JsonObject value, string name, string context) => value[name] as JsonObject ?? throw new InvalidDataException(context + " must be an object.");
     private static JsonObject Blocker(string code, string detail) => new() { ["code"] = code, ["detail"] = detail };
+    /// <summary>Base identity of a compiled component uid. Altium lists a component under a named variant (e.g. an
+    /// alternate) as <c>&lt;uid&gt;@&lt;variant&gt;</c>; that is the same component as <c>&lt;uid&gt;</c> (main ruling
+    /// 22:18, E1-VARIANTS14). The suffix folds only when it names a project variant.</summary>
+    public static string CompiledBaseUniqueId(string uniqueId, IEnumerable<string> variantNames)
+    {
+        var at = uniqueId.LastIndexOf('@');
+        if (at <= 0 || at == uniqueId.Length - 1)
+            return uniqueId;
+        var suffix = uniqueId[(at + 1)..];
+        return variantNames.Any(name => string.Equals(name, suffix, StringComparison.OrdinalIgnoreCase)) ? uniqueId[..at] : uniqueId;
+    }
+    /// <summary>H4 multipart census: distinct (sheet, source uid, base uid) identities of one designator's compiled rows.
+    /// More than one identity is a conflict; different base uids or sheets still count separately.</summary>
+    public static string[] CompiledIdentities(IEnumerable<JsonObject> rows, IEnumerable<string> variantNames)
+    {
+        var names = variantNames.ToArray();
+        static string Text(JsonObject row, string field) => row[field]?.GetValue<string>() ?? "";
+        return rows.Select(row => string.Join("\n", Text(row, "source_relative_path"), CompiledBaseUniqueId(Text(row, "source_unique_id"), names),
+                CompiledBaseUniqueId(Text(row, "unique_id"), names)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    }
     /// <summary>Stable mirror address of one project variant (native UID, else description).</summary>
     public static string VariantAddress(string uniqueId, string name) => "variant/" + StableId(uniqueId.Length == 0 ? "name:" + name : "uid:" + uniqueId);
     private static string StableId(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value.Normalize(NormalizationForm.FormC)))).ToLowerInvariant()[..20];

@@ -49,7 +49,7 @@ def verdict(tmp_path: Path, **values) -> dict:
     ({"open_at_job_start": True, "action_mutating": False, "hash_at_open": A, "hash_now": A}, "open-at-job-start"),
     ({"open_at_job_start": False, "action_mutating": True, "hash_at_open": A, "hash_now": A}, "mutating-action"),
     ({"open_at_job_start": False, "action_mutating": None, "hash_at_open": A, "hash_now": A}, "action-not-in-catalogue"),
-    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": None, "hash_now": A}, "not-modified-at-open"),
+    ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": None, "hash_now": A}, "not-recorded-at-open"),
     ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": B}, "file-hash-changed"),
     ({"open_at_job_start": False, "action_mutating": False, "hash_at_open": A, "hash_now": None}, "file-hash-changed"),
     # Review M1: an in-memory change during the job (operator input through the message pump) refuses the discard.
@@ -62,6 +62,29 @@ def test_opened_modified_rule_is_fail_closed(tmp_path: Path, values: dict, refus
     assert result["refusal"] == refusal
     assert result["close_without_saving"] is (refusal is None)
     assert result["ownership"] == ("job-owned-closed-opened-modified-unsaved" if refusal is None else None)
+
+
+def job_end(tmp_path: Path, **values) -> dict:
+    if not CLI.exists():
+        pytest.skip("ProviderDataCli not built")
+    path = tmp_path / "job-end.json"
+    path.write_text(json.dumps(values), encoding="utf-8")
+    return json.loads(subprocess.check_output(["dotnet", str(CLI), "lifecycle-job-end", "--input", str(path)], text=True))
+
+
+def test_recorded_open_routes_by_the_flag_at_job_end(tmp_path: Path) -> None:
+    # A document the job opened unmodified (modified_at_open=false) whose flag Altium raised after the
+    # action returned goes to the opened-modified rule: same hash and fingerprint -> discard; changed fingerprint -> refusal.
+    same = {"owned": True, "recorded_open": True, "file_backed": True, "action_mutating": False, "hash_at_open": A, "hash_now": A, "fingerprint_at_open": F}
+    late = job_end(tmp_path, modified_now=True, fingerprint_now=F, **same)
+    assert late == {"handoff_candidate": False, "opened_modified_rule": True, "close_without_saving": True, "refusal": None}
+    changed = job_end(tmp_path, modified_now=True, fingerprint_now=G, **same)
+    assert (changed["close_without_saving"], changed["refusal"]) == (False, "in-memory-changed")
+    # Still unmodified at job end: kept like any owned document (queued-job handoff), never the discard rule.
+    clean = job_end(tmp_path, modified_now=False, fingerprint_now=F, **same)
+    assert (clean["handoff_candidate"], clean["opened_modified_rule"]) == (True, False)
+    # Not a recorded open but modified: neither the rule nor (as before) a refusal from it.
+    assert job_end(tmp_path, owned=True, recorded_open=False, file_backed=True, modified_now=True)["opened_modified_rule"] is False
 
 
 def test_lifecycle_discards_only_after_the_rule_and_never_saves() -> None:
@@ -91,8 +114,20 @@ def test_worker_records_opened_modified_at_the_open_site_only() -> None:
     # Already-open documents are returned untouched; the hash is taken before the open; nothing resets a flag.
     assert opener.index("GetDocumentByPath(client, path) is { } existing") < opener.index("TryFileSha256(path)") < opener.index("IClientHelper.OpenDocument(client, kind, path)") < opener.index("InMemoryFingerprint(path)")
     assert "SetModified" not in guard
+    # Altium can set the flag only after the action returned (live: an etch-written sheet opened unmodified and was
+    # modified at the job end), so every document the job's own open loaded is recorded, with the flag state at open.
+    assert "if (document is not null && before is not null)\n" in opener
+    assert "Record(path, before, InMemoryFingerprint(path), document.GetModified());" in opener
+    assert '["modified_at_open"] = item.Value.ModifiedAtOpen' in guard
+    # An unmodified recorded open keeps the queued-job handoff; only a modified one goes to the rule.
+    lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    assert "DocumentLifecycleCore.HandoffCandidate(owned, openedModified, state.Modified, IsFileBackedPath(state.Path))" in lifecycle
+    assert "DocumentLifecycleCore.ToOpenedModifiedRule(openedModified, state.Modified)" in lifecycle
     actions = (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
-    assert "try { result = OpenedModifiedDocuments.Track(() => Dispatch(client, action, parameters)); }" in actions
+    # Track wraps the whole plan-handle run; every (resolved) inner call is re-checked, then dispatched inside it.
+    tracked = actions[actions.index("result = OpenedModifiedDocuments.Track(() => PlanHandles.Run(action, parameters, (inner, innerParameters) =>"):]
+    tracked = tracked[:tracked.index("}));") + 4]
+    assert tracked.index("OutputFolders.RefuseDesignOutputs(inner, innerParameters);") < tracked.index("return Dispatch(client, inner, innerParameters);")
     observe = body((PLUGIN / "SchematicStateActions.cs").read_text(encoding="utf-8"), "private static Observation ObserveSheet(IClient client, string path)")
     assert 'OpenedModifiedDocuments.Open(client, "SCH", path)' in observe
     capture = body((PLUGIN / "RenderActions.cs").read_text(encoding="utf-8"), "internal static IReadOnlyList<SchDocCapture> CaptureSchDocSheets(")
@@ -107,7 +142,7 @@ def test_close_project_reports_its_closed_members_and_refuses_modified_ones() ->
     assert "internal static object CloseProject(JsonElement parameters) => CloseProject(null, parameters);" in source
     assert '"workspace.close_project" => WorkspaceActions.CloseProject(client, parameters),' in (PLUGIN / "ManagedActions.cs").read_text(encoding="utf-8")
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
-    assert '"workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path))' in lifecycle
+    assert '"workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path) || resourceActuals.ReleasedHashes.Contains(initial.ResourceHash))' in lifecycle
 
 
 def test_public_build_has_no_test_diagnostics() -> None:
@@ -262,3 +297,36 @@ def test_project_loads_clear_only_their_own_transient_flag_and_never_save() -> N
     lifecycle = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
     assert 'state.Path.EndsWith(".PrjPcb", StringComparison.OrdinalIgnoreCase)' in lifecycle
     assert "DocumentLifecycleCore.ProjectOpenedModifiedRefusal(recorded.Sha256BeforeOpen" in lifecycle
+
+
+def test_sheet_from_symbol_closes_only_sheets_it_opened() -> None:
+    # Live 2026-12-08: the hidden project load left the parent and an existing child open and modified, so the job
+    # lifecycle failed a successful plan/apply. Every sheet the call opens goes through JobSheets, which closes it again;
+    # a modified one is cleared only under the fail-closed opened-modified rule, never for a sheet open before the call.
+    source = (PLUGIN / "ReusableBlockHierarchy.cs").read_text(encoding="utf-8")
+    opener = body(source, "internal IServerDocument Open(string path)")
+    assert opener.index("GetDocumentByPath(client, path) is { } existing") < opener.index("TryFileSha256(path)") < opener.index("IClientHelper.OpenDocument(client, \"SCH\", path)") < opener.index("InMemoryFingerprint(path)")
+    closer = body(source, "internal void CloseAll()")
+    assert closer.index("OpenedModifiedRefusal(false, false, hash, DocumentLifecycleCore.TryFileSha256(path), fingerprint, OpenedModifiedDocuments.InMemoryFingerprint(path))") < closer.index("document.SetModified(false)")
+    assert "kept-modified" in closer and "DoSafeFileSave" not in closer
+    # Reads of the parent and of child sheets never open a document outside the tracker.
+    for signature in ("private static object SheetFromSymbolCore(", "private static (string Name, int IoType)[] ReadPorts(",
+                      "private static object SyncCore(", "private static SyncRead ReadSync("):
+        assert "GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument" not in body(source, signature)
+    for signature in ("private static object SyncCore(", "private static SyncRead ReadSync("):
+        assert "IClientHelper.OpenDocument" not in body(source, signature)
+    # sheet_from_symbol (plan/apply), from_sheet and block.sync (plan/apply) each close what they opened.
+    assert source.count("finally { sheets.CloseAll(); }") == 3
+
+
+def test_finish_records_the_memory_census_without_a_forced_collect() -> None:
+    # SWAPPERF6: a forced collect + RCW sweep after the closes freed idle memory but did not keep repeated
+    # annotation_swap.inspect runs flat (floor +0.34 GB/run, next peak not lower), so Finish only records the census.
+    source = (PLUGIN / "DocumentLifecycle.cs").read_text(encoding="utf-8")
+    finish = body(source, "internal void Finish(object? result, string actionOutcome)")
+    assert "ReleaseComAndCollect" not in finish and "lifecycle_finish_collect" not in finish
+    census = finish.index('"private_memory_after_close_bytes"')
+    assert finish.index("var openedByJob = ") < finish.index("if (openedByJob > 0)") < census
+    assert finish.index("foreach (var value in remainingOwned)") < census < finish.index("DocumentLifecycleCore.Stamp(report);")
+    assert '"managed_heap_bytes", GC.GetTotalMemory(false)' in finish
+    assert 'report["advisory"]!.AsObject()["memory_census"] = memoryCensus;' in finish

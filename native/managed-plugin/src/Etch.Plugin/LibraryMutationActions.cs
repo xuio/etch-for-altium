@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.IO;
 using System.Diagnostics;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -374,7 +375,7 @@ internal static class LibraryMutationActions
             var backupRoot = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
             Directory.CreateDirectory(backupRoot);
             backup = Path.Combine(backupRoot, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-            File.Copy(path, backup, false);
+            { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         }
         var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp" + extension;
         try
@@ -502,7 +503,7 @@ internal static class LibraryMutationActions
         }
         finally { server.PostProcess(); }
         document.SetModified(true);
-        document.DoSafeFileSave("");
+        { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         return components.Length;
     }
 
@@ -546,7 +547,7 @@ internal static class LibraryMutationActions
         using (Etch.ProviderData.EtchSelfWriteGuard.BeginSelfSave())
         {
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
         }
         Etch.ProviderData.EtchSelfWriteGuard.Note(path);
         return components.Count;
@@ -558,7 +559,7 @@ internal static class LibraryMutationActions
             return SchLibMutationActions.Plan(parameters);
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -595,7 +596,7 @@ internal static class LibraryMutationActions
         JobPhases.Restart();
         var request = Parse(parameters);
         var actual = HashFile(request.Path);
-        if (!actual.Equals(request.ExpectedSha256, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(request.ExpectedSha256, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Library changed after inspection.", new
             {
                 expected = request.ExpectedSha256,
@@ -612,7 +613,7 @@ internal static class LibraryMutationActions
         var backupRoot = Path.Combine(Path.GetDirectoryName(request.Path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(backupRoot);
         var backup = Path.Combine(backupRoot, Path.GetFileName(request.Path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(request.Path, backup, false);
+        { File.Copy(request.Path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(request.Path, backup); }
         JobPhases.Mark("mutation.hash_backup");
         var applied = new List<object>();
         PCB.IPCB_ServerInterface? server = null;
@@ -894,8 +895,6 @@ internal static class LibraryMutationActions
 
     private const string ProviderPadSeedResource = "Etch.ProviderPadMaskSeeds.PcbLib";
     private const string ProviderPadSeedSha256 = "dae27acac62b339f0030dc5eed16dc1d2ead92f31f0076ec5b7ccab93e951966";
-    private const string ProviderViaSeedResource = "Etch.ProviderViaMaskSeeds.PcbLib";
-    private const string ProviderViaSeedSha256 = "a650c6aeeb913e08618e6e00a65e47eae39d0d0acbd1074e719608fade8c88a4";
 
     private static IReadOnlyDictionary<PadSeedKey, PCB.IPCB_Pad> CapturePadSeeds(PCB.IPCB_ServerInterface server, PCB.IPCB_Library library)
     {
@@ -1000,45 +999,16 @@ internal static class LibraryMutationActions
         var required = new ViaSeedKey(false, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_NoMask"), 0, AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Manual"), 25000, true, true, false);
         if (!result.ContainsKey(required) && SynthesizeViaSeed(server, required) is { } synthesized)
             result.Add(required, synthesized);
-        // Fallback for an Altium that does not publish the factory via cache: the embedded seed library, when built in.
+        // No seed library exists any more: an Altium that does not publish the factory via cache cannot take this state.
         if (!result.ContainsKey(required))
-        {
-            var assembly = typeof(LibraryMutationActions).Assembly;
-            using var embedded = assembly.GetManifestResourceStream(ProviderViaSeedResource) ?? throw new ApiException(500, "PROVIDER_VIA_SEED_RESOURCE_MISSING", ProviderViaSeedResource);
-            using var memory = new MemoryStream();
-            embedded.CopyTo(memory);
-            var bytes = memory.ToArray();
-            var actual = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            if (!actual.Equals(ProviderViaSeedSha256, StringComparison.Ordinal))
-                throw new ApiException(500, "PROVIDER_VIA_SEED_HASH_MISMATCH", "Embedded native via seed failed its content hash.", new
-                {
-                    expected = ProviderViaSeedSha256,
-                    actual
-                });
-            var root = Path.Combine(EtchPaths.ProgramDataProductRoot, "provider-assets");
-            Directory.CreateDirectory(root);
-            var path = Path.Combine(root, ProviderViaSeedSha256 + ".PcbLib");
-            if (!File.Exists(path) || !HashFile(path).Equals(ProviderViaSeedSha256, StringComparison.Ordinal))
-            {
-                var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-                File.WriteAllBytes(temporary, bytes);
-                File.Move(temporary, path, true);
-            }
-            var provider = PCB.IPCB_ServerInterfaceHelper.LoadPCBLibraryFromFile(server, path) ?? throw new ApiException(500, "PROVIDER_VIA_SEED_LOAD_FAILED", path);
-            // As with pad cache seeds, the replicated via retains lazy native
-            // serializer state owned by this source library. Keep the compact
-            // provider loaded for the Altium session.
-            Capture(provider);
-            if (!result.ContainsKey(required))
-                throw new ApiException(500, "PROVIDER_VIA_SEED_STATE_MISSING", "Embedded native via seed does not expose the promised mask/tenting state.");
-        }
+            throw new ApiException(500, "PROVIDER_VIA_SEED_SYNTHESIS_FAILED", "This Altium does not accept the native via mask/tenting seed (factory via cache); the via state cannot be written.");
         return result;
     }
 
     /// <summary>The via mask/tenting seed made in memory. A factory via that no component owns yet publishes
     /// IPCB_Via.Cache: the manual solder-mask expansion goes there first, then the modes, the paste flag and tenting
     /// (a mode change rebuilds the projected fields). Null when this Altium refuses any step or the state does not
-    /// read back exactly; the caller then falls back to the embedded seed library.</summary>
+    /// read back exactly; the caller then refuses the step (PROVIDER_VIA_SEED_SYNTHESIS_FAILED).</summary>
     private static PCB.IPCB_Via? SynthesizeViaSeed(PCB.IPCB_ServerInterface server, ViaSeedKey required)
     {
         try
@@ -1081,6 +1051,7 @@ internal static class LibraryMutationActions
             if (existing is null)
                 throw new ApiException(404, "RESOURCE_NOT_FOUND", operation.Name);
             existing.SetState_Description(operation.Description);
+            ComponentKinds.Apply(existing, operation.ComponentKind);
             return new
             {
                 operation.Action,
@@ -1115,6 +1086,7 @@ internal static class LibraryMutationActions
                 existing.RemovePCBObject(primitive);
             existing.SetState_Pattern(operation.ResultName);
             existing.SetState_Description(operation.Description);
+            ComponentKinds.Apply(existing, operation.ComponentKind);
             var replacements = new List<(PCB.IPCB_Primitive Primitive, JsonElement Spec)>();
             foreach (var primitiveSpec in operation.Primitives)
             {
@@ -1123,7 +1095,10 @@ internal static class LibraryMutationActions
                 replacements.Add((primitive, primitiveSpec));
             }
             foreach (var replacement in replacements)
+            {
                 ApplyOwnedState(replacement.Primitive, replacement.Spec);
+                ApplyOwnedCustomShapes(server, replacement.Primitive, replacement.Spec);
+            }
             return new
             {
                 operation.Action,
@@ -1151,6 +1126,7 @@ internal static class LibraryMutationActions
             ?? throw new ApiException(422, "FOOTPRINT_CREATE_FAILED", operation.Name);
         component.SetState_Pattern(operation.ResultName);
         component.SetState_Description(operation.Description);
+        ComponentKinds.Apply(component, operation.ComponentKind);
         var createdPrimitives = new List<(PCB.IPCB_Primitive Primitive, JsonElement Spec)>();
         foreach (var primitiveSpec in operation.Primitives)
         {
@@ -1165,7 +1141,10 @@ internal static class LibraryMutationActions
         // cache rebuild cannot discard them.
         foreach (var created in createdPrimitives)
         {
+        {
             ApplyOwnedState(created.Primitive, created.Spec);
+            ApplyOwnedCustomShapes(server, created.Primitive, created.Spec);
+        }
         }
         return new
         {
@@ -1462,11 +1441,13 @@ internal static class LibraryMutationActions
         // component-owned, but AD can reject the same RT setter after the
         // component is registered in an IPCB_Library.  Write it in the proven
         // pre-registration phase; ApplyOwnedState verifies it survived.
-        if (primitive is PCB.IPCB_Pad roundedPad && item.TryGetProperty("corner_radius_internal", out _))
+        if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } roundedPad && item.TryGetProperty("corner_radius_internal", out _))
             WriteRoundedCorner(roundedPad, item);
-        if (!seededPadState && primitive is PCB.IPCB_Pad maskPad && PadSeedKey.From(item).RequiresCacheWrite)
+        if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } stackPad && HasPadStackDetail(item))
+            WritePadStack(stackPad, item);
+        if (!seededPadState && AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } maskPad && PadSeedKey.From(item).RequiresCacheWrite)
             WritePadMaskState(maskPad, item);
-        if (item.TryGetProperty("paste_mask_enabled", out _) && primitive is not PCB.IPCB_Pad)
+        if (item.TryGetProperty("paste_mask_enabled", out _) && !AltiumCast.IsPcb(primitive, "ePadObject"))
             ((PCB.IPCB_Primitive2)primitive).SetState_PasteMaskEnabled(JsonFields.Bool(item, "paste_mask_enabled", true));
         if (item.TryGetProperty("unique_id", out _))
             primitive.SetState_UniqueID(JsonFields.String(item, "unique_id")!);
@@ -1476,9 +1457,9 @@ internal static class LibraryMutationActions
     private static void ApplyOwnedState(PCB.IPCB_Primitive primitive, JsonElement item)
     {
         var primitive2 = (PCB.IPCB_Primitive2)primitive;
-        var isPad = primitive is PCB.IPCB_Pad;
-        var usesMaskCache = isPad || primitive is PCB.IPCB_Via;
-        if (primitive is PCB.IPCB_Pad pad && item.TryGetProperty("corner_radius_internal", out _))
+        var isPad = AltiumCast.IsPcb(primitive, "ePadObject");
+        var usesMaskCache = isPad || AltiumCast.IsPcb(primitive, "eViaObject");
+        if (AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } pad && item.TryGetProperty("corner_radius_internal", out _))
         {
             var corner = JsonFields.Int(item, "corner_radius_internal");
             var smaller = Math.Min(Int(item, "x_size_internal"), Int(item, "y_size_internal"));
@@ -1550,7 +1531,7 @@ internal static class LibraryMutationActions
         var actualSolderMode = PCB.IPCB_Primitive2Helper.GetState_SolderMaskExpansionMode(primitive2);
         var actualSolderExpansion = primitive2.GetState_SolderMaskExpansion();
         var actualPasteEnabled = primitive2.GetState_PasteMaskEnabled();
-        if ((expectedPasteEnabled.HasValue && expectedPasteEnabled != actualPasteEnabled) || (expectedPasteMode.HasValue && expectedPasteMode != actualPasteMode) || (expectedPasteExpansion.HasValue && expectedPasteExpansion != actualPasteExpansion) ||
+        if ((expectedPasteEnabled.HasValue && expectedPasteEnabled != actualPasteEnabled) || (expectedPasteMode.HasValue && expectedPasteMode != actualPasteMode) || (expectedPasteExpansion.HasValue && !item.TryGetProperty("paste_mask_percent", out _) && expectedPasteExpansion != actualPasteExpansion) ||
            (expectedSolderMode.HasValue && expectedSolderMode != actualSolderMode) || (expectedSolderExpansion.HasValue && expectedSolderExpansion != actualSolderExpansion))
             throw new ApiException(422, "PCBLIB_PROPERTY_WRITE_MISMATCH", "Mask expansion setter did not survive immediate typed readback.",
                 new
@@ -1569,9 +1550,70 @@ internal static class LibraryMutationActions
                     expected_solder_expansion = expectedSolderExpansion,
                     actual_solder_expansion = actualSolderExpansion
                 });
+        WriteMaskDetail(primitive, item);
     }
 
-    private static void WritePadMaskState(PCB.IPCB_Pad pad, JsonElement item)
+    /// <summary>Mask detail beyond the shared expansions, written after registration (the pad cache is
+    /// published then) and read back at once: paste sized by percent (pads only: plan refuses it elsewhere) and
+    /// a separate bottom solder mask expansion (pads, kept in V7_PadCache). An absent field means off, so a
+    /// seeded copy never keeps a seed's percent or bottom value.</summary>
+    private static void WriteMaskDetail(PCB.IPCB_Primitive primitive, JsonElement item)
+    {
+        var primitive2 = (PCB.IPCB_Primitive2)primitive;
+        var pad = AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject");
+        double? percent = item.TryGetProperty("paste_mask_percent", out _) ? Finite(item, "paste_mask_percent") : null;
+        int? bottom = pad is not null && item.TryGetProperty("solder_mask_bottom_expansion_internal", out _) ? JsonFields.Int(item, "solder_mask_bottom_expansion_internal") : null;
+        var percentDiffers = primitive2.GetState_PasteMaskUsePercent() != percent.HasValue || (percent.HasValue && Math.Abs(primitive2.GetState_PasteMaskPercent() - percent.Value) >= 0.000001);
+        var bottomDiffers = false;
+        if (pad is not null)
+        {
+            var current = PCB.IPCB_PadHelper.GetState_Cache(pad);
+            bottomDiffers = current.UseSeparateExpansions != bottom.HasValue || (bottom.HasValue && current.SolderMaskBottomExpansion != bottom.Value);
+        }
+        if (!percentDiffers && !bottomDiffers)
+            return;
+        primitive.BeginModify();
+        try
+        {
+            if (bottomDiffers)
+            {
+                var cache = PCB.IPCB_PadHelper.GetState_Cache(pad!);
+                cache.UseSeparateExpansions = bottom.HasValue;
+                if (bottom.HasValue)
+                    cache.SolderMaskBottomExpansion = bottom.Value;
+                PCB.IPCB_PadHelper.SetState_Cache(pad!, cache);
+            }
+            if (percentDiffers)
+            {
+                primitive2.SetState_PasteMaskUsePercent(percent.HasValue);
+                if (percent.HasValue)
+                    primitive2.SetState_PasteMaskPercent(percent.Value);
+                // The percent switch rebuilds UsePaste (seen live on a MultiLayer pad): restore the owned flag.
+                if (item.TryGetProperty("paste_mask_enabled", out _) && primitive2.GetState_PasteMaskEnabled() != JsonFields.Bool(item, "paste_mask_enabled", true))
+                    primitive2.SetState_PasteMaskEnabled(JsonFields.Bool(item, "paste_mask_enabled", true));
+            }
+        }
+        finally { primitive.EndModify(); }
+        var actualUsePercent = primitive2.GetState_PasteMaskUsePercent();
+        var actualPercent = primitive2.GetState_PasteMaskPercent();
+        var actualCache = pad is null ? (PCB.V7_PadCache?)null : PCB.IPCB_PadHelper.GetState_Cache(pad);
+        if (actualUsePercent != percent.HasValue || (percent.HasValue && Math.Abs(actualPercent - percent.Value) >= 0.000001) ||
+            (actualCache is { } c && (c.UseSeparateExpansions != bottom.HasValue || (bottom.HasValue && c.SolderMaskBottomExpansion != bottom.Value))))
+            throw new ApiException(422, "PCBLIB_PROPERTY_WRITE_MISMATCH", "Paste percent or bottom solder mask setter did not survive immediate typed readback.",
+                new
+                {
+                    kind = RequiredString(item, "kind"),
+                    unique_id = JsonFields.String(item, "unique_id"),
+                    expected_paste_percent = percent,
+                    actual_paste_use_percent = actualUsePercent,
+                    actual_paste_percent = actualPercent,
+                    expected_solder_mask_bottom_expansion = bottom,
+                    actual_separate_expansions = actualCache?.UseSeparateExpansions,
+                    actual_solder_mask_bottom_expansion = actualCache?.SolderMaskBottomExpansion
+                });
+    }
+
+    internal static void WritePadMaskState(PCB.IPCB_Pad pad, JsonElement item)
     {
         var primitive2 = (PCB.IPCB_Primitive2)pad;
         var pasteMode = MaskExpansionMode(JsonFields.String(item, "paste_mask_expansion_mode", "rule"));
@@ -1606,6 +1648,91 @@ internal static class LibraryMutationActions
             primitive2.SetState_PasteMaskExpansionMode((int)pasteMode);
             primitive2.SetState_SolderMaskExpansionMode((int)solderMode);
             primitive2.SetState_PasteMaskEnabled(pasteEnabled);
+        }
+        finally { pad.EndModify(); }
+    }
+
+    private static bool HasPadStackDetail(JsonElement item) => item.TryGetProperty("stack_layers", out _) ||
+        LibraryStateActions.PadOffsetFields.Any(name => item.TryGetProperty(name, out _)) || (item.TryGetProperty("pad_mode", out _) && JsonFields.Int(item, "pad_mode") == 2);
+
+    /// <summary>Full-stack (pad_mode 2) inner-layer geometry and the pad's one offset from the hole, written in the
+    /// pre-registration phase after the rounded-corner stack write. Inner layers not listed in stack_layers take
+    /// the mid summary; the converge's reopen and second plan prove the result.</summary>
+    private static int MidSummary(JsonElement item, string axis) => Int(item, $"mid_{axis}_size_internal", Int(item, $"{axis}_size_internal"));
+    private static string MidShape(JsonElement item) => JsonFields.String(item, "mid_shape", JsonFields.String(item, "shape")) ?? "rectangular";
+
+    private static void WritePadStack(PCB.IPCB_Pad pad, JsonElement item)
+    {
+        var top = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer");
+        var mid1 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer1");
+        var mid30 = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_MidLayer30");
+        var bottom = (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        var full = item.TryGetProperty("pad_mode", out _) && JsonFields.Int(item, "pad_mode") == 2;
+        var entries = new Dictionary<int, JsonElement>();
+        if (item.TryGetProperty("stack_layers", out var stack))
+        {
+            if (!full)
+                throw new ApiException(400, "PAD_STACK_LAYERS_REQUIRE_FULL_STACK", "stack_layers needs pad_mode 2 (full stack).");
+            foreach (var entry in stack.EnumerateArray())
+            {
+                JsonFields.Only(entry, "pad stack_layers entry", "layer", "x_size_internal", "y_size_internal", "shape", "offset_x_internal", "offset_y_internal");
+                var name = RequiredString(entry, "layer").Replace(" ", "");
+                var id = name.StartsWith("MidLayer", StringComparison.OrdinalIgnoreCase) && int.TryParse(name.AsSpan(8), out var index) ? mid1 + index - 1 : -1;
+                if (id < mid1 || id > mid30 || !entries.TryAdd(id, entry))
+                    throw new ApiException(400, "PAD_STACK_LAYER_INVALID", "stack_layers lists inner layers (MidLayer1..30) once each.", new { layer = RequiredString(entry, "layer") });
+                // Altium reports a full-stack pad's mid summary from MidLayer1 (GetState_MidXSize/MidShape), so
+                // MidLayer1 IS the mid_* summary: a different MidLayer1 row could never read back as written.
+                if (id == mid1 && (Int(entry, "x_size_internal", MidSummary(item, "x")) != MidSummary(item, "x") || Int(entry, "y_size_internal", MidSummary(item, "y")) != MidSummary(item, "y") ||
+                    Shape(JsonFields.String(entry, "shape", MidShape(item))) != Shape(MidShape(item))))
+                    throw new ApiException(400, "PAD_STACK_MID_LAYER1_IS_SUMMARY", "In a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row.", new { layer = RequiredString(entry, "layer") });
+            }
+        }
+        var tx = Int(item, "offset_x_internal", 0);
+        var ty = Int(item, "offset_y_internal", 0);
+        var mx = Int(item, "mid_offset_x_internal", tx);
+        var my = Int(item, "mid_offset_y_internal", ty);
+        var bx = Int(item, "bottom_offset_x_internal", tx);
+        var by = Int(item, "bottom_offset_y_internal", ty);
+        // Altium saves ONE offset from the hole per pad in every pad mode (seen live: simple, top-mid-bottom and
+        // full stack all reopen with the last offset written on every layer). Refuse what cannot persist.
+        if (mx != tx || my != ty || bx != tx || by != ty)
+            throw new ApiException(400, "PAD_OFFSET_ONE_PER_PAD", "A pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* or make them equal to offset_x_internal/offset_y_internal.", new { tx, ty, mx, my, bx, by });
+        foreach (var entry in entries.Values)
+            if (Int(entry, "offset_x_internal", tx) != tx || Int(entry, "offset_y_internal", ty) != ty)
+                throw new ApiException(400, "PAD_OFFSET_ONE_PER_PAD", "A pad has one offset from the hole for all layers in every pad mode: a stack_layers row cannot carry its own offset.", new { layer = RequiredString(entry, "layer") });
+        var raw = (RT_PCB.IPCB_Pad2)pad;
+        pad.BeginModify();
+        try
+        {
+            if (full)
+            {
+                raw.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_ExternalStack"));
+                var midX = MidSummary(item, "x");
+                var midY = MidSummary(item, "y");
+                var midShape = MidShape(item);
+                for (var id = mid1; id <= mid30; id++)
+                {
+                    var layer = new Basic.TV7_Layer { ID = unchecked((uint)id) };
+                    var listed = entries.TryGetValue(id, out var entry);
+                    raw.SetState_XStackSizeOnLayer(layer, listed ? Int(entry, "x_size_internal", midX) : midX);
+                    raw.SetState_YStackSizeOnLayer(layer, listed ? Int(entry, "y_size_internal", midY) : midY);
+                    raw.SetState_StackShapeOnLayer(layer, (RT_PCB.TShape)(int)Shape(listed ? JsonFields.String(entry, "shape", midShape) : midShape));
+                }
+            }
+            pad.SetState_XPadOffsetOnLayer(top, tx);
+            pad.SetState_YPadOffsetOnLayer(top, ty);
+            for (var id = mid1; id <= mid30; id++)
+            {
+                pad.SetState_XPadOffsetOnLayer(id, mx);
+                pad.SetState_YPadOffsetOnLayer(id, my);
+            }
+            pad.SetState_XPadOffsetOnLayer(bottom, bx);
+            pad.SetState_YPadOffsetOnLayer(bottom, by);
+            if (full)
+            {
+                raw.InvalidateSizeShape();
+                raw.ReValidateSizeShape();
+            }
         }
         finally { pad.EndModify(); }
     }
@@ -1649,6 +1776,13 @@ internal static class LibraryMutationActions
             // AD build uses a non-legacy layer identity for a free SMD pad.
             rawPad2.SetState_StackCRUsePercentOnLayer(rawLayer, false);
             rawPad2.SetState_StackCRSizeOnLayer(rawLayer, corner);
+            // A Simple pad (the plan's pad_mode 0, as Altium's own footprint
+            // wizard writes rounded pads) keeps the top-layer corner radius
+            // when the mode is switched back after the stack writes.
+            // Only when the plan says pad_mode 0, or (no pad_mode) every layer matches: a TH pad with different
+            // mid/bottom sizes keeps its stack.
+            if (PadModeCore.SwitchBackToSimple(item))
+                rawPad2.SetState_Mode(AltiumEnum.Value<RT_PCB.TPadMode>("ePadMode_Simple"));
             rawPad2.InvalidateSizeShape();
             rawPad2.ReValidateSizeShape();
         }
@@ -1687,9 +1821,11 @@ internal static class LibraryMutationActions
         foreach (var name in new[] { "keepout", "locked", "enabled", "paste_mask_enabled", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom" })
             if (item.TryGetProperty(name, out _))
                 JsonFields.Bool(item, name, false);
-        foreach (var name in new[] { "union_index", "paste_mask_expansion_internal", "solder_mask_expansion_internal" })
+        foreach (var name in new[] { "union_index", "paste_mask_expansion_internal", "solder_mask_expansion_internal", "solder_mask_bottom_expansion_internal" })
             if (item.TryGetProperty(name, out _))
                 JsonFields.Int(item, name);
+        if (item.TryGetProperty("paste_mask_percent", out _))
+            Finite(item, "paste_mask_percent");
         if (item.TryGetProperty("paste_mask_expansion_mode", out _))
             MaskExpansionMode(JsonFields.String(item, "paste_mask_expansion_mode"));
         if (item.TryGetProperty("solder_mask_expansion_mode", out _))
@@ -1798,7 +1934,7 @@ internal static class LibraryMutationActions
                         JsonFields.Int(item, name);
                 break;
             case "region":
-                RequiredString(item, "name");
+                PresentString(item, "name");
                 JsonFields.Int(item, "region_kind");
                 PointRing(item, "main_contour_internal", 3);
                 if (item.TryGetProperty("holes_internal", out var holes))
@@ -1819,7 +1955,7 @@ internal static class LibraryMutationActions
                     if (expectedModelHash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
                         expectedModelHash = expectedModelHash[7..];
                     var actualModelHash = HashFile(modelPath);
-                    if (!actualModelHash.Equals(expectedModelHash, StringComparison.OrdinalIgnoreCase))
+                    if (!FileSha256.Matches(expectedModelHash, actualModelHash))
                         throw new ApiException(409, "MODEL_HASH_MISMATCH", modelPath, new
                         {
                             expected_sha256 = expectedModelHash,
@@ -1831,12 +1967,11 @@ internal static class LibraryMutationActions
                     var expectedSemanticHash = RequiredString(item, "model_sha256");
                     if (expectedSemanticHash.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
                         expectedSemanticHash = expectedSemanticHash[7..];
-                    var actualSemanticHash = StepSemanticIdentity.HashFile(modelPath);
-                    if (!actualSemanticHash.Equals(expectedSemanticHash, StringComparison.OrdinalIgnoreCase))
+                    if (!StepSemanticIdentity.Matches(modelPath, expectedSemanticHash))
                         throw new ApiException(409, "MODEL_SEMANTIC_HASH_MISMATCH", modelPath, new
                         {
                             expected_sha256 = expectedSemanticHash,
-                            actual_sha256 = actualSemanticHash
+                            actual_sha256 = StepSemanticIdentity.HashFile(modelPath)
                         });
                 }
                 Int(item, "standoff_height_internal", 0);
@@ -1845,7 +1980,7 @@ internal static class LibraryMutationActions
                 if (item.TryGetProperty("model_origin_internal", out var origin))
                 {
                     if (origin.ValueKind != JsonValueKind.Array || origin.GetArrayLength() != 2)
-                        throw new ApiException(400, "MODEL_ORIGIN_INVALID", "");
+                        throw new ApiException(400, "MODEL_ORIGIN_INVALID", "model_origin_internal must be an array of two integers [x, y] in Altium internal units.");
                     origin[0].GetInt32();
                     origin[1].GetInt32();
                 }
@@ -1854,7 +1989,7 @@ internal static class LibraryMutationActions
                 if (item.TryGetProperty("model_rotation", out var rotations))
                 {
                     if (rotations.ValueKind != JsonValueKind.Array || rotations.GetArrayLength() != 3)
-                        throw new ApiException(400, "MODEL_ROTATION_INVALID", "");
+                        throw new ApiException(400, "MODEL_ROTATION_INVALID", "model_rotation must be an array of three finite angles [x, y, z] in degrees.");
                     foreach (var value in rotations.EnumerateArray())
                         Finite(value);
                 }
@@ -1882,10 +2017,10 @@ internal static class LibraryMutationActions
 
     private static string[] PrimitiveFields(string kind)
     {
-        string[] common = ["kind", "unique_id", "layer", "keepout", "locked", "enabled", "union_index", "paste_mask_enabled", "paste_mask_expansion_mode", "paste_mask_expansion_internal", "solder_mask_expansion_mode", "solder_mask_expansion_internal", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom"];
+        string[] common = ["kind", "unique_id", "layer", "keepout", "locked", "enabled", "union_index", "paste_mask_enabled", "paste_mask_expansion_mode", "paste_mask_expansion_internal", "paste_mask_percent", "solder_mask_expansion_mode", "solder_mask_expansion_internal", "tenting_top", "tenting_bottom", "testpoint_top", "testpoint_bottom", "assembly_testpoint_top", "assembly_testpoint_bottom"];
         string[] specific = kind switch
         {
-            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge"],
+            "pad" => ["designator", "x_internal", "y_internal", "x_size_internal", "y_size_internal", "mid_x_size_internal", "mid_y_size_internal", "bottom_x_size_internal", "bottom_y_size_internal", "shape", "top_shape", "mid_shape", "bottom_shape", "corner_radius_internal", "pad_mode", "rotation_udeg", "rotation_deg", "hole_size_internal", "hole_width_internal", "hole_type", "drill_type", "hole_rotation_deg", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "jumper_id", "plated", "solder_mask_expansion_from_hole_edge", "solder_mask_bottom_expansion_internal", "offset_x_internal", "offset_y_internal", "mid_offset_x_internal", "mid_offset_y_internal", "bottom_offset_x_internal", "bottom_offset_y_internal", "stack_layers", "custom_shapes"],
             "via" => ["x_internal", "y_internal", "size_internal", "hole_size_internal", "mode", "low_layer_id", "high_layer_id", "hole_positive_tolerance_internal", "hole_negative_tolerance_internal", "solder_mask_expansion_from_hole_edge"],
             "track" => ["x1_internal", "y1_internal", "x2_internal", "y2_internal", "width_internal"],
             "arc" => ["center_x_internal", "center_y_internal", "radius_internal", "width_internal", "start_udeg", "start_deg", "end_udeg", "end_deg"],
@@ -1920,6 +2055,16 @@ internal static class LibraryMutationActions
                 field = "description",
                 expected_description = operation.Description,
                 actual_description = actualDescription
+            });
+        var actualKind = component.TryGetProperty(ComponentKinds.Field, out var kindValue) ? kindValue.GetString() : ComponentKinds.Default;
+        if (!string.Equals(actualKind, operation.ComponentKind, StringComparison.Ordinal))
+            throw new ApiException(422, "LIBRARY_COMPONENT_PROPERTY_MISMATCH",
+                $"footprint {operation.Name}: component_kind reads back as {actualKind}, not {operation.ComponentKind}", new
+            {
+                footprint = operation.Name,
+                field = ComponentKinds.Field,
+                expected = operation.ComponentKind,
+                actual = actualKind
             });
         if (component.GetProperty("primitive_count").GetInt32() != operation.Primitives.Length)
             throw new ApiException(422, "LIBRARY_PRIMITIVE_COUNT_MISMATCH",
@@ -1967,13 +2112,21 @@ internal static class LibraryMutationActions
                 return false;
         if (expected.TryGetProperty("union_index", out _) && JsonFields.Int(expected, "union_index") != common.GetProperty("union_index").GetInt32())
             return false;
-        if (expected.TryGetProperty("paste_mask_expansion_internal", out _) && JsonFields.Int(expected, "paste_mask_expansion_internal") != common.GetProperty("paste_mask_expansion_internal").GetInt32())
+        // With paste sized by percent Altium derives the expansion from the percent (live): not an owned value then.
+        if (!expected.TryGetProperty("paste_mask_percent", out _) && expected.TryGetProperty("paste_mask_expansion_internal", out _) && JsonFields.Int(expected, "paste_mask_expansion_internal") != common.GetProperty("paste_mask_expansion_internal").GetInt32())
             return false;
         if (expected.TryGetProperty("solder_mask_expansion_internal", out _) && JsonFields.Int(expected, "solder_mask_expansion_internal") != common.GetProperty("solder_mask_expansion_internal").GetInt32())
             return false;
         if (expected.TryGetProperty("paste_mask_expansion_mode", out _) && (int)MaskExpansionMode(JsonFields.String(expected, "paste_mask_expansion_mode")) != common.GetProperty("paste_mask_expansion_mode").GetInt32())
             return false;
         if (expected.TryGetProperty("solder_mask_expansion_mode", out _) && (int)MaskExpansionMode(JsonFields.String(expected, "solder_mask_expansion_mode")) != common.GetProperty("solder_mask_expansion_mode").GetInt32())
+            return false;
+        // Absent paste_mask_percent / solder_mask_bottom_expansion_internal = off (never a silent loss).
+        if (common.TryGetProperty("paste_mask_use_percent", out var usePercent) && (usePercent.GetBoolean() != expected.TryGetProperty("paste_mask_percent", out _) ||
+            (usePercent.GetBoolean() && Math.Abs(Finite(expected, "paste_mask_percent") - common.GetProperty("paste_mask_percent").GetDouble()) >= 0.000001)))
+            return false;
+        if (kind == "pad" && specific.TryGetProperty("solder_mask_separate_expansions", out var separate) && (separate.GetBoolean() != expected.TryGetProperty("solder_mask_bottom_expansion_internal", out _) ||
+            (separate.GetBoolean() && JsonFields.Int(expected, "solder_mask_bottom_expansion_internal") != specific.GetProperty("solder_mask_bottom_expansion_internal").GetInt32())))
             return false;
         switch (kind)
         {
@@ -1990,6 +2143,8 @@ internal static class LibraryMutationActions
                 if (expected.TryGetProperty("corner_radius_internal", out _) && !IntEqual("corner_radius_internal", "corner_radius_internal"))
                     return false;
                 if (expected.TryGetProperty("pad_mode", out _) && JsonFields.Int(expected, "pad_mode") != specific.GetProperty("mode").GetInt32())
+                    return false;
+                if (!PadCustomShapesMatch(expected, specific))
                     return false;
                 if (expected.TryGetProperty("plated", out _) && JsonFields.Bool(expected, "plated", true) != specific.GetProperty("plated").GetBoolean())
                     return false;
@@ -2049,7 +2204,7 @@ internal static class LibraryMutationActions
                         return false;
                 break;
             case "region":
-                if (!string.Equals(RequiredString(expected, "name"), specific.GetProperty("name").GetString(), StringComparison.Ordinal) || JsonFields.Int(expected, "region_kind") != specific.GetProperty("region_kind").GetInt32())
+                if (!string.Equals(PresentString(expected, "name"), specific.GetProperty("name").GetString() ?? "", StringComparison.Ordinal) || JsonFields.Int(expected, "region_kind") != specific.GetProperty("region_kind").GetInt32())
                     return false;
                 if (!ContourMatches(expected.GetProperty("main_contour_internal"), specific.GetProperty("main_contour").GetProperty("points")))
                     return false;
@@ -2091,9 +2246,76 @@ internal static class LibraryMutationActions
                 PCB.IPCB_GeometricPolygonHelper.AddContourIsHole(polygon, Contour(hole), true);
             PCB.IPCB_RegionHelper.SetGeometricPolygon(region, polygon);
         }
-        region.SetState_Name(RequiredString(item, "name"));
+        region.SetState_Name(PresentString(item, "name"));
         region.SetState_Kind(JsonFields.Int(item, "region_kind"));
     }
+
+    /// <summary>F05: writes pad custom shapes (free polygon shape_kind 0 only) as one region per pad layer in the pad-local frame
+    /// (IPCB_CustomPadShape.SetProperty_CustomShape + CustomShapeKind). Parametric kinds (rounded/chamfered/donut/finger)
+    /// are refused: their outline is derived from parameters this IR does not carry.</summary>
+    private static void ApplyOwnedCustomShapes(PCB.IPCB_ServerInterface server, PCB.IPCB_Primitive primitive, JsonElement item)
+    {
+        if (item.TryGetProperty("custom_shapes", out var shapes) && AltiumCast.Pcb<PCB.IPCB_Pad>(primitive, "ePadObject") is { } pad)
+            ApplyPadCustomShapes(server, pad, shapes);
+    }
+
+    private static void ApplyPadCustomShapes(PCB.IPCB_ServerInterface server, PCB.IPCB_Pad pad, JsonElement shapes)
+    {
+        if (shapes.ValueKind == JsonValueKind.Null)
+            return;
+        if (shapes.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "PAD_CUSTOM_SHAPES_INVALID", "custom_shapes must be an array");
+        if (pad is not PCB.IPCB_CustomPadShape custom)
+            throw new ApiException(422, "PAD_CUSTOM_SHAPE_UNAVAILABLE", pad.GetState_Name());
+        foreach (var spec in shapes.EnumerateArray())
+        {
+            JsonFields.Only(spec, "custom_shapes item", "layer", "shape_kind", "main_contour_internal", "holes_internal");
+            var layerName = JsonFields.String(spec, "layer");
+            var layerIndex = Array.FindIndex(LibraryActions.PadShapeLayers, layer => layer.Name == layerName);
+            if (layerIndex < 0)
+                throw new ApiException(400, "PAD_CUSTOM_SHAPE_LAYER_INVALID", layerName ?? "", new { allowed = new[] { "top", "mid", "bottom" } });
+            var kind = JsonFields.Int(spec, "shape_kind", 0);
+            if (kind != 0)
+                throw new ApiException(422, "PAD_CUSTOM_SHAPE_KIND_UNSUPPORTED", "only free-polygon custom pad shapes (shape_kind 0) are written", new { pad = pad.GetState_Name(), layer = layerName, shape_kind = kind });
+            var region = PCB.IPCB_ServerInterfaceHelper.PCBObjectFactory(server, AltiumEnum.Value<PCB.TObjectId>("eRegionObject"), AltiumEnum.Value<PCB.TDimensionKind>("eNoDimension"), AltiumEnum.Value<PCB.TObjectCreationMode>("eCreate_Default")) as PCB.IPCB_Region
+                ?? throw new ApiException(422, "PRIMITIVE_CREATE_FAILED", "pad custom shape region");
+            PCB.IPCB_Contour Contour(JsonElement points)
+            {
+                var result = PCB.IPCB_ServerInterfaceHelper.PCBContourFactory(server) ?? throw new ApiException(422, "CONTOUR_CREATE_FAILED", "pad custom shape");
+                foreach (var point in PointRing(points, null, 3))
+                    result.AddPoint(point[0], point[1]);
+                return result;
+            }
+            var outer = Contour(spec.GetProperty("main_contour_internal"));
+            var holes = spec.TryGetProperty("holes_internal", out var values) ? values.EnumerateArray().ToArray() : [];
+            if (holes.Length == 0)
+                PCB.IPCB_RegionHelper.SetOutlineContour(region, outer);
+            else
+            {
+                var polygon = PCB.IPCB_ServerInterfaceHelper.PCBGeometricPolygonFactory(server) ?? throw new ApiException(422, "GEOMETRIC_POLYGON_CREATE_FAILED", "pad custom shape");
+                PCB.IPCB_GeometricPolygonHelper.AddContourIsHole(polygon, outer, false);
+                foreach (var hole in holes)
+                    PCB.IPCB_GeometricPolygonHelper.AddContourIsHole(polygon, Contour(hole), true);
+                PCB.IPCB_RegionHelper.SetGeometricPolygon(region, polygon);
+            }
+            var v7 = new PCB.V7_LayerBase { ID = LibraryActions.PadShapeLayers[layerIndex].Id };
+            custom.SetProperty_CustomShapeKind(v7, kind);
+            custom.SetProperty_CustomShape(v7, region);
+            var pad4 = (PCB.IPCB_Pad4)(object)pad;
+            var linked = false;
+            if (!pad4.HasCustomShapes())
+            {
+                pad4.LinkCustomShape(region);
+                linked = true;
+            }
+            // RegionShapeOnLayer may stay null inside the edit scope; the post-save readback (PadCustomShapesMatch) is the proof.
+            if (!pad4.HasCustomShapes())
+                throw new ApiException(422, "PAD_CUSTOM_SHAPE_NOT_APPLIED", "the pad did not keep its custom shape", new { pad = pad.GetState_Name(), layer = layerName, linked });
+        }
+    }
+
+    /// <summary>F05 readback: expected custom_shapes (absent = none) equal the live pad's, layer, kind and every point.</summary>
+    internal static bool PadCustomShapesMatch(JsonElement expected, JsonElement specific) => Etch.LibraryCompare.CustomShapesMatch(expected, specific);
 
     private static int[][] PointRing(JsonElement owner, string? name, int minimum)
     {
@@ -2145,7 +2367,7 @@ internal static class LibraryMutationActions
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var value in operationsValue.EnumerateArray())
         {
-            JsonFields.Only(value, "library operation", "action", "name", "target_name", "description", "primitives", "description_only");
+            JsonFields.Only(value, "library operation", "action", "name", "target_name", "description", "primitives", "description_only", ComponentKinds.Field);
             var action = RequiredString(value, "action").ToLowerInvariant();
             if (action is not ("create" or "update" or "delete"))
                 throw new ApiException(400, "INVALID_OPERATION", action);
@@ -2154,7 +2376,8 @@ internal static class LibraryMutationActions
                 throw new ApiException(400, "DUPLICATE_RESOURCE", name);
             var description = JsonFields.String(value, "description", "") ?? "";
             var primitives = value.TryGetProperty("primitives", out var primitiveValue) ? primitiveValue.ValueKind == JsonValueKind.Array ? primitiveValue.EnumerateArray().Select(item => item.Clone()).ToArray() : throw new ApiException(400, "INVALID_FIELD_TYPE", "primitives must be an array.") : [];
-            if (action == "delete" && (value.TryGetProperty("description", out _) || value.TryGetProperty("primitives", out _)))
+            var componentKind = ComponentKinds.Requested(value);
+            if (action == "delete" && (value.TryGetProperty("description", out _) || value.TryGetProperty("primitives", out _) || value.TryGetProperty(ComponentKinds.Field, out _)))
                 throw new ApiException(400, "DELETE_PAYLOAD_FORBIDDEN", "Delete operations accept only action and name.");
             if (action != "delete" && primitives.Length == 0)
                 throw new ApiException(400, "PRIMITIVES_REQUIRED", $"{action} operation {name} requires at least one primitive.");
@@ -2171,12 +2394,15 @@ internal static class LibraryMutationActions
                 if (action != "update")
                     throw new ApiException(400, "TARGET_NAME_REQUIRES_UPDATE", name);
             }
-            operations.Add(new(action, name, targetName, description, primitives, descriptionOnly));
+            operations.Add(new(action, name, targetName, description, primitives, descriptionOnly, componentKind));
         }
         var allowDelete = JsonFields.Bool(parameters, "allow_delete", false);
         return new(path, expected, operations.ToArray(), allowDelete);
     }
 
+    /// <summary>A string field that must be present but may be empty: Altium regions are normally unnamed and are
+    /// identified by unique_id like every other unnamed primitive.</summary>
+    private static string PresentString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static int Int(JsonElement value, string name, int? fallback = null) => JsonFields.Int(value, name, fallback);
     private static double Double(JsonElement value, string name, double fallback) => value.TryGetProperty(name, out var item) ? Finite(item) : fallback;
@@ -2195,7 +2421,7 @@ internal static class LibraryMutationActions
         var normalized = value % 360d;
         return normalized < 0 ? normalized + 360d : normalized;
     }
-    private static int Layer(string? value) => (value ?? "TopLayer").Replace(" ", "").Replace("-", "").ToLowerInvariant() switch
+    private static int Layer(string? value) => RenderLayerResolver.NameKey(value ?? "TopLayer") switch
     {
         "toplayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"),
         "bottomlayer" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer"),
@@ -2224,7 +2450,7 @@ internal static class LibraryMutationActions
         "mechanical16" => (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_Mechanical16"),
         _ => throw new ApiException(400, "UNKNOWN_LAYER", value ?? "")
     };
-    private static PCB.TShape Shape(string? value) => (value ?? "rectangular").Replace("_", "").Replace("-", "").ToLowerInvariant() switch { "rect" or "rectangular" or "erectangular" => AltiumEnum.Value<PCB.TShape>("eRectangular"), "round" or "rounded" or "erounded" => AltiumEnum.Value<PCB.TShape>("eRounded"), "octagon" or "octagonal" or "eoctagonal" => AltiumEnum.Value<PCB.TShape>("eOctagonal"), "roundrect" or "roundedrectangular" or "eroundedrectangular" => AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"), _ => throw new ApiException(400, "UNKNOWN_PAD_SHAPE", value ?? "") };
+    private static PCB.TShape Shape(string? value) => (value ?? "rectangular").Replace("_", "").Replace("-", "").ToLowerInvariant() switch { "rect" or "rectangular" or "erectangular" => AltiumEnum.Value<PCB.TShape>("eRectangular"), "round" or "rounded" or "erounded" => AltiumEnum.Value<PCB.TShape>("eRounded"), "octagon" or "octagonal" or "eoctagonal" => AltiumEnum.Value<PCB.TShape>("eOctagonal"), "roundrect" or "roundedrectangular" or "eroundedrectangular" => AltiumEnum.Value<PCB.TShape>("eRoundedRectangular"), "custom" or "customshape" or "ecustomshape" => AltiumEnum.Value<PCB.TShape>("eCustomShape"), _ => throw new ApiException(400, "UNKNOWN_PAD_SHAPE", value ?? "") };
     private static PCB.TMaskExpansionMode MaskExpansionMode(string? value) => (value ?? "rule").ToLowerInvariant() switch
     {
         "rule" => AltiumEnum.Value<PCB.TMaskExpansionMode>("eMaskExpansionMode_Rule"),
@@ -2260,7 +2486,7 @@ internal static class LibraryMutationActions
             throw new ApiException(422, "PCBLIB_CLOSE_FAILED", path);
     }
     private sealed record Request(string Path, string ExpectedSha256, Operation[] Operations, bool AllowDelete);
-    private sealed record Operation(string Action, string Name, string? TargetName, string Description, JsonElement[] Primitives, bool DescriptionOnly)
+    private sealed record Operation(string Action, string Name, string? TargetName, string Description, JsonElement[] Primitives, bool DescriptionOnly, string ComponentKind = ComponentKinds.Default)
     {
         internal string ResultName => TargetName ?? Name;
     }

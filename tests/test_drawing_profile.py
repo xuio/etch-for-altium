@@ -11,7 +11,7 @@ from etch_for_altium.symbol_style import (Group, Part, Pin, SymbolStyleError, bo
                                           to_bundle_resource)
 
 ROOT = Path(__file__).resolve().parents[1]
-SECTIONS = ("precedence", "rule_classes", "symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "gates")
+SECTIONS = ("precedence", "rule_classes", "symbol", "sheet", "footprint", "model3d", "naming", "clone_import", "board", "gates")
 
 
 def _write(path: Path, document: dict) -> Path:
@@ -139,11 +139,10 @@ def test_passive_value_text_rules():
 
 
 def test_footprint_designator_and_extrusion_checks():
-    good = [{"kind": "text", "is_designator": True, "text": ".Designator", "size_internal": 400_000,
-             "width_internal": 60_000, "rotation_deg": "0", "layer": "TopOverlay"}]
-    assert designator_text_findings("FP", good) == []
-    bad = good + [{"kind": "text", "text": "R1", "layer": "TopOverlay"}]
-    bad[0] = {**bad[0], "size_internal": 500_000}
+    assert designator_text_findings("FP", [{"kind": "text", "text": "TOP", "layer": "Mechanical 2"}]) == []
+    special = {"kind": "text", "is_designator": True, "text": ".Designator", "size_internal": 400_000,
+               "width_internal": 60_000, "rotation_deg": "0", "layer": "TopOverlay"}
+    bad = [special, {"kind": "text", "text": "R1", "layer": "TopOverlay"}]
     checks = sorted(f["check"] for f in designator_text_findings("FP", bad))
     assert checks == ["footprint_designator", "footprint_literal_text"]
     assert extrusion_findings("FP", [{"kind": "component-body", "embedded": False}])[0]["check"] == \

@@ -38,6 +38,9 @@ def resolver_cases():
     "mid_by_position", "mid_name_vs_position_ambiguous", "mid_v6_id_of_layer_named_L3", "plane_name_vs_v6_id_ambiguous",
     "plane_by_position", "mid_name_and_v6_id_agree", "fixed_name_vs_mid_stack_name_ambiguous", "fixed_stub_is_production_table",
     "separator_case_collision", "slash_is_not_a_separator",
+    # writer layer names: one spelling rule for input and readback (Multi Layer == Multi-Layer)
+    "writer_layer_multi_layer_spellings", "writer_layer_keep_out_spellings", "writer_layer_different_layers_differ",
+    "writer_layer_underscore_significant", "writer_layer_null_never_matches", "writer_layer_fixed_name_uses_same_key",
     # resource/capture file names: -L<n> keeps slug-alike stack layers apart (sessionI3 item 3)
     "file_layer_slug_collision_split", "file_layer_fixed_name_unsuffixed", "duplicate_top_layer_vs_L1", "first_error_wins",
     "fixed_top_agrees_with_stack_L1", "ordered_set", "plane_by_name", "plane_generic", "plane_short_generic",
@@ -73,6 +76,15 @@ def resolver_cases():
     # half-turn text drawn upright as Altium shows it (SchSvgText; native export writes rotate(-180 x y))
     "sch_svg_half_turn_text_upright", "sch_svg_half_turn_positive_180", "sch_svg_half_turn_anchor_flips",
     "sch_svg_half_turn_leaves_others", "sch_svg_half_turn_counts_each",
+    # writer stack-layer lookup (RoomActions.StackLayer): user-renamed stacks, V6 names by layer id
+    "stack_renamed_top_by_v6_id", "stack_renamed_bottom_by_v6_id", "stack_renamed_own_name_exact", "stack_renamed_own_name_spelling",
+    "stack_v6_generic_names", "stack_unknown_is_null", "stack_no_position_rule", "stack_board_name_beats_v6_name",
+    "stack_default_names_unchanged", "stack_not_found_lists_copper_names",
+    # route write guard (RouteApplyGuard): DRC delta + touched-pour repour
+    "guard_drc_unchanged_5_to_5", "guard_drc_unrouted_renamed_same_net_not_new", "guard_drc_new_rows_refuse",
+    "guard_drc_declared_rows_allowed", "guard_drc_removed_only_passes", "guard_drc_swap_counts_as_new",
+    "guard_drc_key_drops_unrouted_endpoints", "guard_repour_touched_layer_only", "guard_repour_margin_included",
+    "guard_repour_via_all_layers", "guard_repour_nothing_touched_empty",
 ])
 def test_resolver_table_case_passed(resolver_cases, case):
     assert case in resolver_cases

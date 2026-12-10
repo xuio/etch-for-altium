@@ -1,0 +1,68 @@
+{
+ "_recording": {
+  "action": "project.parameters.inspect",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "bdc4d2b6a96245968ddd02a55a296ff1",
+  "action": "project.parameters.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:50.8789394+00:00",
+  "completedUtc": "2026-12-09T17:58:51.2188723+00:00",
+  "result": {
+   "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+   "count": 0,
+   "variables": [],
+   "authority": "AD26 typed IProject/IParameter readback",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=ae3924ea4a44f677;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=24784adf2f3a3d2d",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 608,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 212.048,
+   "lifecycle_initial_census": 1.148,
+   "queue_wait": 60.042,
+   "dispatch_preflight": 14.055,
+   "native_action": 102.522,
+   "main_thread_total": 338.754,
+   "messages_after_and_diff": 0.188,
+   "lifecycle_finish_receipt": 1.79,
+   "lifecycle_finish": 221.29,
+   "lifecycle_finish_census_before_close": 7.405,
+   "messages_before": 0.158,
+   "action_total": 338.754
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

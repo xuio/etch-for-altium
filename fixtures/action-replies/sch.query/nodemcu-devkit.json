@@ -1,0 +1,274 @@
+{
+ "_recording": {
+  "action": "sch.query",
+  "args": {
+   "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+   "expression": "IsPart",
+   "limit": 5
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "603eaba7c1d64a6db855dd2f1a64c92e",
+  "action": "sch.query",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:35:19.0682879+00:00",
+  "completedUtc": "2026-12-09T17:35:26.1277279+00:00",
+  "result": {
+   "schema": "org.etch.sch-query",
+   "version": "1.0.0",
+   "record_schema": {
+    "schema": "org.etch.object-record",
+    "version": "1.2.0"
+   },
+   "path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+   "source_sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+   "expression": "IsPart",
+   "match_count": 38,
+   "returned": 5,
+   "limit": 5,
+   "truncated": true,
+   "matches": [
+    {
+     "document": "sch",
+     "kind": "component",
+     "object_id": 26,
+     "unique_id": "LXDPUJLR",
+     "designator": "U1",
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": null,
+     "bounds_mm": [
+      85.85199999999999,
+      139.7,
+      165.60799999999998,
+      165.1
+     ],
+     "locator": {
+      "document_path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "document_sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+      "identity": "unique_id",
+      "unique_id": "LXDPUJLR",
+      "guid": null,
+      "dimension_guid": null,
+      "fingerprint_sha256": "081baa02e11f01a612e5726a3d61cc120d09c1fcdb683ca577247de2b7e8a12b"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "line_width_enum": null,
+      "identifier": "U1",
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "sch",
+     "kind": "component",
+     "object_id": 26,
+     "unique_id": "HRTYWEWD",
+     "designator": "R1",
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": null,
+     "bounds_mm": [
+      214.884,
+      164.59199999999998,
+      216.916,
+      175.768
+     ],
+     "locator": {
+      "document_path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "document_sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+      "identity": "unique_id",
+      "unique_id": "HRTYWEWD",
+      "guid": null,
+      "dimension_guid": null,
+      "fingerprint_sha256": "a195439fa720d9a3e215de7b297946e30e8c116ad7885b1b8a8349404cd7ae1c"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "line_width_enum": null,
+      "identifier": "R1",
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "sch",
+     "kind": "component",
+     "object_id": 26,
+     "unique_id": "XSUSHEEY",
+     "designator": "R7",
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": null,
+     "bounds_mm": [
+      214.884,
+      141.732,
+      216.916,
+      152.908
+     ],
+     "locator": {
+      "document_path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "document_sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+      "identity": "unique_id",
+      "unique_id": "XSUSHEEY",
+      "guid": null,
+      "dimension_guid": null,
+      "fingerprint_sha256": "2fa1ceb013af7e6503cfa4f115da92f2384532da31db9dadf1b04855528623d7"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "line_width_enum": null,
+      "identifier": "R7",
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "sch",
+     "kind": "component",
+     "object_id": 26,
+     "unique_id": "GXGWXVAW",
+     "designator": "S1",
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": null,
+     "bounds_mm": [
+      220.218,
+      129.03199999999998,
+      223.77399999999997,
+      140.208
+     ],
+     "locator": {
+      "document_path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "document_sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+      "identity": "unique_id",
+      "unique_id": "GXGWXVAW",
+      "guid": null,
+      "dimension_guid": null,
+      "fingerprint_sha256": "7781e8b5504f31b4f258c427f0b985a9e1e324049a5b8b95ed1f58b91a8af508"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "line_width_enum": null,
+      "identifier": "S1",
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "sch",
+     "kind": "component",
+     "object_id": 26,
+     "unique_id": "DVMSXWFB",
+     "designator": "R5",
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": null,
+     "bounds_mm": [
+      24.892,
+      151.384,
+      36.068,
+      153.416
+     ],
+     "locator": {
+      "document_path": "nodemcu\\NODEMCU_ESP12.SchDoc",
+      "document_sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d",
+      "identity": "unique_id",
+      "unique_id": "DVMSXWFB",
+      "guid": null,
+      "dimension_guid": null,
+      "fingerprint_sha256": "280ac1f7c191c3f8c62eb95f5a839d415f5b6a792f59a1e04e4e0804bcc3a340"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "line_width_enum": null,
+      "identifier": "R5",
+      "unavailable_fields": []
+     }
+    }
+   ],
+   "unresolved": [],
+   "query_applied_to_document": false,
+   "current_view_before": null,
+   "dialect": {
+    "source": "ad26-examples+host-census"
+   },
+   "units": {
+    "authority": "AD26 EDP.Utils",
+    "coordinate_per_mm": 393701,
+    "coordinate_per_100_mil": 1000000,
+    "scale_sample_coordinates": 1000000000,
+    "scale_sample_mm": 2540,
+    "millimeters_per_coordinate": 2.54e-06,
+    "one_mm_roundtrip_mm": 1,
+    "hundred_mil_roundtrip_mil": 100
+   },
+   "read_only": true,
+   "authority": "Altium.Sch.DataModel.Eco.SchFilterResultSet(1).Refresh(false), joined to SCH.ISch_* objects by native UniqueId",
+   "read_only_unchanged": true,
+   "paging": {
+    "limit": 5,
+    "page": 0,
+    "truncated": true,
+    "next_page": null,
+    "hint": "more rows than limit: narrow the read with a narrower expression or raise limit"
+   }
+  },
+  "resultBytes": 4481,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "sch.query is an old name, removed in the next minor release: use schematic.query",
+    "replacement": "schematic.query",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=schematic.query",
+     "cli": "etch call schematic.query"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 767.687,
+   "lifecycle_initial_census": 1.824,
+   "queue_wait": 61.027,
+   "dispatch_preflight": 17.804,
+   "native_action": 6259.884,
+   "main_thread_total": 7058.233,
+   "messages_after_and_diff": 0.583,
+   "lifecycle_finish_receipt": 1.726,
+   "lifecycle_finish": 779.18,
+   "lifecycle_finish_census_before_close": 9.712,
+   "messages_before": 0.479,
+   "action_total": 7058.233
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

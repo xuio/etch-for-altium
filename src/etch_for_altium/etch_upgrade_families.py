@@ -37,6 +37,43 @@ NOT_SELF_TESTABLE = {
 }
 
 
+#: Families the maintainers prove by hand on the release build and put on the maintainer list
+#: (``scripts/make_altium_compat_list.py --proven``), with the routes that proof covers and the documented limits.
+MAINTAINER_PROVEN = {
+    "harness-multiboard": {
+        "routes": ["harness.apply", "multiboard.apply", "multiboard.assembly.apply"],
+        "limits": ["the self test covers the family only when multi-board writes are on; otherwise the hand proof "
+                   "on scratch copies is the evidence"],
+    },
+    "draftsman": {
+        "routes": ["design.draftsman.drawing.plan", "design.draftsman.drawing.apply", "design.draftsman.drawing.export"],
+        "limits": ["a new fabrication view draws only the board outline",
+                   "Altium prints the drill table's Plated column with fixed Russian yes/no words",
+                   "an added sheet keeps Altium's Add Sheet size (A4 landscape) unless the page names a sheet_template"],
+    },
+    "connectivity": {
+        "routes": ["pcb.eco.describe"],
+        "limits": ["the family has no write action, so the self test has nothing to run; the hand proof is a live "
+                   "pcb.eco.describe on a board copy of the release build"],
+    },
+    "pcb-state": {
+        "routes": ["design.pcb.apply"],
+        "limits": ["the self test has no runner for design.pcb.apply (it needs a desired-bundle edit); the hand proof "
+                   "is a live pull, plan and apply on a scratch board copy"],
+    },
+    # The self test NEVER runs scripts. Its canary exception for self-test writes does not cover scripts, and
+    # system.script.apply always needs a sealed approval (there is no canary shortcut) plus an allowlist in the
+    # instance root, so no route case exists for it. The evidence is a live plan, approval and apply on the
+    # release build; ``proof_job`` holds that job id, and make_altium_compat_list.py refuses ``--proven system``
+    # while it is empty. Never put a made-up id here. Recorded: a sealed-approval no-op apply on the 1.8.9 build.
+    "system": {
+        "routes": ["system.script.plan", "system.script.apply"],
+        "limits": ["the self test never runs scripts: system.script.apply always needs a sealed approval and an "
+                   "allowlisted script, so the hand proof is a live plan, approval and apply on the release build"],
+        "proof_job": "1f42b6fa4c164534a4007914663bb7a8",
+    },
+}
+
 class CaseSkipped(RuntimeError):
     """A case that cannot run on this host for a stated reason (``skipped(reason)``, never ``failed``)."""
 
@@ -566,6 +603,91 @@ def _route_eco(run: "Run") -> dict[str, dict]:
     return {"eco_apply": {"status": "passed", "evidence_sha256": evidence}}
 
 
+#: xSignal / snippet names the 1.8.9 route cases create (all inside the run's throwaway work dir).
+ROUTE_XSIGNAL, ROUTE_SNIPPET = "ETCH_SELFTEST_XSIG_{net}", "ETCH_SELFTEST_SNIPPET"
+
+
+def _route_xsignals(run: "Run") -> dict[str, dict]:
+    """pcb.xsignals.apply: xSignals C1 -> U1 (one per single-pin shared net) planned, applied, read back by an empty
+    re-plan after save/reopen, then deleted again (present: false) with an empty re-plan of the delete."""
+    pcb = run.project("route-xsignals")["pcb"]
+    spec = {"between_components": [{"source": "C1", "destinations": ["U1"], "name_template": ROUTE_XSIGNAL}]}
+    plan, _ = run.job("xsignals_plan", "pcb.xsignals.plan", {"path": pcb, **spec})
+    result = plan.get("result") or {}
+    names = [change.get("name") for change in (result.get("plan") or {}).get("xsignals") or [] if change.get("op") == "create"]
+    if result.get("status") != "planned" or not names:
+        raise RuntimeError(f"pcb.xsignals.plan: status {result.get('status')!r}, {len(names)} create(s); the fixture needs "
+                           "a single-pin net shared by C1 and U1")
+    applied, evidence = run.job("xsignals_apply", "pcb.xsignals.apply",
+                                {"path": pcb, "expected_sha256": run.hashes[pcb], **spec}, write=True)
+    result = applied.get("result") or {}
+    if result.get("status") != "applied" or result.get("replan_change_count") != 0:
+        raise RuntimeError(f"pcb.xsignals.apply: status {result.get('status')!r}, re-plan {result.get('replan_change_count')!r} change(s)")
+    after = _changed(run, pcb, run.hashes[pcb])
+    replan, _ = run.job("xsignals_replan", "pcb.xsignals.plan", {"path": pcb, **spec})
+    if (replan.get("result") or {}).get("status") != "noop":
+        raise RuntimeError("pcb.xsignals.apply: the xSignals were not read back after save/reopen (re-plan not noop)")
+    gone = {"xsignals": [{"name": name, "present": False} for name in names]}
+    run.job("xsignals_delete", "pcb.xsignals.apply", {"path": pcb, "expected_sha256": after, **gone}, write=True)
+    left, _ = run.job("xsignals_delete_replan", "pcb.xsignals.plan", {"path": pcb, **gone})
+    if (left.get("result") or {}).get("status") != "noop":
+        raise RuntimeError("pcb.xsignals.apply: the created xSignals were not deleted again")
+    return {"xsignals_apply": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_fanout(run: "Run") -> dict[str, dict]:
+    """pcb.routing.fanout.apply: the shipped apply refuses before any change (FANOUT_APPLY_NO_COPPER: Altium's
+    PCB:Fanout made no copper live); the case proves the refusal and a byte-unchanged board. It fails as soon as
+    the apply is enabled, so that change must come with a real copper case."""
+    pcb = run.project("route-fanout")["pcb"]
+    spec = {"path": pcb, "components": ["C1"]}
+    run.job("fanout_plan", "pcb.routing.fanout.plan", spec)
+    _, evidence = run.job("fanout_apply", "pcb.routing.fanout.apply",
+                          {**spec, "expected_sha256": run.hashes[pcb], "managed_prefix": ROUTE_PREFIX, "id": "fanout-c1"},
+                          expect_error="FANOUT_APPLY_NO_COPPER", write=True)
+    if run.remote_sha256(pcb) != run.hashes[pcb]:
+        raise RuntimeError("pcb.routing.fanout.apply: the refused apply changed the board")
+    return {"fanout_apply_refused": {"status": "passed", "evidence_sha256": evidence}}
+
+
+def _route_snippet(run: "Run") -> dict[str, dict]:
+    """design.snippet.create.apply + design.snippet.place.apply: a snippet of C1 made from the staged sheet (source
+    byte-unchanged; a second create refuses SNIPPET_EXISTS), then placed into the sheet with designators reset; the
+    re-plan after save/reopen must be noop and the snippet file stays unchanged."""
+    sheet = run.project("route-snippet")["sch"]
+    folder = rf"{run.folder('route-snippet')}\snippets"
+    # The snippet actions need an existing folder (SNIPPET_FOLDER_NOT_FOUND otherwise): create it with the run's own
+    # upload path. The placeholder is a .txt file, so it never counts as a snippet (only SchDoc/PcbDoc files do).
+    marker = run.local / "route-snippet-folder.txt"
+    marker.write_text("etch upgrade check: snippet folder of the self-test snippet case\n", encoding="utf-8")
+    run.stage(marker, r"route-snippet\snippets\ETCH-SELFTEST-FOLDER.txt")
+    create ={"path": sheet, "designators": ["C1"], "snippet_dir": folder, "name": ROUTE_SNIPPET}
+    run.job("snippet_create_plan", "design.snippet.create.plan", create)
+    made, created = run.job("snippet_create", "design.snippet.create.apply",
+                            {**create, "expected_sha256": run.hashes[sheet]}, write=True)
+    result = made.get("result") or {}
+    snippet = result.get("snippet")
+    if result.get("status") != "created" or not snippet or str(result.get("source_sha256_after")).lower() != run.hashes[sheet]:
+        raise RuntimeError(f"design.snippet.create.apply: status {result.get('status')!r}, snippet {snippet!r}, source changed?")
+    run.job("snippet_create_again", "design.snippet.create.apply", {**create, "expected_sha256": run.hashes[sheet]},
+            expect_error="SNIPPET_EXISTS", write=True)
+    place = {"path": sheet, "snippet": snippet, "at_mm": [20.0, 20.0], "designators": "reset"}
+    plan, _ = run.job("snippet_place_plan", "design.snippet.place.plan", place)
+    if (plan.get("result") or {}).get("status") != "planned":
+        raise RuntimeError(f"design.snippet.place.plan: status {(plan.get('result') or {}).get('status')!r}, expected planned")
+    placed, evidence = run.job("snippet_place", "design.snippet.place.apply",
+                               {**place, "expected_sha256": run.hashes[sheet]}, write=True)
+    result = placed.get("result") or {}
+    if result.get("status") != "applied" or not result.get("snippet_unchanged"):
+        raise RuntimeError(f"design.snippet.place.apply: status {result.get('status')!r}, snippet_unchanged {result.get('snippet_unchanged')!r}")
+    _changed(run, sheet, run.hashes[sheet])
+    replan, _ = run.job("snippet_place_replan", "design.snippet.place.plan", place)
+    if (replan.get("result") or {}).get("status") != "noop":
+        raise RuntimeError("design.snippet.place.apply: the placed snippet was not read back after save/reopen (re-plan not noop)")
+    return {"snippet_create_apply": {"status": "passed", "evidence_sha256": created},
+            "snippet_place_apply": {"status": "passed", "evidence_sha256": evidence}}
+
+
 #: Stable ids / names the schematic, harness and library route cases create and delete again.
 ROUTE_LABEL, ROUTE_HARNESS, ROUTE_FOOTPRINT = "ETCH-SELFTEST-LABEL", "ETCH-SELFTEST-HARNESS", "ETCH_SELFTEST_FP"
 
@@ -626,6 +748,43 @@ def _route_library_apply(run: "Run") -> dict[str, dict]:
     return {"library_apply_round_trip": {"status": "passed", "evidence_sha256": evidence}}
 
 
+def _route_multiboard_system(run: "Run") -> dict[str, dict]:
+    """multiboard.system.apply on a new two-board project: two modules bound to their child projects (the overlay's
+    editor route behind its canary), close/reopen readback, then an empty re-plan. The bundled child projects have no
+    System=Connector parts, so the case draws no connection."""
+    from .etch_upgrade import _nodemcu
+    folder = run.folder("route-multiboard-system")
+    children = []
+    for board in ("BOARD_A", "BOARD_B"):
+        for suffix in ("SchDoc", "PcbDoc"):
+            run.stage(_nodemcu(f"NODEMCU_ESP12.{suffix}"), rf"route-multiboard-system\{board}\NODEMCU_ESP12.{suffix}")
+        children.append(run.stage(_nodemcu("NODEMCU_ESP12.PrjPCB"), rf"route-multiboard-system\{board}\{board}.PrjPcb"))
+    project = rf"{folder}\system\SYSTEM.PrjMbd"
+    try:
+        run.job("system_project", "multiboard.project.create", {
+            "project_path": project, "child_projects": children}, write=True)
+    except RuntimeError as error:
+        if "MULTIBOARD_WRITES_DISABLED" in str(error):
+            raise CaseSkipped("multi-board writes are off on this host (server.json multiboardWritesEnabled)") from error
+        raise
+    request = {"project_path": project, "modules": [
+        {"designator": "M1", "title": "Board A", "child_project": children[0], "x": 100, "y": 200, "width": 200, "height": 200},
+        {"designator": "M2", "title": "Board B", "child_project": children[1], "x": 500, "y": 200, "width": 200, "height": 200}]}
+    plan, _ = run.job("system_plan", "multiboard.system.plan", request)
+    planned = plan.get("result") or {}
+    if planned.get("change_count") != 2 or planned.get("conflicts"):
+        raise RuntimeError(f"multiboard.system.plan: expected 2 module changes and no conflict, got {planned.get('change_count')}")
+    applied, evidence = run.job("system_apply", "multiboard.system.apply", {
+        **request, "expected_sha256": planned["sha256"], "expected_plan_hash": planned["plan_hash"]}, write=True)
+    result = applied.get("result") or {}
+    if result.get("status") != "applied" or sorted(result.get("created_modules") or []) != ["M1", "M2"]:
+        raise RuntimeError(f"multiboard.system.apply: modules not created: {result.get('status')}")
+    again, _ = run.job("system_replan", "multiboard.system.plan", request)
+    if (again.get("result") or {}).get("change_count") != 0:
+        raise RuntimeError("multiboard.system.plan: an applied system does not re-plan empty")
+    return {"multiboard_system": {"status": "passed", "modules": 2, "evidence_sha256": evidence}}
+
+
 def _route_draftsman(run: "Run") -> dict[str, dict]:
     raise CaseSkipped("expected-blocked")      # never reached: the route is marked blocked
 
@@ -650,12 +809,22 @@ ROUTES: tuple[RouteCase, ...] = (
               ("pcb.silkscreen.apply", "pcb.silkscreen.plan"), _route_silkscreen),
     RouteCase("unions", "routing", "native simple union create + readback",
               ("pcb.routing.topology.inspect", "pcb.unions.create"), _route_unions),
+    RouteCase("xsignals", "routing", "xSignals between two parts: apply, save/reopen re-plan, delete",
+              ("pcb.xsignals.plan", "pcb.xsignals.apply"), _route_xsignals),
+    RouteCase("fanout", "routing", "fanout apply refuses before any change (no-copper guard), board unchanged",
+              ("pcb.routing.fanout.plan", "pcb.routing.fanout.apply"), _route_fanout),
+    RouteCase("snippet", "project", "snippet create from a sheet, place it back (designators reset), re-plan noop",
+              ("design.snippet.create.plan", "design.snippet.create.apply", "design.snippet.place.plan",
+               "design.snippet.place.apply"), _route_snippet),
     RouteCase("stitching", "routing", "via stitching apply", ("pcb.stitching.apply", "pcb.stitching.plan"), None,
-              "Altium's stitching fill raises an Information box on 26.12 (host dialog policy pending)"),
+              "works live since 1.8.2 (the host dialog policy acknowledges the Information box Altium's stitching "
+              "fill raises on 26.12); no self-test runner yet"),
     RouteCase("draftsman", "draftsman", "Draftsman plan apply", ("design.draftsman.apply",), _route_draftsman,
               blocked="DRAFTSMAN-PROGRESS-DIALOG: Draftsman's 'Updating Board Information' progress window fails the job host-side"),
     RouteCase("harness", "harness-multiboard", "harness connector create, readback, delete", ("harness.apply", "schematic.inspect"),
               _route_harness),
+    RouteCase("multiboard-system", "harness-multiboard", "system diagram: two modules bound to child projects, readback, empty re-plan",
+              ("multiboard.project.create", "multiboard.system.plan", "multiboard.system.apply"), _route_multiboard_system),
 )
 
 

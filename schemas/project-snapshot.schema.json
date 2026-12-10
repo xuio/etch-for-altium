@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://example.invalid/altium-automation/project-snapshot-1.1.0.schema.json",
+  "$id": "https://example.invalid/altium-automation/project-snapshot-1.2.0.schema.json",
   "title": "Deterministic native Altium project snapshot",
   "type": "object",
   "additionalProperties": true,
@@ -13,7 +13,7 @@
       "required": ["schema", "version", "project_path", "documents", "schematic_connectivity", "schematic_topology", "messages", "authority"],
       "properties": {
         "schema": {"const": "org.etch.project-snapshot"},
-        "version": {"const": "1.1.0"},
+        "version": {"enum": ["1.1.0", "1.2.0"]},
         "project_path": {"type": "string", "minLength": 1},
         "documents": {"type": "array"},
         "schematic_connectivity": {"type": "object"},

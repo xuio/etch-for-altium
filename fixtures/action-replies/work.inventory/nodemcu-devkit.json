@@ -1,0 +1,149 @@
+{
+ "_recording": {
+  "action": "work.inventory",
+  "args": {},
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.slots": 249
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "3f7e80645fa440c8bf7f947eaff6b08d",
+  "action": "work.inventory",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:22:32.3959661+00:00",
+  "completedUtc": "2026-12-09T16:22:45.6559884+00:00",
+  "result": {
+   "root": "<host>/work",
+   "slot_count": 249,
+   "slots": [
+    {
+     "path": "<host>/003b9884a9cf",
+     "kind": "local",
+     "file_count": 2,
+     "size_bytes": 97419,
+     "newest_utc": "2026-12-07T16:56:02.5708261Z",
+     "design_documents": [],
+     "open_documents": []
+    },
+    {
+     "path": "<host>/0c4b866f578c",
+     "kind": "local",
+     "file_count": 70,
+     "size_bytes": 37522195,
+     "newest_utc": "2026-12-06T15:55:14.7158752Z",
+     "design_documents": [
+      {
+       "name": "NODEMCU_ESP12-Assembly.OutJob",
+       "sha256": "25481b651b9227158531bf75bf707fb3fe0637d8c4d2925a2ba5773e6063998f"
+      },
+      {
+       "name": "NODEMCU_ESP12-Fabrication.OutJob",
+       "sha256": "a6bf2c5037caa448961c782161bc331af57a2db95f0cb1c7b5d90a6c4e3cac46"
+      },
+      {
+       "name": "NODEMCU_ESP12.PcbDoc",
+       "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2"
+      },
+      {
+       "name": "NODEMCU_ESP12.PrjPCB",
+       "sha256": "6595127e6fcf1a545a28b2fee0ae5f5f981e324ecd5c821a7d064ab5f94b12d4"
+      },
+      {
+       "name": "NODEMCU_ESP12.SchDoc",
+       "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d"
+      }
+     ],
+     "open_documents": []
+    },
+    {
+     "path": "<host>/0ef1218c57aa",
+     "kind": "local",
+     "file_count": 32,
+     "size_bytes": 9269840,
+     "newest_utc": "2026-12-06T15:56:49.7256402Z",
+     "design_documents": [
+      {
+       "name": "NODEMCU_ESP12-Fabrication.OutJob",
+       "sha256": "a274a9141e619285ea9c6c5c717633daef478cc1b4167571a6ab84aa5ca7b080"
+      },
+      {
+       "name": "NODEMCU_ESP12.PcbDoc",
+       "sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2"
+      },
+      {
+       "name": "NODEMCU_ESP12.PrjPCB",
+       "sha256": "1d48e0dda841b4646b5658bfeb15daa8229c0ff4e7dccb49b80faa4f7f65343f"
+      },
+      {
+       "name": "NODEMCU_ESP12.SchDoc",
+       "sha256": "cd415e8afcc7b47f2a0d7acf1e3a41d2304c4c4f02a70744d710ce24ba09707d"
+      }
+     ],
+     "open_documents": []
+    },
+    {
+     "path": "<host>/20ccc3f18ce0",
+     "kind": "local",
+     "file_count": 2,
+     "size_bytes": 21562,
+     "newest_utc": "2026-12-07T11:56:48.0683483Z",
+     "design_documents": [],
+     "open_documents": []
+    },
+    {
+     "path": "<host>/2408da9d00f9",
+     "kind": "local",
+     "file_count": 2,
+     "size_bytes": 95122,
+     "newest_utc": "2026-12-07T16:59:03.7195259Z",
+     "design_documents": [],
+     "open_documents": []
+    }
+   ],
+   "authority": "file system census of the daily work root plus the native server-module document list"
+  },
+  "resultBytes": 121762,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "work.inventory is an old name, removed in the next minor release: use work.inspect",
+    "replacement": "work.inspect",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=work.inspect",
+     "cli": "etch call work.inspect"
+    }
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 1.59,
+   "lifecycle_initial_census": 1.858,
+   "queue_wait": 38.986,
+   "dispatch_preflight": 15.983,
+   "native_action": 13232.222,
+   "main_thread_total": 13257.779,
+   "messages_after_and_diff": 0.101,
+   "lifecycle_finish_receipt": 1.511,
+   "lifecycle_finish": 9.314,
+   "lifecycle_finish_census_before_close": 6.173,
+   "messages_before": 0.154,
+   "action_total": 13257.779
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

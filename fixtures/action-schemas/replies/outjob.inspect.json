@@ -1,0 +1,74 @@
+{
+ "source": "live capture (lane MCADX, job 26a9b1d9b861421fb3f1e94083490b2b), AD26 example project Mini PC - WiFi (public); media trimmed to 2, outputs to 2 each",
+ "params": {
+  "path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\MCAD.OutJob"
+ },
+ "job": {
+  "status": "succeeded",
+  "result": {
+   "schema": "org.etch.outjob-native-state",
+   "version": "1.0.0",
+   "path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\MCAD.OutJob",
+   "sha256": "7cdfb8ba1b7bc7394082ec60214a4cda798c34122ba4186408296f43e972f2e6",
+   "modified": false,
+   "target_output_medium": "Print Job",
+   "media": [
+    {
+     "name": "Folder Structure",
+     "kind": "folder",
+     "output_path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\Project Outputs for WiFi_miniPCIe\\",
+     "output_base_path": "",
+     "open_output": true,
+     "targeted": false,
+     "enabled_outputs": [
+      {
+       "view_name": "Export PARASOLID",
+       "generator_name": "ExportSTEP",
+       "document_path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\WiFi.PcbDoc",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 1
+      },
+      {
+       "view_name": "Export VRML",
+       "generator_name": "ExportSTEP",
+       "document_path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\WiFi.PcbDoc",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 2
+      }
+     ]
+    },
+    {
+     "name": "PDF",
+     "kind": "pdf",
+     "output_path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\Project Outputs for WiFi_miniPCIe\\MCAD.PDF",
+     "output_base_path": "",
+     "open_output": true,
+     "targeted": false,
+     "enabled_outputs": [
+      {
+       "view_name": "PDF3D",
+       "generator_name": "PDF3D",
+       "document_path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\WiFi.PcbDoc",
+       "supports_variants": true,
+       "variant": "",
+       "print_order": 1
+      }
+     ]
+    }
+   ],
+   "authority": "AD26 typed IWSM_OutputJobDocument, IWSM_OutputMedium and IWSM_Outputer state",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "C:\\Etch\\instances\\par3\\work\\mcadx\\wifi\\WiFi_miniPCIe.PrjPcb",
+      "sha256_before_open": "sha256:ed6e6f1ec0d914ba14d506d25fab75d44e9a0487b90257137069f3b37a3ced71",
+      "fingerprint_at_open": "docn=7;doc=e03abb61087eaba4;par=c126c469f81a79dc;var=e3b0c44298fc1c14;opt=a8d833a89d2246ed",
+      "modified_at_open": true
+     }
+    ]
+   }
+  }
+ }
+}

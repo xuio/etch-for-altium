@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -86,7 +87,7 @@ internal static class LibraryUpdateActions
             schematic.GraphicallyInvalidate();
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "SCHDOC_NOT_OPEN", path);
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
             phase = "close";
             Close(client, path);
@@ -125,7 +126,7 @@ internal static class LibraryUpdateActions
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Parts update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -499,7 +500,7 @@ internal static class LibraryUpdateActions
         phase = "close-created";
         if (IClientHelper.GetDocumentByPath(client, output) is { } created)
         {
-            if (!File.Exists(output) && !created.DoSafeFileSave(""))
+            if (!File.Exists(output) && !Etch.ProviderData.RestartRollbackCore.Sealed(created.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHLIB_SAVE_REJECTED", output);
             Close(client, output);
         }
@@ -612,10 +613,14 @@ internal static class LibraryUpdateActions
                     applied.Add(new { designator, pattern = component.GetState_Pattern() });
                 }
             }
+            // The swapped footprints' pads would otherwise save their nets' old connection lines, and the next open's
+            // connectivity refresh would set the modified flag (PcbConnectionLines).
+            phase = "reanalyze-nets";
+            var reanalyzedNets = PcbConnectionLines.ReanalyzeNetsOfDesignators(board, listed);
             phase = "save";
             var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN", path);
             document.SetModified(true);
-            if (!document.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "PCBDOC_SAVE_REJECTED", path);
             phase = "close";
             Close(client, path);
@@ -650,6 +655,7 @@ internal static class LibraryUpdateActions
                 plan_hash = planHash,
                 applied_count = applied.Count,
                 applied,
+                reanalyzed_nets = reanalyzedNets,
                 second_plan_empty = true,
                 unrelated_objects_identical = true,
                 authority = "typed primitive swap (IPCB_PrimitiveHelper.Replicate of the PcbLib footprint, IPCB_Group/IPCB_Board Add/RemovePCBObject, component turned to 0 and back), pad nets restored by pad name, safe-save, close/reopen re-plan readback, rollback"
@@ -661,7 +667,7 @@ internal static class LibraryUpdateActions
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Footprint update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -936,7 +942,7 @@ internal static class LibraryUpdateActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static string Hash(string path)
@@ -945,7 +951,7 @@ internal static class LibraryUpdateActions
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
     private static string HashText(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    private static bool FixedHash(string expected, string actual) => FileSha256.Matches(expected, actual);
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);

@@ -1,0 +1,202 @@
+{
+ "action": "pcb.eco.preview",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "comparison_returned": {
+    "type": "boolean"
+   },
+   "compile_performed": {
+    "type": "boolean"
+   },
+   "difference_count": {
+    "type": "integer"
+   },
+   "differences": {
+    "items": {
+     "properties": {
+      "difference_id": {
+       "type": "string"
+      },
+      "impact": {
+       "properties": {
+        "domains": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "requires_compile": {
+         "type": "boolean"
+        },
+        "requires_drc": {
+         "type": "boolean"
+        },
+        "risk": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "domains",
+        "requires_compile",
+        "requires_drc",
+        "risk"
+       ],
+       "type": "object"
+      },
+      "index": {
+       "type": "integer"
+      },
+      "kind": {
+       "type": "string"
+      },
+      "kind_description": {
+       "type": "string"
+      },
+      "object_address": {
+       "type": "string"
+      },
+      "object_kind": {
+       "type": "string"
+      },
+      "opaque": {
+       "type": "boolean"
+      },
+      "runtime_type": {
+       "type": "string"
+      },
+      "semantic_fields": {
+       "properties": {
+        "object1_unique_id": {
+         "type": "string"
+        }
+       },
+       "required": [],
+       "type": "object"
+      },
+      "semantic_occurrence": {
+       "type": "integer"
+      },
+      "tree_descriptor": {
+       "type": "string"
+      },
+      "valid_update_source": {
+       "type": "boolean"
+      },
+      "valid_update_target": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "difference_id",
+      "impact",
+      "index",
+      "kind",
+      "kind_description",
+      "object_address",
+      "object_kind",
+      "opaque",
+      "runtime_type",
+      "semantic_fields",
+      "semantic_occurrence",
+      "tree_descriptor",
+      "valid_update_source",
+      "valid_update_target"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "pcb_path": {
+    "type": "string"
+   },
+   "pcb_sha256": {
+    "type": "string"
+   },
+   "preview_hash": {
+    "type": "string"
+   },
+   "project_path": {
+    "type": "string"
+   },
+   "project_sha256": {
+    "type": "string"
+   },
+   "report_path": {
+    "type": "string"
+   },
+   "resource_actuals": {
+    "properties": {
+     "opened_modified_documents": {
+      "items": {
+       "properties": {
+        "fingerprint_at_open": {
+         "type": "string"
+        },
+        "modified_at_open": {
+         "type": "boolean"
+        },
+        "path": {
+         "type": "string"
+        },
+        "sha256_before_open": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "fingerprint_at_open",
+        "modified_at_open",
+        "path",
+        "sha256_before_open"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "required": [
+     "opened_modified_documents"
+    ],
+    "type": "object"
+   },
+   "status": {
+    "type": "string"
+   },
+   "support_initialized": {
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "authority",
+   "comparison_returned",
+   "compile_performed",
+   "difference_count",
+   "differences",
+   "pcb_path",
+   "pcb_sha256",
+   "preview_hash",
+   "project_path",
+   "project_sha256",
+   "report_path",
+   "resource_actuals",
+   "status",
+   "support_initialized"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.eco.preview/nodemcu-devkit.json",
+    "sha256": "ef0387728a88c7b83d8dde706e668595185f87f5bccbcf5baa5f81b49ef2ffa3"
+   }
+  ],
+  "replies": 1,
+  "sha256": "2e43b1cb844720c7aa3fdd80a3b2c1f1de1949ac5e76134aee4f3c49b137ac5a"
+ },
+ "version": "1.0.0"
+}

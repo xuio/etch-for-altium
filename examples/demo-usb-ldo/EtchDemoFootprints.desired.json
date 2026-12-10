@@ -2,8 +2,13 @@
  "assets": [
   {
    "kind": "step",
-   "path": "1341f2171e8f7773c9e7ef97c5aea12edaa3be8cfbed51db82fd3ecd1e35951a.step",
-   "sha256": "1341f2171e8f7773c9e7ef97c5aea12edaa3be8cfbed51db82fd3ecd1e35951a"
+   "path": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c.step",
+   "sha256": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c"
+  },
+  {
+   "kind": "step",
+   "path": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2.step",
+   "sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2"
   },
   {
    "kind": "step",
@@ -12,13 +17,13 @@
   },
   {
    "kind": "step",
-   "path": "44293d7768f1ca436b79bc16c0a55f13bd1b38f06b0672ac0bb171ac62048266.step",
-   "sha256": "44293d7768f1ca436b79bc16c0a55f13bd1b38f06b0672ac0bb171ac62048266"
+   "path": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a.step",
+   "sha256": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a"
   },
   {
    "kind": "step",
-   "path": "47462327e9ea101567888332bedea4c1dc9d7ee53239355b7e3b417c00d619dd.step",
-   "sha256": "47462327e9ea101567888332bedea4c1dc9d7ee53239355b7e3b417c00d619dd"
+   "path": "6baceaf29638e7937a6f6f96e6ac0f311780c6132bc033008eb66c82350b4f9c.step",
+   "sha256": "6baceaf29638e7937a6f6f96e6ac0f311780c6132bc033008eb66c82350b4f9c"
   },
   {
    "kind": "step",
@@ -32,18 +37,13 @@
   },
   {
    "kind": "step",
-   "path": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f.step",
-   "sha256": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f"
+   "path": "bc26eaeb7ab7c04c873fdce48517bcf85fbd1a7680d140f804160dee757b18ce.step",
+   "sha256": "bc26eaeb7ab7c04c873fdce48517bcf85fbd1a7680d140f804160dee757b18ce"
   },
   {
    "kind": "step",
-   "path": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5.step",
-   "sha256": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5"
-  },
-  {
-   "kind": "step",
-   "path": "f085f5297dc9361fcbd394c2efbe36f89ff79b2df17f1eec5308379d909b77e8.step",
-   "sha256": "f085f5297dc9361fcbd394c2efbe36f89ff79b2df17f1eec5308379d909b77e8"
+   "path": "cb48a08a5dc1768fea388867fd5f7b4dac286d25cf0e947a55df86acb76bcb21.step",
+   "sha256": "cb48a08a5dc1768fea388867fd5f7b4dac286d25cf0e947a55df86acb76bcb21"
   }
  ],
  "layer_profile": {
@@ -106,7 +106,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -115,7 +115,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -124,7 +124,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -133,7 +133,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -196,7 +196,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -205,7 +205,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -214,7 +214,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -223,7 +223,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -233,7 +233,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "ec8568b3908e28e9f6a24452f1419ec3140f193e87f0e2ed12350ddd615a05d5",
+      "model_sha256": "1ccf454a8843e1de0c8073ba16701b3782df0f099d845901a754b9b66042401c",
       "overall_height": "0.55mm"
      }
     ]
@@ -289,7 +289,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -298,7 +298,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -307,7 +307,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -316,7 +316,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 15",
-      "width": "0.1016mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -379,7 +379,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -388,7 +388,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "1.5mm",
       "x2": "1.5mm",
       "y1": "-0.75mm",
@@ -397,7 +397,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "1.5mm",
       "y1": "0.75mm",
@@ -406,7 +406,7 @@
      {
       "kind": "track",
       "layer": "Mechanical 2",
-      "width": "0.0508mm",
+      "width": "0.05mm",
       "x1": "-1.5mm",
       "x2": "-1.5mm",
       "y1": "-0.75mm",
@@ -416,7 +416,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "44293d7768f1ca436b79bc16c0a55f13bd1b38f06b0672ac0bb171ac62048266",
+      "model_sha256": "2e9637d49149b5a225f3b7e63dd7adbbc0ff7d953be458caf2d0ba868cb4b10a",
       "overall_height": "0.9mm"
      }
     ]
@@ -500,7 +500,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "c13a04f0d0c3581dba25c55c7bfc17f4efbde3b86b3f17a6efe55023376a576f",
+      "model_sha256": "224321728a12f1f877c5940af3a8b3bc40c75f4da7e7f51a148b1f9ab8bb21a2",
       "overall_height": "0.8mm"
      }
     ]
@@ -636,7 +636,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "1341f2171e8f7773c9e7ef97c5aea12edaa3be8cfbed51db82fd3ecd1e35951a",
+      "model_sha256": "bc26eaeb7ab7c04c873fdce48517bcf85fbd1a7680d140f804160dee757b18ce",
       "overall_height": "1.47mm"
      }
     ]
@@ -805,7 +805,7 @@
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "47462327e9ea101567888332bedea4c1dc9d7ee53239355b7e3b417c00d619dd",
+      "model_sha256": "cb48a08a5dc1768fea388867fd5f7b4dac286d25cf0e947a55df86acb76bcb21",
       "overall_height": "1.77mm"
      }
     ]
@@ -1182,10 +1182,10 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "-3.25mm",
+      "x": "-3.2mm",
       "x_size": "0.6mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "4",
@@ -1193,10 +1193,10 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "3.25mm",
+      "x": "3.2mm",
       "x_size": "0.6mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "1",
@@ -1204,10 +1204,10 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "-2.45mm",
+      "x": "-2.4mm",
       "x_size": "0.6mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "1",
@@ -1215,10 +1215,10 @@
       "layer": "Top Layer",
       "plated": true,
       "shape": "rectangular",
-      "x": "2.45mm",
+      "x": "2.4mm",
       "x_size": "0.6mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "B8",
@@ -1229,7 +1229,7 @@
       "x": "-1.75mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "2",
@@ -1240,7 +1240,7 @@
       "x": "-1.25mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "B7",
@@ -1251,7 +1251,7 @@
       "x": "-0.75mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "A6",
@@ -1262,7 +1262,7 @@
       "x": "-0.25mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "A7",
@@ -1273,7 +1273,7 @@
       "x": "0.25mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "B6",
@@ -1284,7 +1284,7 @@
       "x": "0.75mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "A8",
@@ -1295,7 +1295,7 @@
       "x": "1.25mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "3",
@@ -1306,7 +1306,7 @@
       "x": "1.75mm",
       "x_size": "0.3mm",
       "y": "0mm",
-      "y_size": "1.45mm"
+      "y_size": "1.14mm"
      },
      {
       "designator": "5",
@@ -1318,25 +1318,25 @@
       "layer": "Multi-Layer",
       "plated": true,
       "shape": "round",
-      "x": "-4.32mm",
-      "x_size": "1mm",
-      "y": "0.94mm",
-      "y_size": "2.1mm"
+      "x": "-4.325mm",
+      "x_size": "0.9mm",
+      "y": "0.57mm",
+      "y_size": "2mm"
      },
      {
       "designator": "5",
       "hole_rotation_deg": "90",
       "hole_size": "0.6mm",
       "hole_type": "Slot",
-      "hole_width": "1.2mm",
+      "hole_width": "1.4mm",
       "kind": "pad",
       "layer": "Multi-Layer",
       "plated": true,
       "shape": "round",
-      "x": "-4.32mm",
-      "x_size": "1mm",
-      "y": "5.12mm",
-      "y_size": "1.6mm"
+      "x": "-4.325mm",
+      "x_size": "0.9mm",
+      "y": "4.75mm",
+      "y_size": "1.7mm"
      },
      {
       "designator": "5",
@@ -1348,49 +1348,49 @@
       "layer": "Multi-Layer",
       "plated": true,
       "shape": "round",
-      "x": "4.32mm",
-      "x_size": "1mm",
-      "y": "0.94mm",
-      "y_size": "2.1mm"
+      "x": "4.325mm",
+      "x_size": "0.9mm",
+      "y": "0.57mm",
+      "y_size": "2mm"
      },
      {
       "designator": "5",
       "hole_rotation_deg": "90",
       "hole_size": "0.6mm",
       "hole_type": "Slot",
-      "hole_width": "1.2mm",
+      "hole_width": "1.4mm",
       "kind": "pad",
       "layer": "Multi-Layer",
       "plated": true,
       "shape": "round",
-      "x": "4.32mm",
-      "x_size": "1mm",
-      "y": "5.12mm",
-      "y_size": "1.6mm"
+      "x": "4.325mm",
+      "x_size": "0.9mm",
+      "y": "4.75mm",
+      "y_size": "1.7mm"
      },
      {
       "designator": "NP",
-      "hole_size": "0.65mm",
+      "hole_size": "0.6mm",
       "kind": "pad",
       "layer": "Multi-Layer",
       "plated": false,
       "shape": "round",
       "x": "-2.89mm",
-      "x_size": "0.65mm",
-      "y": "1.445mm",
-      "y_size": "0.65mm"
+      "x_size": "0.6mm",
+      "y": "1.07mm",
+      "y_size": "0.6mm"
      },
      {
       "designator": "NP",
-      "hole_size": "0.65mm",
+      "hole_size": "0.6mm",
       "kind": "pad",
       "layer": "Multi-Layer",
       "plated": false,
       "shape": "round",
       "x": "2.89mm",
-      "x_size": "0.65mm",
-      "y": "1.445mm",
-      "y_size": "0.65mm"
+      "x_size": "0.6mm",
+      "y": "1.07mm",
+      "y_size": "0.6mm"
      },
      {
       "kind": "track",
@@ -1398,8 +1398,8 @@
       "width": "0.15mm",
       "x1": "-4.47mm",
       "x2": "-4.47mm",
-      "y1": "2.25mm",
-      "y2": "4.05mm"
+      "y1": "1.83mm",
+      "y2": "3.64mm"
      },
      {
       "kind": "track",
@@ -1407,8 +1407,8 @@
       "width": "0.15mm",
       "x1": "-4.47mm",
       "x2": "-4.47mm",
-      "y1": "6.15mm",
-      "y2": "7.695mm"
+      "y1": "5.86mm",
+      "y2": "6.6mm"
      },
      {
       "kind": "track",
@@ -1416,8 +1416,8 @@
       "width": "0.15mm",
       "x1": "4.47mm",
       "x2": "4.47mm",
-      "y1": "2.25mm",
-      "y2": "4.05mm"
+      "y1": "1.83mm",
+      "y2": "3.64mm"
      },
      {
       "kind": "track",
@@ -1425,59 +1425,50 @@
       "width": "0.15mm",
       "x1": "4.47mm",
       "x2": "4.47mm",
-      "y1": "6.15mm",
-      "y2": "7.695mm"
-     },
-     {
-      "kind": "track",
-      "layer": "Top Overlay",
-      "width": "0.15mm",
-      "x1": "-4.47mm",
-      "x2": "4.47mm",
-      "y1": "7.695mm",
-      "y2": "7.695mm"
+      "y1": "5.86mm",
+      "y2": "6.6mm"
      },
      {
       "kind": "track",
       "layer": "Mechanical 15",
       "width": "0.05mm",
-      "x1": "-5.1mm",
-      "x2": "5.1mm",
-      "y1": "-1mm",
-      "y2": "-1mm"
+      "x1": "-5.05mm",
+      "x2": "5.05mm",
+      "y1": "-0.85mm",
+      "y2": "-0.85mm"
      },
      {
       "kind": "track",
       "layer": "Mechanical 15",
       "width": "0.05mm",
-      "x1": "5.1mm",
-      "x2": "5.1mm",
-      "y1": "-1mm",
-      "y2": "7.95mm"
+      "x1": "5.05mm",
+      "x2": "5.05mm",
+      "y1": "-0.85mm",
+      "y2": "7.6mm"
      },
      {
       "kind": "track",
       "layer": "Mechanical 15",
       "width": "0.05mm",
-      "x1": "-5.1mm",
-      "x2": "5.1mm",
-      "y1": "7.95mm",
-      "y2": "7.95mm"
+      "x1": "-5.05mm",
+      "x2": "5.05mm",
+      "y1": "7.6mm",
+      "y2": "7.6mm"
      },
      {
       "kind": "track",
       "layer": "Mechanical 15",
       "width": "0.05mm",
-      "x1": "-5.1mm",
-      "x2": "-5.1mm",
-      "y1": "-1mm",
-      "y2": "7.95mm"
+      "x1": "-5.05mm",
+      "x2": "-5.05mm",
+      "y1": "-0.85mm",
+      "y2": "7.6mm"
      },
      {
       "color_3d": "#808080",
       "kind": "component-body",
       "layer": "Mechanical 13",
-      "model_sha256": "f085f5297dc9361fcbd394c2efbe36f89ff79b2df17f1eec5308379d909b77e8",
+      "model_sha256": "6baceaf29638e7937a6f6f96e6ac0f311780c6132bc033008eb66c82350b4f9c",
       "overall_height": "3.26mm"
      }
     ]

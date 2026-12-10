@@ -1,0 +1,20 @@
+{
+ "design.variant.delete": "design-file write by path",
+ "draftsman.apply": "not promoted",
+ "draftsman.export_pdf": "not promoted",
+ "draftsman.initialize": "not promoted",
+ "draftsman.inspect": "not promoted",
+ "library.component_rule_check": "not promoted",
+ "library.make_from_board": "not promoted",
+ "library.model_transform.board_export_probe": "not promoted",
+ "library.model_transform.export_probe": "not promoted",
+ "library.report": "not promoted",
+ "library.schema.apply": "design-file write by path",
+ "library.transfer.apply": "design-file write by path",
+ "library.transfer.plan": "design-file write by path",
+ "pcb.component_primitives.inspect": "not promoted",
+ "pcb.panel.apply": "design-file write by path",
+ "pcb.panel.plan": "design-file write by path",
+ "project.package.apply": "design-file write by path",
+ "variant.apply": "not promoted"
+}

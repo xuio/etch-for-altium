@@ -22,9 +22,9 @@ import os
 import re
 import uuid
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import Any, Callable
 
-from . import etch_actions, etch_platform
+from . import etch_actions, etch_naming, etch_paging, etch_platform
 from . import etch_mcp_capabilities as caps
 
 #: Client verbs reachable through etch_exec (name -> read-only), from the capability declarations
@@ -105,12 +105,16 @@ HUMAN_STEP_COMMAND = {
     "model apply": "etch model apply <library> --receipt=<preview-receipt.json> --id=<id>",
     "apply": "etch apply <library.PcbLib> <desired.json>",
     "clean": "etch clean --yes",
+    "reuse apply": "etch reuse apply <reuse.plan.json> --pcb=<target.PcbDoc> --project=<target.PrjPcb> --book=<book.json>",
+    "reuse pcb-apply": "etch reuse pcb-apply <reuse.pcb-plan.json> --pcb=<target.PcbDoc> --receipt=<plan_sha256>",
 }
 _STEP_TEXT = {"approve": "Approving a plan", "reject": "Rejecting a plan",
               "convergence apply": "Applying an approved project convergence plan",
               "release apply": "Publishing a multi-library release",
               "apply": "Converging a library with its electrical-risk rows approved",
-              "clean": "Removing host work slots (folders that hold design files)"}
+              "clean": "Removing host work slots (folders that hold design files)",
+              "reuse apply": "Applying a block reuse plan (sheets, ECO, placement and copper on the target board)",
+              "reuse pcb-apply": "Applying a PCB reuse plan (placement and copper onto parts already on the board)"}
 #: User steps a declaration can name in ``restricted``: step -> the refusal text.
 STEPS: dict[str, str] = {
     **{step: _MODEL_APPLY if step == "model apply" else _DECISION.format(what=_STEP_TEXT[step], command=command)
@@ -129,8 +133,14 @@ STEPS: dict[str, str] = {
     "qualify-manual": ("a manual qualification approves etch's writes on a new Altium build on someone's word; that "
                        "is a decision only the user makes: show the user `etch upgrade status` and ask them to run "
                        "`etch upgrade qualify --manual --family <family> --reason \"...\"` themselves"),
+    "script apply": ("running a script inside Altium is the user's step in restricted MCP access: show the user the "
+                     "system.script.plan result (script hash, entry, open documents) and ask them to run "
+                     "`etch call system.script.apply` with their sealed approval themselves"),
     "profile control": ("starting, stopping or clearing the plugin profiler is the user's step in restricted MCP access: "
                         "read it with etch_profile, or ask the user to run `etch profile start|stop|clear`"),
+    "owner-approved": ("this action changes the Altium host itself (a deliberate fault, the upgrade-gate run, a raw "
+                       "preference write); it runs only for the owner, on a host that lists it in server.json "
+                       "ownerApprovedActions, never over MCP in restricted or read-only access"),
     "sheet-book-accept": ("accepting a sheet book approves its drawing plan; that is a decision only the user makes: "
                           "show the user the plan and let them accept it"),
 }
@@ -192,7 +202,7 @@ def _catalogue_rows() -> dict[str, dict[str, Any]]:
 def declaration(kind: str, name: str) -> dict[str, Any] | None:
     """The capability declaration of ``name`` (native rows come from generated/actions.json), or None."""
     if kind == "action":
-        row = _catalogue_rows().get(name)
+        row = _catalogue_rows().get(etch_naming.wire_name(name))       # a canonical name declares as its wire id
         return row if row is not None and "effect" in row else None
     return (caps.VERBS if kind == "verb" else caps.TOOLS if kind == "tool" else {}).get(name)
 
@@ -250,7 +260,7 @@ HUMAN_ONLY: dict[str, str] = {name: STEPS[step] for name, step in HUMAN_STEP_VER
 
 
 #: Commands of user steps that have no plan-approval text of their own.
-_STEP_ONLY_COMMAND = {"clean-force": "etch clean --yes --force"}
+_STEP_ONLY_COMMAND = {"clean-force": "etch clean --yes --force", "script apply": "etch call system.script.apply"}
 
 
 def _upload_command(params: dict[str, Any] | None) -> str:
@@ -415,7 +425,11 @@ def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict
     if not isinstance(call.params, dict):
         raise PolicyRefusal(f"{name}: params must be an object", "INVALID")
     params = dict(call.params)
-    keys = _verb_keys(name, params) if kind == "verb" else {key: key for key in params}
+    shared = etch_paging.shared_keys(name) if kind == "action" else {}     # limit / page borrow the native role
+    if kind == "action":                       # a canonical (new) param name stands for its wire (old) name
+        wire = {canonical: old for old, canonical in etch_naming.param_aliases(name).items()}
+        shared = {**{key: wire[key] for key in params if key in wire}, **shared}
+    keys = _verb_keys(name, params) if kind == "verb" else {key: shared.get(key, key) for key in params}
     roles = {key: decl["params"].get(dest) for key, dest in keys.items()}
     undeclared = sorted(key for key, spec in roles.items() if spec is None)
     if undeclared and kind == "verb":
@@ -487,7 +501,7 @@ def _authorize(call: Call, mode: str, read_only_route: bool, depth: int) -> dict
     if mode == "read-only":
         params = _read_only_outputs(kind, name, decl, by_role, params)
     if kind != "action":
-        _confine(name, roles, params)
+        _confine_declared(kind, name, roles, params)
         _reached(call, decl, keys, params, mode, read_only_route, depth)
     for embedded in _embedded_actions(list(params.values())):
         _nested_refusal(embedded, mode, name)
@@ -557,8 +571,14 @@ def _reached(call: Call, decl: dict[str, Any], keys: dict[str, str], params: dic
 
 
 def _nested(call: Call, mode: str, read_only_route: bool, depth: int) -> None:
-    """A carried action gets the full authorize; its refusal keeps its own code."""
-    _authorize(call, mode, read_only_route, depth)
+    """A carried action gets the full authorize; its refusal keeps its own code. A canonical action or param name
+    maps to its wire name first (etch_naming.resolve), as the carrier's own call path does before it runs."""
+    from .etch_daily import InputError
+    try:
+        name, params, _ = etch_naming.resolve(str(call.name), call.params)
+    except InputError as error:
+        raise PolicyRefusal(f"{call.name}: {error}", "INVALID") from error
+    _authorize(Call(call.kind, name, params), mode, read_only_route, depth)
 
 
 def _host_project(text: str) -> bool:
@@ -631,8 +651,29 @@ def _design_guard(name: str, effect: str, roles: dict[str, Any], params: dict[st
             hits += [f"{key}={text}" for text in _paths(value) if is_design_file(text)]
         if role == "value" and isinstance(value, (dict, list)):
             hits += _nested_design_hits(value, key)
+    echo = _PLAN_PATH_ECHO.get(name)
+    if echo is not None:
+        nested, field, top = echo
+        own = params.get(top)
+        hits = [hit for hit in hits if not (isinstance(own, str) and hit.startswith(f"{nested}.{field}=")
+                                            and _same_file(hit.split("=", 1)[1], own))]
     if hits:
         raise _design_refusal(hits)
+
+
+#: Actions whose plan object repeats the action's own design path: (plan key, field, top-level param). That
+#: echo is allowed only when it names the same file as the already-validated top-level param.
+_PLAN_PATH_ECHO = {"pcb.groups.apply": ("plan", "path", "path")}
+
+
+def _same_file(first: str, second: str) -> bool:
+    """Same file after normalisation: case-insensitive, `.`/`..` resolved (Windows rules for host paths)."""
+    import ntpath
+    def norm(text: str) -> str:
+        if re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", text):
+            return ntpath.normcase(ntpath.normpath(text))
+        return os.path.normcase(os.path.realpath(os.path.expanduser(text))).lower()
+    return norm(first) == norm(second)
 
 
 def _read_only_outputs(kind: str, name: str, decl: dict[str, Any], by_role: dict[str, list[str]],
@@ -781,6 +822,22 @@ def _param(action: argparse.Action) -> dict[str, Any]:
     return row
 
 
+def verb_schema_rows(name: str) -> tuple[list[dict[str, Any]], dict[str, str], list[list[str]]]:
+    """(describe param rows, long-flag alias -> dest, required mutually exclusive groups) of a verb: the input of
+    etch_schemas.verb_schema, read from the same argparse definitions as describe and verb_argv."""
+    rows, _ = _arguments(name)
+    dests = {action.dest for action in rows}
+    aliases: dict[str, str] = {}
+    for action in rows:
+        for flag in action.option_strings:
+            key = flag[2:].replace("-", "_")
+            if flag.startswith("--") and key not in dests:
+                aliases.setdefault(key, action.dest)
+    groups = [[action.dest for action in group._group_actions] for group in verb_parser(name)[0]._mutually_exclusive_groups
+              if group.required]
+    return [_param(action) for action in rows], aliases, groups
+
+
 def _placeholder(row: dict[str, Any]) -> Any:
     if row.get("choices"):
         return row["choices"][0]
@@ -791,26 +848,31 @@ def _placeholder(row: dict[str, Any]) -> Any:
 
 def _raw_tool_rows(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_name = {tool["name"]: tool for tool in tools}
-    return [{"name": name, "kind": "tool", "read_only": caps.TOOLS[name]["effect"] == "read",
-             "summary": etch_actions.summary(by_name[name]["description"])} for name in RAW_TOOLS]
+    return [{**_entry("tool", name), "summary": etch_actions.summary(by_name[name]["description"])} for name in RAW_TOOLS]
+
+
+def _entry(kind: str, name: str, *, effect: bool = False) -> dict[str, Any]:
+    """name, kind and read_only (effect == read) of one catalogued name from its capability declaration: the one
+    source behind etch_search rows and etch_describe. effect=True adds the declared effect (describe only; search
+    rows stay compact)."""
+    declared = (declaration(kind, etch_naming.wire_name(name) if kind == "action" else name) or {}).get("effect")
+    return {"name": name, "kind": kind, "read_only": declared == "read", **({"effect": declared} if effect else {})}
 
 
 def entries(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Every catalogued name: native actions, client verbs and raw host tools."""
     rows = []
-    for name, read_only in VERBS.items():
+    for name in VERBS:
         summary = verb_parser(name)[1] + (f": {name.split()[-1]}" if verb_parser(name)[2] else "")
         if name in HUMAN_ONLY:
-            summary = "user step, not run over MCP: " + summary
-        rows.append({"name": name, "kind": "verb", "read_only": read_only, "summary": etch_actions.summary(summary)})
-    actions = [{"name": row["action"], "kind": "action", "read_only": _action_read_only(row),
-                "summary": etch_actions.summary(("user step, not run over MCP: " if row["action"] in HUMAN_ONLY else "")
+            summary = "user step: " + summary
+        rows.append({**_entry("verb", name), "summary": etch_actions.summary(summary)})
+    actions = [{**_entry("action", row["action"]),
+                "summary": etch_actions.summary(("user step: " if row["action"] in HUMAN_ONLY else "")
                                                 + row["description"])} for row in etch_actions.catalogue()]
+    renamed = etch_naming.renamed()        # canonical rows; the old (wire) rows stay as hidden legacy aliases
+    actions += [{**row, "name": renamed[row["name"]]} for row in actions if row["name"] in renamed]
     return rows + _raw_tool_rows(tools) + actions
-
-
-def _action_read_only(row: dict[str, Any]) -> bool:
-    return row.get("effect") == "read"
 
 
 def classify(name: str, params: dict[str, Any] | None, tools: list[dict[str, Any]]) -> dict[str, Any]:
@@ -823,12 +885,11 @@ def classify(name: str, params: dict[str, Any] | None, tools: list[dict[str, Any
 
 def lookup(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
     if name in VERBS:
-        return {"name": name, "kind": "verb", "read_only": VERBS[name]}
+        return _entry("verb", name, effect=True)
     if name in RAW_TOOLS:
-        return next(row for row in _raw_tool_rows(tools) if row["name"] == name)
-    row = next((row for row in etch_actions.catalogue() if row["action"] == name), None)
-    if row is not None:
-        return {"name": name, "kind": "action", "read_only": _action_read_only(row)}
+        return {**next(row for row in _raw_tool_rows(tools) if row["name"] == name), **_entry("tool", name, effect=True)}
+    if name in _catalogue_rows():
+        return _entry("action", name, effect=True)
     import difflib
     names = [entry["name"] for entry in entries(tools)]
     close = difflib.get_close_matches(name, names, n=5, cutoff=0.5)
@@ -836,24 +897,299 @@ def lookup(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
                                                     else "; see etch_search"), "UNDECLARED")
 
 
+#: Search words an agent uses for a concept the catalogue names differently (query word -> extra words that
+#: also count as a hit). Small and literal: it only widens matching, it never hides a row.
+SEARCH_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "gerber": ("outputs", "fab"), "drill": ("outputs", "fab"), "fabrication": ("outputs", "fab"),
+    "manufacturing": ("outputs",), "pick": ("outputs", "assembly"), "bom": ("outputs", "bom"),
+    "step": ("step",), "netlist": ("view", "netlist"), "graph": ("netlist", "view"), "connections": ("netlist",),
+    "connection": ("netlist",), "overview": ("summary",), "orientation": ("summary", "status"),
+    "place": ("placement", "instantiate"), "part": ("component", "parts"), "parts": ("component", "part"),
+    "sheet": ("schdoc",), "schematic": ("sheet", "schdoc"), "footprint": ("pcblib", "ipc"),
+    "symbol": ("schlib",), "drc": ("drc", "check"), "erc": ("check", "erc"), "rule": ("rules",),
+    "cluster": ("groups",), "group": ("groups",),
+}
+
+
+@functools.lru_cache(maxsize=None)
+def _search_text(kind: str, name: str) -> str:
+    """Everything an agent may search for besides the name and summary: the full description, the family and,
+    for verbs, every option's help (lower case)."""
+    if kind == "verb":
+        parser, summary, _ = verb_parser(name)
+        helps = " ".join(f"{' '.join(action.option_strings)} {action.dest} {action.help or ''}"
+                         for action in parser._actions)
+        return f"{summary} {parser.description or ''} {helps}".lower()
+    if kind == "action":
+        row = _catalogue_rows().get(etch_naming.wire_name(name)) or {}
+        return f"{row.get('family', '')} {row.get('description', '')}".lower()
+    return ""
+
+
+def _long_summary(row: dict[str, Any]) -> str:
+    """The whole one-line summary (a verb's help line, an action's description) rather than its first clause."""
+    if row["kind"] == "verb":
+        return verb_parser(row["name"])[1]
+    if row["kind"] == "action":
+        return str((_catalogue_rows().get(etch_naming.wire_name(row["name"])) or {}).get("description", ""))
+    return row["summary"]
+
+
+def _hits(word: str, text: str) -> bool:
+    return word in text or any(alt in text for alt in SEARCH_SYNONYMS.get(word, ()))
+
+
+#: Last name parts that make a set: one search row per name prefix holding two or more of them (same kind).
+TRIAD = ("pull", "plan", "apply")
+
+
+def _required_names(kind: str, name: str, tools: list[dict[str, Any]]) -> list[str] | None:
+    """The required params of one catalogued name in call order (None: not derivable from the source)."""
+    if kind == "action":
+        hint = etch_actions.params().get(etch_naming.wire_name(name)) or {}
+        if "params" not in hint:
+            return None
+        return [key for key, field in etch_naming.present_params(name, hint["params"]).items() if key not in DENIED_PARAMS
+                and (field.get("required") is True or str(field.get("required", "")).startswith("required"))]
+    if kind == "tool":
+        tool = next((tool for tool in tools if tool["name"] == name), None) or {}
+        return [key for key in (tool.get("inputSchema") or {}).get("required", []) if key not in DENIED_PARAMS]
+    rows, _ = _arguments(name)
+    names = [action.dest for action in rows if _required(action)]
+    parser = verb_parser(name)[0]
+    names += ["|".join(action.dest for action in group._group_actions) for group in parser._mutually_exclusive_groups
+              if group.required]
+    return names
+
+
+def signature(kind: str, name: str, tools: list[dict[str, Any]]) -> str:
+    """`name(required, params)`; `name(?)` when the params are not derivable (etch_describe has the details)."""
+    names = _required_names(kind, name, tools)
+    return f"{name}({'?' if names is None else ', '.join(names)})"
+
+
+#: Legacy direct writers kept as aliases for one release: search hides them unless include_legacy, describe names the
+#: replacement, and a call carries an ACTION_DEPRECATED warning. Each replacement is a promoted plan/apply (IR) route.
+LEGACY_ACTIONS: dict[str, dict[str, str]] = {
+    "outjob.apply": {"replacement": "design.outjob.plan", "then": "design.outjob.apply"},
+    "variant.apply": {"replacement": "design.variant.plan", "then": "design.variant.apply"},
+    "draftsman.apply": {"replacement": "design.draftsman.plan", "then": "design.draftsman.apply"},
+    "library.plan": {"replacement": "library.state.plan", "then": "library.state.apply"},
+}
+LEGACY_REMOVAL = "next minor"
+
+#: Hidden-row reason codes (the `hidden` breakdown keys) and the text a row carries.
+HIDDEN_TEXT = {"not_promoted": "not promoted", "overlay_absent": "needs the private overlay (not in this build)",
+               "legacy": "legacy alias",
+               "script": "runs a host-allowlisted script (destructive; describe it by name)"}
+#: Script execution (architecture invariant 10): callable by name, never offered in a default search.
+SCRIPT_ACTIONS = frozenset({"system.script.plan", "system.script.apply"})
+
+
+def deprecation(name: str) -> dict[str, str] | None:
+    """describe's `deprecated` block of a legacy alias, or None."""
+    legacy = LEGACY_ACTIONS.get(name)
+    return None if legacy is None else {"replacement": legacy["replacement"], "then": legacy["then"],
+                                        "removal": LEGACY_REMOVAL}
+
+
+def deprecation_warning(name: str) -> dict[str, Any] | None:
+    """The ACTION_DEPRECATED warning a call of a legacy alias carries (MCP and `etch call` alike), or None."""
+    legacy = LEGACY_ACTIONS.get(name)
+    if legacy is None:
+        return None
+    step = legacy["replacement"]
+    return {"code": "ACTION_DEPRECATED",
+            "message": f"{name} is a legacy alias, removed in the {LEGACY_REMOVAL} release: use {step} "
+                       f"then {legacy['then']}",
+            "replacement": step, "removal": LEGACY_REMOVAL,
+            "next": {"mcp": f"etch_exec name={step}", "cli": f"etch call {step}"}}
+
+
+def hidden_code(row: dict[str, Any]) -> str | None:
+    """Why a search row is hidden by default (a HIDDEN_TEXT key): a native action whose canary is not promoted (MCP
+    refuses it), one that needs the private overlay when this build has none, or a legacy alias (LEGACY_ACTIONS)."""
+    if row["kind"] != "action":
+        return None
+    wire = etch_naming.wire_name(row["name"])
+    if not str((_catalogue_rows().get(wire) or {}).get("maturity", "")).startswith("available"):
+        return "not_promoted"
+    if wire in etch_actions.overlay_requirements()["unavailable"] and not _overlay_build():
+        return "overlay_absent"
+    if row["name"] in LEGACY_ACTIONS or row["name"] in etch_naming.renamed():
+        return "legacy"
+    if row["name"] in SCRIPT_ACTIONS:
+        return "script"
+    return None
+
+
+def hidden_reason(row: dict[str, Any]) -> str | None:
+    """The text of :func:`hidden_code` a hidden row carries (a legacy row names its replacement)."""
+    code = hidden_code(row)
+    if code == "legacy":
+        replacement = (LEGACY_ACTIONS.get(row["name"]) or {}).get("replacement") or etch_naming.canonical_name(row["name"])
+        return f"legacy alias: use {replacement}"
+    return HIDDEN_TEXT.get(code) if code else None
+
+
+@functools.lru_cache(maxsize=1)
+def _overlay_build() -> bool:
+    from . import etch_ops, etch_site
+    return etch_ops.re_overlay_root() is not None or etch_site.expect_re_overlay()
+
+
+def _triad_base(row: dict[str, Any]) -> tuple[str, str] | None:
+    sep = " " if row["kind"] == "verb" else "."
+    base, _, last = row["name"].rpartition(sep)
+    return (f"{row['kind']}:{base}", last) if base and last in TRIAD else None
+
+
+def _collapse(rows: list[dict[str, Any]], tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per pull/plan/apply set (the prefix named once, members as `plan(params)`), at the place of its
+    best-ranked member; a set with one member left after filtering stays a plain row."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        key = _triad_base(row)
+        if key:
+            groups.setdefault(key[0], []).append(row)
+    out, done = [], set()
+    for row in rows:
+        key = _triad_base(row)
+        if not key or len(groups[key[0]]) < 2:
+            out.append({**row, "sig": signature(row["kind"], row["name"], tools)})
+            continue
+        if key[0] in done:
+            continue
+        done.add(key[0])
+        members = sorted(groups[key[0]], key=lambda item: TRIAD.index(_triad_base(item)[1]))   # type: ignore[index]
+        lead = next((item for item in members if _triad_base(item)[1] == "plan"), members[0])   # type: ignore[index]
+        base = key[0].split(":", 1)[1]
+        out.append({"name": base, "kind": row["kind"], "read_only": all(item["read_only"] for item in members),
+                    "members": [signature(item["kind"], item["name"], tools)[len(base) + 1:] for item in members],
+                    "summary": lead["summary"],
+                    **({"hidden": lead["hidden"]} if all(item.get("hidden") for item in members) else
+                       {"hidden_members": {_triad_base(item)[1]: item["hidden"]   # type: ignore[index]
+                                           for item in members if item.get("hidden")}}
+                       if any(item.get("hidden") for item in members) else {})})
+    return out
+
+
+def triad_members(name: str, tools: list[dict[str, Any]]) -> list[str]:
+    """The full names of the pull/plan/apply set a search row named ``name`` stands for ([] when none)."""
+    members = [row["name"] for row in entries(tools) if (_triad_base(row) or ("", ""))[0].split(":", 1)[-1] == name
+               and row["name"] != name]
+    members.sort(key=lambda member: TRIAD.index(member.rsplit(" " if " " in member else ".", 1)[-1]))
+    return members if len(members) >= 2 else []
+
+
 def search(tools: list[dict[str, Any]], query: str | None = None, *, read_only: bool | None = None,
-           kind: str | None = None, limit: int = 30) -> dict[str, Any]:
+           kind: str | None = None, limit: int = 12, include_hidden: bool = False,
+           include_legacy: bool = False) -> dict[str, Any]:
+    """Rows whose name, summary, description or option help hold every query word (or a synonym of it), name hits
+    first. With no row holding every word, the rows holding the most words come back with match = partial.
+    Each row carries the required-param signature; a pull/plan/apply set is one row with its members. Rows that
+    are hidden by default (hidden_code) are left out and counted per reason in `hidden`; include_legacy shows the
+    legacy aliases, include_hidden every row. The reply stays under
+    the inline cap: rows beyond it count as truncated."""
+    from . import etch_ops
     words = (query or "").lower().split()
-    rows = [row for row in entries(tools)
-            if (read_only is None or row["read_only"] == read_only) and (not kind or row["kind"] == kind)
-            and all(word in f"{row['name']} {row['summary']}".lower() for word in words)]
-    rows.sort(key=lambda row: not all(word in row["name"].lower() for word in words))   # name hits first (stable)
+    pool = []
+    for row in entries(tools):
+        if (read_only is not None and row["read_only"] != read_only) or (kind and row["kind"] != kind):
+            continue
+        code = hidden_code(row)
+        pool.append({**row, "hidden": hidden_reason(row), "_hidden": code} if code else row)
+
+    def text(row: dict[str, Any]) -> str:
+        return (f"{row['name']} {row['summary']} {(RECIPES.get(row['name']) or {}).get('keywords', '')} ".lower()
+                + _search_text(row["kind"], row["name"]))
+
+    rows = [row for row in pool if all(_hits(word, text(row)) for word in words)]
+    value: dict[str, Any] = {}
+    if rows:
+        def rank(row: dict[str, Any]) -> tuple[bool, int]:
+            name = row["name"].lower()
+            short = f"{_long_summary(row)} {(RECIPES.get(row['name']) or {}).get('keywords', '')}".lower()
+            return (not all(word in name for word in words),
+                    -(2 * sum(_hits(word, name) for word in words) + sum(_hits(word, short) for word in words)))
+        rows.sort(key=rank)          # every word in the name first, then by name and summary hits (stable)
+    elif words:
+        scored = [(sum(_hits(word, text(row)) for word in words)
+                   + sum(word in row["name"].lower() for word in words), index, row) for index, row in enumerate(pool)]
+        rows = [row for score, _, row in sorted(scored, key=lambda item: (-item[0], item[1])) if score > 0]
+        if rows:
+            value["match"] = "partial"
+    shown = set(HIDDEN_TEXT) if include_hidden else {"legacy"} if include_legacy else set()
+    hidden: dict[str, int] = {}
+    for row in rows:
+        if row.get("_hidden") and row["_hidden"] not in shown:
+            hidden[row["_hidden"]] = hidden.get(row["_hidden"], 0) + 1
+    rows = _collapse([{key: item for key, item in row.items() if key != "_hidden"} for row in rows
+                      if not row.get("_hidden") or row["_hidden"] in shown], tools)
     limit = max(1, int(limit))
-    value: dict[str, Any] = {"count": len(rows), "results": rows[:limit]}
-    if len(rows) > limit:
-        value["truncated"] = len(rows) - limit
+    value = {"count": len(rows), "results": rows[:limit], **value}
+    budget = etch_ops.reply_inline_max_bytes() - 512
+    while len(value["results"]) > 1 and len(json.dumps(value, separators=(",", ":"), ensure_ascii=False)
+                                            .encode("utf-8")) > budget:
+        value["results"] = value["results"][:max(1, len(value["results"]) * 9 // 10)]
+    if len(rows) > len(value["results"]):
+        value["truncated"] = len(rows) - len(value["results"])
+        if len(value["results"]) < limit:
+            value["truncated_by"] = "reply cap: narrow with query or kind"
+    if hidden:
+        value["hidden"] = dict(sorted(hidden.items()))
+        value["hidden_hint"] = ("legacy aliases: include_legacy=true; " if "legacy" in hidden else "") + \
+            "every row (also not callable here): include_hidden=true"
+    if not rows:
+        value["hint"] = "no match: try one word, a family (pcb, schematic, library, outjob) or etch_search with no query"
     return value
 
 
-def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
-    entry = lookup(name, tools)
+#: Worked parameters for actions whose shape the handler hints cannot show (nested recipes). Placeholders in <>.
+RECIPES: dict[str, dict[str, Any]] = {
+    "symbol.placement.apply": {
+        "keywords": "place a part symbol component on a schematic sheet",
+        "params": {"project_path": "<host .PrjPcb>", "library_path": "<host .SchLib>",
+                   "expected_library_hash": "<native_sha256 of the SchLib from etch_exec name=pull>",
+                   "desired": {"schema": "org.etch.symbol-placement"}, "expected_desired_hash": "<any plan label>",
+                   "placement": {"objects": [{"kind": "component", "sheet": "<SchDoc name without .SchDoc>",
+                                              "stable_id": "<new unique id, e.g. 8 upper-case letters>",
+                                              "lib_reference": "<symbol name in the SchLib>", "designator": "U9",
+                                              "part_id": 1, "at_nm": [50800000, 101600000]}]}},
+        "note": "places a SchLib symbol on a sheet of the project (create only: an existing stable_id is skipped), "
+                "then compiles the project. at_nm is the sheet position in nanometres (2.54 mm = 100 mil grid); "
+                "expected_library_hash binds the placement to the library you read: pull it first and pass its "
+                "native_sha256.",
+    },
+}
+
+#: Keys of a native action description that only `verbose` returns (static source notes and side-effect tables).
+_DESCRIBE_VERBOSE_KEYS = ("source", "guarantees", "errors", "common_errors")
+
+
+def _example_tool(name: str, kind: str, read_only: bool, example: dict[str, Any]) -> str:
+    """etch_exec_read only when the example call itself passes the read-only route (a required output path does not)."""
+    if not read_only:
+        return "etch_exec"
+    try:
+        decision = authorize(Call(kind, name, example), read_only_route=True)
+    except PolicyRefusal as exc:
+        return "etch_exec" if exc.code == "NOT_READ_ONLY" else "etch_exec_read"
+    return "etch_exec" if isinstance(decision, Refusal) and decision.code == "NOT_READ_ONLY" else "etch_exec_read"
+
+
+def describe(name: str, tools: list[dict[str, Any]], *, verbose: bool = False) -> dict[str, Any]:
+    entry = lookup(etch_naming.wire_name(name), tools)
     if entry["kind"] == "action":
-        value = {**etch_actions.describe(name), "name": name, "kind": "action", "read_only": entry["read_only"]}
+        entry["name"] = name                            # the canonical name as asked (etch_actions.describe maps it)
+        value = {**etch_actions.describe(name), **entry}
+        value.pop("action", None)                       # the same as name
+        value.pop("mutating", None)                     # native "design bytes change" flag; effect is the one source
+        value.pop("note", None)                         # the same for every action: stated once in the MCP instructions
+        if not verbose:
+            stripped = [key for key in _DESCRIBE_VERBOSE_KEYS if value.pop(key, None) is not None]
+            if stripped:
+                value["omitted"], value["more"] = stripped, "verbose=true"
         if isinstance(value.get("params"), dict):
             value["params"] = {key: field for key, field in value["params"].items() if key not in DENIED_PARAMS}
         if name in HUMAN_ONLY and restricted():
@@ -862,8 +1198,18 @@ def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
             example = {key: field.get("default", _placeholder({"name": key, "type": field.get("type", "string")}))
                        for key, field in value["params"].items() if str(field.get("required", "")).startswith("required")
                        or field.get("required") is True}
-            value["example"] = {"tool": "etch_exec_read" if entry["read_only"] else "etch_exec",
+            value["example"] = {"tool": _example_tool(name, "action", entry["read_only"], example),
                                 "arguments": {"name": name, "params": example}}
+        if name in RECIPES:
+            value["recipe"] = {key: item for key, item in RECIPES[name].items() if key != "keywords"}
+        shared = etch_paging.shared_keys(name)
+        if shared:
+            value["paging"] = {"params": {key: f"alias of {native}" for key, native in shared.items()},
+                               "reply": "result.paging: limit, page (0-based), truncated, next_page, hint"}
+        if name in LEGACY_ACTIONS:
+            value["deprecated"] = deprecation(name)
+        elif etch_naming.deprecation(name):
+            value["deprecated"] = etch_naming.deprecation(name)
         return value
     if entry["kind"] == "tool":
         tool = next(tool for tool in tools if tool["name"] == name)
@@ -875,7 +1221,7 @@ def describe(name: str, tools: list[dict[str, Any]]) -> dict[str, Any]:
     params = [_param(action) for action in rows]
     example = {row["name"]: _placeholder(row) for row in params if row.get("required")}
     value = {**entry, "summary": verb_parser(name)[1], "params": params,
-             "example": {"tool": "etch_exec_read" if entry["read_only"] else "etch_exec",
+             "example": {"tool": _example_tool(name, "verb", entry["read_only"], example),
                          "arguments": {"name": name, "params": example}},
              "cli": human_command(name, example)}
     parser = verb_parser(name)[0]
@@ -1245,6 +1591,30 @@ def _confine(name: str, roles: dict[str, Any], params: dict[str, Any], path_list
         elif isinstance(spec, dict) and spec.get("pointers"):
             inner += _embedded_values(name, key, spec, params)
     _refuse_bad(inner, roots)
+
+
+#: Verbs whose path params may reach one etch-owned folder only, instead of the MCP roots (read-only verbs).
+def _results_root() -> str:
+    from .etch_result_pages import results_root
+    return str(results_root())
+
+
+OWN_ROOTS: dict[str, Callable[[], str]] = {"result": _results_root}
+
+
+def _confine_declared(kind: str, name: str, roles: dict[str, Any], params: dict[str, Any]) -> None:
+    """:func:`_confine` against the MCP roots, or for a verb in :data:`OWN_ROOTS` against its own folder alone
+    (PATH_NOT_ALLOWED outside it; protected folders still win)."""
+    own = OWN_ROOTS.get(name) if kind == "verb" else None
+    if own is None:
+        _confine(name, roles, params)
+        return
+    root = own()
+    try:
+        _confine(name, roles, params, [root])
+    except PolicyRefusal as exc:
+        raise PolicyRefusal(f"{name} reads only files etch wrote under {root}: {exc.text.split('. MCP reads')[0]}",
+                            "PATH_NOT_ALLOWED") from None
 
 
 def confine_paths(params: Any, roots: list[str] | None = None, *, verb: str | None = None,

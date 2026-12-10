@@ -181,7 +181,13 @@ internal static class NativeSavePrompt
             rows.Add(new(paths[0], selected[0]));
         }
         if (!ExactSet(expected, rows.Select(row => row.Path)))
-            throw new ApiException(409, "SAVE_PROMPT_DOCUMENT_SET_MISMATCH", "The prompt does not list exactly the expected modified documents.", new { expected, listed = rows.Select(row => row.Path).ToArray() });
+            throw new ApiException(409, "SAVE_PROMPT_DOCUMENT_SET_MISMATCH", "The prompt does not list exactly the expected modified documents.", new
+            {
+                // Only this job's own documents are named; other open documents are counted, never listed.
+                expected,
+                listed_expected = rows.Select(row => row.Path).Where(path => expected.Contains(path, StringComparer.OrdinalIgnoreCase)).ToArray(),
+                listed_other_count = rows.Count(row => !expected.Contains(row.Path, StringComparer.OrdinalIgnoreCase))
+            });
         return rows.ToArray();
     }
 

@@ -142,6 +142,8 @@ PREFLIGHT_ORDER = [
      ["WorkspaceActions.ResolveProject(", "ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("DraftsmanStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
+    ("DraftsmanDrawingActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
+     ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("WorkspaceStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("PcbEcoStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
@@ -152,6 +154,10 @@ PREFLIGHT_ORDER = [
      ["ProviderStateLock.Acquire(", "ApprovalAttributionActions.Require("]),
     ("DesignPcbStateActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
      ["ProviderStateLock.Acquire(", "Build(input, candidateTarget:", "ApprovalAttributionActions.Require("]),
+    ("SettingsUmbrella.cs", "internal static object Apply(IClient client, JsonElement parameters)",
+     ["ReadDocument(parameters, \"plan\"", "ApprovalAttributionActions.Require("]),
+    ("SystemScriptActions.cs", "internal static object Apply(IClient client, JsonElement parameters)",
+     ["File.ReadAllText(planPath)", "RequireAllowlisted(actual)", "ApprovalAttributionActions.Require("]),
 ]
 
 
@@ -181,7 +187,7 @@ def test_managed_api_documents_the_code_on_every_affected_action():
     section = section[:section.index("\n### ", 4)]
     for action in ("design.annotation_swap.apply", "project.options.apply", "design.outjob.apply", "design.workspace.apply",
                    "design.draftsman.apply", "pcb.eco_from_schematic", "project.convergence.apply", "library.state.apply",
-                   "design.pcb.plan", "design.pcb.apply", "plan.review", "plan.approve", "plan.reject"):
+                   "design.pcb.plan", "design.pcb.apply", "system.script.apply", "plan.review", "plan.approve", "plan.reject"):
         assert f"`{action}`" in section, action
 
 
@@ -479,3 +485,12 @@ def test_review_existing_codes_are_kept_and_type_safe(tmp_path, reviewed, case, 
     body = error(run("verify-plan-review", "--plan", plan_path, "--review", write(tmp_path / "review.json", bad)))
     assert body["code"] == code
 
+
+
+def test_a_non_string_approval_path_is_approval_input_invalid_not_field_required():
+    """SCRIPT4 live: approval_path = 5 refused FIELD_REQUIRED; the documented channel code is APPROVAL_INPUT_INVALID."""
+    read = _method(ATTRIBUTION, "private static Inputs ReadInputs(")
+    check = read.index('parameters.TryGetProperty("approval_path", out var supplied) && supplied.ValueKind != JsonValueKind.String')
+    refusal = 'ApprovalInputGuard.Run(() => throw new ApprovalInputException(409, ApprovalInputs.Code, "approval_path must be a path string."));'
+    assert check < read.index(refusal) < read.index('Required(parameters, "approval_path")')
+    assert SHARED.count('public const string Code = "APPROVAL_INPUT_INVALID";') == 1

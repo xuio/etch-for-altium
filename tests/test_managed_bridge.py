@@ -429,3 +429,17 @@ def test_model_alignment_planning_and_confidence_gated_apply():
         plan = result["plans"][0]
         with pytest.raises(ValueError, match="etch model preview/apply"):
             bridge.apply_library_model_alignment([plan], reviewed_body_ids={"body"})
+
+
+def test_vcs_ref_helpers_build_exact_actions():
+    bridge = ManagedBridge("http://127.0.0.1:8766", "x" * 32)
+    calls = []
+    with patch.object(ManagedBridge, "call", autospec=True,
+                      side_effect=lambda self, action, params: calls.append((action, params)) or {}):
+        bridge.vcs_refs_plan(r"C:\p\x.PrjPcb", "tag.create", name="v1", message="first")
+        bridge.vcs_refs_apply(r"C:\p\x.PrjPcb", "pull", "a" * 64)
+    assert calls == [
+        ("vcs.refs.plan", {"project_path": r"C:\p\x.PrjPcb", "operation": "tag.create", "name": "v1",
+                           "message": "first"}),
+        ("vcs.refs.apply", {"project_path": r"C:\p\x.PrjPcb", "operation": "pull", "expected_plan_hash": "a" * 64}),
+    ]

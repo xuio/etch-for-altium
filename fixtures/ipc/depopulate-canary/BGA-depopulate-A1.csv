@@ -1,0 +1,3 @@
+BGA,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,
+FootprintName,FootprintDescription,Dmin,Dmax,D1ave,Emin,Emax,E1ave,A1min,A1max,A2min,A2max,Amin,Amax,Bnom,PitchD,PitchE,GridType,MatrixType,Rows,Columns,Nmax,PinCount,DepopulateBalls,RepopulateBalls,DensityLevel,DrawingNote,X,C1,C2,A,B,V1,V2,R1,R2
+CANARY_BGA_DEPOP_A1,,5.0,5.2,3.0,5.0,5.2,3.0,0.2,,,,,1.5,0.5,1.0,1.0,P,SD,4,4,16,15,A1,,L,,,,,,,,,,

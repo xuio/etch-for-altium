@@ -15,6 +15,8 @@ internal sealed record JobResourceBudget(int ExpectedDocumentCount, long MemoryC
 /// <summary>Owns one serial native job's complete editor-document and resource-budget lifecycle.</summary>
 internal sealed class DocumentLifecycleSession
 {
+    // RECEIPT-OUTSIDE-PATHS: per-process salt for receipt paths of documents outside the work roots.
+    private static readonly byte[] ReceiptSalt = RandomNumberGenerator.GetBytes(32);
     [ThreadStatic] private static DocumentLifecycleSession? _current;
     private readonly ManagedJob _job;
     private readonly IClient _client;
@@ -61,7 +63,7 @@ internal sealed class DocumentLifecycleSession
         var timer = Stopwatch.StartNew();
         var budget = job.ResourceBudget;
         var config = ServerConfig.Load();
-        var declared = DeclaredDocumentPaths(job.Params);
+        var declared = DeclaredDocumentPaths(job.Params, job.Action);
         WarmDocuments.Refresh(client);
         DocumentHandoff.Refresh(client, job, declared);
         var initial = NativeDocuments(client);
@@ -96,8 +98,10 @@ internal sealed class DocumentLifecycleSession
                 budget = ReloadableWorkerHost.ReloadBudget
             });
         var stale = initial.Values.Where(IsStale).Select(value => value.Path).ToArray();
+        // Ping, census and close still run with stale documents open (the way out without a restart); reported only.
+        var notices = new List<object>();
         if (stale.Length > 0)
-            findings.Add(new
+            (LifecycleRecovery.Blocks(LifecycleRecovery.StaleFinding, job.Action) ? findings : notices).Add(new
             {
                 code = "STALE_OPEN_DOCUMENTS",
                 count = stale.Length,
@@ -119,7 +123,8 @@ internal sealed class DocumentLifecycleSession
             reload_budget = ReloadableWorkerHost.ReloadBudget,
             reload_enabled = ReloadableWorkerHost.ReloadEnabled,
             reload_ceiling_disabled = ReloadableWorkerHost.ReloadCeilingDisabled,
-            findings
+            findings,
+            notices
         };
         job.LifecyclePreflight = preflight;
         DocumentLifecycle.Publish("health.lifecycle.preflight", job.Id, preflight);
@@ -237,7 +242,7 @@ internal sealed class DocumentLifecycleSession
                 }
                 continue;
             }
-            var intentionalRelease = !present && (_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path));
+            var intentionalRelease = !present && (_job.Action is "workspace.close_document" or "workspace.close_documents" or "workspace.close_project") && (_declared.Contains(initial.Path) || resourceActuals.DocumentPaths.Contains(initial.Path) || resourceActuals.ReleasedHashes.Contains(initial.ResourceHash));
             var ownership = stale ? "stale" : present ? (IsRetained(initial.Path) ? "operator-retained" : "operator-inherited") : intentionalRelease ? "operator-released-closed" : "unexpected-closed";
             leases.Add(new(initial, ownership));
             // Already warm and still open: a successful job of the same project (e.g. an ECO that
@@ -279,14 +284,15 @@ internal sealed class DocumentLifecycleSession
             var owned = _declared.Contains(state.Path) || resourceActuals.DocumentPaths.Contains(state.Path) || openedModified;
             // Another job for this document is already queued: keep it open for that job (owner's condition), with
             // the SHA-256 of its file; otherwise it is closed below exactly as before.
-            if (owned && !openedModified && IsFileBackedPath(state.Path)
+            // A recorded job open that is still unmodified may be kept like any other owned document.
+            if (DocumentLifecycleCore.HandoffCandidate(owned, openedModified, state.Modified, IsFileBackedPath(state.Path))
                 && DocumentHandoffCore.Keep(actionOutcome == "succeeded", state.Modified, DocumentHandoff.JobEligible(_job), handoffViolations, state.Path, handoffQueue)
                 && DocumentHandoff.Store.Keep(state.Path, handoffViolations, DateTimeOffset.UtcNow))
             {
                 leases.Add(new(state, DocumentHandoffCore.KeptOwnership));
                 continue;
             }
-            if (state.Modified && openedModified)
+            if (DocumentLifecycleCore.ToOpenedModifiedRule(openedModified, state.Modified))
             {
                 // SCH-REFRESH-TITLE: modified by the job's own open call only (DocumentLifecycleCore.OpenedModifiedRefusal).
                 var recorded = resourceActuals.OpenedModified[Path.GetFullPath(state.Path)];
@@ -352,6 +358,12 @@ internal sealed class DocumentLifecycleSession
         foreach (var value in remainingOwned)
             findings.Add(Finding("JOB_DOCUMENT_REMAINED_OPEN", value.Path));
         var openedByJob = beforeClose.Values.Concat(final.Values).Where(value => !_initial.ContainsKey(value.Key)).Select(value => value.Key).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        // Memory census only, no forced collect: measured on repeated annotation_swap.inspect runs (SWAPPERF6), a forced
+        // collect after the closes freed 1.2-1.7 GB of idle memory but the floor still rose ~0.34 GB per run and the next
+        // job's peak was not lower (Altium holds the rest). The advisory block records private memory and managed heap.
+        JsonObject? memoryCensus = null;
+        if (openedByJob > 0)
+            memoryCensus = new JsonObject { { "private_memory_after_close_bytes", PrivateMemory() }, { "managed_heap_bytes", GC.GetTotalMemory(false) } };
         var modalIncidents = (int)Math.Max(0, DialogPolicyMonitor.IncidentSequence - _dialogSequenceBefore);
         var blockingModalIncidents = (int)Math.Max(0, DialogPolicyMonitor.BlockingIncidentSequence - _blockingDialogSequenceBefore);
         if (_budget.LargeJob && openedByJob > _budget.ExpectedDocumentCount)
@@ -377,8 +389,10 @@ internal sealed class DocumentLifecycleSession
             ["leases"] = new JsonArray(leases.OrderBy(value => value.State.ResourceHash, StringComparer.Ordinal).ThenBy(value => value.Ownership, StringComparer.Ordinal).Select(value => (JsonNode?)new JsonObject { { "kind", value.State.Kind }, { "resource_hash", value.State.ResourceHash }, { "ownership", value.Ownership }, { "modified", value.State.Modified } }).ToArray()),
             ["findings"] = new JsonArray(findings.Select(value => (JsonNode?)value).ToArray()),
             ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", _peakPrivateMemory > _budget.MemoryCeilingBytes }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
-            ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", value.State.Path }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
+            ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", OutsideProjectHandle.ReceiptPath(value.State.Path, null, ReceiptSalt) }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
         };
+        if (memoryCensus is not null)
+            report["advisory"]!.AsObject()["memory_census"] = memoryCensus;
         DocumentLifecycleCore.Stamp(report);
         ProviderDocuments.Write(DocumentLifecycle.ReceiptPath(_job.Id), report);
         _job.LifecycleReport = report;
@@ -436,14 +450,21 @@ internal sealed class DocumentLifecycleSession
                 foreach (var value in documents)
                     if (value?.GetValue<string>() is { Length: > 0 } path)
                         paths.Add(path);
+            // workspace.close_project { project_handle } names the released documents of a project outside the work
+            // roots by resource hash only (OUTSIDE-ROOT-NO-CLOSE: their paths never enter the result).
+            var released = new HashSet<string>(StringComparer.Ordinal);
+            if (actual?["released_resource_hashes"] is JsonArray hashes)
+                foreach (var value in hashes)
+                    if (value?.GetValue<string>() is { Length: > 0 } hash)
+                        released.Add(hash);
             var openedModified = new Dictionary<string, OpenedModifiedDocuments.Entry>(StringComparer.OrdinalIgnoreCase);
             if (actual?[OpenedModifiedDocuments.ResultKey] is JsonArray opened)
                 foreach (var value in opened)
                     if (value?["path"]?.GetValue<string>() is { Length: > 0 } path && Path.IsPathFullyQualified(path) && value["sha256_before_open"]?.GetValue<string>() is { Length: > 0 } hash)
                         openedModified[Path.GetFullPath(path)] = new(hash, value["fingerprint_at_open"]?.GetValue<string>());
-            return new(actual?["render_count"]?.GetValue<int>() ?? 0, actual?["native_passes"]?.GetValue<int>() ?? 1, paths, openedModified);
+            return new(actual?["render_count"]?.GetValue<int>() ?? 0, actual?["native_passes"]?.GetValue<int>() ?? 1, paths, openedModified, released);
         }
-        catch { return new(0, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, OpenedModifiedDocuments.Entry>(StringComparer.OrdinalIgnoreCase)); }
+        catch { return new(0, 1, new HashSet<string>(StringComparer.OrdinalIgnoreCase), new Dictionary<string, OpenedModifiedDocuments.Entry>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.Ordinal)); }
     }
     private static JsonObject WorkerIdentity()
     {
@@ -454,30 +475,12 @@ internal sealed class DocumentLifecycleSession
     private static JsonObject Finding(string code, string path) => new() { { "code", code }, { "resource_hash", ResourceHash(path, Path.GetExtension(path).TrimStart('.')) } };
     private static string DocumentKind(string path) => Path.GetExtension(path).ToLowerInvariant() switch { ".schdoc" => "SCH", ".schlib" => "SCHLIB", ".pcbdoc" => "PCB", ".pcblib" => "PCBLIB", ".outjob" => "OUTPUTJOB", _ => throw new ApiException(409, "UNSUPPORTED_DOCUMENT_KIND", path) };
     private static string? PathField(JsonElement value, string name) => value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? ServerConfig.Load().RequireAllowedPath(field.GetString()!) : null;
-    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value)
-    {
-        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        Walk(value, null, result);
-        return result;
-        static void Walk(JsonElement node, string? key, HashSet<string> output)
-        {
-            if (node.ValueKind == JsonValueKind.Object)
-                foreach (var property in node.EnumerateObject())
-                    Walk(property.Value, property.Name, output);
-            else if (node.ValueKind == JsonValueKind.Array)
-                foreach (var item in node.EnumerateArray())
-                    Walk(item, key, output);
-            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                var supplied = node.GetString();
-                if (string.IsNullOrWhiteSpace(supplied))
-                    return;
-                var extension = Path.GetExtension(supplied).ToLowerInvariant();
-                if (extension is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".libpkg" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc")
-                    output.Add(ServerConfig.Load().RequireAllowedPath(supplied));
-            }
-        }
-    }
+    /// <summary>The documents a job declares (start snapshot, lease of kept documents), each through the allowed-roots
+    /// guard. A value the action resolves itself (<see cref="Etch.ProviderData.OutputFolderCore.LeftToAction"/>, e.g.
+    /// the sheet book's template_path under etch's template root) is left to <paramref name="action"/>.</summary>
+    internal static HashSet<string> DeclaredDocumentPaths(JsonElement value, string? action) =>
+        new(Etch.ProviderData.DeclaredPathKeys.LifecycleDocumentPaths(value, action, null, supplied => ServerConfig.Load().RequireAllowedPath(supplied)),
+            StringComparer.OrdinalIgnoreCase);
     private static Dictionary<string, NativeDocumentState> NativeDocuments(IClient client)
     {
         var result = new Dictionary<string, NativeDocumentState>(StringComparer.OrdinalIgnoreCase);
@@ -526,7 +529,7 @@ internal sealed class DocumentLifecycleSession
     }
     private sealed record NativeDocumentState(string Key, string Path, string Server, string Kind, bool Modified, string ResourceHash);
     private sealed record LeaseResult(NativeDocumentState State, string Ownership);
-    private sealed record ResourceActuals(int RenderCount, int NativePasses, HashSet<string> DocumentPaths, Dictionary<string, OpenedModifiedDocuments.Entry> OpenedModified);
+    private sealed record ResourceActuals(int RenderCount, int NativePasses, HashSet<string> DocumentPaths, Dictionary<string, OpenedModifiedDocuments.Entry> OpenedModified, HashSet<string> ReleasedHashes);
 }
 
 /// <summary>
@@ -656,7 +659,7 @@ internal static class DocumentLifecycle
             else if (node.ValueKind == JsonValueKind.Array)
                 foreach (var item in node.EnumerateArray())
                     Walk(item, key);
-            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true && (Path.GetExtension(node.GetString() ?? "").ToLowerInvariant() is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc"))
+            else if (node.ValueKind == JsonValueKind.String && key?.Contains("path", StringComparison.OrdinalIgnoreCase) == true && (Path.GetExtension(node.GetString() ?? "").ToLowerInvariant() is ".schdoc" or ".schlib" or ".pcbdoc" or ".pcblib" or ".prjpcb" or ".prjhar" or ".outjob" or ".cam" or ".camdoc" or ".pcbdwf" or ".mbsdoc"))
                 paths.Add(node.GetString()!);
         }
     }
@@ -781,9 +784,9 @@ internal static class DocumentHandoff
 
     internal static bool Drc(JsonElement parameters) => parameters.ValueKind == JsonValueKind.Object && parameters.TryGetProperty("drc", out var value) && value.ValueKind == JsonValueKind.True;
 
-    internal static IReadOnlyCollection<string> Paths(JsonElement parameters)
+    internal static IReadOnlyCollection<string> Paths(JsonElement parameters, string? action)
     {
-        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters); }
+        try { return DocumentLifecycleSession.DeclaredDocumentPaths(parameters, action); }
         catch { return []; }
     }
 

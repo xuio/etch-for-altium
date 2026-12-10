@@ -1,0 +1,199 @@
+{
+ "action": "pcb.routing.fanout.plan",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "components": {
+    "items": {
+     "properties": {
+      "component": {
+       "type": "string"
+      },
+      "nets": {
+       "items": {
+        "properties": {
+         "net": {
+          "type": "string"
+         },
+         "pads": {
+          "type": "integer"
+         },
+         "poured": {
+          "type": "integer"
+         },
+         "with_copper": {
+          "type": "integer"
+         }
+        },
+        "required": [
+         "net",
+         "pads",
+         "poured",
+         "with_copper"
+        ],
+        "type": "object"
+       },
+       "type": "array"
+      },
+      "pads": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "component",
+      "nets",
+      "pads"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "dialog": {
+    "properties": {
+     "boxes": {
+      "properties": {
+       "diff_pairs_first": {
+        "type": "string"
+       },
+       "escape_routes": {
+        "type": "string"
+       },
+       "no_blind_vias": {
+        "type": "string"
+       },
+       "outer_two_rows": {
+        "type": "string"
+       },
+       "pads_without_nets": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "diff_pairs_first",
+       "escape_routes",
+       "no_blind_vias",
+       "outer_two_rows",
+       "pads_without_nets"
+      ],
+      "type": "object"
+     },
+     "profile": {
+      "type": "string"
+     },
+     "title": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "boxes",
+     "profile",
+     "title"
+    ],
+    "type": "object"
+   },
+   "fanout_rules": {
+    "items": {
+     "properties": {
+      "enabled": {
+       "type": "boolean"
+      },
+      "name": {
+       "type": "string"
+      },
+      "priority": {
+       "type": "integer"
+      },
+      "scope": {
+       "type": "string"
+      }
+     },
+     "required": [
+      "enabled",
+      "name",
+      "priority",
+      "scope"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "input_sha256": {
+    "type": "string"
+   },
+   "options": {
+    "properties": {
+     "boxes": {
+      "type": "object"
+     },
+     "components": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "nets": {
+      "type": "array"
+     },
+     "rule": {
+      "type": "object"
+     }
+    },
+    "required": [
+     "boxes",
+     "components",
+     "nets",
+     "rule"
+    ],
+    "type": "object"
+   },
+   "pads_poured": {
+    "type": "integer"
+   },
+   "pads_without_copper": {
+    "type": "integer"
+   },
+   "path": {
+    "type": "string"
+   },
+   "schema": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   },
+   "version": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "components",
+   "dialog",
+   "fanout_rules",
+   "input_sha256",
+   "options",
+   "pads_poured",
+   "pads_without_copper",
+   "path",
+   "schema",
+   "status",
+   "version"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:pcb.routing.fanout.plan/nodemcu-devkit.json",
+    "sha256": "4ad22eb5bf9781248d639ab8e54346d928a111ae8cb76a6bc1e27f83daba3194"
+   }
+  ],
+  "replies": 1,
+  "sha256": "c0aa54c6f5d136d26638ddfdba658ce6c4aac413f1a6f2818826b63056bc54ff"
+ },
+ "version": "1.0.0"
+}

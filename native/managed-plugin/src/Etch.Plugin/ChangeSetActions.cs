@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -62,7 +63,7 @@ internal static class ChangeSetActions
         }, JsonOptions.Default));
         var planElement = JsonSerializer.SerializeToElement(planned, JsonOptions.Default);
         var actualPlan = planElement.GetProperty("plan_hash").GetString()!;
-        if (expectedPlan.Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expectedPlan), System.Text.Encoding.ASCII.GetBytes(actualPlan)))
+        if (FileSha256.Bare(expectedPlan).Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(expectedPlan)), System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(actualPlan))))
             throw new ApiException(409, "CHANGE_SET_PLAN_STALE", "Native change-set plan no longer matches.", new
             {
                 expected = expectedPlan,
@@ -81,12 +82,13 @@ internal static class ChangeSetActions
         string phase = "backup";
         JobProgress.Phase("Backing up the change set resources");
         string? current = null;
+        Dictionary<string, string> committedHashes;
         try
         {
             foreach (var resource in resources)
             {
                 var backup = Path.Combine(root, resource.id + Path.GetExtension(resource.path) + ".bak");
-                File.Copy(resource.path, backup, false);
+                { File.Copy(resource.path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(resource.path, backup); }
                 backups[resource.path] = backup;
             }
             phase = "execute";
@@ -113,11 +115,13 @@ internal static class ChangeSetActions
             }
             phase = "close-reopen-verify";
             JobProgress.Phase("Closing, reopening and verifying");
-            var committedHashes = resources.ToDictionary(value => value.path, value => HashFile(value.path), StringComparer.OrdinalIgnoreCase);
+            committedHashes = resources.ToDictionary(value => value.path, value => HashFile(value.path), StringComparer.OrdinalIgnoreCase);
             foreach (var resource in resources)
             {
-                Close(client, resource.path);
-                if (resource.kind is "SchDoc" or "PcbDoc" or "SchLib" or "PcbLib")
+                // A document the user had open whose kind etch cannot reopen stays open (only its file hash is checked).
+                if (!ChangeSetEndCore.KeepOpenThroughVerify(resource.open, resource.kind))
+                    Close(client, resource.path);
+                if (ChangeSetEndCore.NativeReadback(resource.kind))
                 {
                     var server = resource.kind.StartsWith("Sch", StringComparison.Ordinal) ? "SCH" : "PCB";
                     if (IClientHelper.OpenDocument(client, server, resource.path) is null)
@@ -131,16 +135,6 @@ internal static class ChangeSetActions
                         actual = reopenedHash
                     });
             }
-            return new
-            {
-                status = "applied",
-                change_set_id = RequiredString(changeSet, "change_set_id"),
-                plan_hash = actualPlan,
-                operations = results,
-                resources = resources.Select(value => new { value.id, value.path, input_sha256 = value.sha256, output_sha256 = committedHashes[value.path] }).ToArray(),
-                backup_root = root,
-                authority = "managed SDK actions with all-resource file rollback"
-            };
         }
         catch (Exception applyError)
         {
@@ -150,28 +144,48 @@ internal static class ChangeSetActions
                 try
                 {
                     Close(client, resource.path);
-                    File.Copy(backups[resource.path], resource.path, true);
-                    if (HashFile(resource.path) != resource.sha256)
-                        throw new IOException("restored hash mismatch");
+                    if (backups.TryGetValue(resource.path, out var backup))
+                    {
+                        File.Copy(backup, resource.path, true);
+                        if (HashFile(resource.path) != resource.sha256)
+                            throw new IOException("restored hash mismatch");
+                    }
                 }
                 catch (Exception ex) { rollbackErrors.Add(new { resource = resource.id, error = ex.Message }); }
             }
+            // Documents the user had open are open again on the restored file; the ones the apply opened stay closed.
+            var rolledBackStates = resources.Select(resource => EndResource(client, resource, resource.sha256, rolledBack: true)).ToArray();
             if (rollbackErrors.Count > 0)
                 throw new ApiException(500, "CHANGE_SET_ROLLBACK_FAILED", "Apply and rollback failed.", new
                 {
                     phase,
                     operation = current,
                     apply_error = applyError.Message,
-                    rollback_errors = rollbackErrors
+                    rollback_errors = rollbackErrors,
+                    documents = rolledBackStates
                 });
             throw new ApiException(422, "CHANGE_SET_APPLY_ROLLED_BACK", "The complete change set was restored.", new
             {
                 phase,
                 operation = current,
                 error = applyError.Message,
-                backup_root = root
+                backup_root = root,
+                documents = rolledBackStates
             });
         }
+        // Committed and verified: the end step never undoes the write; a failure is reported per document.
+        var documentStates = resources.Select(resource => EndResource(client, resource, committedHashes[resource.path], rolledBack: false)).ToArray();
+        return new
+            {
+                status = "applied",
+                change_set_id = RequiredString(changeSet, "change_set_id"),
+                plan_hash = actualPlan,
+                operations = results,
+                resources = resources.Select(value => new { value.id, value.path, input_sha256 = value.sha256, output_sha256 = committedHashes[value.path] }).ToArray(),
+                documents = documentStates,
+                backup_root = root,
+                authority = "managed SDK actions with all-resource file rollback"
+            };
     }
 
     private static JsonElement RequireChangeSet(JsonElement parameters)
@@ -191,6 +205,7 @@ internal static class ChangeSetActions
             throw new ApiException(400, "CHANGE_SET_RESOURCES_REQUIRED", "resources must be non-empty.");
         var config = ServerConfig.Load();
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<Resource>();
         foreach (var value in values.EnumerateArray())
         {
@@ -199,6 +214,8 @@ internal static class ChangeSetActions
             if (!ids.Add(id))
                 throw new ApiException(400, "DUPLICATE_RESOURCE_ID", id);
             var path = config.RequireAllowedPath(RequiredString(value, "path"));
+            if (!paths.Add(path))
+                throw new ApiException(400, "DUPLICATE_RESOURCE_PATH", path);
             if (!File.Exists(path))
                 throw new ApiException(404, "RESOURCE_NOT_FOUND", path);
             var kind = RequiredString(value, "kind");
@@ -208,14 +225,14 @@ internal static class ChangeSetActions
             if (expected.Length != 64 || expected.Any(value => !Uri.IsHexDigit(value)))
                 throw new ApiException(400, "SHA256_REQUIRED", id);
             var actual = HashFile(path);
-            if (requireCurrentHash && !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
+            if (requireCurrentHash && !FileSha256.Matches(expected, actual))
                 throw new ApiException(409, "NATIVE_STATE_STALE", path, new
                 {
                     expected,
                     actual
                 });
             var document = IClientHelper.GetDocumentByPath(client, path);
-            result.Add(new Resource(id, kind, path, actual, document?.GetModified() ?? false));
+            result.Add(new Resource(id, kind, path, actual, document?.GetModified() ?? false, document is not null));
         }
         return [.. result];
     }
@@ -303,6 +320,51 @@ internal static class ChangeSetActions
             throw new ApiException(400, "DUPLICATE_ARRAY_ITEM", name);
         return result;
     }
+    /// <summary>The end of a change set for one resource (ChangeSetEndCore.Decide): a document the user had open is open
+    /// again (reopened when the end found it closed), one the apply opened is closed. A modified flag Altium sets while
+    /// reopening is cleared only while the file on disk is the expected one (committed, or restored after a rollback).
+    /// Never throws: a failure is reported as the resource's state.</summary>
+    private static object EndResource(IClient client, Resource resource, string expectedHash, bool rolledBack)
+    {
+        var decision = ChangeSetEndCore.Decide(resource.open, resource.kind, rolledBack);
+        var flagCleared = false;
+        var step = ChangeSetEndCore.EndFailed;
+        try
+        {
+            var document = IClientHelper.GetDocumentByPath(client, resource.path);
+            if (decision.Reopen && document is null)
+            {
+                step = ChangeSetEndCore.ReopenFailed;
+                document = IClientHelper.OpenDocument(client, decision.OpenKind!, resource.path);
+                if (document is null)
+                    return EndReport(resource, ChangeSetEndCore.ReopenFailed, flagCleared, "open returned no document");
+            }
+            step = ChangeSetEndCore.EndFailed;
+            if (document is not null && document.GetModified() && FileSha256.Matches(expectedHash, HashFile(resource.path)))
+            {
+                document.SetModified(false);
+                flagCleared = !document.GetModified();
+            }
+            if (decision.Close && document is not null)
+            {
+                step = ChangeSetEndCore.CloseFailed;
+                Close(client, resource.path);
+                step = ChangeSetEndCore.EndFailed;
+            }
+            var state = decision.UnavailableState is { } unavailable && document is null ? unavailable
+                : ChangeSetEndCore.State(resource.open, document is not null, document?.GetModified() ?? false);
+            return EndReport(resource, state, flagCleared, null);
+        }
+        catch (Exception error)
+        {
+            // The step that threw: reopen, close, or any other end step (hash, flag read/clear).
+            return EndReport(resource, step, flagCleared, error.Message);
+        }
+    }
+
+    private static object EndReport(Resource resource, string state, bool flagCleared, string? error) =>
+        new { resource.id, resource.path, resource.kind, open_before_apply = resource.open, state, reopen_flag_cleared = flagCleared, error };
+
     private static void Close(IClient client, string path)
     {
         for (var i = 0; i < 3; i++)
@@ -318,6 +380,7 @@ internal static class ChangeSetActions
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static string HashFile(string path) => Etch.ProviderData.FileSha256.Hex(path);
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
-    private sealed record Resource(string id, string kind, string path, string sha256, bool modified);
+    private sealed record Resource(string id, string kind, string path, string sha256, bool modified, bool open);
     private sealed record Operation(string id, string action, string[] resources, string[] depends_on, JsonElement parameters);
 }
+

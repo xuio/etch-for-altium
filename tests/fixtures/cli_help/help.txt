@@ -21,24 +21,29 @@ Project and board files:
   board       Board setup (stackup, rules, classes) as a JSON file
   mcad        Enclosure exchange: board STEP out, outline and holes in
   sheets      Plan and apply a schematic sheet book; keep hand edits
+  reuse       Reusable blocks: capture a sheet + layout, place it again
   drift       Hash-bound project drift report (no Altium)
 
 Libraries:
   new         Create an empty SchLib (or a PcbLib from a template)
   ipc         Generate footprints with Altium's IPC footprint generator
   model       Place 3D models: inspect, preview, apply
-  lint        Check SchLib symbols or a drawn sheet against the drawing rules
+  lint        Check SchLib/PcbLib parts or a drawn sheet against the drawing rules
 
 Ask the design:
   export      Write the design as JSON: parts, nets, BOM, board
   view        Compact views: netlist, parts, placement, one part or net
   trace       Parts and nets a few hops from a net or part
   islands     Galvanic islands and the parts that bridge them
+  ask         Questions over the compiled nets: drivers, open pins, rails, classes
+  summary     Project overview: sheets, counts, kinds, rails, ERC setup
+  erc-config  ERC levels and connection matrix of a project
   spice       SPICE sub-circuit of selected parts, nets or sheets
   find        Find objects with Altium's query language
   show        Select and zoom to one object in Altium
   selection   What is selected in Altium right now
   snapshot    Read a project once; answer later without Altium
+  result      Page through a result too large to print
   pcb         Copper queries: gaps, clearance, pairs, one net, parts
 
 Setup and health:
@@ -53,9 +58,13 @@ Setup and health:
 
 Advanced:
   job         Show, follow or cancel a host job
+  recovery    Startup recovery: interrupted jobs and their restart rollback
   actions     List the plugin's actions
-  describe    Parameters and an example call for one action
+  search      Find verbs, actions and host tools by words
+  describe    Parameters and an example call for one verb, action or tool
+  api         Typed Python stubs of the action catalogue (preview)
   call        Run any plugin action directly
+  run         Run a read-only Python script of etch calls (code mode)
   dialog      Dialog watch status; dismiss a blocking dialog
   settings    Read or change reviewed Altium preferences
   plugin      Package the plugin zip
@@ -77,6 +86,10 @@ global options:
   --json                Print errors as the full JSON envelope (default on a terminal: one line +
                         hint; pipes, agents and scripts always get JSON; also
                         ETCH_ERRORS=json|human)
+  --inline              Print JSON replies in full; by default a reply over 32 KiB
+                        (ETCH_REPLY_INLINE_MAX_BYTES) is written to the etch state folder and the
+                        spill shape is printed (result_file, counts, first rows, paging hint; page
+                        it with `etch result`). Also ETCH_REPLY_INLINE=1
   --color {auto,always,never}
                         Colour on a terminal (default auto; honours NO_COLOR, FORCE_COLOR,
                         TERM=dumb)
@@ -88,6 +101,10 @@ global options:
                         Stop waiting for a job after this many seconds (default: wait until it
                         finishes)
   --detach              Submit the (final) job, print its id and return without waiting
+  --wait-seconds WAIT_SECONDS
+                        Wait at most this many seconds (0 = none, max 600), then print a running
+                        job handle {job_id, status: running, eta_s} and exit 0; the job goes on
+                        (`etch job <id> --wait`)
   --profile             Profile this command in the plugin and print where the time went on stderr
                         (also after the command; docs/PROFILING.md)
   --profile-trace FILE  With --profile: also write a Chrome trace (plugin + client) to FILE

@@ -115,7 +115,7 @@ internal static partial class PcbEcoActions
         Application.DoEvents();
         var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
         document.SetModified(true);
-        if (!document.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "PCBDOC_SAVE_REJECTED", pcbPath);
         Close(client, pcbPath);
         _ = IClientHelper.OpenDocument(client, "PCB", pcbPath) ?? throw new ApiException(422, "PCBDOC_REOPEN_FAILED", pcbPath);
@@ -134,7 +134,7 @@ internal static partial class PcbEcoActions
     /// and each Difference.CreateECO implementation remain the sole semantic
     /// authority; Etch only selects every advertised source-side action.
     /// </summary>
-    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath)
+    internal static NativeSyncApplyResult ApplyCompiledAllToSchematic(IClient client, EDP.IProject project, string projectPath, string pcbPath, IReadOnlySet<string>? keptDifferenceIds = null, IReadOnlySet<string>? preexistingTargetOnlyIds = null, bool normalizePinSwaps = false)
     {
         var target = Enumerable.Range(0, project.DM_LogicalDocumentCount()).Select(index => IProjectHelper.DM_LogicalDocuments(project, index)).FirstOrDefault(value => value is not null && Path.GetFullPath(value.DM_FullPath()).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)) ?? throw new ApiException(409, "PCBDOC_NOT_IN_PROJECT", pcbPath);
         var source = IProjectHelper.DM_DocumentFlattened(project) ?? throw new ApiException(422, "FLATTENED_DOCUMENT_UNAVAILABLE", "Compile did not expose a flattened schematic document for native synchronization.");
@@ -159,7 +159,9 @@ internal static partial class PcbEcoActions
         var count = differences.GetDifferenceCount();
         var describedJson = described.Select(value => JsonSerializer.SerializeToElement(value, JsonOptions.Default)).ToArray();
         var unsupported = Enumerable.Range(0, count).Where(index => differences.GetDifference(index) is not IDifference2 typed || !typed.IsActionValid(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"))).ToArray();
-        var blockingUnsupported = unsupported.Where(index => describedJson[index].TryGetProperty("impact", out var impact) && impact.TryGetProperty("domains", out var domains) && domains.EnumerateArray().Any(value => value.GetString()?.Equals("connectivity", StringComparison.OrdinalIgnoreCase) == true)).ToArray();
+        // A connectivity difference without a schematic action refuses unless the caller's preflight already held it
+        // (keep-unrelated: a pre-existing board-only pad, e.g. a mounting hole on GND, is not part of this update).
+        var blockingUnsupported = ReverseSyncKeepCore.Blocking(Enumerable.Range(0, count).Select(index => new ReverseSyncKeepCore.Row(describedJson[index].GetProperty("difference_id").GetString() ?? "", unsupported.Contains(index), describedJson[index].TryGetProperty("impact", out var impact) && impact.TryGetProperty("domains", out var domains) && domains.EnumerateArray().Any(value => value.GetString()?.Equals("connectivity", StringComparison.OrdinalIgnoreCase) == true))).ToArray(), preexistingTargetOnlyIds);
         if (blockingUnsupported.Length > 0)
             throw new ApiException(422, "NATIVE_REVERSE_SYNC_MAPPING_UNSUPPORTED", "Altium did not advertise a schematic-side action for a connectivity-affecting post-PCB difference.", new
             {
@@ -167,10 +169,12 @@ internal static partial class PcbEcoActions
                 ignored_non_schematic = unsupported.Except(blockingUnsupported).ToArray(),
                 differences = described
             });
+        // Pre-existing differences the caller keeps (stable IDs from its preflight) are not part of this update.
+        var kept = keptDifferenceIds is null || keptDifferenceIds.Count == 0 ? System.Array.Empty<int>() : Enumerable.Range(0, count).Where(index => !unsupported.Contains(index) && keptDifferenceIds.Contains(describedJson[index].GetProperty("difference_id").GetString() ?? "")).ToArray();
         differences.SetActionTo(AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
-        foreach (var index in unsupported)
+        foreach (var index in unsupported.Concat(kept))
             differences.GetDifference(index).SetSynchronizeDecision(AltiumEnum.Value<TSynchronizeDecision>("eUpdateNone"));
-        var expectedActionCount = count - unsupported.Length;
+        var expectedActionCount = count - unsupported.Length - kept.Length;
         var actionCount = differences.GetActionCount();
         if (actionCount != expectedActionCount)
             throw new ApiException(422, "NATIVE_REVERSE_SYNC_ACTION_SET_INCOMPLETE", "Altium's complete schematic-side action set differs from its advertised source-side mappings.", new
@@ -184,16 +188,16 @@ internal static partial class PcbEcoActions
         if (actionCount == 0)
             return new(count, 0, described, reportPath);
         AutomationModule.ReportActivity("native-update-schematics", "Creating and executing Altium's complete source-side ECO set", 0, actionCount);
-        _ = ExecuteSelected(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"));
+        _ = ExecuteSelected(project, differences, actionCount, AltiumEnum.Value<TSynchronizeDecision>("eUpdateDocument1"), normalizePinSwaps);
         Application.DoEvents();
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
             var document = IClientHelper.GetDocumentByPath(client, sourceDocument.Path);
-            if (document?.GetModified() == true && !document.DoSafeFileSave(""))
+            if (document?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
                 throw new ApiException(422, "SCHDOC_SAVE_REJECTED", sourceDocument.Path);
         }
         var projectDocument = IProjectHelper.DM_ServerDocument(project);
-        if (projectDocument?.GetModified() == true && !projectDocument.DoSafeFileSave(""))
+        if (projectDocument?.GetModified() == true && !Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         foreach (var sourceDocument in SchematicDocumentSources(project))
         {
@@ -341,6 +345,7 @@ internal static partial class PcbEcoActions
             throw new ApiException(404, "PCBDOC_NOT_FOUND", pcbPath);
         RequireHash(projectPath, RequiredString(parameters, "expected_project_sha256"));
         RequireHash(pcbPath, RequiredString(parameters, "expected_pcb_sha256"));
+        using var sheets = new SchematicSourcesLoaded(client, project);
         project.DM_ClearViolations();
         var compiled = project.DM_Compile();
         var documents = new List<object>();
@@ -455,6 +460,7 @@ internal static partial class PcbEcoActions
             });
         RequireHash(projectPath, RequiredString(parameters, "expected_project_sha256"));
         RequireHash(pcbPath, RequiredString(parameters, "expected_pcb_sha256"));
+        using var sheets = compile ? new SchematicSourcesLoaded(client, project) : null;
         if (compile)
         {
             project.DM_ClearViolations();
@@ -508,6 +514,8 @@ internal static partial class PcbEcoActions
         JsonFields.Only(parameters, "pcb.eco_from_schematic params", "project_path", "pcb_path", "expected_project_sha256", "expected_pcb_sha256", "expected_plan_hash", "expected_preview_hash", "selected_difference_indices", "selected_difference_ids", "denied_difference_kinds", "policy");
         var projectPath = RequiredString(parameters, "project_path");
         var pcbPath = RequiredString(parameters, "pcb_path");
+        // Every sheet stays loaded from the plan through the post-ECO compile; etch closes only the sheets it loaded.
+        using var sheets = new SchematicSourcesLoaded(client, WorkspaceActions.ResolveProject(parameters));
         using var planned = JsonDocument.Parse(JsonSerializer.Serialize(Plan(client, JsonSerializer.SerializeToElement(new
         {
             project_path = projectPath,
@@ -517,7 +525,7 @@ internal static partial class PcbEcoActions
         }, JsonOptions.Default)), JsonOptions.Default));
         var actual = planned.RootElement.GetProperty("plan_hash").GetString()!;
         var expected = RequiredString(parameters, "expected_plan_hash");
-        if (expected.Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected), Encoding.ASCII.GetBytes(actual)))
+        if (FileSha256.Bare(expected).Length != 64 || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(FileSha256.Bare(expected)), Encoding.ASCII.GetBytes(FileSha256.Bare(actual))))
             throw new ApiException(409, "ECO_PLAN_STALE", "ECO plan no longer matches native state.", new
             {
                 expected,
@@ -592,7 +600,7 @@ internal static partial class PcbEcoActions
             var described = Describe(differences, differenceService);
             var previewHash = PreviewHash(projectPath, pcbPath, described);
             var expectedPreview = JsonFields.String(parameters, "expected_preview_hash");
-            if (expectedPreview is not null && !expectedPreview.Equals(previewHash, StringComparison.OrdinalIgnoreCase))
+            if (expectedPreview is not null && !FileSha256.Matches(expectedPreview, previewHash))
                 throw new ApiException(409, "ECO_PREVIEW_STALE", "Native ECO differences changed since review.", new
                 {
                     expected = expectedPreview,
@@ -678,7 +686,7 @@ internal static partial class PcbEcoActions
             var document = IClientHelper.GetDocumentByPath(client, pcbPath) ?? throw new ApiException(422, "PCBDOC_NOT_OPEN_AFTER_ECO", pcbPath);
             var modified = document.GetModified();
             if (modified)
-                document.DoSafeFileSave("");
+                { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             SetPhase("close", "Closing native ECO target");
             Close(client, pcbPath);
             SetPhase("reopen", "Reopening native ECO target for readback");
@@ -808,27 +816,44 @@ internal static partial class PcbEcoActions
             if (!string.IsNullOrWhiteSpace(text))
                 fields[prefix + "_" + name] = text.Trim();
         }
-        if (value is EDP.INetItem pin)
+        // Type tests on Altium objects always succeed, so each typed read runs into a staging map and only a read
+        // that Altium accepted (no "Interface not supported") is kept.
+        var staged = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Stage(string name, string? text)
         {
-            Put("unique_id", pin.DM_FullUniqueId());
-            Put("designator", pin.DM_FullPhysicalPartDesignator());
-            Put("terminal", pin.DM_PinNumber());
-            if (pin.Internal_DM_OwnerNetLogical() is EDP.INet net)
-                Put("net_name", net.DM_NetName());
-            return;
+            if (!string.IsNullOrWhiteSpace(text))
+                staged[name] = text;
         }
-        if (value is EDP.IPart part)
+        bool Typed(Action read)
         {
-            Put("unique_id", part.DM_UniqueId());
-            Put("source_unique_id", part.DM_SourceUniqueId());
-            Put("designator", part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator());
-            return;
+            staged.Clear();
+            if (!AltiumCast.TryTyped(read))
+                return false;
+            foreach (var pair in staged)
+                Put(pair.Key, pair.Value);
+            return true;
         }
-        if (value is EDP.INet nativeNet)
+        var raw = (object)value;
+        if (Typed(() =>
         {
-            Put("net_name", nativeNet.DM_NetName());
+            var pin = (EDP.INetItem)raw;
+            Stage("unique_id", pin.DM_FullUniqueId());
+            Stage("designator", pin.DM_FullPhysicalPartDesignator());
+            Stage("terminal", pin.DM_PinNumber());
+            if (pin.Internal_DM_OwnerNetLogical() is { } net)
+                Stage("net_name", ((EDP.INet)(object)net).DM_NetName());
+        }))
             return;
-        }
+        if (Typed(() =>
+        {
+            var part = (EDP.IPart)raw;
+            Stage("unique_id", part.DM_UniqueId());
+            Stage("source_unique_id", part.DM_SourceUniqueId());
+            Stage("designator", part.DM_FullPhysicalDesignator() ?? part.DM_PhysicalDesignator());
+        }))
+            return;
+        if (Typed(() => Stage("net_name", ((EDP.INet)raw).DM_NetName())))
+            return;
         foreach (var pair in new[] { ("DM_UniqueId", "unique_id"), ("DM_FullUniqueId", "unique_id"), ("DM_SourceUniqueId", "source_unique_id"), ("DM_FullPhysicalPartDesignator", "designator"), ("DM_PhysicalDesignator", "designator"), ("DM_SourceDesignator", "designator"), ("DM_PinNumber", "terminal"), ("DM_NetName", "net_name"), ("DM_FullNetName", "net_name") })
         {
             try
@@ -916,7 +941,7 @@ internal static partial class PcbEcoActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, $"{Path.GetFileName(path)}.{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
     private static void ValidateSyncPaths(string projectPath, string pcbPath, string reportPath, string artifactPath)
@@ -933,6 +958,60 @@ internal static partial class PcbEcoActions
                 artifact_path = artifactPath
             });
     }
+    /// <summary>
+    /// Loads every schematic logical document of the project before the ECO compile and closes again, on dispose,
+    /// only the sheets this call loaded. A project that is resolved hidden (not open) compiles against Altium's view
+    /// of its sheets; for a sheet that is not loaded that view can be stale (seen live: the second of two child
+    /// sheets added from the same template in one sheet apply shows 0 parts and the compile reports "Missing child
+    /// sheet"), and the ECO would then plan to remove its parts. A loaded sheet always compiles from its real content.
+    /// Sheets the person already had open, or that were already loaded, are left alone.
+    /// </summary>
+    internal sealed class SchematicSourcesLoaded : IDisposable
+    {
+        private readonly IClient _client;
+        private readonly List<string> _loaded = new();
+
+        internal SchematicSourcesLoaded(IClient client, EDP.IProject project)
+        {
+            _client = client;
+            for (var index = 0; index < project.DM_LogicalDocumentCount(); index++)
+            {
+                var source = IProjectHelper.DM_LogicalDocuments(project, index);
+                if (source is null || !source.DM_DocumentKind().Equals("SCH", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var path = source.DM_FullPath();
+                AutomationModule.LeaseDocumentPaths([path]);
+                if (source.DM_DocumentIsLoaded())
+                    continue;
+                var openBefore = IClientHelper.GetDocumentByPath(client, path) is not null;
+                if (!source.DM_LoadDocument())
+                {
+                    Dispose();
+                    throw new ApiException(422, "PROJECT_SOURCE_LOAD_FAILED", path);
+                }
+                if (!openBefore)
+                    _loaded.Add(path);
+            }
+        }
+
+        /// <summary>Sheets this call loaded (the ones it closes again).</summary>
+        internal IReadOnlyList<string> Loaded => _loaded;
+
+        public void Dispose()
+        {
+            foreach (var path in _loaded)
+            {
+                // A sheet the load left modified is not discarded here: the job lifecycle reports and handles it.
+                var document = IClientHelper.GetDocumentByPath(_client, path);
+                if (document is null || document.GetModified())
+                    continue;
+                try { IClientHelper.CloseDocument(_client, document); }
+                catch { /* the job lifecycle closes or reports what is still open */ }
+            }
+            _loaded.Clear();
+        }
+    }
+
     internal static void Close(IClient client, string path)
     {
         for (var attempt = 0; attempt < 3; attempt++)
@@ -948,7 +1027,7 @@ internal static partial class PcbEcoActions
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);
-        if (expected.Length != 64 || !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -967,10 +1046,14 @@ internal static partial class PcbEcoActions
 
     /// <summary>The selected-difference ECO execution: the overlay route by default, or the typed public
     /// <see cref="IDifference.DoEcoAction"/> route when <see cref="PublicRoutes.EcoDifferences"/> is selected.</summary>
-    internal static NativeEcoExecutionResult ExecuteSelected(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision) =>
+    /// <remarks>normalizePinSwaps (swap apply only): the overlay runs Altium's NormalizePinSwaps on the created change set
+    /// and refuses any leftover modification that is not a native pin/part swap; the typed route cannot normalize and refuses.</remarks>
+    internal static NativeEcoExecutionResult ExecuteSelected(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision, bool normalizePinSwaps = false) =>
         PublicRoutes.Use(PublicRoutes.EcoDifferences)
-            ? ExecuteSelectedDifferencesTyped(differences, expectedActionCount, decision)
-            : ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, expectedActionCount, decision);
+            ? normalizePinSwaps
+                ? throw new ApiException(422, "NATIVE_SWAP_NORMALIZATION_UNAVAILABLE", "The typed public ECO route cannot normalize pin swaps; the swap's Update Schematics needs the overlay route.", new { expected_action_count = expectedActionCount, route = "typed" })
+                : ExecuteSelectedDifferencesTyped(differences, expectedActionCount, decision)
+            : ReOverlay.Require(o => o.Eco, "eco.execute").ExecuteSelectedDifferences(project, differences, expectedActionCount, decision, normalizePinSwaps);
 
     /// <summary>Each selected difference performs its own ECO through the public <c>IDifference.DoEcoAction</c>: every
     /// one is validated first (nothing runs if one is refused), then performed in Altium's order. Altium owns each
@@ -1005,5 +1088,5 @@ internal static partial class PcbEcoActions
 
 internal interface IEcoRe
 {
-    PcbEcoActions.NativeEcoExecutionResult ExecuteSelectedDifferences(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision);
+    PcbEcoActions.NativeEcoExecutionResult ExecuteSelectedDifferences(EDP.IProject project, IDifferenceManager differences, int expectedActionCount, TSynchronizeDecision decision, bool normalizePinSwaps);
 }

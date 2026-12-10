@@ -86,24 +86,7 @@ internal sealed class MainThreadDispatcher
 
     internal ManagedJob Enqueue(JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
-        if (DialogPolicyMonitor.HardStop)
-            throw new ApiException(503, "DIALOG_OPERATOR_ATTENTION", "A blocking dialog requires operator attention before native jobs may be accepted.", DialogPolicyMonitor.HealthSummary());
-        NativeProcessPolicy.RequireActionAllowed(request.Action);
-        var capability = ReloadableWorkerHost.FindCapability(request.Action)
-            ?? throw new ApiException(404, "UNKNOWN_ACTION", $"Unknown action: {request.Action}");
-        // The user paused changes in the etch panel: refuse writes and self-test jobs (reads still run).
-        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
-        // Multi-board writes go through the SystemDesigner serializer, so they are off by default
-        // and stay off unless server.json turns them on.
-        if (capability.Mutating && request.Action.StartsWith("multiboard.", StringComparison.Ordinal) && !ServerConfig.Load().MultiboardWritesEnabled)
-            throw new ApiException(409, "MULTIBOARD_WRITES_DISABLED", "Multi-board write actions are off on this host (set multiboardWritesEnabled in server.json to turn them on).", new
-            {
-                action = request.Action
-            });
-        if (!capability.Maturity.StartsWith("available", StringComparison.Ordinal) &&
-            !(capability.Maturity == "canary-required" && ServerConfig.Load().AllowsCanaryAction(request.Action)))
-            throw new ApiException(409, "CAPABILITY_NOT_PROMOTED",
-                $"{request.Action} is {capability.Maturity}; its native AD26 canary has not been promoted.", capability);
+        var capability = AdmitAction(request);
         lock (_enqueueGate)
         {
             if (_queue.Count >= _maxQueueDepth)
@@ -216,10 +199,33 @@ internal sealed class MainThreadDispatcher
         _queue.Enqueue(heir);
     }
 
+    /// <summary>Every admission check a new job passes, for Enqueue AND Replay (one method, so the routes cannot drift):
+    /// dialog hard stop, native process policy, known action, etch pause, then the pure JobAdmission rules
+    /// (multi-board writes switch, owner-approved actions, maturity / canary allowlist).</summary>
+    private static ActionCapability AdmitAction(JobRequest request)
+    {
+        if (DialogPolicyMonitor.HardStop)
+            throw new ApiException(503, "DIALOG_OPERATOR_ATTENTION", "A blocking dialog requires operator attention before native jobs may be accepted.", DialogPolicyMonitor.HealthSummary());
+        NativeProcessPolicy.RequireActionAllowed(request.Action);
+        var capability = ReloadableWorkerHost.FindCapability(request.Action)
+            ?? throw new ApiException(404, "UNKNOWN_ACTION", $"Unknown action: {request.Action}");
+        // The user paused changes in the etch panel: refuse writes and self-test jobs (reads still run).
+        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
+        var config = ServerConfig.Load();
+        if (JobAdmission.Check(request.Action, capability.Mutating, capability.Maturity, config.MultiboardWritesEnabled,
+                config.CanaryActionAllowlist, config.OwnerApprovedActions) is { } refusal)
+            throw new ApiException(refusal.Status, refusal.Code, refusal.Message, refusal.Code switch
+            {
+                "CAPABILITY_NOT_PROMOTED" => capability,
+                "OWNER_APPROVAL_REQUIRED" => new { action = request.Action, host_key = OwnerApprovedActions.HostKey },
+                _ => new { action = request.Action }
+            });
+        return capability;
+    }
+
     internal ManagedJob Replay(string sourceJobId, JobRequest request, string? clientHeader = null, string? remoteAddress = null)
     {
-        var capability = ReloadableWorkerHost.FindCapability(request.Action) ?? throw new ApiException(404, "UNKNOWN_ACTION", request.Action);
-        EtchPause.RequireJobAllowed(request.Action, capability.Mutating, request.SelfTest is not null);
+        var capability = AdmitAction(request);   // a replay passes every admission check a new job does
         if (capability.Mutating && string.IsNullOrWhiteSpace(request.IdempotencyKey))
             throw new ApiException(400, "IDEMPOTENCY_KEY_REQUIRED", "Mutating job replay requires a fresh Idempotency-Key.");
         lock (_enqueueGate)
@@ -342,7 +348,7 @@ internal sealed class MainThreadDispatcher
             var popupVisible = popup != UIntPtr.Zero && popup != main && NativeWindowProbe.IsWindowVisible(popup) &&
                 !string.IsNullOrWhiteSpace(popupTitle) && !popupClass.Equals("TClientBarControl", StringComparison.Ordinal);
             _uiSample = new(now, processDepth, status.Distinct().ToArray(), progress, marquee, messageCount, maxErrorLevel,
-                popupVisible, popupVisible ? popupTitle : null, popupVisible ? popupClass : null);
+                popupVisible, popupVisible ? DialogPrivacy.PublicText(popupTitle) : null, popupVisible ? popupClass : null);
         }
         catch (Exception ex) { _uiSample = _uiSample with { SampledUtc = now, SampleError = ex.Message }; }
     }
@@ -440,7 +446,7 @@ internal sealed class MainThreadDispatcher
     private IReadOnlyList<QueuedDocumentJob> QueuedDocumentJobs() => _queue.ToArray()
         .Where(job => job.Status == "queued" && !job.CancellationRequested)
         .Select(job => new QueuedDocumentJob(job.Action, job.SelfTest is not null || ReloadableWorkerHost.FindCapability(job.Action)?.Mutating != false,
-            DocumentHandoff.Drc(job.Params), DocumentHandoff.Paths(job.Params)))
+            DocumentHandoff.Drc(job.Params), DocumentHandoff.Paths(job.Params, job.Action)))
         .ToArray();
 
     /// <summary>Batchable: a read that is not judged by its native Messages errors (those keep a visit of their own).</summary>
@@ -461,6 +467,7 @@ internal sealed class MainThreadDispatcher
             // Progress: the action reports through JobProgress (host and worker copies); the panel repaints on publish.
             job.Progress = new JobProgressTracker
             {
+                Trail = JobActivityLog.Start(job.Id),   // logs\jobs\job-<id>-activity.jsonl: every step, survives restarts
                 Published = () =>
                 {
                     job.Changes.Bump();
@@ -470,6 +477,7 @@ internal sealed class MainThreadDispatcher
                 }
             };
             JobProgress.Attach(job.Progress.Sink);
+            JobJournal.AttachRollback(job.Id);
             job.TimingsMs["queue_wait"] = Math.Round((job.StartedUtc.Value - job.CreatedUtc).TotalMilliseconds, 3);
             if (batchIndex > 0)
                 job.TimingsMs["batch_index"] = batchIndex;
@@ -505,6 +513,10 @@ internal sealed class MainThreadDispatcher
             ActionCapability? capability = null;
             IDisposable? selfWriteLease = null;
             DocumentLifecycleSession? lifecycle = null;
+            // Set once the action's own call returned: a later failure (lifecycle, Messages) is a post-job failure and,
+            // for a writing action, keeps the action's result (PostJobOutcomeCore: committed_unverified, never success).
+            var actionReturned = false;
+            Etch.ProviderData.PostJobOutcomeCore.FileAtStart[] filesAtStart = [];
             try
             {
                 capability = ReloadableWorkerHost.FindCapability(job.Action)!;
@@ -518,6 +530,8 @@ internal sealed class MainThreadDispatcher
                 if (capability.Mutating)
                     UpgradeGateState.RequireCurrent(job.Action);
                 job.DocumentLease = DocumentLease.Acquire(job, capability.Mutating);
+                if (capability.Mutating)
+                    filesAtStart = PostJobEvidence.Snapshot(job.Params, job.Action);
                 lifecycle = DocumentLifecycleSession.Begin(job, _client);
                 job.TimingsMs["dispatch_preflight"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
@@ -549,6 +563,7 @@ internal sealed class MainThreadDispatcher
                 job.TimingsMs["native_action"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                 stage.Restart();
                 nativeResult = result;   // serialized on the completion lane ("job.serialize" span there)
+                actionReturned = true;
                 if (validationRun is not null) NativeBindings.EndValidation(validationRun, true);
             }
             catch (Exception ex)
@@ -591,7 +606,8 @@ internal sealed class MainThreadDispatcher
                     job.TimingsMs["messages_after_and_diff"] = Math.Round(stage.Elapsed.TotalMilliseconds, 3);
                     stage.Restart();
                     profJob?.Stage("finalize");
-                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0)
+                    if (outcome == "succeeded" && FailsOnNativeMessageErrors(job.Action) && job.Messages.Delta.NewErrorCount > 0
+                        && !TryReportValidationFindings(job, ref nativeResult, out var findingsRefusal))
                     {
                         outcome = "failed";
                         job.Error = new ApiError("NATIVE_MESSAGES_ERROR", "Altium reported one or more new native errors while the action was running.", new
@@ -599,13 +615,14 @@ internal sealed class MainThreadDispatcher
                             action = job.Action,
                             new_error_count = job.Messages.Delta.NewErrorCount,
                             message_artifact = job.Messages.Artifact?.Path,
-                            result_preserved = true
+                            result_preserved = Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned),
+                            validation_findings_refused = job.Action == "outjob.run" ? findingsRefusal : null
                         });
                     }
                     if (capability?.Mutating == true && outcome == "succeeded")
                         EtchLibrarySync.NoteManagedWrites(job.Params);
                 }
-                finally { JobProgress.Attach(null); DocumentLifecycleSession.End(lifecycle); selfWriteLease?.Dispose(); ForegroundLease.Release(); }
+                finally { JobProgress.Attach(null); JobJournal.AttachRollback(null); DocumentLifecycleSession.End(lifecycle); selfWriteLease?.Dispose(); ForegroundLease.Release(); }
                 job.DocumentLease?.Dispose();
                 job.DocumentLease = null;
                 if (writerAcquired)
@@ -622,9 +639,13 @@ internal sealed class MainThreadDispatcher
                 // returns to Altium (or starts the next job of the visit).
                 var mutating = capability?.Mutating == true;
                 var finalOutcome = outcome;
+                job.Progress?.Trail?.End(finalOutcome);
                 var result = finalOutcome == "succeeded" ? nativeResult : null;
+                // A post-job check failed after a writing action returned: the result is kept in the error, not dropped.
+                var preserved = finalOutcome != "succeeded" && Etch.ProviderData.PostJobOutcomeCore.Applies(capability?.Mutating, actionReturned) ? nativeResult : null;
+                var starts = filesAtStart;
                 var milliseconds = elapsed.Elapsed.TotalMilliseconds;
-                _completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds));
+                _completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds, preserved, starts));
                 Volatile.Write(ref _currentActivity, null);
             }
         }
@@ -633,7 +654,7 @@ internal sealed class MainThreadDispatcher
     /// <summary>Completion lane (one ordered background consumer): result bytes and spill file, terminal journal before
     /// the terminal state, the event, the access-log row, then the coalesced followers. Output bytes are the ones the
     /// UI thread produced before 1.8 (same serializer, same object).</summary>
-    private void Complete(ManagedJob job, ManagedJob[] followers, string outcome, object? result, bool mutating, double milliseconds)
+    private void Complete(ManagedJob job, ManagedJob[] followers, string outcome, object? result, bool mutating, double milliseconds, object? preserved = null, Etch.ProviderData.PostJobOutcomeCore.FileAtStart[]? filesAtStart = null)
     {
         // "job.complete" (completion lane): what used to be the end of the UI thread's "job.finalize";
         // "job.serialize" keeps its meaning (the result's JSON bytes and spill file), now off the UI thread.
@@ -669,11 +690,24 @@ internal sealed class MainThreadDispatcher
                 JobErrorLog.Write(job.Id, "error", ex.ToString());
             }
         }
+        if (outcome != "succeeded" && preserved is not null && job.Error is { } postJobError)
+        {
+            // The action returned and may have written; a post-job check failed. The job stays failed, and its error
+            // keeps the action's own result, evidence paths, declared files (hash, change) and the rollback decision.
+            using var preserveSpan = Prof.Span("job.preserve_result", action);
+            try { job.Error = postJobError with { Details = PostJobEvidence.Details(job, postJobError, preserved, filesAtStart ?? [], MaxSingleResultBytes) }; }
+            catch (Exception ex)
+            {
+                JobErrorLog.Write(job.Id, "post-job-evidence", ex.ToString());
+                job.Error = postJobError with { Details = PostJobEvidence.Minimal(postJobError, ex.GetType().Name) };
+            }
+        }
         job.CompletedUtc = DateTimeOffset.UtcNow;
         // Commit the terminal journal before publishing the terminal
         // in-memory state. An immediate replay must never observe a
         // succeeded job whose durable receipt still says running.
         JobJournal.Persist(job, outcome);
+        JobJournal.ClearRollback(job.Id);   // terminal: the action's own rollback (if any) has run; nothing to restore at restart
         job.Status = outcome;
         PublishTerminal(job, outcome, null);
         AccessLog.RecordJob(job, mutating, outcome, milliseconds);
@@ -751,6 +785,45 @@ internal sealed class MainThreadDispatcher
         return null;
     }
 
+    /// <summary>outjob.run whose new native errors are proven findings of its one validation output
+    /// (ValidationFindingsCore): the run stays succeeded and the result carries <c>validation_findings</c>.
+    /// Otherwise the run fails and <paramref name="refusal"/> says why.</summary>
+    private static bool TryReportValidationFindings(ManagedJob job, ref object? nativeResult, out string? refusal)
+    {
+        refusal = job.Action != "outjob.run" ? "not_outjob_run" : nativeResult is null ? "no_native_result" : "messages_not_captured";
+        if (job.Action != "outjob.run" || nativeResult is null || job.Messages is null)
+            return false;
+        refusal = null;
+        try
+        {
+            var node = nativeResult as System.Text.Json.Nodes.JsonObject ?? JsonSerializer.SerializeToNode(nativeResult) as System.Text.Json.Nodes.JsonObject;
+            var delta = job.Messages.Delta;
+            var capture = new ValidationFindingsCore.Capture(delta.NewErrorCount,
+                MessageCaptureCore.CaptureIncomplete(delta),
+                delta.NewErrors.Select(row => new ValidationFindingsCore.NativeError(row.MessageClass ?? "", row.Source ?? "", row.Text ?? "", FullDocumentPath(row), row.CallbackProcess ?? "")).ToArray());
+            var project = node?["project"]?.GetValue<string>();
+            var documents = project is not null && System.IO.File.Exists(project) ? ValidationFindingsCore.ProjectDocuments(System.IO.File.ReadAllText(project), project) : [];
+            refusal = ValidationFindingsCore.Apply(job.Action, node, capture, documents);
+            if (refusal is not null)
+                return false;
+            nativeResult = node;
+            return true;
+        }
+        // Any non-fatal exception fails the run here: one escaping would leave the completion block before Complete
+        // and the writer-mutex release, so the job would hang instead of failing.
+        catch (Exception error) when (error is not (OutOfMemoryException or StackOverflowException or AccessViolationException or ThreadAbortException))
+        {
+            JobErrorLog.Write(job.Id, "validation-findings", error.ToString());
+            refusal = "classification_failed";
+            return false;
+        }
+    }
+
+    /// <summary>A Messages row's document as a full path (its callback's FullDocumentPath), else the panel's document
+    /// text, which is usually a bare file name and then never matches a project document.</summary>
+    private static string FullDocumentPath(NativeMessage row) =>
+        row.ParsedCallbackParameters?.GetValueOrDefault("FullDocumentPath") is { Length: > 0 } path ? path : row.Document ?? "";
+
     private static bool FailsOnNativeMessageErrors(string action) => action is "outjob.run" or "release.run" or "library.package.compile";
 
     private readonly object _trimGate = new();
@@ -784,7 +857,7 @@ internal sealed class MainThreadDispatcher
     }
 }
 
-internal sealed class ApiException(int httpStatus, string code, string message, object? details = null) : Exception(message)
+internal sealed class ApiException(int httpStatus, string code, string message, object? details = null, Exception? inner = null) : Exception(message, inner)
 {
     internal int HttpStatus { get; } = httpStatus;
     internal string Code { get; } = code;

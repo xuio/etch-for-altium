@@ -18,7 +18,9 @@ Client (macOS / Linux / Windows):
 
 fetches the host certificate, refuses unless its SHA-256 equals ``cert-sha256`` (trust stays pinned: the verified
 certificate becomes the client's CA file), stores url, token, signing secret and certificate in the etch config
-folder with owner-only permissions, then runs ``etch doctor``.
+folder with owner-only permissions, then runs ``etch doctor``. A named instance's profile url is
+``https://<host>:<port>/instances/<id>`` (derived from the line's base url and ``instance=<id>``; a line whose url
+already carries that path is accepted too).
 """
 from __future__ import annotations
 
@@ -54,6 +56,7 @@ CA_NAME = "host-ca.pem"
 TOKEN_NAME = "token"
 SECRET_NAME = "hmac-secret"
 _HEX = re.compile(r"^[0-9a-fA-F]+$")
+_INSTANCE_PATH = re.compile(r"/instances/([^/]+)/?")
 
 
 class RemoteSetupError(ValueError):
@@ -66,6 +69,14 @@ class RemoteSetupError(ValueError):
 
 def format_line(url: str, cert_sha256: str, token: str, hmac_secret: str, instance: str = "default") -> str:
     return f"{LINE_TAG} url={url} cert-sha256={cert_sha256.lower()} token={token} hmac={hmac_secret} instance={instance}"
+
+
+def profile_url(base_url: str, instance: str) -> str:
+    """The client profile url of an instance behind ``base_url`` (``https://<host>:<port>``): a named instance
+    listens under ``/instances/<id>`` (health at ``/instances/<id>/v1/health``), the default one at the root.
+    The connection line keeps the base url plus ``instance=<id>`` (lines from older hosts stay valid)."""
+    base = base_url.rstrip("/")
+    return base if instance == "default" else f"{base}/instances/{instance}"
 
 
 def parse_line(line: str) -> dict[str, str]:
@@ -88,9 +99,13 @@ def parse_line(line: str) -> dict[str, str]:
         port = url.port
     except ValueError:
         port = None
-    if (url.scheme != "https" or not url.hostname or url.path not in ("", "/") or url.query or url.fragment
-            or url.username or url.password or port is None or not 1 <= port <= 65535):
-        raise RemoteSetupError("CONNECTION_LINE_INVALID", "url must be https://<host>:<port> (port 1-65535, nothing else)")
+    path_instance = None
+    if match := _INSTANCE_PATH.fullmatch(url.path):
+        path_instance = match.group(1)
+    if (url.scheme != "https" or not url.hostname or (url.path not in ("", "/") and path_instance is None) or url.query
+            or url.fragment or url.username or url.password or port is None or not 1 <= port <= 65535):
+        raise RemoteSetupError("CONNECTION_LINE_INVALID", "url must be https://<host>:<port> or "
+                               "https://<host>:<port>/instances/<id> (port 1-65535, nothing else)")
     if etch_platform.is_loopback_url(fields["url"]):
         raise RemoteSetupError("CONNECTION_LINE_INVALID", "url must name the host's network address, not loopback")
     if len(fields["cert-sha256"]) != 64 or not _HEX.match(fields["cert-sha256"]):
@@ -99,8 +114,16 @@ def parse_line(line: str) -> dict[str, str]:
         if len(fields[key]) < 16 or any(c.isspace() for c in fields[key]):
             raise RemoteSetupError("CONNECTION_LINE_INVALID", f"{key} is malformed")
     from .etch_instances import validate_instance
-    fields["instance"] = validate_instance(fields.get("instance") or "default")
-    fields["url"] = f"https://{url.netloc}"
+    if path_instance is not None:
+        try:
+            path_instance = validate_instance(path_instance)
+        except ValueError:
+            raise RemoteSetupError("CONNECTION_LINE_INVALID", "the url path names no valid instance id") from None
+        if fields.get("instance") and validate_instance(fields["instance"]) != path_instance:
+            raise RemoteSetupError("CONNECTION_LINE_INVALID", "the url path names another instance than instance=",
+                                   "copy the whole line `etch setup --allow-remote` printed on the host")
+    fields["instance"] = validate_instance(fields.get("instance") or path_instance or "default")
+    fields["url"] = profile_url(f"https://{url.netloc}", fields["instance"])
     fields["cert-sha256"] = fields["cert-sha256"].lower()
     return fields
 

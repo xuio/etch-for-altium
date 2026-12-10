@@ -102,23 +102,25 @@ A resource is `{"address", "kind", "name", "spec"}`. `address` is the stable ide
 
 ## Footprints
 
-`spec` holds `description` and `primitives`. Every primitive has `kind`, `layer` (Altium layer name, for
+`spec` holds `description`, `primitives` and, when it is not `standard`, `component_kind` (below). Every primitive has `kind`, `layer` (Altium layer name, for
 example `TopLayer`, `Mechanical13`, `MultiLayer`) and `unique_id`. `unique_id` is a stable occurrence ID for
 review and matching; it is not part of the hash. Keep it when you copy or edit a primitive.
 
 Fields every footprint primitive shares, with their defaults: `keepout` false, `locked` false, `enabled` true,
 `union_index` 0, `tenting_top`/`tenting_bottom` false, `testpoint_top`/`testpoint_bottom` false,
 `assembly_testpoint_top`/`assembly_testpoint_bottom` false, `paste_mask_expansion` and
-`solder_mask_expansion` 0. Non-pad primitives default to `paste_mask_enabled` false and both mask modes
+`solder_mask_expansion` 0, `paste_mask_percent` (not set; when set, paste is sized by that percent and Altium derives
+`paste_mask_expansion`, which is then not compared; pads only: on a fill, region or other non-pad primitive it is refused
+with `LIBRARY_PASTE_PERCENT_PAD_ONLY`, because Altium does not keep it). Non-pad primitives default to `paste_mask_enabled` false and both mask modes
 `none`; pads default to `paste_mask_enabled` true and both mask modes `rule`.
 
 | Kind | Fields (default) |
 |---|---|
-| `pad` | `designator`; `x`, `y`; `shape`, `x_size`, `y_size`; `corner_radius` (0); `rotation_deg` ("0"); `plated` (true); `pad_mode` (`Simple`); `hole_size`, `hole_width` (0), `hole_type` (`Round`), `hole_rotation_deg` ("0"), `drill_type` (0), `hole_positive_tolerance`, `hole_negative_tolerance` (not set); `jumper_id` (0); `solder_mask_expansion_from_hole_edge` (false) |
+| `pad` | `designator`; `x`, `y`; `shape`, `x_size`, `y_size`; `corner_radius` (0); `rotation_deg` ("0"); `plated` (true); `pad_mode` (`Simple`); `hole_size`, `hole_width` (0), `hole_type` (`Round`), `hole_rotation_deg` ("0"), `drill_type` (0), `hole_positive_tolerance`, `hole_negative_tolerance` (not set); `jumper_id` (0); `solder_mask_expansion_from_hole_edge` (false); `solder_mask_bottom_expansion` (not set; when set, top and bottom solder mask expansions are separate and `solder_mask_expansion` is the top one) |
 | `track` | `x1`, `y1`, `x2`, `y2`, `width` |
 | `arc` | `center_x`, `center_y`, `radius`, `width`, `start_deg`, `end_deg` |
 | `fill` | `location_x`, `location_y`, `width`, `length`, `rotation_deg` ("0") |
-| `region` | `main_contour` (points), `holes`, `name`, `region_kind` |
+| `region` | `main_contour` (points), `holes`, `name` (`""` for an unnamed region), `region_kind` |
 | `text` | `text`, `x`, `y`, `size`, `width`, `rotation_deg` ("0"), font and inversion fields (`mirror`, `bold`, `italic`, `inverted`, `multiline`, `word_wrap`, `use_inverted_rectangle` false; `inverted_border`, `ttf_offset`, `multiline_width`, `multiline_height` 0) |
 | `via` | `x`, `y`, `size`, `hole_size`, `mode`, `low_layer_id`, `high_layer_id` |
 | `component-body` | `model_sha256` (the asset's `sha256`); `model_origin` (["0mm","0mm"]), `model_rotation` (["0","0","0"]), `model_planar_rotation` ("0"), `model_dz` (0), `standoff_height` (0), `overall_height`, `projection` (0), `opacity` ("1"), `embedded` (true), `override_color` (false), `color_3d` |
@@ -139,10 +141,29 @@ kinds `../assets/<kind>/` and `assets/<kind>/`; `<library>.assets/` and `<librar
 the library (where `etch pull` puts them); `<library name>.observed.assets/` beside the bundle. If none holds
 every model, the error names the folder `etch pull` would have written.
 
+**Component type.** `component_kind` is Altium's "Component Type" of the footprint (PCB Library panel) or the
+symbol (Properties panel): `standard` (the default, left out of every form, so a library without net ties hashes
+as before), `mechanical`, `graphical`, `net_tie` (Altium's "Net Tie", not in the BOM), `net_tie_bom` ("Net Tie
+(In BOM)"), `standard_no_bom` and `jumper`. Altium's UI names are accepted on input. A net-tie footprint is its
+pads plus copper (a track, arc, fill or region) that joins them; with `component_kind` `net_tie` Altium's DRC
+accepts that joint and reports no short circuit for it, while a short anywhere else is still reported. The type
+set on the symbol travels to the board with the ECO. `fixtures/library-ir/net-tie` holds a typed net tie and the
+same copper typed Standard; on a board with both, Altium 26.12 reports short-circuit, clearance and net-antenna
+violations only for the Standard copy.
+`etch lint` flags copper that joins pads of different designators on a footprint that is not typed as a
+net tie (`net_tie_component_kind`: an error when every pad is joined or the name says net tie, a warning for a
+partial joint such as a SOT-223 tab), a net-tie footprint with no joint (`net_tie_joint`), and a net-tie symbol
+(prefix `NT`/`NET` or "net tie" in its name or description) without the type (`L-NET-TIE`).
+
+```json
+{ "address": "pcblib.footprint.nettie-0r6", "kind": "footprint", "name": "NETTIE_0R6",
+  "spec": { "description": "Net tie, 0.25 mm track", "component_kind": "net_tie", "primitives": [ ... ] } }
+```
+
 ## Symbols
 
 `spec` holds `description`, `primitives`, `implementations`, and `part_count` (1), `display_mode_count` (1),
-`show_hidden_pins` (false).
+`show_hidden_pins` (false), `component_kind` (`standard`; see Footprints).
 
 An implementation links a footprint: `model_name` and `map_as_string` (pin-to-pad map, for example
 `(1:1),(2:2)`). Written only when they differ from the default: `model_type` (`PCBLIB`), `is_current`
@@ -150,12 +171,18 @@ An implementation links a footprint: `model_name` and `map_as_string` (pin-to-pa
 model GUIDs, and the false `database_model`, `database_datalinks_locked`, `datalinks_locked`,
 `integrated_model`, `use_component_library`.
 
+A symbol's `aliases` (other names of the same symbol, Altium's alias list) is a list of names; it is left out when
+the symbol has none. Altium finds a symbol by name and by alias alike, so an alias must differ (ignoring case) from
+the symbol's own name, its other aliases and every other symbol name and alias in the library
+(`SYMBOL_ALIAS_IS_OWN_NAME`, `SYMBOL_ALIAS_DUPLICATE`, `SYMBOL_ALIAS_NAME_TAKEN`); a new symbol name may not be
+an existing alias either.
+
 Every symbol primitive has `kind`, `part` (1; 0 = all parts, the default for parameters and the designator),
 `display_mode` (0) and `unique_id`.
 
 | Kind | Fields (default) |
 |---|---|
-| `pin` | `designator`, `name`, `at`, `length`, `orientation` (`0 Degrees`), `electrical` (`Passive`), `show_name` (true), `show_designator` (true), `hidden` (false), `description`, `symbol_line_width` (0), `designator_margin` (not set: Altium's default pin-number position; set: the pin number this far from the body), `color` (#000000), `area_color` (#C0C0C0) |
+| `pin` | `designator`, `name`, `at`, `length`, `orientation` (`0 Degrees`), `electrical` (`Passive`), `show_name` (true), `show_designator` (true), `hidden` (false), `description`, `symbol_line_width` (0), `symbol_inner`, `symbol_inner_edge`, `symbol_outer`, `symbol_outer_edge` (the pin's IEEE symbols inside the body, on the body edge, outside the body and at the outer pin end, by the same glyph names as `ieee-symbol`, e.g. `Dot`, `Clock`, `Active Low Input`; left out when `No Symbol`), `designator_margin` (not set: Altium's default pin-number position; set: the pin number this far from the body), `color` (#000000), `area_color` (#C0C0C0) |
 | `parameter` | `name`, `value`, `hidden` (false), `autoposition` (true; then `at` is derived and left out), `at`, `orientation` (`0 Degrees`), `justification` (`Bottom Left`), `mirrored` (false), `show_name` (false), `font_spec` (Times New Roman 10), `color` (#000080), `area_color` (#C0C0C0), `parameter_type` (0), `read_only_state` (0), `allow_database_synchronize`, `allow_library_synchronize` (true), `text_horz_anchor`, `text_vert_anchor` (0) |
 | `designator` | as `parameter`, with `name` `Designator` and `read_only_state` 1 |
 | `label` | `text`, `at`, `orientation` (`0 Degrees`), `justification` (`Bottom Left`), `mirrored` (false), `font_spec`, `color` (#000080) |
@@ -163,6 +190,7 @@ Every symbol primitive has `kind`, `part` (1; 0 = all parts, the default for par
 | `line` | `at`, `corner`, `line_width`, `line_style` (`Solid`), `color` |
 | `polyline`, `polygon` | `vertices`, `line_width`, `color`; `polygon` also `area_color`, `solid`, `transparent` (false) |
 | `arc`, `elliptical-arc`, `ellipse` | `at`, `radius`, `secondary_radius`, `start_deg`, `end_deg`, `line_width`, `color` |
+| `ieee-symbol` | `at`, `symbol` (the IEEE glyph by its Altium name: `Dot`, `Clock`, `Schmitt`, `Open Collector`, `High Current`, ...; or Altium's number), `orientation` (`0 Degrees`), `mirrored` (false), `line_width`, `size` (required), `color`; glyph numbers 0..36 |
 
 `font_spec` is `{"name", "size" (points), "rotation", "underline", "italic", "bold", "strikeout"}`; the older `size_internal` is still read.
 

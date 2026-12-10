@@ -70,15 +70,16 @@ internal static class PcbRuleImportActions
         var expectedNames = parameters.TryGetProperty("expected_rule_names", out _) ? JsonFields.Strings(parameters, "expected_rule_names").Order(StringComparer.Ordinal).ToArray() : null;
         var input = PcbRuleActions.Hash(path);
         var expected = Required(parameters, "expected_sha256");
-        if (input != expected) throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = input });
+        if (!Etch.ProviderData.FileSha256.Matches(expected, input)) throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = input });
         var rulesHash = PcbRuleActions.Hash(rulesFile);
         var expectedRules = Required(parameters, "expected_rules_file_sha256");
-        if (rulesHash != expectedRules) throw new ApiException(409, "RULES_FILE_STALE", rulesFile, new { expected = expectedRules, actual = rulesHash });
+        if (!Etch.ProviderData.FileSha256.Matches(expectedRules, rulesHash)) throw new ApiException(409, "RULES_FILE_STALE", rulesFile, new { expected = expectedRules, actual = rulesHash });
         // The selector's expected rows come from the input file itself (read-only projection).
         var projection = RulFileProjection.Read(rulesFile);
         var existing = IClientHelper.GetDocumentByPath(client, path);
         if (existing is not null && existing.GetModified()) throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
         AutomationModule.LeaseDocumentPaths([path]);
+        PcbRuleSystem.RequireClassicAt(client, path, Action);
 
         var backup = PcbRuleActions.Backup(path);
         Census? before = null, after = null; string? beforeJson = null;
@@ -119,7 +120,7 @@ internal static class PcbRuleImportActions
             using (EtchSelfWriteGuard.BeginSelfSave())
             {
                 document.SetModified(true);
-                if (!document.DoSafeFileSave("")) throw new ApiException(422, "NATIVE_SAVE_FAILED", path);
+                if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave(""))) throw new ApiException(422, "NATIVE_SAVE_FAILED", path);
             }
             EtchSelfWriteGuard.Note(path);
             document.SetModified(false);
@@ -146,7 +147,7 @@ internal static class PcbRuleImportActions
                 rules_file_projection = new { primary_records = projection.PrimaryRecords, supplement_records = projection.SupplementRecords, native_silk_region_records = projection.IgnoredKind59Records, selector_rows = projection.Count, selector_rows_sha256 = projection.NamesSha256 },
                 editor_title = editorTitle,
                 oracle,
-                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlClass, value.ControlText, value.Action, value.StructuralIdentitySha256, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256 }).ToArray(),
+                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlClass, value.ControlText, value.Action, value.StructuralIdentitySha256, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256, value.AckRechecks }).ToArray(),
                 rules_before = Summary(census),
                 rules_after = Summary(cold),
                 census = parameters.TryGetProperty("artifact_path", out _) ? new { before = census, after = cold } : null,
@@ -187,7 +188,7 @@ internal static class PcbRuleImportActions
                 details = api?.Details,
                 restored,
                 backup,
-                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlText, value.Action, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256 }).ToArray(),
+                dialogs = events.Select(value => new { value.Status, value.DialogClass, value.DialogTitle, value.ControlText, value.Action, value.SettleMs, value.MonitorSettleMs, value.TransientStructureSha256, value.AckRechecks }).ToArray(),
                 rules_after = after is null ? null : Summary(after)
             });
         }

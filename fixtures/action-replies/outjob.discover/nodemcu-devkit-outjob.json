@@ -1,0 +1,124 @@
+{
+ "_recording": {
+  "action": "outjob.discover",
+  "args": {
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit + OutJob built by outjob.outputs.apply (gerber, nc-drill, pick-place, bom, step)",
+  "etch_version": "etch 1.8.10",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "arrays_capped_at": 5,
+   "capped_arrays": 1
+  }
+ },
+ "reply": {
+  "process_id": 27224,
+  "id": "19701038728d40a8a43b8145b095c2a1",
+  "action": "outjob.discover",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T18:38:59.5765659+00:00",
+  "completedUtc": "2026-12-09T18:38:59.8909182+00:00",
+  "result": {
+   "project": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "project_variants": [],
+   "output_folder_selectors": [
+    "ofsNone",
+    "ofsOutputName",
+    "ofsOutputType",
+    "ofsOutputPrefix",
+    "ofsOutputCustomName"
+   ],
+   "documents": [
+    {
+     "path": "nodemcu\\NODEMCU_ESP12.OutJob",
+     "kind": "OUTPUTJOB",
+     "loaded": false
+    }
+   ],
+   "generators": [
+    {
+     "requested_name": "Gerber",
+     "available": true,
+     "view_name": "Gerber Files",
+     "generator_name": "Gerber",
+     "document_path": "[PCB Document]",
+     "variant": "[No Variations]"
+    },
+    {
+     "requested_name": "Gerber X2",
+     "available": true,
+     "view_name": "Gerber X2 Files",
+     "generator_name": "GerberX2",
+     "document_path": "[PCB Document]",
+     "variant": "[No Variations]"
+    },
+    {
+     "requested_name": "ODB++",
+     "available": false,
+     "view_name": null,
+     "generator_name": null,
+     "document_path": null,
+     "variant": null
+    },
+    {
+     "requested_name": "NC Drill",
+     "available": true,
+     "view_name": "NC Drill Files",
+     "generator_name": "NC Drill",
+     "document_path": "[PCB Document]",
+     "variant": null
+    },
+    {
+     "requested_name": "Pick and Place",
+     "available": false,
+     "view_name": null,
+     "generator_name": null,
+     "document_path": null,
+     "variant": null
+    }
+   ],
+   "authority": "IProject variants/documents and DM_Outputers/IOutputer typed SDK readback",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:8a2949dd99311f92b4de58479413d01bc58e013ba48869410b383703dae99f48",
+      "fingerprint_at_open": "docn=3;doc=8d6ba5d3c4d17ac3;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=194fe33a4d715b95",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 2048,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 174.209,
+   "lifecycle_initial_census": 1.895,
+   "queue_wait": 52.014,
+   "dispatch_preflight": 15.236,
+   "native_action": 114.415,
+   "main_thread_total": 313.108,
+   "messages_after_and_diff": 0.12,
+   "lifecycle_finish_receipt": 1.62,
+   "lifecycle_finish": 182.963,
+   "lifecycle_finish_census_before_close": 7.085,
+   "messages_before": 0.093,
+   "action_total": 313.108
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

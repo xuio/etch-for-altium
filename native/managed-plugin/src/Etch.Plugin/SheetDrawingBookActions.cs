@@ -19,7 +19,7 @@ internal static class SheetDrawingBookActions
 {
     internal static object Plan(JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path");
+        JsonFields.Only(parameters, "schematic.sheet_book.plan params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path", "emit_change_set");
         JsonFields.Require(parameters, "plan_path", "target_path", "project_path", "library_path");
         var planPath = Allowed(Required(parameters, "plan_path"));
         var targetPath = Allowed(Required(parameters, "target_path"));
@@ -92,15 +92,27 @@ internal static class SheetDrawingBookActions
                 blockers.Add(Blocker("TEMPLATE_REQUIRED", "A new book or child sheet needs one trusted blank SchDoc template."));
             else
             {
-                templatePath = Allowed(template);
-                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(templatePath))
-                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "The declared blank SchDoc template is absent or has the wrong extension."));
+                // Same resolver as project.scaffold: relative -> etch template root, outside the allowed roots -> refused here.
+                templatePath = ProjectScaffoldActions.ResolveTemplate(template)!;
+                // The template is copied as each new sheet document, so it must be a blank .SchDoc; a .SchDot sheet
+                // template (title block) is a different file kind and is not accepted here.
+                if (!templatePath.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "template_path must be a blank .SchDoc (got " + (Path.GetExtension(templatePath) is { Length: > 0 } ext ? ext : "no extension") + "); a .SchDot sheet template is not accepted."));
+                else if (!File.Exists(templatePath))
+                    blockers.Add(Blocker("TEMPLATE_NOT_FOUND", "template_path must be a blank .SchDoc that exists on the Altium host; not found: " + templatePath + "."));
                 else
+                {
                     templateHash = HashFile(templatePath);
+                    foreach (var templateBlocker in TemplateBlockers(templatePath))
+                        blockers.Add(templateBlocker);
+                }
             }
             if (newBook && Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
                 blockers.Add(Blocker("DESTINATION_NOT_EMPTY", "A new-book scaffold requires an empty target directory."));
         }
+        if (existingBook && File.Exists(projectPath) && EntrylessHierarchy(desired) &&
+            HierarchyScopeMessage(ProjectHierarchyMode(projectPath)) is { } scopeMessage)
+            blockers.Add(Blocker("BOOK_HIERARCHY_COMPILES_FLAT", scopeMessage));
         if (existingBook)
         {
             if (!File.Exists(projectPath) || !File.Exists(statePath))
@@ -180,6 +192,7 @@ internal static class SheetDrawingBookActions
             ProviderDocuments.Write(Allowed(artifact), book);
         return new
         {
+            producer = JsonFields.Bool(parameters, "emit_change_set", false) ? BookChangeSet(book, files, newBook, blockers.Count) : null,
             status = blockers.Count == 0 ? "planned" : "blocked",
             plan = book,
             plan_hash = book["content_hash"]!.GetValue<string>(),
@@ -198,7 +211,7 @@ internal static class SheetDrawingBookActions
     /// </summary>
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "schematic.sheet_book.apply params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path", "expected_plan_hash", "receipt_path", "fault_after_page");
+        JsonFields.Only(parameters, "schematic.sheet_book.apply params", "plan_path", "target_path", "project_path", "library_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "template_path", "expected_plan_hash", "receipt_path", "fault_after_page", "allowed_compile_warnings");
         var planInput = JsonNode.Parse(parameters.GetRawText())!.AsObject();
         planInput.Remove("expected_plan_hash");
         planInput.Remove("receipt_path");
@@ -208,7 +221,7 @@ internal static class SheetDrawingBookActions
         var actualPlanHash = book["content_hash"]!.GetValue<string>();
         var expectedPlanHash = Required(parameters, "expected_plan_hash");
         if (expectedPlanHash.Length != actualPlanHash.Length ||
-            !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expectedPlanHash), System.Text.Encoding.ASCII.GetBytes(actualPlanHash)))
+            !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(expectedPlanHash)), System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(actualPlanHash))))
             throw new ApiException(409, "PLAN_STALE", "Book apply no longer matches its saved plan hash.", new
             {
                 expected = expectedPlanHash,
@@ -228,6 +241,7 @@ internal static class SheetDrawingBookActions
             throw new ApiException(409, "BOOK_RECEIPT_EXISTS", "A candidate book receipt must be written to a new path.");
         if (receiptPath is not null && Path.GetFullPath(receiptPath).StartsWith(Path.GetFullPath(destination) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new ApiException(400, "BOOK_RECEIPT_INSIDE_ROLLBACK_SCOPE", "Receipt must survive candidate-directory rollback.");
+        var allowedWarnings = AllowedWarningKinds(parameters);
         var faultAfterPage = JsonFields.String(parameters, "fault_after_page");
         if (faultAfterPage is not null && !book["apply_order"]!.AsArray().Any(value => value?.GetValue<string>() == faultAfterPage))
             throw new ApiException(400, "BOOK_FAULT_PAGE_UNKNOWN", faultAfterPage);
@@ -286,6 +300,11 @@ internal static class SheetDrawingBookActions
                 journal["scaffold"] = JsonSerializer.SerializeToNode(scaffoldResult, JsonOptions.Default);
                 if (HashFile(templatePath!) != templateHash)
                     throw new ApiException(409, "TEMPLATE_STALE", "Blank SchDoc template changed during scaffolding.");
+                if (EntrylessHierarchy(desired))
+                {
+                    journal["phase"] = "net-identifier-scope";
+                    journal["net_identifier_scope"] = SetHierarchicalScope(projectPath);
+                }
             }
             else if (book["new_page_keys"]!.AsArray().Count > 0)
             {
@@ -340,6 +359,7 @@ internal static class SheetDrawingBookActions
                     pageReceipt["title_block"] = JsonSerializer.SerializeToNode(SchematicDocumentActions.ApplyTitleBlock(client, path, HashFile(path),
                         titleBlock.ToDictionary(pair => pair.Key, pair => pair.Value!.GetValue<string>(), StringComparer.Ordinal)), JsonOptions.Default);
                 pageReceipt["after_sha256"] = HashFile(path);
+                VerifyPageSaved(client, key, path, pageReceipt);
                 journal["pages"]!.AsArray().Add(pageReceipt);
                 if (key == faultAfterPage)
                     throw new ApiException(422, "BOOK_FORCED_FAILURE", "Candidate rollback canary after " + key);
@@ -425,6 +445,13 @@ internal static class SheetDrawingBookActions
             if (finalCompile["success"]?.GetValue<bool>() != true)
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Native post-harness project compile returned false.", finalCompile);
             journal["source_census"] = VerifyCompiledSources(finalCompile, pagePaths);
+            if (journal["net_identifier_scope"] is JsonObject scope)
+            {
+                // The scope must survive the close and reopen; otherwise the saved project compiles flat again.
+                scope["after_reopen"] = ProjectHierarchyMode(projectPath);
+                if (scope["after_reopen"]?.GetValue<string>() != HierarchicalScope)
+                    throw new ApiException(422, "PROJECT_SCOPE_READBACK_MISMATCH", "The saved project's net identifier scope did not persist.", scope.DeepClone());
+            }
             var finalTotal = finalCompile["violation_count"]!.GetValue<int>();
             var finalViolations = finalCompile["violations"]!.AsArray();
             if (finalViolations.Count != finalTotal)
@@ -444,17 +471,41 @@ internal static class SheetDrawingBookActions
                     (row["descriptor"]?.GetValue<string>() ?? "").Contains("Harness", StringComparison.OrdinalIgnoreCase) ||
                     (row["detail"]?.GetValue<string>() ?? "").Contains("Harness", StringComparison.OrdinalIgnoreCase)))
                 throw new ApiException(422, "BOOK_HARNESS_TOPOLOGY_INCOMPLETE", "The saved candidate book has native harness-connectivity diagnostics.", activeDiagnostics);
-            if (journal["provisional"]?["count"]?.GetValue<int>() == 0 && activeDiagnostics.Length > 0)
-                throw new ApiException(422, "PROJECT_COMPILE_DIAGNOSTICS", "The non-provisional candidate book has native compile diagnostics.", activeDiagnostics);
+            // Warning kinds the caller allowed for this book (never errors, which are refused above) are recorded in
+            // the receipt; every other diagnostic still blocks, and the error names exactly those.
+            var (allowedDiagnostics, blockingDiagnostics) = SplitAllowedWarnings(activeDiagnostics, allowedWarnings);
+            journal["allowed_compile_warnings"] = new JsonObject
+            {
+                ["kinds"] = new JsonArray(allowedWarnings.Order(StringComparer.Ordinal).Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
+                ["matched"] = new JsonArray(allowedDiagnostics.Select(row => (JsonNode?)row.DeepClone()).ToArray())
+            };
+            if (journal["provisional"]?["count"]?.GetValue<int>() == 0 && blockingDiagnostics.Length > 0)
+                throw new ApiException(422, "PROJECT_COMPILE_DIAGNOSTICS", BlockingDiagnosticsMessage(blockingDiagnostics), new
+                {
+                    blocking = blockingDiagnostics,
+                    blocking_kinds = blockingDiagnostics.Select(row => row["error_kind_name"]?.GetValue<string>() ?? "unknown").Distinct().Order(StringComparer.Ordinal).ToArray(),
+                    allowed_kinds = allowedWarnings.Order(StringComparer.Ordinal).ToArray(),
+                    allowed_matched = allowedDiagnostics.Length
+                });
             journal["post_harness_compile"] = finalCompile.DeepClone();
             var finalNetlist = SheetDrawingBookNetlistCore.Verify(desired, finalCompile["connectivity"]!.AsObject());
             journal["post_harness_netlist"] = finalNetlist.DeepClone();
             if (finalNetlist["match"]?.GetValue<bool>() != true)
                 throw new ApiException(422, "NETLIST_MISMATCH", "Post-harness compiled pin-net graph differs from the book plan.", finalNetlist);
+            // The scaffold seeds the PrjPcb as a plain document list. Altium's shown compile above resolves the sheet
+            // hierarchy from it, but its background (hidden) project load, which every later read uses, does not:
+            // "Missing child-sheet ... in Symbol ...", unmatched sheet entries, no cross-sheet nets. Let Altium save
+            // the verified project itself once, after the netlist check and before the state records its hash.
+            journal["phase"] = "project-save";
+            journal["project_save"] = SaveProjectNatively(projectPath);
             journal["phase"] = "state";
+            // The state records page hashes as applied: write it only when every page is saved (none left modified).
             var documents = new JsonObject();
             foreach (var pair in pagePaths.OrderBy(value => value.Key, StringComparer.Ordinal))
+            {
+                VerifyPageSaved(client, pair.Key, pair.Value, null);
                 documents[pair.Key] = HashFile(pair.Value);
+            }
             var harnesses = new JsonObject();
             foreach (var definition in desired["harness_definitions"]!.AsArray().OfType<JsonObject>().OrderBy(value => value["name"]!.GetValue<string>(), StringComparer.Ordinal))
                 harnesses[definition["name"]!.GetValue<string>()] = HashFile(Path.Combine(destination, definition["file_name"]!.GetValue<string>()));
@@ -487,7 +538,11 @@ internal static class SheetDrawingBookActions
                 try
                 {
                     if (IClientHelper.GetDocumentByPath(client, path) is { } open)
+                    {
+                        // An unsaved edit (failed save) is discarded, never saved over the restore.
+                        open.SetModified(false);
                         IClientHelper.CloseDocument(client, open);
+                    }
                 }
                 catch (Exception closeError) { rollbackErrors.Add(path + ": " + closeError.Message); }
             }
@@ -538,14 +593,214 @@ internal static class SheetDrawingBookActions
                     : null
             };
             journal["rollback_errors"] = new JsonArray(rollbackErrors.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray());
+            // A rolled-back apply keeps its journal for the record, but never at receipt_path: that path names the
+            // receipt of a completed apply, and a file there would block a retry (BOOK_RECEIPT_EXISTS).
             if (receiptPath is not null)
-                ProviderDocuments.Write(receiptPath, journal);
+            {
+                var rolledBack = RolledBackReceiptPath(receiptPath, DateTimeOffset.UtcNow);
+                journal["rolled_back_receipt_path"] = rolledBack;
+                ProviderDocuments.Write(rolledBack, journal);
+            }
             throw new ApiException(rollbackErrors.Count == 0 ? 422 : 500, rollbackErrors.Count == 0 ? "BOOK_APPLY_ROLLED_BACK" : "BOOK_ROLLBACK_FAILED",
                 rollbackErrors.Count == 0 ? "Candidate book apply failed; the target directory was restored byte-exactly." : "Candidate book apply and rollback failed.", journal);
         }
     }
 
+    // Per-book allowlist of compile WARNING kinds (Altium TErrorKind member names, for example
+    // eError_NetsWithNoDrivingSource). Errors are never allowed: they are refused before this list is read.
+    internal static HashSet<string> AllowedWarningKinds(JsonElement parameters)
+    {
+        var kinds = new HashSet<string>(StringComparer.Ordinal);
+        if (!parameters.TryGetProperty("allowed_compile_warnings", out var value) || value.ValueKind == JsonValueKind.Null)
+            return kinds;
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "ALLOWED_WARNINGS_INVALID", "allowed_compile_warnings must be an array of Altium error-kind names.");
+        foreach (var item in value.EnumerateArray())
+        {
+            var name = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+            if (string.IsNullOrWhiteSpace(name) || !name.StartsWith("e", StringComparison.Ordinal))
+                throw new ApiException(400, "ALLOWED_WARNINGS_INVALID", "Each allowed warning is an Altium error-kind name such as eError_NetsWithNoDrivingSource; the compile error names them in blocking_kinds.");
+            kinds.Add(name);
+        }
+        return kinds;
+    }
+
+    internal static (JsonObject[] Allowed, JsonObject[] Blocking) SplitAllowedWarnings(IReadOnlyList<JsonObject> diagnostics, IReadOnlySet<string> allowed)
+    {
+        bool IsAllowed(JsonObject row) =>
+            (row["error_level"]?.GetValue<int>() ?? 2) < 2 && row["error_kind_name"]?.GetValue<string>() is { } kind && allowed.Contains(kind);
+        return (diagnostics.Where(IsAllowed).ToArray(), diagnostics.Where(row => !IsAllowed(row)).ToArray());
+    }
+
+    internal static string BlockingDiagnosticsMessage(IReadOnlyList<JsonObject> blocking) =>
+        "The non-provisional candidate book has native compile diagnostics that block the apply: " +
+        string.Join("; ", blocking.GroupBy(row => (Kind: row["error_kind_name"]?.GetValue<string>() ?? "unknown", Text: row["descriptor"]?.GetValue<string>() ?? ""))
+            .Select(group => group.Key.Kind + " (" + group.Key.Text + ") x" + group.Count().ToString(System.Globalization.CultureInfo.InvariantCulture))) +
+        ". Fix them, or allow warning kinds for this book with allowed_compile_warnings (errors are never allowed).";
+
     private static JsonObject Blocker(string code, string message) => new() { ["code"] = code, ["message"] = message };
+
+    // Altium's Automatic net identifier scope compiles a project hierarchically only when some sheet symbol has a sheet
+    // entry; with none it compiles the project flat, so every child part loses its sheet-symbol path (\C1) and the
+    // netlist check keys it to the top page. A book with sheet symbols but no entries therefore needs the explicit
+    // Hierarchical scope (power ports stay global). A new book gets it at scaffold time; an existing project in
+    // another scope is refused in the plan.
+    internal const string HierarchicalScope = "eFlatten_Hierarchical_GlobalPorts";
+
+    internal static bool EntrylessHierarchy(JsonObject desired)
+    {
+        var symbols = new List<JsonObject>();
+        void Collect(JsonArray? objects)
+        {
+            foreach (var row in objects?.OfType<JsonObject>() ?? [])
+                if (row["kind"]?.GetValue<string>() == "sheet_symbol")
+                    symbols.Add(row);
+        }
+        Collect(desired["objects"] as JsonArray);
+        foreach (var child in desired["children"]?.AsArray().OfType<JsonObject>() ?? [])
+            Collect(child["objects"] as JsonArray);
+        return symbols.Count > 0 && symbols.All(symbol => (symbol["entries"] as JsonArray)?.Count is null or 0);
+    }
+
+    internal static string? HierarchyScopeMessage(string? mode) =>
+        mode is HierarchicalScope or "eFlatten_Hierarchical_Strict"
+            ? null
+            : "The book's sheet symbols have no sheet entries and the project's net identifier scope is " + (mode ?? "unknown") +
+              ". Altium then compiles the project flat: child-sheet parts lose their sheet path and the netlist check cannot " +
+              "place them on their pages. Add a sheet entry, or set the project's net identifier scope to Hierarchical " +
+              "(project options, net_identifier scope " + HierarchicalScope + ") and plan again.";
+
+    private static string? ProjectHierarchyMode(string projectPath)
+    {
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        return ProjectOptionsActions.HierarchyModeName(project);
+    }
+
+    private static JsonObject SetHierarchicalScope(string projectPath)
+    {
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
+        var before = ProjectOptionsActions.HierarchyModeName(project);
+        var beforeSha256 = HashFile(projectPath);
+        if (!ProjectOptionsActions.SetHierarchicalScope(project))
+            throw new ApiException(422, "PROJECT_OPTIONS_UNAVAILABLE", projectPath);
+        var after = ProjectOptionsActions.HierarchyModeName(project);
+        if (after != HierarchicalScope)
+            throw new ApiException(422, "PROJECT_SCOPE_READBACK_MISMATCH", "The project's net identifier scope did not read back as " + HierarchicalScope + ".", new { before, after });
+        var save = new JsonObject { ["before_sha256"] = beforeSha256, ["after_sha256"] = HashFile(projectPath) };
+        save["before"] = before;
+        save["after"] = after;
+        save["reason"] = "sheet symbols without sheet entries";
+        return save;
+    }
+
+    private static void VerifyPageSaved(IClient client, string key, string path, JsonObject? pageReceipt)
+    {
+        var unsaved = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
+        var wrote = pageReceipt is not null && new[] { "sheet_options", "primitives", "blocks", "title_block" }.Any(pageReceipt.ContainsKey);
+        var unchanged = wrote && pageReceipt!["before_sha256"]!.GetValue<string>() == pageReceipt["after_sha256"]!.GetValue<string>();
+        if (unsaved || unchanged)
+            throw new ApiException(422, "BOOK_PAGE_NOT_SAVED", "Book page " + key + " was not saved to disk; the apply rolls back.", new
+            {
+                page_key = key,
+                path,
+                unsaved_in_altium = unsaved,
+                unchanged_on_disk = unchanged,
+                read_only = File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0
+            });
+    }
+
+    private static JsonObject SaveProjectNatively(string projectPath)
+    {
+        var before = HashFile(projectPath);
+        var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
+        {
+            project_path = projectPath
+        }, JsonOptions.Default));
+        var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
+        serverDocument.SetModified(true);
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(serverDocument.DoSafeFileSave("")))
+            throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
+        return new JsonObject { ["before_sha256"] = before, ["after_sha256"] = HashFile(projectPath) };
+    }
+
+    internal static string RolledBackReceiptPath(string receiptPath, DateTimeOffset utc)
+    {
+        var directory = Path.GetDirectoryName(receiptPath)!;
+        var stem = Path.GetFileNameWithoutExtension(receiptPath) + ".rolled-back-" + utc.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+        var extension = Path.GetExtension(receiptPath);
+        var candidate = Path.Combine(directory, stem + extension);
+        for (var index = 2; File.Exists(candidate); index++)
+            candidate = Path.Combine(directory, stem + "-" + index.ToString(System.Globalization.CultureInfo.InvariantCulture) + extension);
+        return candidate;
+    }
+
+    // The book places every part, port and label hotspot on Altium's 100-mil grid (see BOOK_UNIT_CONTRACT_MISMATCH).
+    // A template whose snap grid does not divide 100 mil (a metric template such as ISO A3 Landscape) makes Altium's
+    // compile report every placed object "Off grid", and the apply rolls back only after all its work. Read the
+    // template's snap grid natively in the plan and refuse it there, before any change.
+    internal const long BookGridCoord = 1_000_000;
+
+    internal static string? TemplateGridMessage(long snapGridCoord) =>
+        snapGridCoord > 0 && BookGridCoord % snapGridCoord == 0
+            ? null
+            : "The sheet template's snap grid is " + (snapGridCoord / 10_000.0).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) +
+              " mil (" + (snapGridCoord * 0.00000254).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + " mm). " +
+              "The book places parts and labels on a 100 mil grid, so Altium would report them off grid and the apply would roll back. " +
+              "Use a template whose snap grid divides 100 mil (for example ANSI B Landscape), or set the template's snap grid to 100 mil.";
+
+    // A sheet template is copied byte for byte into every new page. Design objects in it (parts, sheet symbols,
+    // ports, wires, buses, labels, power objects, harness objects, directives) would land on every page and join the
+    // compiled netlist, so the plan refuses such a template instead of guessing what to clear. Title-block graphics
+    // (lines, text, rectangles, images) and sheet parameters stay allowed.
+    internal static readonly string[] TemplateDesignObjectKinds =
+    [
+        "eSchComponent", "eSheetSymbol", "eReuseSheetSymbol", "eSheetEntry", "ePort", "eWire", "eBus", "eBusEntry",
+        "eNetLabel", "ePowerObject", "eJunction", "eHarnessConnector", "eHarnessEntry", "eSignalHarness", "eBlanket",
+        "eParameterSet", "eNoERC"
+    ];
+
+    internal static string? TemplateDesignObjectMessage(IReadOnlyDictionary<string, int> counts)
+    {
+        var found = TemplateDesignObjectKinds.Where(kind => counts.GetValueOrDefault(kind) > 0)
+            .Select(kind => kind[1..] + " x" + counts[kind].ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+        return found.Length == 0
+            ? null
+            : "The sheet template holds design objects (" + string.Join(", ", found) + "). A template is copied into every new " +
+              "page, so these would appear on each page and join the netlist. Use a blank template that holds only the sheet " +
+              "border and title block (graphics, text and sheet parameters).";
+    }
+
+    private static List<JsonObject> TemplateBlockers(string templatePath)
+    {
+        var blockers = new List<JsonObject>();
+        var client = DXP.GlobalVars.Client ?? throw new ApiException(503, "CLIENT_UNAVAILABLE", "Altium client is unavailable.");
+        var wasOpen = IClientHelper.GetDocumentByPath(client, templatePath) is not null;
+        try
+        {
+            _ = IClientHelper.OpenDocument(client, "SCH", templatePath) ?? throw new ApiException(422, "SCHDOC_OPEN_FAILED", templatePath);
+            var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "SCH server is unavailable.");
+            var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, templatePath) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", templatePath);
+            if (TemplateGridMessage(schematic.GetState_SnapGridSize()) is { } gridMessage)
+                blockers.Add(Blocker("TEMPLATE_GRID_INCOMPATIBLE", gridMessage));
+            var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var iterator = SCH.ISch_BasicContainerHelper.SchIterator_Create(schematic) ?? throw new ApiException(422, "SCHDOC_ITERATOR_UNAVAILABLE", templatePath);
+            try
+            {
+                for (var value = SCH.ISch_IteratorHelper.FirstSchObject(iterator); value is not null; value = SCH.ISch_IteratorHelper.NextSchObject(iterator))
+                    if (AltiumEnum.NameOf((SCH.TObjectId)value.Internal_GetState_ObjectId()) is { } name)
+                        counts[name] = counts.GetValueOrDefault(name) + 1;
+            }
+            finally { var owned = iterator; SCH.ISch_BasicContainerHelper.SchIterator_Destroy(schematic, ref owned); }
+            if (TemplateDesignObjectMessage(counts) is { } objectMessage)
+                blockers.Add(Blocker("TEMPLATE_NOT_BLANK", objectMessage));
+            return blockers;
+        }
+        finally
+        {
+            if (!wasOpen && IClientHelper.GetDocumentByPath(client, templatePath) is { } open)
+                IClientHelper.CloseDocument(client, open);
+        }
+    }
     private static JsonObject VerifyCompiledSources(JsonObject compile, IReadOnlyDictionary<string, string> pagePaths)
     {
         var census = compile["native_census"] as JsonObject ?? throw new ApiException(422, "BOOK_COMPILE_CENSUS_MISSING", "Native project compile did not return its source-document census.");
@@ -696,7 +951,7 @@ internal static class SheetDrawingBookActions
             throw new ApiException(404, "BOOK_STATE_NOT_FOUND", statePath);
         var before = HashFile(statePath);
         var expected = JsonFields.String(parameters, "expected_state_sha256");
-        if (expected is not null && !expected.Equals(before, StringComparison.OrdinalIgnoreCase))
+        if (expected is not null && !FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Book state changed after inspection.", new
             {
                 expected,
@@ -728,7 +983,7 @@ internal static class SheetDrawingBookActions
         if (accepted.Count == 0)
             throw new ApiException(400, "NOTHING_TO_ACCEPT", "Name pages and/or set project=true.");
         var backup = statePath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(statePath, backup, false);
+        { File.Copy(statePath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(statePath, backup); }
         ProviderDocuments.Write(statePath, state);
         return new
         {
@@ -819,7 +1074,7 @@ internal static class SheetDrawingBookActions
             added.Add(new JsonObject { ["page_key"] = key, ["path"] = path, ["native_sha256"] = HashFile(path) });
         }
         serverDocument.SetModified(true);
-        if (!serverDocument.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(serverDocument.DoSafeFileSave("")))
             throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
         WorkspaceActions.CloseProject(JsonSerializer.SerializeToElement(new
         {
@@ -949,7 +1204,7 @@ internal static class SheetDrawingBookActions
                 var projectDocument = IProjectHelper.DM_ServerDocument(project)
                     ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
                 projectDocument.SetModified(true);
-                projectDocument.DoSafeFileSave("");
+                { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             }
             results.Add(new JsonObject
             {
@@ -1019,6 +1274,41 @@ internal static class SheetDrawingBookActions
         }
         return result;
     }
+
+    /// <summary>
+    /// SCHIR: the book's per-page primitive edits as one change set (SheetDrawingPlanActions.ChangeSetProducer).
+    /// Sheet-symbol instances, sheet options/title blocks, new pages and a new book are not schematic.apply rows:
+    /// any of them withholds the change set (schematic.sheet_book.apply stays the route for those).
+    /// </summary>
+    private static JsonObject BookChangeSet(JsonObject book, IReadOnlyDictionary<string, string> files, bool newBook, int blockerCount)
+    {
+        var gaps = new List<string>();
+        if (blockerCount > 0)
+            gaps.Add("plan has blockers");
+        if (newBook)
+            gaps.Add("new book (scaffold)");
+        foreach (var key in book["new_page_keys"]!.AsArray())
+            gaps.Add($"{key}: new page (scaffold)");
+        var pages = new List<(string Id, string Path, List<JsonObject> Operations)>();
+        foreach (var page in book["native_pages"]!.AsArray().OfType<JsonObject>())
+        {
+            var key = page["page_key"]!.GetValue<string>();
+            if (page["block_instances"]!.AsArray().Count > 0 || page["block_deletions"]!.AsArray().Count > 0)
+                gaps.Add($"{key}: sheet-symbol instances (schematic.block.apply)");
+            if (page["set_sheet"]!.GetValue<bool>() || page["set_title_block"]!.GetValue<bool>())
+                gaps.Add($"{key}: sheet options / title block");
+            if (!files.TryGetValue(key, out var path))
+            {
+                gaps.Add($"{key}: no document path");
+                continue;
+            }
+            pages.Add(("page-" + SheetDrawingPlanCoreSlug(key), path, page["schematic_operations"]!.AsArray().OfType<JsonObject>().Select(row => (JsonObject)row.DeepClone()).ToList()));
+        }
+        return SheetDrawingPlanActions.ChangeSetProducer("schematic.sheet_book.plan", book["content_hash"]!.GetValue<string>(), pages, gaps);
+    }
+
+    private static string SheetDrawingPlanCoreSlug(string key) =>
+        new string(key.ToLowerInvariant().Select(c => char.IsLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
 
     private static JsonObject ProjectSheetSymbol(JsonObject symbol)
     {

@@ -100,11 +100,19 @@ etch apply libs/work/mylib.PcbLib libs/desired/mylib.pcblib.json --dry-run   # d
 etch render libs/work/mylib.PcbLib --only SOD-323   # PNGs into ./etch-render/mylib
 etch render path/to/Board.PcbDoc [out_dir] [--size 1920x1080]   # SchDoc/PcbDoc (local: staged with its project) -> PNGs + manifest.json in ./etch-render/<stem>/
 etch render path/to/Board.PcbDoc --part U500,C505 [--margin 3] [--net VDD_3V3]   # frame parts (pcb.query bounds + margin), net-color highlight
+etch render path/to/Board.PcbDoc --highlight-part U2 [--net-class Power] [--component-class 'All Components'] [--query "IsVia"] [--highlight-mode dim|filter|dim-thicken|graph-thicken]   # Altium's own highlight of one query (terms joined with Or; default dim: the rest dimmed)
+etch render path/to/Sheet.SchDoc --query IsPart   # SchDoc: schematic query, Altium's filter highlight (whole sheet, no --part/--region)
+# --net alone keeps the net-color highlight; with another focus flag or --highlight-mode it joins the query as InNet('<net>').
+# Names are quoted for Altium ('All Nets' is fine); a name containing ' is refused (write the term with --query). No match fails
+# HIGHLIGHT_QUERY_EMPTY. Highlights are 2D (and single-layer --layers captures); 3D views are not highlighted.
 etch render path/to/Board.PcbDoc --region 10,20,40,45 | --layers "Top Layer,Top Overlay"   # region: mm from the board origin (frame of etch view/export); add --region-absolute for etch find's absolute bounds_mm
 etch render path/to/project.PrjPcb --all-sheets --pdf   # every SchDoc (+ PcbDocs) as PNGs and one <stem>.pdf; read-only, no OutJob
 etch render path/to/Board.PcbDoc --drc   # run Altium's DRC, capture Altium's own violation display (DRC error + detail markers), then clear the violations
 etch render path/to/Board.PcbDoc --violation 3 [--margin 3]   # frame DRC violation 3 (etch check --drc row order) with Altium's violation display (implies --drc)
 etch render libs/work/mylib.PcbLib --only SOD-323 --options '{"views":["isometric"]}' --projection perspective   # 3D: Altium's own perspective projection (default orthographic)
+etch render path/to/Board.PcbDoc --views isometric [--projection perspective] [--force]   # PcbDoc/PrjPcb 3D: Altium's own cameras (2d, top, bottom, front, back, left, right, isometric; comma list), same as --options '{"views":[...]}'
+# A document render takes only views in --options (any other key is refused, not ignored). 3D views are whole-board captures:
+# not with --part/--region/--violation or a highlight focus (client error); a SchDoc renders 2d only; a PrjPcb's SchDocs list --views as ignored.
 # All render colours are Altium's own (the current view configuration: layer colours, 2D/3D background, 3D copper/mask/silk);
 # 3D captures report them as camera.altium_colors. Changed Altium colours? re-render with --force.
 etch pull libs/work/mylib.PcbLib         # host-observed bundle + models -> mylib.observed.json(+.assets), edit and apply it
@@ -123,7 +131,7 @@ etch eco path/to/project.PrjPcb [--apply] [--only ID]   # schematic -> PCB diffe
 etch eco path/to/project.PrjPcb --to schematic [--apply]   # back-annotate PCB changes (footprints, re-annotation, swaps) into the schematics
 # ECO apply: the release plugin applies ECOs; a plugin built from this source shows and plans them (--apply,
 # sync --apply-eco: 501 OPTIONAL_RE_NOT_IN_BUILD). Other release-only actions: docs/CAPABILITY-MATRIX.md.
-etch outputs path/to/project.PrjPcb --package fab|assembly|docs|all [--strict-outputs]  # Gerber/drill/IPC-2581 (+ copper-layer check), pick&place/STEP/BOM, PDFs -> ./etch-outputs/<stem>/<medium>/
+etch outputs path/to/project.PrjPcb --package fab|assembly|manufacturing|docs|all [--allow-project-changes] [--strict-outputs]  # Gerber/drill/ODB++/IPC-2581 (+ copper-layer check), pick&place/STEP/assembly BOM (CSV + Excel, Simple BOM fallback; BOM_REPORT_MISSING warning without it), PDFs -> ./etch-outputs/<stem>/<medium>/; a missing Fabrication/Assembly OutJob is made through Altium
 etch outputs path/to/project.PrjPcb --outjob Fab.OutJob [--medium Fabrication]   # any one OutJob container
 etch export path/to/project.PrjPcb [--out design.json]  # the design as JSON: parts, placement/heights, nets, BOM, outline, stackup, rules
 etch view netlist|parts|placement|stackup path/to/project.PrjPcb [--sheet G] [--net G] [--part G] [--fitted-only] [--format text|tsv|json]   # compact views of the export
@@ -132,7 +140,13 @@ etch view net VCC_3V3 path/to/project.PrjPcb           # every pin on the net; t
 etch view near U500 path/to/project.PrjPcb --within 5  # parts whose centre lies within 5 mm (centre distance)
 etch snapshot path/to/project.PrjPcb                  # read once (read-only scopes) -> handle; ETCH_SNAPSHOT=<handle> etch view parts reads offline
 etch islands path/to/project.PrjPcb|design.json [--r-bridge 1M] [--rules r.yaml] [--main NET] [--json]   # galvanic islands and the parts bridging them
+etch summary path/to/project.PrjPcb|design.json [--erc P|--no-erc] [--json]   # sheets, counts, part kinds, rails, classes, pairs, variants, parameters, compile state, ERC setup
+etch ask multi-driver|single-pin-nets|unconnected-pins|rails|cross-sheet|diff-pairs|classes|hierarchy|variants path/to/project.PrjPcb|design.json   # named questions
+etch ask nets|pins|parts|classes|diff_pairs|sheets|variants design.json --where 'FIELD OP VALUE' [--select a,b] [--group-by F] [--sort F] [--variant V] [--limit 50]   # declarative query, no code
+etch erc-config path/to/project.PrjPcb|options.json [--all] [--json]   # ERC levels per violation type and the connection matrix (native read, no compile)
+etch result ~/.cache/etch/results/mcp/<sha>.json [--key components] [--cursor C] [--limit 50]   # one page of a result too large to print (next_cursor pages on)
 etch diff path/to/project.PrjPcb [--from HEAD~3] [--to HEAD]   # semantic diff between git revisions (default HEAD vs working tree)
+etch diff path/to/project.PrjPcb --against copy/project.PrjPcb --review review/   # two projects, plus one review artifact (HTML + JSON + Altium renders)
 etch board pull path/to/project.PrjPcb                 # <PcbDoc>.board-setup.json: stackup, rules, classes, impedance, drill pairs
 etch board apply path/to/project.PrjPcb [--dry-run]    # write only the sections you changed, then pull the PcbDoc back
 etch mcad export path/to/project.PrjPcb                # enclosure loop: <PcbDoc>.mcad.json + board STEP (holes) for the mechanical tool
@@ -141,6 +155,10 @@ etch sheets plan|apply book.json --project boards/main/Main.PrjPcb --library L.S
                                                        # sch-layout book -> sheets; a hand-edited sheet blocks (PLAN_STALE)
 etch project pull boards/main/Main.PrjPcb       # changed + newly generated documents back into the project folder
 etch project complete boards/main/board.json     # after the first book: add PcbDoc, OutJob, parameters (board.json)
+etch reuse capture 'C:\...\Src.PcbDoc' --book Src.book.json --page SENSOR --anchor U2 --out sensor.block.json   # block: page + parts + own copper
+etch reuse plan 'C:\...\Dst.PcbDoc' --block sensor.block.json --book Dst.book.json --placements place.json --out reuse.plan.json
+etch reuse apply reuse.plan.json --pcb 'C:\...\Dst.PcbDoc' --project 'C:\...\Dst.PrjPcb' --book Dst.book.json --target Top.SchDoc --library L.SchLib --library-hashes H.json --template T.SchDoc
+# over MCP: etch_exec name='reuse apply' (a design write: refused in read-only mode, the user's step in restricted mode)
 etch sheets restore DIGITAL --project boards/main/Main.PrjPcb   # PLAN_STALE: discard a hand edit
 etch sheets keep DIGITAL --project boards/main/Main.PrjPcb      # PLAN_STALE: accept a hand edit (pull it first)
 etch open 'C:\...\P.PrjPcb' [--no-compile] [--close]   # live editor: open a project as you would and keep it open
@@ -154,17 +172,21 @@ etch find 'C:\...\B.PcbDoc' "InNet('GND') and IsPad"    # Altium's own query lan
 etch show 'C:\...\B.PcbDoc' --net GND | --designator C1 [--pad 1] | --pin U1-5 | --uid U | --drc-result r.json --index 3 | --record rec.json
                                                        # select + frame one object in Altium for you (view/selection only)
 etch selection [--json] [--selection-id ID] [--validate ID|file.json]   # what you selected in Altium, as records (schematic -> footprint when the project is open)
-etch ipc footprints/out/QFN-batch.csv [--per-footprint] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/
-etch job <id> --wait | --cancel                        # after --detach or --wait-timeout
+etch ipc footprints/out/QFN-batch.csv [--per-footprint] [--pad-shape profile|wizard] # Altium IPC batch generator -> new PcbLib(s) in ./etch-ipc/ (profile: rounded leaded/QFN lands)
+etch job <id> --wait [--timeout N] | --cancel         # after --detach, --wait-timeout or --wait-seconds (also an MCP call's job_id)
+etch recovery                                          # host startup recovery (GET /v1/recovery): interrupted jobs, restart_rollback {status, reason, restored_paths}, stale document locks
 etch selftest                                          # host smoke test (~8 s): ready, dialogs, catalog, refresh/converge/render
 etch upgrade check [--family F ...] [--json]           # after an Altium update: self test, one smoke case per family with writes plus one case per native write route of that family (docs/ALTIUM-UPDATES.md), on throwaway copies of bundled fixtures (route inputs ETCH_CANARY_OUTJOB_FAB / _OUTJOB_ASSEMBLY / _RULES are site files; never your documents); per family passed (smoke + every route passed) | failed(reason) | skipped(reason) | not-self-testable; passed families get a selftest qualification record (altium-qualification.json, INSTALL.md) and may write; target <= 10 min; builds nothing; stops before staging (UPGRADE_CHECK_ALTIUM_INCOMPATIBLE) when the plugin reports this Altium build as incompatible, or (UPGRADE_CANARY_ROOT_NOT_ALLOWED) when the instance cannot stage under its canary root
                                                        # with the four ETCH_CANARY_* site inputs set, a full run also runs the extended canary (pin frame, pose matrix; remote: needs ETCH_HOST_SSH) and records the behavioral-canary receipt on the host
 etch upgrade status                                    # per-family write qualification of the running Altium build (maintainer list, selftest, manual, or unqualified); applies the cached/bundled maintainer list first
 etch upgrade qualify --manual --family F [--family G] --reason "..."   # your own override: qualify writes in these families on the running Altium build (--all: every family)
 etch upgrade qualify --manual --revoke [--yes]         # remove your own manual qualifications for the running Altium build (asks first)
+etch upgrade qualify --manual --revoke --record ID [--record ID2] [--yes]   # remove only these records (ids or recorded-at values from the dry run); an unknown id is refused with the list
 etch update check | install [--yes] | auto on|off|status | skip X.Y.Z   # Windows installer installs: daily check, asks, installs only a digest- and signature-verified installer (INSTALL.md "Automatic updates"); pip installs: check only; also fetches the signed list of known-good Altium builds (`etch upgrade status` applies it)
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent
+etch call <action> --read-only --compact --fields K   # MCP etch_exec_read shape; --idempotency-key KEY as etch_exec
+etch host wait-idle --args '{"timeout_ms": 500}'     # raw host tool (health, activity, wait-idle, artifacts, ...), MCP params
 etch dev reload | install                              # plugin dev loop: worker hot reload (~25 s) / host install + restart (~50 s)
 ```
 
@@ -175,7 +197,9 @@ alone), and after `apply` the converged library is downloaded back over the loca
 file. Daily `apply` is one `library.converge`: electrical-risk rows are shown and
 auto-approved for that exact before/after hash; conflicts and protected deletions
 always stop (exit 3). Waits never time out a healthy job (`--wait-timeout` caps
-them, exit 124); Ctrl-C cancels a queued job and leaves a running one to finish on the host (exit 130); `--timeout` is per request.
+them, exit 124; `--wait-seconds N` instead prints a `{job_id, status: "running"}` handle after N s, exit 0,
+and `etch job <id> --wait` later prints the same reply the call would have; a multi-step verb stops after its
+host job, as with `--detach`); Ctrl-C cancels a queued job and leaves a running one to finish on the host (exit 130); `--timeout` is per request.
 
 Project verbs (`check`, `sync`, `eco`, `outputs`, …) stage the project folder plus the libraries
 the `.PrjPcb` declares: library `[DocumentN]` entries (relative ones such as `..\Libs\X.PcbLib`
@@ -218,8 +242,25 @@ PCB copper questions are one group, `etch pcb`, over one cached copper fetch per
 other nets within a distance), `net` (one net's summary), `clearance`, `distance`, `pair` and
 `reference`. `etch view near DES --within MM` is different: part centre distance from the design export.
 
+`etch cam compare PCB [--fab DIR] [--ipc356 FILE] [--resolution MM] [--json]` is a read-only netlist compare
+(a CAM open/short check). Copper is the fab package in `DIR` (RS-274X copper Gerbers + Excellon NC drill, for
+example from `etch outputs ... --out DIR`) or, without `--fab`, the board's own copper database (one
+`pcb.copper.inspect` fetch). The reference is the board's pads (designator, pin, net, position, copper layers)
+or an IPC-D-356/356A file. Each copper layer is rasterised in drawing order (Gerber clear polarity cuts pours),
+copper pixels are labelled into islands, plated holes and vias join layers, and every pad is located in the
+islands under it. Per net: one island = matched, more = `opens` (pad groups, the nearest pads and the closest
+copper approach between the groups), an island reached by two or more nets = `shorts` (pads per net and, from the
+board database, where the nets' copper touches), a pad with no copper = `unconnected_pads`; islands no pad
+reaches are listed as `floating_islands` (information). Pads without a net count as their own net, so copper
+from a named net onto them is a short. Anything that could hide or invent copper (unsupported Gerber constructs
+such as step-and-repeat or single-quadrant arcs, plane layers, missing layers or drill files, a package that does
+not line up with the board, a raster coarser than 0.05 mm) is an `indeterminate_reasons` entry. Files are named
+by base name and SHA-256 only. Exit 0 = match, 1 = differences, 3 = indeterminate, 2 = usage/input error.
+Altium's own CAMtastic netlist compare is not used: its import, extract and compare commands are dialog-driven
+and its results have no public typed read-back.
+
 MCP: `etch-mcp` uses the same `~/.config/etch` client and the same code as the CLI. By default it lists
-a hybrid surface of 13 tools: direct daily tools (`etch_status`, `etch_pull`, `etch_apply` (library,
+a hybrid surface of 14 tools: direct daily tools (`etch_status`, `etch_summary`, `etch_pull`, `etch_apply` (library,
 desired, dry_run, require_risk_approval, assets), `etch_check` (project, drc, pcb), `etch_render`
 (library with only/strict, or a SchDoc/PcbDoc/PrjPcb document), `etch_find`, `etch_show`, `etch_plan`,
 `etch_review`) plus `etch_search`, `etch_describe`, `etch_exec_read` and `etch_exec`, which reach every
@@ -298,7 +339,8 @@ Project snapshot v1.1 remains compatible for existing callers.
   piped, a plain `etch: progress ...` line when the step changes and at most every 10 s otherwise; with `--json`
   nothing. `etch upgrade check` adds `[n/N, about ... left]` to each family's PASS/FAIL line.
   When stderr is not a terminal (agents, scripts, the MCP server) etch prints the JSON envelope
-  `{"error": {"code": ..., "message": ...}}` as before, followed by `etch: <hint>`. `--json` (or a command's own
+  `{"error": {"code": ..., "message": ..., "retryable": ..., "next": {"mcp": ..., "cli": ...}}}`, followed by
+  `etch: <hint>` ([ERROR-CODES.md](ERROR-CODES.md); a terminal shows `next: <command>`). `--json` (or a command's own
   `--json`, or `--verbose`) prints the envelope on a terminal too; `ETCH_ERRORS=json` forces the envelope; `ETCH_ERRORS=human` applies on a terminal only and never overrides `--json`, a pipe or MCP.
   Input errors found before anything is sent to Altium have their own codes: `PATH_NOT_FOUND`,
   `ARGUMENT_REQUIRED` (an option the command needs is missing), `ARGUMENT_INVALID` (a value or a combination
@@ -309,6 +351,13 @@ Project snapshot v1.1 remains compatible for existing callers.
   PcbLib or SchLib), `ASSET_PATH_INVALID` and `ASSETS_NOT_FOUND` (bundle model assets).
   Exit codes: 0 ok, 2 usage or input error, 3 the check found problems (or a result is incomplete), 124 a job
   wait timed out, 130 interrupted.
+- **Large replies.** Every verb's JSON (`--json`, or any output on a pipe) obeys the 32 KiB reply cap of the MCP
+  replies (`ETCH_REPLY_INLINE_MAX_BYTES`): over it the reply is written to `<state dir>/results/mcp/` and etch prints
+  `result_file`, `result_inline: false`, a `summary` (list counts, first rows) and a hint; page it with
+  `etch result <result_file.local_path>`. The global `--inline` flag before the verb (or `ETCH_REPLY_INLINE=1`) prints it in full.
+  `etch call` takes the shared paging params `limit` and `page` on the reads that page and returns `paging`
+  (`limit`, `page`, `truncated`, `next_page`, `hint`); `--compact` lists the largest multi-row reads as
+  `{columns, rows}` (locators with `--fields locator`).
 - **Colour.** Only on a terminal: errors red, warnings yellow, passes green, hints dim, `etch doctor` rows
   with ✓/✗ (ASCII `ok`/`x` when the console code page cannot show them). `--color auto|always|never` (or
   `ETCH_COLOR`) wins; otherwise `NO_COLOR` turns it off and `FORCE_COLOR`/`CLICOLOR_FORCE` on, and `TERM=dumb`
@@ -335,17 +384,18 @@ Project snapshot v1.1 remains compatible for existing callers.
 ## Blocking dialogs
 
 Every etch verb (and every MCP daily tool) watches the host's dialog guard while it waits for a
-job, and when a submit is refused because a dialog blocks Altium. A blocking dialog is dismissed
-through the plugin API action `system.dialog.dismiss` (`POST /v1/dialog-policy/dismiss`, token +
-signature like every request): the plugin starts its own shipped `dismiss-altium-dialog.ps1` as a
-separate, hidden, time-bounded helper process in Altium's desktop session. The client sends only the
-latched dialog's title and class (they must match the incident the plugin reported); the helper
-screenshots the screen and the dialog (into `~/.cache/etch/dialogs/`) and posts WM_CLOSE to that
-exact process-owned window only (never buttons, keys or mouse; account/license dialogs are never
-touched), then the guard latch is cleared. This works the same in local and remote mode and needs
-no ssh. The job itself usually ends with an error (the dialog interrupted it); the dialog's text is
-in the screenshot.
-`etch dialog dismiss` does the same by hand; `ETCH_AUTO_DISMISS_DIALOGS=0` turns it off.
+job, and when a submit is refused because a dialog blocks Altium. By default etch only reports such a
+dialog (fail fast: the host latched it because no approved policy admits it in that context) and the
+refused job fails with the guard's error; it never closes the dialog on its own.
+`etch dialog dismiss` closes it by hand through the plugin API action `system.dialog.dismiss`
+(`POST /v1/dialog-policy/dismiss`, token + signature like every request): the plugin starts its own
+shipped `dismiss-altium-dialog.ps1` as a separate, hidden, time-bounded helper process in Altium's
+desktop session. The client sends only the latched dialog's title and class (they must match the
+incident the plugin reported); the helper screenshots the screen and the dialog (into
+`~/.cache/etch/dialogs/`) and posts WM_CLOSE to that exact process-owned window only (never buttons,
+keys or mouse; account/license dialogs are never touched), then the guard latch is cleared. This
+works the same in local and remote mode and needs no ssh. `ETCH_AUTO_DISMISS_DIALOGS=1` makes every
+verb dismiss automatically, as before 1.8.3; `ETCH_AUTO_DISMISS_DIALOGS=0` turns the watch off.
 
 **Sign-in windows.** etch never triggers, uses or completes an Altium 365 / account sign-in. A window whose
 title or class looks like a sign-in (sign in, log in, Altium 365, account, Workspace login) is cancelled or
@@ -411,7 +461,9 @@ via-stitching fill is acknowledged with its OK button by `pcb.stitching.apply` a
   proof that an Altium operation started, completed, or succeeded.
 - The API is bearer-authenticated, action-allowlisted, schema-validated and
   confined to configured filesystem roots. There is no remote shell, generic
-  process launcher or arbitrary script endpoint.
+  process launcher or arbitrary script endpoint. The only processes the plugin
+  starts are the two fixed exceptions listed in MANAGED-API (dialog recovery and
+  the non-interactive Git ref launcher, which never pushes).
 - Productive Altium jobs are serialized. Durable job state, idempotency keys,
   checkpoints, hashes and results live in SQLite.
 - PcbLib images come directly from the active **PcbLib editor**. They are not
@@ -512,8 +564,36 @@ session-0 launches are rejected.
 
 ## API and CLI
 
-`etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary);
-`etch describe <action>` shows its params, errors and an example `etch call` (MCP: `etch_search`, `etch_describe`).
+`etch actions [filter] [--family F] [--read-only]` lists every managed action (read/mutating, maturity, one-line summary).
+`etch search [words] [--kind verb|action|tool] [--limit N] [--read-only|--writes] [--include-legacy] [--include-hidden]`
+finds verbs,
+native actions and raw host tools: the same rows as MCP `etch_search`. Each row carries `sig`, the name with its
+required params (`pcb.query(expression, path)`); a pull/plan/apply set is one row (the prefix named once, `members`
+such as `plan(path, plan_path)`). Rows not callable here (not promoted, or needing the private overlay in a build
+without it) and legacy aliases are left out and counted per reason in `hidden` (`not_promoted`, `overlay_absent`,
+`legacy`); `--include-legacy` shows the legacy aliases, `--include-hidden` every row. Legacy aliases (`outjob.apply`,
+`variant.apply`, `draftsman.apply`, `library.plan`) still run for one release: `etch call` prints an
+`ACTION_DEPRECATED` warning (also first in the job's `warnings`, with `replacement` and `next`), and describe shows
+`deprecated: {replacement, then, removal}`. Use `design.outjob.plan`/`apply`, `design.variant.plan`/`apply`,
+`design.draftsman.plan`/`apply` and `library.state.plan`/`apply`. Renamed actions and params (canonical names such as
+`bom.check`, `project`, `out_dir`, `if_hash`; table in CLIENTS-AND-MCP.md, "Action and param names") work the same
+way: the old name still runs until the next minor release and `etch call` prints `ACTION_DEPRECATED` or
+`PARAM_DEPRECATED` on stderr; a param given under both names is refused with `ARGUMENT_INVALID`. A reply stays under the 32 KiB inline cap: rows beyond it count in `truncated` with `truncated_by`. `etch describe <name> [<name> ...] [--sections KEY ...]
+[--verbose]` takes any of those names, a set's prefix (its members) or a direct tool (`etch_open`); several names
+give `{count, results}`. With `--json` it prints exactly the `etch_describe` reply. The short form clips
+descriptions and param help to 120 characters; `--verbose` adds the full texts, error codes and guarantees, and an
+entry over about 4 KB drops its largest sections (named in `omitted`; `--sections` returns them). `etch describe <name>
+--schema` (MCP `etch_describe sections=["schema"]`, the same JSON) prints only the typed JSON Schemas:
+`{name, kind, schema: {$schema, params, result}}` (verbs included: `params` from their CLI
+options); `result` is null for names whose reply is not catalogued yet (see
+docs/MANAGED-API.md, "Typed action schemas"). Both share one implementation with the MCP tools, and `tests/test_cli_mcp_parity.py` checks that every
+MCP tool, catalogue action and raw host tool has a CLI twin with the same parameter names (both directions; known
+differences are listed there with a reason). The direct MCP tools take their param types from the same
+argparse definitions (`etch_mcp_cli_schema`), so a CLI flag's type and choices are what MCP advertises.
+
+Offline drift: `etch status --input <file> [--output F] [--cached-only]` is `etch drift` (MCP `etch_status` with
+`input_path`). The library IR verbs also accept the MCP spellings: `release plan/review` and `import`
+`--desired-bundle-path`, `release review --output-directory`.
 How to explore an existing design step by step: the etch-review skill ([SKILL.md](../src/etch_for_altium/skills/etch-review/SKILL.md)).
 
 - `GET /v1/health` — in-process plugin liveness
@@ -642,7 +722,8 @@ native creation covers schematic harness connectivity and graphics.
   refuses to build a host connection). `etch describe <action>` prints what the catalogue states about side
   effects (modifies documents = the `mutating` flag; focus as worded in the description; it does not record
   documents outside the staging slot). `etch outputs --package` never writes into the local project unless
-  `--allow-project-changes` is given (adding a template OutJob or binding a medium changes the .PrjPcb).
+  `--allow-project-changes` is given (making a Fabrication/Assembly OutJob through Altium, adding a template OutJob
+  or binding a medium changes the .PrjPcb). The project may also be a host .PrjPcb path.
 - **`etch view`** prints one compact view of that export so a first read of a design fits an
   agent's context (a 4-layer test board, 242 parts / 154 nets: netlist 7 kB + parts 30 kB, placement 12 kB, versus 576 kB
   connectivity, 590 kB BOM and 5.3 MB placement for the raw reads). Kinds: `netlist` (one line per net: name, pin count,
@@ -663,6 +744,19 @@ native creation covers schematic harness connectivity and graphics.
   change writes). The diff schema is `org.etch.design-diff` 1.5.0; PCB parameters are compared only when
   both exports carry them (export 1.3.0, `board.pcb_parameters_reported`; `pcb_parameters_compared` says
   whether they were), so a diff against an older cached export does not report every part losing them.
+  `--against OTHER.PrjPcb` compares the project as it is with a second project (local or host path, for example a
+  copy with a planned change) instead of git revisions. `--review DIR` also writes one review artifact into a local
+  directory, read-only on both boards: `review.html` (inline CSS, no external assets), `review.json` (schema
+  `org.etch.review-artifact` 1.0.0: the semantic diff summary, the copper route delta keyed on Altium's geometry
+  id, the DRC delta from Altium's batch DRC on both boards, the focus and the image list with hashes) and six PNGs
+  with fixed names (`before-2d.png`, `before-bottom.png`, `before-3d.png`, `after-...`). The 2D renders focus the
+  changed parts and nets with Altium's own dim highlight (`InComponent('R3') Or InNet('SDA')`: the changed objects
+  drawn normally, everything else dimmed by Altium; before: removed/moved/changed parts and nets with removed copper,
+  after: added/moved/changed parts and nets with added copper); the Bottom Layer render is Altium's single-layer
+  mode of the same highlight; the 3D isometric view is not highlighted. Renders keep Altium's current view colours
+  (PNG optimisation is lossless; `--review-size WxH`, default 1200x800). The artifact carries no host or local
+  paths, job ids or timestamps. A focus that matches nothing on one side renders that side plain. A DRC that fails
+  on one side is reported (`drc.available: false` with the error code) and the rest is still written.
 - **`etch board pull|apply`** round-trips a PcbDoc's board setup through
   `<PcbDoc>.board-setup.json`, the inputs of the typed writers (`pcb.stackup.apply`, `pcb.rules.apply`,
   `pcb.connectivity.apply`, `pcb.impedance.apply`, `pcb.drill_pairs.apply`) in a short form: stackup
@@ -767,6 +861,9 @@ released visibility flags in a `finally` path.
 Recognized typed families are Gerber, Gerber X2, ODB++, IPC-2581, NC drill,
 pick-and-place, test-point, BOM, PCB print and schematic print.
 
+To check a generated fab package against the board it came from, run `etch cam compare PCB --fab DIR`
+(netlist compare of the Gerber copper and NC drill against the board's pads; see the `etch pcb` section).
+
 `project.configure_outjob` creates a new `.OutJob`; it never overwrites the
 source or destination. A trusted template must already contain every requested
 generator because Altium's serialized generator records are version-specific.
@@ -833,6 +930,15 @@ connection arrays. A complete first-level native object-ID census fails closed
 when an unpromoted object type is present. Staged SchDoc writer canaries prove
 wire, junction, net-label, port, power-port and no-connect round trips without
 publishing; productive schematic apply remains blocked for unproven families.
+
+## IBIS file check
+
+`etch ibis-check FILE.ibs [--component NAME] [--pins 1,2,3] [--json]` reads an IBIS file on this machine (no host)
+and prints its `[Component]`, `[Model]`/`[Model Selector]` names and `[Pin]` table size. Errors: a pin whose model
+has no `[Model]` or `[Model Selector]` (`POWER`, `GND`, `NC` and `CIRCUITCALL` are reserved), a pin named twice, and,
+with `--pins`, a symbol pin without an IBIS `[Pin]` row; IBIS pins the symbol lacks are a warning. Exit code 0 when
+clean, 1 with errors, 2 when the file cannot be read. Assign the checked model to a placed part with the `si_model`
+operation of `schematic.component_links.apply` (see MANAGED-API).
 
 ## Symbol style lint
 
@@ -918,11 +1024,44 @@ save/readback.
 
 `vcs.initialize`, `vcs.stage`, `vcs.commit`, `vcs.inspect`, `vcs.revert`,
 `vcs.update` and `vcs.push` drive Altium's installed Git provider and typed VCS
-objects; they never shell out to Git. Local repository creation, explicit
+objects; they never shell out to Git (only the read-only `git_refs` block of
+`vcs.inspect` does). Local repository creation, explicit
 stage/commit, modified-file detection and revert have a disposable native canary
 receipt (under `C:\Etch\evidence` on the host). Update and implicit push fail
 immediately with `VCS_REMOTE_REQUIRED` when the project has no upstream.
-The native provider rejects local bare and non-bare push targets, so remote
-update/push stay guarded until validated against an authorized SSH/HTTPS
-upstream.
+On Altium 26.12 a local bare repository works as the push upstream (for
+example a `.git` folder on the same machine); SSH/HTTPS upstreams are not
+live-proven yet.
+
+Branches, tags, fetch and pull: Altium's typed VCS API has no ref operations, so
+`vcs.refs.plan` / `vcs.refs.apply` run the installed Git executable (PATH, the Git
+for Windows default location, or `ETCH_GIT_EXE`) with a fixed argument list, no
+shell, and no prompts (no credential or sign-in window can appear; a remote that
+needs credentials fails with a typed error). Remote URLs and Git errors never carry
+credentials (`https://***@host/...`). `vcs.inspect` adds a read-only `git_refs`
+block: current branch, HEAD, upstream with ahead/behind, branches, tags (annotated
+or not) and remotes.
+
+```bash
+etch call vcs.refs.plan --params '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b"}'
+etch call vcs.refs.apply --params '{"project_path": "C:/work/demo/Demo.PrjPcb", "operation": "branch.create", "name": "rev-b", "expected_plan_hash": "<plan_hash>"}'
+```
+
+| `operation` | Fields | Refuses with |
+|---|---|---|
+| `branch.create` | `name`, optional `start_point` (default HEAD) | `VCS_BRANCH_EXISTS`, `VCS_REF_NAME_INVALID` |
+| `branch.switch` | `name` | `VCS_WORKING_TREE_DIRTY`, `VCS_UNSAVED_DOCUMENTS`, `VCS_CHANGES_OPEN_PROJECT_FILE`, `VCS_ALREADY_ON_BRANCH` |
+| `branch.delete` | `name` | `VCS_BRANCH_IS_CURRENT`, `VCS_BRANCH_NOT_MERGED` (no force delete) |
+| `tag.create` | `name`, `message` (annotated only), optional `target` | `VCS_TAG_EXISTS` (tags are never moved), `VCS_GIT_IDENTITY_REQUIRED` |
+| `tag.delete` | `name` | `VCS_TAG_NOT_FOUND` |
+| `fetch` | optional `remote` (default: the branch's upstream remote, then `origin`) | `VCS_REMOTE_NOT_FOUND`, `VCS_FETCH_FAILED` |
+| `pull` | none (the current branch's upstream) | `VCS_NO_UPSTREAM`, `VCS_PULL_NOT_FAST_FORWARD`, plus the switch refusals |
+
+The plan reports `applicable` and a typed `refusal` instead of failing; apply re-plans
+and refuses a changed plan with `VCS_REF_PLAN_STALE`. A switch or pull closes only
+the open documents whose files change, runs Git, and reopens them natively (the
+result lists each reopened document with its modified flag). Untracked files do not
+block a switch. Pull fetches and then only fast-forwards: it never merges, rebases
+or pushes, and a diverged branch is refused with nothing in the working copy changed.
+`vcs.push` is unchanged and stays on the guarded native route.
 

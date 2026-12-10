@@ -61,6 +61,36 @@ def test_setup_renames_stale_dev_workers_and_never_deletes(tmp_path):
     assert etch_setup.stale_dev_workers("1.8.2", root) == []
 
 
+def test_setup_retires_same_version_dev_workers_that_differ_from_the_release_worker(tmp_path):
+    root = _plugin_root(tmp_path)
+    release_dll = root / "instances" / "nodev" / "worker" / "release" / etch_setup.WORKER_DLL
+    _fake_worker(release_dll.parent, "1.8.2.0")
+    release_dll.write_bytes(release_dll.read_bytes() + b"release")                # same version, other bytes
+    copy = _fake_worker(root / "instances" / "copy" / "worker" / "current", None)  # the installer's copy
+    (copy / etch_setup.WORKER_DLL).write_bytes(release_dll.read_bytes())
+    sha = etch_setup._sha256(release_dll).upper()                                  # case does not matter
+    stale = {folder.relative_to(root).as_posix() for folder, _ in
+             etch_setup.stale_dev_workers("1.8.2", root, release_worker_sha256=sha)}
+    assert stale == {"instances/old/worker/current", "instances/unreadable/worker/current", "worker/current",
+                     "instances/same/worker/current", "instances/newer/worker/current"}
+    steps: list[str] = []
+    when = datetime(2026, 12, 7, 1, 0, tzinfo=timezone.utc)
+    retired = etch_setup.retire_stale_dev_workers("1.8.2", dry_run=False, step=steps.append, root=root, now=when,
+                                                  release_worker_sha256=sha)
+    assert len(retired) == 5
+    assert (root / "instances" / "same" / "worker" / "retired-20261207T010000Z-1.8.2.0-dev" / etch_setup.WORKER_DLL).is_file()
+    assert (root / "instances" / "newer" / "worker" / "retired-20261207T010000Z-1.9.0.0-dev").is_dir()
+    assert (root / "instances" / "old" / "worker" / "retired-20261207T010000Z-1.8.0.0").is_dir()
+    assert (copy / etch_setup.WORKER_DLL).is_file()                                # byte-identical copy stays
+    assert any("not the 1.8.2 release worker" in line for line in steps)
+
+
+def test_setup_passes_the_release_worker_hash():
+    source = (ROOT / "src/etch_for_altium/etch_setup.py").read_text(encoding="utf-8")
+    body = source[source.index("def _install_and_configure"):source.index("def _user_config_only")]
+    assert "release_worker_sha256=payload.get(product.WORKER_DLL)" in body
+
+
 def test_setup_dry_run_and_no_release_version_change_nothing(tmp_path):
     root = _plugin_root(tmp_path)
     steps: list[str] = []
@@ -94,7 +124,10 @@ def test_doctor_fails_on_a_dev_worker_older_than_the_installed_release():
     status, name, detail, hint = etch_ops.worker_build_check(older)
     assert (status, name) == ("fail", "worker build") and "1.8.0.0" in detail and "1.8.2.0" in detail and "etch setup" in hint
     dev = {"build": {"worker_version": "1.8.2.0", "host_version": "1.8.2.0", "source": "instance-dev", "older_than_host": False}}
-    assert etch_ops.worker_build_check(dev)[0] == "ok"
+    status, _, detail, hint = etch_ops.worker_build_check(dev)
+    assert status == "warn" and "shadows the installed release 1.8.2.0" in detail and "etch setup" in hint
+    no_release = {"build": {"worker_version": "1.8.2.0", "host_version": None, "source": "instance-dev", "older_than_host": False}}
+    assert etch_ops.worker_build_check(no_release)[0] == "ok"
     assert etch_ops.worker_build_check({"build": {"worker_version": "1.8.2.0", "host_version": "1.8.2.0", "source": "release",
                                                   "older_than_host": False}})[0] == "ok"
 
@@ -121,7 +154,7 @@ def test_installer_copy_of_the_release_worker_is_reported_as_release():
     assert "var dev = staged && !sameAsRelease;" in describe
     assert "string.Equals(workerSha256, releaseSha256, StringComparison.OrdinalIgnoreCase)" in describe
     assert "!string.IsNullOrEmpty(workerSha256)" in describe          # no hash on either side: keep the path rule
-    assert "_active?.Sha256, ReleaseWorkerSha256()));" in source
+    assert "_active?.Sha256, ReleaseWorkerSha256(), " in source
     release = source[source.index("private static string? ReleaseWorkerSha256()"):]
     release = release[:release.index("\n    }\n") + 6]
     assert "ReleaseWorkerPath()" in release and "SHA256.HashData" in release and "LastWriteTimeUtc" in release

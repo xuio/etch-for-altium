@@ -42,7 +42,9 @@ _LENGTH_RE = re.compile(r"^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*
 LENGTH_FIELDS = frozenset({
     "x", "y", "x1", "y1", "x2", "y2", "x_size", "y_size", "mid_x_size", "mid_y_size", "bottom_x_size",
     "bottom_y_size", "corner_radius", "hole_size", "hole_width", "hole_positive_tolerance",
-    "hole_negative_tolerance", "paste_mask_expansion", "solder_mask_expansion", "width", "length", "size",
+    "hole_negative_tolerance", "paste_mask_expansion", "solder_mask_expansion", "solder_mask_bottom_expansion",
+    "offset_x", "offset_y", "mid_offset_x", "mid_offset_y", "bottom_offset_x", "bottom_offset_y",
+    "width", "length", "size",
     "radius", "secondary_radius", "designator_margin", "center_x", "center_y", "location_x", "location_y", "model_dz",
     "standoff_height", "overall_height", "model_origin", "main_contour", "holes", "inverted_border",
     "inverted_rect_width", "inverted_rect_height", "ttf_text_width", "ttf_text_height", "ttf_offset",
@@ -202,12 +204,18 @@ ENUMS: dict[tuple[str | None, str], dict[int, str]] = {
                             5: "HiZ", 6: "Open Emitter", 7: "Power"},
     ("pad", "pad_mode"): {0: "Simple", 1: "Top-Middle-Bottom", 2: "Full Stack"},
     ("pad", "hole_type"): {0: "Round", 1: "Rect", 2: "Slot"},
+    # IEEE symbol glyphs (Altium's TIeeeSymbol, in its order).
+    ("ieee-symbol", "symbol"): {0: "No Symbol", 1: "Dot", 2: "Right Left Signal Flow", 3: "Clock", 4: "Active Low Input", 5: "Analog Signal In", 6: "Not Logic Connection", 7: "Shift Right", 8: "Postponed Output", 9: "Open Collector", 10: "HiZ", 11: "High Current", 12: "Pulse", 13: "Schmitt", 14: "Delay", 15: "Group Line", 16: "Group Bin", 17: "Active Low Output", 18: "Pi Symbol", 19: "Greater Equal", 20: "Less Equal", 21: "Sigma", 22: "Open Collector Pull Up", 23: "Open Emitter", 24: "Open Emitter Pull Up", 25: "Digital Signal In", 26: "And", 27: "Inverter", 28: "Or", 29: "Xor", 30: "Shift Left", 31: "Input Output", 32: "Open Circuit Output", 33: "Left Right Signal Flow", 34: "Bidirectional Signal Flow", 35: "Internal Pull Up", 36: "Internal Pull Down"},
     ("sch", "orientation"): {0: "0 Degrees", 1: "90 Degrees", 2: "180 Degrees", 3: "270 Degrees"},
     ("sch", "line_width"): {0: "Smallest", 1: "Small", 2: "Medium", 3: "Large"},
     ("sch", "line_style"): {0: "Solid", 1: "Dashed", 2: "Dotted", 3: "Dash Dotted"},
     ("sch", "justification"): {0: "Bottom Left", 1: "Bottom Center", 2: "Bottom Right", 3: "Center Left",
                                4: "Center", 5: "Center Right", 6: "Top Left", 7: "Top Center", 8: "Top Right"},
 }
+#: Pin IEEE symbol fields: Altium's glyph number per pin edge, written with the IEEE symbol names.
+PIN_IEEE_FIELDS = ("symbol_inner", "symbol_inner_edge", "symbol_outer", "symbol_outer_edge")
+for _field in PIN_IEEE_FIELDS:
+    ENUMS[("pin", _field)] = ENUMS[("ieee-symbol", "symbol")]
 #: Other spellings accepted on input (compared without case, spaces or punctuation).
 ENUM_SYNONYMS: dict[str, dict[str, int]] = {
     "electrical": {"bidirectional": 1, "hiz": 5},
@@ -218,12 +226,52 @@ ENUM_SYNONYMS: dict[str, dict[str, int]] = {
     "line_style": {"dashdot": 3},
 }
 
+#: Component type of a footprint or symbol (Altium's "Component Type"; the host maps each token to the running
+#: Altium's ``TComponentKind`` member by name). ``standard`` is the default and is left out of every form, so a
+#: library without net ties or jumpers hashes exactly as before. UI names and Altium member names are accepted.
+COMPONENT_KINDS = {"standard": "eComponentKind_Standard", "mechanical": "eComponentKind_Mechanical",
+                   "graphical": "eComponentKind_Graphical", "net_tie_bom": "eComponentKind_NetTie_BOM",
+                   "net_tie": "eComponentKind_NetTie_NoBOM", "standard_no_bom": "eComponentKind_Standard_NoBOM",
+                   "jumper": "eComponentKind_Jumper"}
+COMPONENT_KIND_DEFAULT = "standard"
+_COMPONENT_KIND_SYNONYMS = {"nettieinbom": "net_tie_bom", "nettienobom": "net_tie", "standardnobom": "standard_no_bom",
+                            "nettiebom": "net_tie_bom"}
+NET_TIE_KINDS = frozenset({"net_tie", "net_tie_bom"})
+
+
+def canonical_component_kind(value: Any, field: str = "component_kind") -> str:
+    """Any accepted spelling of a component type -> its token (``net_tie``, ``jumper``, ...)."""
+    if not isinstance(value, str):
+        raise FormError("ENUM_INVALID", f"{field}: expected one of {', '.join(COMPONENT_KINDS)}, not {value!r}")
+    key = _enum_key(value)
+    for token, member in COMPONENT_KINDS.items():
+        if key in (_enum_key(token), _enum_key(member)):
+            return token
+    if key in _COMPONENT_KIND_SYNONYMS:
+        return _COMPONENT_KIND_SYNONYMS[key]
+    raise FormError("ENUM_INVALID", f"{field}: expected one of {', '.join(COMPONENT_KINDS)} (or Altium's UI name), "
+                    f"not {value!r}")
+
+
+def _normalize_component_kind(spec: dict, where: str) -> None:
+    if "component_kind" not in spec:
+        return
+    token = canonical_component_kind(spec["component_kind"], f"{where}.component_kind")
+    if token == COMPONENT_KIND_DEFAULT:
+        spec.pop("component_kind")
+    else:
+        spec["component_kind"] = token
+
+
 PAD_SHAPES = {"rect": "rectangular", "rectangle": "rectangular", "rectangular": "rectangular", "erectangular": "rectangular",
               "round": "rounded", "rounded": "rounded", "erounded": "rounded",
               "octagon": "octagonal", "octagonal": "octagonal", "eoctagonal": "octagonal",
               "roundrect": "roundedrectangular", "roundedrect": "roundedrectangular",
               "roundedrectangle": "roundedrectangular", "roundedrectangular": "roundedrectangular",
-              "eroundedrectangular": "roundedrectangular"}
+              "eroundedrectangular": "roundedrectangular",
+              # A custom-shape pad: pull writes "customshape" with its outline in `custom_shapes`; the outline is
+              # compared, the x/y size fields stay as pulled (they are part of the content hash).
+              "custom": "customshape", "customshape": "customshape", "ecustomshape": "customshape"}
 SHAPE_FIELDS = ("shape", "top_shape", "mid_shape", "bottom_shape")
 MASK_MODES = {"none": "none", "nomask": "none", "no": "none", "rule": "rule", "fromrule": "rule", "manual": "manual"}
 MASK_MODE_FIELDS = ("paste_mask_expansion_mode", "solder_mask_expansion_mode")
@@ -288,7 +336,7 @@ def canonical_shape(value: Any, field: str = "shape") -> Any:
         return value
     key = re.sub(r"[\s_-]", "", value).lower()
     if key not in PAD_SHAPES:
-        raise FormError("PAD_SHAPE_INVALID", f"{field}: expected rectangular, rounded, roundedrectangular or octagonal, not {value!r}")
+        raise FormError("PAD_SHAPE_INVALID", f"{field}: expected rectangular, rounded, roundedrectangular, octagonal or customshape, not {value!r}")
     return PAD_SHAPES[key]
 
 
@@ -355,6 +403,7 @@ DEFAULTS: dict[tuple[str, str], dict[str, Any]] = {
     ("SchLib", "arc"): {"part": 1, "display_mode": 0},
     ("SchLib", "elliptical-arc"): {"part": 1, "display_mode": 0},
     ("SchLib", "text"): {"part": 1, "display_mode": 0},
+    ("SchLib", "ieee-symbol"): {"part": 1, "display_mode": 0, "orientation": 0, "mirrored": False},
 }
 #: Fields the default fill skips when an older form marker is present (font_id = pre-font_spec symbol IR).
 _SKIP_DEFAULT_WHEN = {"font_spec": "font_id"}
@@ -412,6 +461,9 @@ def _expand_pad(p: dict, where: str) -> None:
             p[field] = canonical_shape(p[field], f"{where}.{field}")
     if "shape" not in p and "top_shape" not in p:
         return  # not a pad etch can write; validation reports it
+    for row in p.get("stack_layers") or []:
+        if isinstance(row, dict) and "shape" in row:
+            row["shape"] = canonical_shape(row["shape"], f"{where}.stack_layers.{row.get('layer')}.shape")
     mode = p.get("pad_mode", 0)
     if "shape" in p and "top_shape" in p and p["shape"] != p["top_shape"]:
         rest = {p.get("mid_shape", p["top_shape"]), p.get("bottom_shape", p["top_shape"])}
@@ -478,6 +530,11 @@ def expand_primitive(primitive: dict, lib: str, where: str = "primitive") -> dic
     for key, value in DEFAULTS.get((lib, str(kind)), {}).items():
         if key not in p and _SKIP_DEFAULT_WHEN.get(key) not in p:
             p[key] = deepcopy(value)
+    if lib == "SchLib" and kind == "pin":
+        # A pin IEEE symbol is carried only when set: "No Symbol" (0) is the same as leaving the field out.
+        for key in PIN_IEEE_FIELDS:
+            if p.get(key) == 0:
+                p.pop(key)
     return p
 
 
@@ -509,6 +566,7 @@ def expand(document: dict) -> dict:
         if not isinstance(spec, dict):
             continue
         name = resource.get("name") or resource.get("address") or f"resources[{index}]"
+        _normalize_component_kind(spec, str(name))
         if lib == "SchLib":
             for key, value in SYMBOL_SPEC_DEFAULTS.items():
                 spec.setdefault(key, value)
@@ -603,6 +661,8 @@ def compact(document: dict, *, transport: bool = False) -> dict:
         spec = resource.get("spec")
         if not isinstance(spec, dict):
             continue
+        if spec.get("component_kind") == COMPONENT_KIND_DEFAULT:
+            spec.pop("component_kind")
         if lib == "SchLib":
             if isinstance(spec.get("implementations"), list):
                 spec["implementations"] = [_compact_implementation(item, spec.get("description"))

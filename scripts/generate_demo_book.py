@@ -64,68 +64,68 @@ def m(page_key, ref): return f"sheet:{page_key}::{ref}"
 # Connector and IC symbols have their origin at the top-left body corner and pins on the left/right edges.
 page("TOP")
 text("T-POWER", "USB-C INPUT AND 3.3 V REGULATOR", 800, 6700)
-sym("J1", "USB_C_POWER", "J1", 800, 5700, comment="USB-C receptacle")
-RAIL = pin("J1", "1")[1]
+sym("X1", "USB_C_POWER", "X1", 800, 5700, comment="USB-C receptacle")
+RAIL = pin("X1", "1")[1]
 sym("U1", "LDO_3V3_SOT23-5", "U1", 4200, RAIL + 100, comment="AP2112K-3.3")
 vin, en, vout, ug = pin("U1", "1"), pin("U1", "3"), pin("U1", "5"), pin("U1", "2")
 # VBUS: connector -> input capacitor -> LDO VIN; EN tied to VIN at the regulator
 sym("C1", "CAP", "C1", vin[0] - 700, RAIL - 400, 90, "10uF 10V")
-wire("W-VBUS", pin("J1", "1"), vin)
-label("L-VBUS", "VBUS", pin("J1", "1")[0] + 300, RAIL)
+wire("W-VBUS", pin("X1", "1"), vin)
+label("L-VBUS", "VBUS", pin("X1", "1")[0] + 300, RAIL)
 x = pin("C1", "2")[0]; wire("W-C1", pin("C1", "2"), (x, RAIL)); junction(x, RAIL)
 gnd_stub("W-C1G", pin("C1", "1"))
 wire("W-EN", en, (en[0] - 200, en[1]), (en[0] - 200, RAIL)); junction(en[0] - 200, RAIL)
 wire("W-U1G", ug, (ug[0] - 100, ug[1]), (ug[0] - 100, ug[1] - 200)); pwr("P-U1G", "GND", ug[0] - 100, ug[1] - 200, True)
 noerc(pin("U1", "4"))
 # USB-C sink: 5.1k pull-downs on CC1/CC2, ground and shield to GND
-cc1, cc2, g, sh = pin("J1", "2"), pin("J1", "3"), pin("J1", "4"), pin("J1", "5")
+cc1, cc2, g, sh = pin("X1", "2"), pin("X1", "3"), pin("X1", "4"), pin("X1", "5")
 sym("R2", "RES", "R2", cc2[0] + 600, sh[1], 90, "5.1k")
 sym("R1", "RES", "R1", cc2[0] + 1100, sh[1], 90, "5.1k")
 wire("W-CC1", cc1, (pin("R1", "2")[0], cc1[1]), pin("R1", "2")); label("L-CC1", "CC1", cc1[0] + 300, cc1[1])
 wire("W-CC2", cc2, (pin("R2", "2")[0], cc2[1]), pin("R2", "2")); label("L-CC2", "CC2", cc2[0] + 300, cc2[1])
 gnd_stub("W-R1G", pin("R1", "1")); gnd_stub("W-R2G", pin("R2", "1"))
-wire("W-GND1", g, (g[0] + 200, g[1]), (g[0] + 200, sh[1] - 300)); pwr("P-J1G", "GND", g[0] + 200, sh[1] - 300, True)
+wire("W-GND1", g, (g[0] + 200, g[1]), (g[0] + 200, sh[1] - 300)); pwr("P-X1G", "GND", g[0] + 200, sh[1] - 300, True)
 wire("W-SHLD", sh, (sh[0] + 200, sh[1])); junction(sh[0] + 200, sh[1])
 # 3.3 V output: output capacitor at VOUT, rail port, power LED, output header at the right edge
 sym("C2", "CAP", "C2", vout[0] + 500, RAIL - 400, 90, "10uF 10V")
 sym("R3", "RES", "R3", vout[0] + 1800, RAIL - 400, 90, "1k")
-sym("D1", "LED", "D1", vout[0] + 1800, RAIL - 1000, 270, "Green")
-sym("J2", "HDR_1X2", "J2", 8800, RAIL + 100, comment="Header 1x2")
-wire("W-3V3", vout, pin("J2", "1"))
+sym("LED1", "LED", "LED1", vout[0] + 1800, RAIL - 1000, 270, "Green")
+sym("X2", "HDR_1X2", "X2", 8800, RAIL + 100, comment="Header 1x2")
+wire("W-3V3", vout, pin("X2", "1"))
 for ref, wid in (("C2", "W-C2"), ("R3", "W-R3")):
     x = pin(ref, "2")[0]; wire(wid, pin(ref, "2"), (x, RAIL)); junction(x, RAIL)
 gnd_stub("W-C2G", pin("C2", "1"))
 xp = vout[0] + 1000
 wire("W-3V3P", (xp, RAIL), (xp, RAIL + 200)); junction(xp, RAIL); pwr("P-3V3A", "+3V3", xp, RAIL + 200)
-wire("W-LED", pin("R3", "1"), pin("D1", "1")); label("L-LEDA", "LED_A", pin("R3", "1")[0], pin("R3", "1")[1] - 100)
-gnd_stub("W-D1G", pin("D1", "2"))
-j2g = pin("J2", "2")
-wire("W-J2G", j2g, (j2g[0] - 200, j2g[1]), (j2g[0] - 200, j2g[1] - 200)); pwr("P-J2G", "GND", j2g[0] - 200, j2g[1] - 200, True)
+wire("W-LED", pin("R3", "1"), pin("LED1", "1")); label("L-LEDA", "LED_A", pin("R3", "1")[0], pin("R3", "1")[1] - 100)
+gnd_stub("W-LED1G", pin("LED1", "2"))
+x2g = pin("X2", "2")
+wire("W-X2G", x2g, (x2g[0] - 200, x2g[1]), (x2g[0] - 200, x2g[1] - 200)); pwr("P-X2G", "GND", x2g[0] - 200, x2g[1] - 200, True)
 # I2C host header at the left edge, wired to the sensor sheet
 text("T-I2C", "I2C HOST CONNECTOR", 800, 3500)
-sym("J3", "HDR_1X6", "J3", 800, 2900, comment="Header 1x6")
-SX, TOP_EDGE = 4000, pin("J3", "2")[1] + 300  # entries 300/400/500 mil below the top edge line up with J3 pins 2-4
-v3, g3 = pin("J3", "1"), pin("J3", "5")
-wire("W-J3P", v3, (v3[0] + 300, v3[1]), (v3[0] + 300, v3[1] + 200)); pwr("P-3V3C", "+3V3", v3[0] + 300, v3[1] + 200)
-wire("W-SDA", pin("J3", "2"), (SX, pin("J3", "2")[1]))
-wire("W-SCL", pin("J3", "3"), (SX, pin("J3", "3")[1]))
-noerc((pin("J3", "3")[0] + 500, pin("J3", "3")[1]))  # SCL is driven by the off-board I2C host on J3
-wire("W-ALERT", pin("J3", "4"), (SX, pin("J3", "4")[1]))
-wire("W-J3G", g3, (g3[0] + 300, g3[1]), (g3[0] + 300, g3[1] - 200)); pwr("P-J3G", "GND", g3[0] + 300, g3[1] - 200, True)
-noerc(pin("J3", "6"))
+sym("X3", "HDR_1X6", "X3", 800, 2900, comment="Header 1x6")
+SX, TOP_EDGE = 4000, pin("X3", "2")[1] + 300  # entries 300/400/500 mil below the top edge line up with X3 pins 2-4
+v3, g3 = pin("X3", "1"), pin("X3", "5")
+wire("W-X3P", v3, (v3[0] + 300, v3[1]), (v3[0] + 300, v3[1] + 200)); pwr("P-3V3C", "+3V3", v3[0] + 300, v3[1] + 200)
+wire("W-SDA", pin("X3", "2"), (SX, pin("X3", "2")[1]))
+wire("W-SCL", pin("X3", "3"), (SX, pin("X3", "3")[1]))
+noerc((pin("X3", "3")[0] + 500, pin("X3", "3")[1]))  # SCL is driven by the off-board I2C host on X3
+wire("W-ALERT", pin("X3", "4"), (SX, pin("X3", "4")[1]))
+wire("W-X3G", g3, (g3[0] + 300, g3[1]), (g3[0] + 300, g3[1] - 200)); pwr("P-X3G", "GND", g3[0] + 300, g3[1] - 200, True)
+noerc(pin("X3", "6"))
 objs["TOP"].append({"kind": "sheet_symbol", "id": "SENSOR", "at": p(SX, TOP_EDGE - 1000), "size": {"w": 1800 * M, "h": 1000 * M},
     "designator": "SENSOR", "file_name": "Sensor.SchDoc", "child_sheet": "sensor", "entries": [
     {"id": "E-SDA", "name": "SDA", "side": "left", "offset": 300 * M, "io_type": "bidirectional"},
     {"id": "E-SCL", "name": "SCL", "side": "left", "offset": 400 * M, "io_type": "input"},
     {"id": "E-ALERT", "name": "ALERT", "side": "left", "offset": 500 * M, "io_type": "output"}]})
 T = "TOP"
-net("VBUS", m(T, "J1.1"), m(T, "C1.2"), m(T, "U1.1"), m(T, "U1.3"))
-net("CC1", m(T, "J1.2"), m(T, "R1.2")); net("CC2", m(T, "J1.3"), m(T, "R2.2"))
-net("+3V3", m(T, "U1.5"), m(T, "C2.2"), m(T, "R3.2"), m(T, "J2.1"), m(T, "J3.1"))
-net("LED_A", m(T, "R3.1"), m(T, "D1.1"))
-net("NetJ3_6", m(T, "J3.6")); net("NetU1_4", m(T, "U1.4"))  # no-ERC pins: Altium keeps them as one-pin nets
-net("SDA", m(T, "J3.2")); net("SCL", m(T, "J3.3")); net("ALERT", m(T, "J3.4"))
-net("GND", m(T, "J1.4"), m(T, "J1.5"), m(T, "C1.1"), m(T, "R1.1"), m(T, "R2.1"), m(T, "U1.2"), m(T, "C2.1"), m(T, "D1.2"), m(T, "J2.2"), m(T, "J3.5"))
+net("VBUS", m(T, "X1.1"), m(T, "C1.2"), m(T, "U1.1"), m(T, "U1.3"))
+net("CC1", m(T, "X1.2"), m(T, "R1.2")); net("CC2", m(T, "X1.3"), m(T, "R2.2"))
+net("+3V3", m(T, "U1.5"), m(T, "C2.2"), m(T, "R3.2"), m(T, "X2.1"), m(T, "X3.1"))
+net("LED_A", m(T, "R3.1"), m(T, "LED1.1"))
+net("NetX3_6", m(T, "X3.6")); net("NetU1_4", m(T, "U1.4"))  # no-ERC pins: Altium keeps them as one-pin nets
+net("SDA", m(T, "X3.2")); net("SCL", m(T, "X3.3")); net("ALERT", m(T, "X3.4"))
+net("GND", m(T, "X1.4"), m(T, "X1.5"), m(T, "C1.1"), m(T, "R1.1"), m(T, "R2.1"), m(T, "U1.2"), m(T, "C2.1"), m(T, "LED1.2"), m(T, "X2.2"), m(T, "X3.5"))
 
 # ---------------- SENSOR ----------------
 page("SENSOR")

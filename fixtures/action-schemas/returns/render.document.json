@@ -1,0 +1,190 @@
+{
+ "action": "render.document",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "authority": {
+    "type": "string"
+   },
+   "capture_backend": {
+    "type": "string"
+   },
+   "capture_count": {
+    "type": "integer"
+   },
+   "captures": {
+    "items": {
+     "properties": {
+      "cache": {
+       "type": "string"
+      },
+      "camera_state": {
+       "type": "null"
+      },
+      "cold_visual_comparison": {
+       "type": "null"
+      },
+      "editor_bounds": {
+       "properties": {
+        "max_attempts": {
+         "type": "integer"
+        },
+        "retry_policy": {
+         "type": "string"
+        },
+        "typed_destination_bounds": {
+         "type": "boolean"
+        },
+        "typed_source_bounds": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "max_attempts",
+        "retry_policy",
+        "typed_destination_bounds",
+        "typed_source_bounds"
+       ],
+       "type": "object"
+      },
+      "height": {
+       "type": "integer"
+      },
+      "layer": {
+       "type": "null"
+      },
+      "name": {
+       "type": "string"
+      },
+      "part": {
+       "type": "integer"
+      },
+      "path": {
+       "type": "string"
+      },
+      "pixel_mapping": {
+       "type": "null"
+      },
+      "render_backend": {
+       "type": "string"
+      },
+      "sampled_frames": {
+       "type": "integer"
+      },
+      "sha256": {
+       "type": "string"
+      },
+      "stable": {
+       "type": "boolean"
+      },
+      "stable_frames": {
+       "type": "integer"
+      },
+      "view": {
+       "type": "string"
+      },
+      "width": {
+       "type": "integer"
+      }
+     },
+     "required": [
+      "cache",
+      "camera_state",
+      "cold_visual_comparison",
+      "editor_bounds",
+      "height",
+      "layer",
+      "name",
+      "part",
+      "path",
+      "pixel_mapping",
+      "render_backend",
+      "sampled_frames",
+      "sha256",
+      "stable",
+      "stable_frames",
+      "view",
+      "width"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "focus": {
+    "type": "string"
+   },
+   "kind": {
+    "type": "string"
+   },
+   "layer_render_mode": {
+    "type": "null"
+   },
+   "layers_resolved": {
+    "type": "null"
+   },
+   "panel_suppression": {
+    "properties": {
+     "floating_window_count": {
+      "type": "integer"
+     },
+     "restored_on_scope_exit": {
+      "type": "boolean"
+     },
+     "sdk_panels": {
+      "type": "array"
+     }
+    },
+    "required": [
+     "floating_window_count",
+     "restored_on_scope_exit",
+     "sdk_panels"
+    ],
+    "type": "object"
+   },
+   "path": {
+    "type": "string"
+   },
+   "pixel_mapping": {
+    "type": "null"
+   },
+   "selected_unique_ids": {
+    "type": "array"
+   },
+   "source_sha256": {
+    "type": "string"
+   },
+   "status": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "authority",
+   "capture_backend",
+   "capture_count",
+   "captures",
+   "focus",
+   "kind",
+   "layer_render_mode",
+   "layers_resolved",
+   "panel_suppression",
+   "path",
+   "pixel_mapping",
+   "selected_unique_ids",
+   "source_sha256",
+   "status"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 1,
+  "listed": [
+   {
+    "path": "fixtures:render.document/nodemcu-devkit.json",
+    "sha256": "35e0b4aacc165809a8fb0b691eff486916f3ad9652c8a322b421f4e173ecefb4"
+   }
+  ],
+  "replies": 1,
+  "sha256": "38e45be10b723859398f271d412aa5bff585b9593c2e38a59429ff8a6144fe41"
+ },
+ "version": "1.0.0"
+}

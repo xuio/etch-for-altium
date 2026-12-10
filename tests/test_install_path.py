@@ -208,6 +208,23 @@ def test_upgrade_cli_runs_the_preflight_not_the_old_valueerror():
 
 # --------------------------------------------------------------------------- Flag 4: baseline
 
+def baseline_drift_message(missing: set[str], extra: set[str]) -> str:
+    """One line: a feature branch that adds catalogue actions fails here until the baseline is re-recorded."""
+    parts = [f"not in baseline: {', '.join(sorted(missing))}" if missing else "",
+             f"no longer in catalogue: {', '.join(sorted(extra))}" if extra else ""]
+    return ("config/upgrade-gate-baseline.json differs from the action catalogue ("
+            + "; ".join(part for part in parts if part)
+            + "); expected on a feature branch: the baseline is re-recorded at integration or release")
+
+
+def test_baseline_drift_message_is_one_line_naming_the_actions():
+    message = baseline_drift_message({"b.new", "a.new"}, {"old.gone"})
+    assert "\n" not in message
+    assert "not in baseline: a.new, b.new" in message and "no longer in catalogue: old.gone" in message
+    assert "re-recorded at integration or release" in message
+    assert "no longer in catalogue" not in baseline_drift_message({"a.new"}, set())
+
+
 def test_committed_baseline_matches_the_action_catalogue():
     baseline = json.loads((ROOT / "config" / "upgrade-gate-baseline.json").read_text(encoding="utf-8"))
     assert baseline["schema"] == "org.etch.upgrade-gate-baseline"
@@ -215,7 +232,7 @@ def test_committed_baseline_matches_the_action_catalogue():
     actions = json.loads((ROOT / "generated" / "actions.json").read_text(encoding="utf-8"))["actions"]
     actions = {row["action"]: row for row in (actions if isinstance(actions, list) else
                                               [dict(value, action=key) for key, value in actions.items()])}
-    assert set(rows) == set(actions)
+    assert set(rows) == set(actions), baseline_drift_message(set(actions) - set(rows), set(rows) - set(actions))
     for name, row in rows.items():
         assert {key: actions[name].get(key) for key in ("description", "maturity", "family", "mutating")} == \
             {key: row.get(key) for key in ("description", "maturity", "family", "mutating")}, name

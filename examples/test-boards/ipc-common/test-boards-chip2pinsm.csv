@@ -1,0 +1,6 @@
+Chip2PinSM,Package Specifications,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,
+FootprintName,FootprintDescription,Lmin,Lmax,Wmin,Wmax,Tmin,Tmax,Amin,Amax,PackageType,PolarityPin,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,Z,G,X,Y,C,A,B,R1,R2,V1,V2
+RESC1608X55N,"Chip resistor 0603 (1608 metric), IPC-7351B density N",1.5,1.7,0.7,0.9,0.2,0.4,,0.55,R,,N,,,,,,,,,,,,,,,
+CAPC1608X90N,"Ceramic capacitor 0603 (1608 metric), IPC-7351B density N",1.5,1.7,0.7,0.9,0.2,0.5,,0.9,C,,N,,,,,,,,,,,,,,,
+LEDC1608X80N,"Chip LED 0603 (1608 metric), IPC-7351B density N",1.5,1.7,0.7,0.9,0.2,0.4,,0.8,D,1,N,,,,,,,,,,,,,,,
+INDC2520X120N,"Chip power inductor 2520 (1008), IPC-7351B density N",2.3,2.7,1.8,2.2,0.4,0.6,,1.2,I,,N,,,,,,,,,,,,,,,

@@ -218,7 +218,7 @@ internal static class MbaMirrorActions
                 });
         }
     }
-    private static (MBA.IMBA_ServerDocument Document, IServerDocument ClientDocument) Open(IClient client, string path)
+    internal static (MBA.IMBA_ServerDocument Document, IServerDocument ClientDocument) Open(IClient client, string path)
     {
         client.StartServer("MultiBoardAssembly");
         var server = IClientHelper.GetServerModuleByName(client, "MultiBoardAssembly") as MBA.IMBA_ServerModule ?? throw new ApiException(503, "MBA_SERVER_UNAVAILABLE", path);
@@ -230,7 +230,7 @@ internal static class MbaMirrorActions
             throw new ApiException(503, "MBA_SDK_DOCUMENT_UNAVAILABLE", path);
         return (document, clientDocument);
     }
-    private static void WaitLoaded(MBA2.IMBA2_SDK_Document document)
+    internal static void WaitLoaded(MBA2.IMBA2_SDK_Document document)
     {
         for (var attempt = 0; attempt < 200 && document.GetPartCount() == 0; attempt++)
         {
@@ -238,7 +238,7 @@ internal static class MbaMirrorActions
             System.Windows.Forms.Application.DoEvents();
         }
     }
-    private static string Hash(string path)
+    internal static string Hash(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();

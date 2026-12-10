@@ -521,14 +521,37 @@ internal static partial class RenderActions
             throw new ApiException(404, "HIGHLIGHT_QUERY_EMPTY", "The schematic query matched no objects; nothing to emphasise.", new { expression = request.Expression });
         var records = SchematicRecords(sheet, path, sourceHash, natives);
 
-        // 2. Baseline at Zoom_All.
+        // 2. Baseline at Zoom_All. Owner D12: the Active Bar is hidden for the three captures and always shown again (finally).
         var name = Path.GetFileNameWithoutExtension(path);
         var stem = $"{name}--hl-filter-{key}";
-        ZoomSchematic(sheet, false);
-        sheet.GraphicallyInvalidate();
-        Pump(180);
-        panels.HideVisible();
-        var baseline = CaptureStable(client, path, sourceHash, output, stem + "-baseline", 0, "2d", null, width, height, true, "schdoc");
+        var activeBar = ActiveBarScope.Hide(client);
+        JsonObject node;
+        try
+        {
+            node = CaptureHighlightedSch(client, path, output, sourceHash, width, height, request, panels, sheet, count, natives, records, stem);
+        }
+        catch (ApiException error) when (error.Code == "RENDER_CANVAS_OBSCURED")
+        {
+            activeBar.Restore();
+            throw new ApiException(error.HttpStatus, error.Code, error.Message + (activeBar.Hidden ? "" : " Hiding the Active Bar for the capture did not take effect (see active_bar)."),
+                new { cause = error.Details, active_bar = activeBar.Receipt });
+        }
+        finally
+        {
+            activeBar.Restore();
+        }
+        if (activeBar.Restored != true)
+            throw new ApiException(422, "ACTIVE_BAR_RESTORE_UNPROVEN", "The Active Bar was hidden for the capture but could not be shown again (View menu -> Toolbars -> Active Bar restores it).", new { active_bar = activeBar.Receipt });
+        node["active_bar"] = JsonSerializer.SerializeToNode(activeBar.Receipt, JsonOptions.Default);
+        return FramedResult(false, path, sourceHash, new RenderFraming(request, null, null, null, key), node, panels);
+    }
+
+    private static JsonObject CaptureHighlightedSch(IClient client, string path, string output, string sourceHash, int width, int height, HighlightRequest request, PanelScope panels,
+        SCH.ISch_Document sheet, int count, List<(string? UniqueId, int ObjectId)> natives, object[] records, string stem)
+    {
+        // Baseline: the whole sheet fitted to the settled canvas (panels hidden first, then the fit).
+        var baseline = CaptureStable(client, path, sourceHash, output, stem + "-baseline", 0, "2d", null, width, height, true, "schdoc",
+            new { canvas_settle = SettleSchCanvas(client, sheet, panels) });
 
         // 3. Refresh(true) applies the Filter-panel visualisation and zooms to the results.
         CaptureResult? highlighted = null;
@@ -539,8 +562,9 @@ internal static partial class RenderActions
             ApplySchematicFilter(applied, request.Expression);
             sheet.GraphicallyInvalidate();
             Pump(180);
-            panels.HideVisible();
-            highlighted = CaptureStable(client, path, sourceHash, output, stem + "-highlight", 0, "2d", null, width, height, true, "schdoc");
+            // Refresh(true) zooms to the results: fit the whole sheet again so all three frames share one camera.
+            highlighted = CaptureStable(client, path, sourceHash, output, stem + "-highlight", 0, "2d", null, width, height, true, "schdoc",
+                new { canvas_settle = SettleSchCanvas(client, sheet, panels) });
         }
         catch (Exception error) { failure = error; }
 
@@ -557,11 +581,11 @@ internal static partial class RenderActions
         }
         if (failure is not null)
             ExceptionDispatchInfo.Capture(failure).Throw();
-        panels.HideVisible();
-        var restored = CaptureStable(client, path, sourceHash, output, stem + "-restored", 0, "2d", null, width, height, true, "schdoc");
+        var restored = CaptureStable(client, path, sourceHash, output, stem + "-restored", 0, "2d", null, width, height, true, "schdoc",
+            new { canvas_settle = SettleSchCanvas(client, sheet, panels) });
         RequireCleanupProven(baseline, restored);
         var highlight = HighlightBlock(request, count, natives.Select(value => value.UniqueId), records, ["Altium.Sch.DataModel.Eco.SchFilterResultSet(1).Refresh(true)"], baseline, highlighted!, restored);
-        return FramedResult(false, path, sourceHash, new RenderFraming(request, null, null, null, key), CaptureNode(highlighted!, null, highlight), panels);
+        return CaptureNode(highlighted!, null, highlight);
     }
 
     /// <summary><c>Refresh(true)</c> under the same Cancel-only parser-prompt policy as

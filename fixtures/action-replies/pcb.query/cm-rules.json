@@ -1,0 +1,264 @@
+{
+ "_recording": {
+  "action": "pcb.query",
+  "args": {
+   "path": "cm\\Board.PcbDoc",
+   "expression": "IsRule",
+   "limit": 5
+  },
+  "fixture": "etch/cm-rules (classic RulesClassic migrated to Constraint Manager, project + board)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "4fd9b49200cd4d3da55a07ae4d4b5495",
+  "action": "pcb.query",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:37:12.6355803+00:00",
+  "completedUtc": "2026-12-09T17:37:15.6940903+00:00",
+  "result": {
+   "schema": "org.etch.pcb-query",
+   "version": "1.0.0",
+   "record_schema": {
+    "schema": "org.etch.object-record",
+    "version": "1.2.0"
+   },
+   "path": "cm\\Board.PcbDoc",
+   "source_sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+   "expression": "IsRule",
+   "match_count": 36,
+   "returned": 5,
+   "limit": 5,
+   "truncated": true,
+   "matches": [
+    {
+     "document": "pcb",
+     "kind": "rule",
+     "object_id": 16,
+     "unique_id": "TNVYVYPY",
+     "designator": null,
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": null,
+     "bounds_mm": [
+      2539.9746,
+      2539.9746,
+      -2539.9746,
+      -2539.9746
+     ],
+     "locator": {
+      "document_path": "cm\\Board.PcbDoc",
+      "document_sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+      "identity": "fingerprint",
+      "unique_id": "TNVYVYPY",
+      "guid": "{A5356EBD-A0E6-4370-B410-CDFE93A41F0E}",
+      "dimension_guid": null,
+      "fingerprint_sha256": "f7e17587d00f899182b8da321b9e0ae437d11fb7591f0d856261601a643d9af3"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "width_mm": null,
+      "pin_package_length_mm": null,
+      "net_length": null,
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "pcb",
+     "kind": "rule",
+     "object_id": 16,
+     "unique_id": "DUKGHYFU",
+     "designator": null,
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": "Top Layer",
+     "bounds_mm": [
+      2539.9746,
+      2539.9746,
+      -2539.9746,
+      -2539.9746
+     ],
+     "locator": {
+      "document_path": "cm\\Board.PcbDoc",
+      "document_sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+      "identity": "fingerprint",
+      "unique_id": "DUKGHYFU",
+      "guid": "{72B3B691-F4BA-4D4C-8C77-25455B1B1DC4}",
+      "dimension_guid": null,
+      "fingerprint_sha256": "fde30578a011fe58a20c8629181b3632f5ef24542f9d4716bd75b0965490970d"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "width_mm": null,
+      "pin_package_length_mm": null,
+      "net_length": null,
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "pcb",
+     "kind": "rule",
+     "object_id": 16,
+     "unique_id": "WQUQCTGH",
+     "designator": null,
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": "Top Layer",
+     "bounds_mm": [
+      2539.9746,
+      2539.9746,
+      -2539.9746,
+      -2539.9746
+     ],
+     "locator": {
+      "document_path": "cm\\Board.PcbDoc",
+      "document_sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+      "identity": "fingerprint",
+      "unique_id": "WQUQCTGH",
+      "guid": "{C354B830-9920-4273-A049-805B285695D7}",
+      "dimension_guid": null,
+      "fingerprint_sha256": "fde30578a011fe58a20c8629181b3632f5ef24542f9d4716bd75b0965490970d"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "width_mm": null,
+      "pin_package_length_mm": null,
+      "net_length": null,
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "pcb",
+     "kind": "rule",
+     "object_id": 16,
+     "unique_id": "RSHUDVLT",
+     "designator": null,
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": "Top Layer",
+     "bounds_mm": [
+      2539.9746,
+      2539.9746,
+      -2539.9746,
+      -2539.9746
+     ],
+     "locator": {
+      "document_path": "cm\\Board.PcbDoc",
+      "document_sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+      "identity": "fingerprint",
+      "unique_id": "RSHUDVLT",
+      "guid": "{7D1F3209-6626-4D74-807B-CAE4533E7A16}",
+      "dimension_guid": null,
+      "fingerprint_sha256": "fde30578a011fe58a20c8629181b3632f5ef24542f9d4716bd75b0965490970d"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "width_mm": null,
+      "pin_package_length_mm": null,
+      "net_length": null,
+      "unavailable_fields": []
+     }
+    },
+    {
+     "document": "pcb",
+     "kind": "rule",
+     "object_id": 16,
+     "unique_id": "WKNJLCWT",
+     "designator": null,
+     "physical_designator": null,
+     "owner": null,
+     "pad": null,
+     "net": null,
+     "layer": "Top Layer",
+     "bounds_mm": [
+      2539.9746,
+      2539.9746,
+      -2539.9746,
+      -2539.9746
+     ],
+     "locator": {
+      "document_path": "cm\\Board.PcbDoc",
+      "document_sha256": "13fd77b9bdc1762a5b0a09a24eeff7570cc00359749aa915f3bb51baad773465",
+      "identity": "fingerprint",
+      "unique_id": "WKNJLCWT",
+      "guid": "{1C906978-660E-47E7-B95B-01CA148F27D1}",
+      "dimension_guid": null,
+      "fingerprint_sha256": "fde30578a011fe58a20c8629181b3632f5ef24542f9d4716bd75b0965490970d"
+     },
+     "mapping": null,
+     "unavailable_fields": [],
+     "extra": {
+      "length_mm": null,
+      "width_mm": null,
+      "pin_package_length_mm": null,
+      "net_length": null,
+      "unavailable_fields": []
+     }
+    }
+   ],
+   "unresolved": [],
+   "selection_restored": true,
+   "units": {
+    "authority": "AD26 EDP.Utils",
+    "coordinate_per_mm": 393701,
+    "coordinate_per_100_mil": 1000000,
+    "scale_sample_coordinates": 1000000000,
+    "scale_sample_mm": 2540,
+    "millimeters_per_coordinate": 2.54e-06,
+    "one_mm_roundtrip_mm": 1,
+    "hundred_mil_roundtrip_mil": 100
+   },
+   "read_only": true,
+   "authority": "RT_PCB.IPCB_BoardEx.GetExpressionManager: IsExpressionValid, HighlightByExpression(eHighlight_Select); selection snapshot restored",
+   "read_only_unchanged": true,
+   "paging": {
+    "limit": 5,
+    "page": 0,
+    "truncated": true,
+    "next_page": null,
+    "hint": "more rows than limit: narrow the read with a narrower expression or raise limit"
+   }
+  },
+  "resultBytes": 4639,
+  "error": null,
+  "warnings": null,
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 450.132,
+   "lifecycle_initial_census": 1.652,
+   "queue_wait": 204.381,
+   "dispatch_preflight": 14.347,
+   "native_action": 2582.687,
+   "main_thread_total": 3056.906,
+   "messages_after_and_diff": 0.242,
+   "lifecycle_finish_receipt": 2.508,
+   "lifecycle_finish": 459.029,
+   "lifecycle_finish_census_before_close": 6.317,
+   "messages_before": 0.172,
+   "action_total": 3056.906
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -356,7 +356,7 @@ internal static class DiagnosticActions
             for (var value = PCB.IPCB_AbstractIteratorHelper.FirstPCBObject(iterator); value is not null; value = PCB.IPCB_AbstractIteratorHelper.NextPCBObject(iterator))
             {
                 var id = value.GetState_UniqueId();
-                var designator = value is PCB.IPCB_Component component ? PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() : null;
+                var designator = AltiumCast.Pcb<PCB.IPCB_Component>(value, "eComponentObject") is { } component ? PCB.IPCB_ComponentHelper.GetState_Name(component)?.GetState_Text() : null;
                 if (ids.Contains(id) || !string.IsNullOrWhiteSpace(primary) && string.Equals(designator, primary, StringComparison.OrdinalIgnoreCase))
                     result.Add(new(id, ((PCB.TObjectId)value.Internal_GetState_ObjectID()).ToString(), designator, null));
             }

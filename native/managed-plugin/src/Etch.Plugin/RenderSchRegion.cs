@@ -152,7 +152,25 @@ internal static partial class RenderActions
         var cloaked = DwmGetWindowAttribute(handle, 14, out var value, sizeof(int)) == 0 && value != 0;
         // Review U6b D5: a layered window at alpha 0 (LWA_ALPHA = 2) paints nothing; unreadable attributes stay covering.
         var transparent = (GetWindowLongW(handle, -20) & 0x00080000) != 0 && GetLayeredWindowAttributes(handle, out _, out var alpha, out var flags) && (flags & 2) != 0 && alpha == 0;
-        return new(WindowClass(handle), Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), IsWindowVisible(handle), cloaked, IsIconic(handle), relation, transparent);
+        return new(WindowClass(handle), Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom), IsWindowVisible(handle), cloaked, IsIconic(handle), relation, transparent,
+            WindowTitleOf(handle), WindowOwnerOf(handle));
+    }
+
+    /// <summary>The window's title for a refusal, redacted when it names a document (SchRegionMath.SafeWindowTitle).</summary>
+    private static string? WindowTitleOf(IntPtr handle)
+    {
+        var text = new StringBuilder(256);
+        return GetWindowText(handle, text, text.Capacity) > 0 ? SchRegionMath.SafeWindowTitle(text.ToString()) : null;
+    }
+
+    /// <summary>"altium" for a window of this process, else the owning executable's name (no path), or "pid N" when unreadable.</summary>
+    private static string WindowOwnerOf(IntPtr handle)
+    {
+        GetWindowThreadProcessId(handle, out var pid);
+        if (pid == (uint)Environment.ProcessId)
+            return "altium";
+        try { using var process = System.Diagnostics.Process.GetProcessById((int)pid); return process.ProcessName + ".exe"; }
+        catch { return "pid " + pid; }
     }
 
     /// <summary>Every window above the canvas in Z-order (preceding siblings of the canvas and of each ancestor up to the
@@ -178,11 +196,12 @@ internal static partial class RenderActions
         var outside = SchRegionMath.CropOutsideVisible(cropScreen, visible);
         var covering = SchRegionMath.Obscuring(windows, cropScreen, visible);
         if (outside is not null || covering.Length > 0)
-            throw new ApiException(422, "SCH_REGION_CANVAS_OBSCURED", (outside is not null ? "The schematic crop is not fully on the canvas's visible client area (" + outside + ")" : $"A {covering[0].Class} window ({covering[0].Relation}) covers part of the schematic crop")
+            throw new ApiException(422, "SCH_REGION_CANVAS_OBSCURED", (outside is not null ? "The schematic crop is not fully on the canvas's visible client area (" + outside + ")" : $"A {covering[0].Class} window{(covering[0].Title is null ? "" : " '" + covering[0].Title + "'")} (owner {covering[0].Owner ?? "unknown"}, {covering[0].Relation}, screen px {covering[0].Screen.Left},{covering[0].Screen.Top},{covering[0].Screen.Right},{covering[0].Screen.Bottom}) covers part of the schematic crop {cropScreen.Left},{cropScreen.Top},{cropScreen.Right},{cropScreen.Bottom}" + (covering.Length > 1 ? $" (+{covering.Length - 1} more)" : ""))
                 + "; the captured pixels would not be the schematic. Close or move it and retry.", new
             {
                 crop_screen_px = Px(cropScreen), canvas_visible_client_px = Px(visible), windows_checked = windows.Count,
-                covering = covering.Take(8).Select(w => new { window_class = w.Class, relation = w.Relation, screen_px = Px(w.Screen) })
+                covering = covering.Take(8).Select(w => new { window_class = w.Class, title = w.Title, owner = w.Owner, relation = w.Relation, screen_px = Px(w.Screen) }),
+                monitor_px = Px(System.Windows.Forms.Screen.FromRectangle(cropScreen).Bounds), virtual_screen_px = Px(System.Windows.Forms.SystemInformation.VirtualScreen)
             });
     }
 

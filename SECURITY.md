@@ -143,6 +143,9 @@ the plugin itself made with `etch release approve` (action `plan.approve`):
 - Each approval works once. The plugin records it in its own ledger (`approval-ledger\` in the plugin
   folder); the `attribution_ledger_path` a caller names is only a copy for the caller's records.
 - Approvals made by an earlier version carry no seal: re-approve the plan with this version.
+- Scripts: `system.script.apply` runs a script only when its SHA-256 is on the host's
+  `script-allowlist.json` (instance root, never in the repository; absent = every script refused). The hash is
+  checked again at apply, and every run needs a sealed approval (no candidate-folder exception).
 - Variant changes and production sheet plans follow the same rule. `design.variant.apply` and
   `design.variant.delete` need a sealed approval of the plan's approval subject; the variant approval
   ledger only rebuilds the approved plan and is no approval on its own. `schematic.sheet_plan.apply` on a
@@ -376,8 +379,8 @@ Every release asset has a GitHub artifact attestation, made by the repository's 
 (`.github/workflows/release.yml`). Check a download with the GitHub CLI:
 
 ```sh
-gh attestation verify etch_for_altium-1.8.1-py3-none-any.whl --repo xuio/etch-for-altium
-gh attestation verify etch-plugin-1.8.1.zip --repo xuio/etch-for-altium
+gh attestation verify etch_for_altium-1.8.10-py3-none-any.whl --repo xuio/etch-for-altium
+gh attestation verify etch-plugin-1.8.10.zip --repo xuio/etch-for-altium
 ```
 
 What that proves: the wheel was built by the release workflow from the tagged commit of this repository.

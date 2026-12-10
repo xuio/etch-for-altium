@@ -1,0 +1,121 @@
+{
+ "action": "system.ping",
+ "generator": "scripts/generate_reply_schemas.py",
+ "result": {
+  "properties": {
+   "native_units": {
+    "properties": {
+     "authority": {
+      "type": "string"
+     },
+     "coordinate_per_100_mil": {
+      "type": "integer"
+     },
+     "coordinate_per_mm": {
+      "type": "integer"
+     },
+     "hundred_mil_roundtrip_mil": {
+      "type": "integer"
+     },
+     "millimeters_per_coordinate": {
+      "type": "number"
+     },
+     "one_mm_roundtrip_mm": {
+      "type": "integer"
+     },
+     "scale_sample_coordinates": {
+      "type": "integer"
+     },
+     "scale_sample_mm": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "authority",
+     "coordinate_per_100_mil",
+     "coordinate_per_mm",
+     "hundred_mil_roundtrip_mil",
+     "millimeters_per_coordinate",
+     "one_mm_roundtrip_mm",
+     "scale_sample_coordinates",
+     "scale_sample_mm"
+    ],
+    "type": "object"
+   },
+   "process_id": {
+    "type": "integer"
+   },
+   "process_name": {
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "ok"
+    ],
+    "type": "string"
+   },
+   "timestamp_utc": {
+    "type": "string"
+   },
+   "ui_thread_id": {
+    "type": "integer"
+   },
+   "worker": {
+    "properties": {
+     "build": {
+      "properties": {
+       "built_at": {
+        "type": "string"
+       },
+       "commit": {
+        "type": "string"
+       },
+       "dirty": {
+        "type": "boolean"
+       },
+       "kind": {
+        "type": "string"
+       }
+      },
+      "required": [
+       "built_at",
+       "commit",
+       "dirty",
+       "kind"
+      ],
+      "type": "object"
+     }
+    },
+    "required": [
+     "build"
+    ],
+    "type": "object"
+   }
+  },
+  "required": [
+   "native_units",
+   "process_id",
+   "process_name",
+   "status",
+   "timestamp_utc",
+   "ui_thread_id"
+  ],
+  "type": "object"
+ },
+ "source": {
+  "files": 2,
+  "listed": [
+   {
+    "path": "fixtures:system.ping/host.json",
+    "sha256": "143fb68fe7fc7743140b8aa2cfee41255e4fcba6da5eea8e081fbe443bcb2c8d"
+   },
+   {
+    "path": "fixtures:system.ping/worker-build-contract.json",
+    "sha256": "cd96549fd8faeba5d6275558557592a678bf302696643b4a317213fdd6f8c4d8"
+   }
+  ],
+  "replies": 2,
+  "sha256": "e05534c25df78fbccb4f58f21505df1fc453462242ce8276c15226dc06981ff1"
+ },
+ "version": "1.0.0"
+}

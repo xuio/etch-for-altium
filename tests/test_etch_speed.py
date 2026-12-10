@@ -156,7 +156,7 @@ class _Host:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
 
     def close(self) -> None:
         self.server.shutdown()
@@ -245,7 +245,7 @@ def test_dispatcher_wiring() -> None:
     source = _read("MainThreadDispatcher.cs")
     assert "DrainBudget.Continue(ran, visit.Elapsed, lastWasRead, IsRead(next), DrainBudget.Default)" in source
     assert "SampleUiState(force: true);" in source                       # popup/depth re-check before every extra job
-    assert "_completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds));" in source
+    assert "_completions.Enqueue(() => Complete(job, followers, finalOutcome, result, mutating, milliseconds, preserved, starts));" in source
     assert "JobCoalesceCore.Key(request.Action, request.Params, capability.Mutating, request.SelfTest is not null, clientHeader" in source
     assert "Interlocked.Increment(ref _documentEpoch)" in source
     assert "_dispatcher?.NoteDocumentChange();" in _read("AltiumNotifications.cs")   # state generation

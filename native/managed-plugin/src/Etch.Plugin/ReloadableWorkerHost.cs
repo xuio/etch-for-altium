@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Windows.Threading;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -17,16 +18,19 @@ internal sealed record WorkerBriefStatus(bool ready, long generation, string? sh
 /// retires (renames) such dev workers. The installer also copies the release worker into the default instance's
 /// <c>worker\current</c>: a staged worker whose SHA-256 equals the release worker's next to the host plugin is the
 /// release, not a dev build.</summary>
-internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host)
+/// <c>commit</c>/<c>dirty</c>/<c>kind</c>/<c>built_at</c>: the loaded worker's build identity (<see cref="BuildIdentity"/>).
+internal sealed record WorkerBuild(string? worker_version, string? host_version, string source, bool older_than_host,
+    string? commit = null, bool? dirty = null, string kind = "unknown", string? built_at = null)
 {
     internal static WorkerBuild Describe(string? workerVersion, string? hostVersion, string? sourcePath, string stagedPath,
-        string? workerSha256 = null, string? releaseSha256 = null)
+        string? workerSha256 = null, string? releaseSha256 = null, BuildIdentity? identity = null)
     {
         var staged = sourcePath is not null && string.Equals(Path.GetFullPath(sourcePath), Path.GetFullPath(stagedPath), StringComparison.OrdinalIgnoreCase);
         var sameAsRelease = !string.IsNullOrEmpty(workerSha256) && string.Equals(workerSha256, releaseSha256, StringComparison.OrdinalIgnoreCase);
         var dev = staged && !sameAsRelease;
         var older = dev && System.Version.TryParse(workerVersion, out var worker) && System.Version.TryParse(hostVersion, out var host) && worker < host;
-        return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older);
+        return new(workerVersion, hostVersion, dev ? "instance-dev" : "release", older,
+            identity?.commit, identity?.dirty, identity?.kind ?? "unknown", identity?.built_at);
     }
 }
 
@@ -40,7 +44,10 @@ internal static class ReloadableWorkerHost
     private const string WorkerFileName = "Etch.Worker.dll";
     private const string ProviderDataFileName = "Etch.ProviderData.dll";
     private const string EntryTypeName = "Etch.Worker.WorkerEntry";
-    private const int MaxRetainedContexts = 8;
+    // Measured live on AD26 26.12 (46 retained generations with a compile/inspect/render/native-write/doctor mix
+    // between reloads, no fault): the old "eight" was never a native limit. 32 keeps a wide margin below the measured
+    // run; the configured memory ceiling (LifecycleMemoryCeilingBytes) is the guard that ends a reload chain earlier.
+    private const int MaxRetainedContexts = ServerConfig.MaxWorkerReloadBudget;
     private static readonly object Gate = new();
     private static IClient? _client;
     private static Dispatcher? _dispatcher;
@@ -52,7 +59,8 @@ internal static class ReloadableWorkerHost
     // AD26 SDK objects can outlive the managed entry point that obtained them.
     // Forcing AssemblyLoadContext.Unload after such calls caused a reproducible
     // coreclr access violation. Retain old contexts deliberately, bound their
-    // count, and require a clean X2 restart when the budget is exhausted.
+    // count and the process memory, and require a clean X2 restart when either
+    // budget is exhausted (dev hosts: etch dev reload recycles X2 through the watchdog).
     private static readonly List<RetiredContext> RetiredContexts = [];
     private static int _inflightInvocations;
 
@@ -109,11 +117,15 @@ internal static class ReloadableWorkerHost
             // worker is a no-op: Invoke returns null).
             try { worker.Invoke("AttachProgress", (object?)JobProgress.Current); }
             catch (Exception) { }
+            try { worker.Invoke("AttachRollback", (object?)Etch.ProviderData.RestartRollbackCore.Current); }
+            catch (Exception) { }
             return Decode(worker.Invoke("Execute", client, dispatcher, (Action<string[]>)DocumentLifecycleSession.LeaseDocumentPaths, (Action<string[]>)DocumentLifecycleSession.RetainNativeDependencyPaths, action, parameters.GetRawText()), action);
         }
         finally
         {
             try { worker.Invoke("AttachProgress", (object?)null); }
+            catch (Exception) { }
+            try { worker.Invoke("AttachRollback", (object?)null); }
             catch (Exception) { }
             InvocationComplete();
         }
@@ -178,7 +190,7 @@ internal static class ReloadableWorkerHost
             var budget = EffectiveReloadBudget();
             return new(_active is not null, _active?.Generation ?? 0, _active?.Sha256, _active?.Version, !ReloadCeilingDisabled && retained >= budget, retained, budget, ReloadCeilingDisabled, ReloadEnabled,
                 WorkerBuild.Describe(_active?.Version, typeof(ReloadableWorkerHost).Assembly.GetName().Version?.ToString(), _active?.SourcePath ?? SourcePath(), StagedWorkerPath(),
-                    _active?.Sha256, ReleaseWorkerSha256()));
+                    _active?.Sha256, ReleaseWorkerSha256(), _active?.Identity));
         }
     }
 
@@ -250,10 +262,26 @@ internal static class ReloadableWorkerHost
             if (!ReloadCeilingDisabled && retained >= budget)
                 throw new ApiException(409, "WORKER_RESTART_REQUIRED", "AD26 retained the configured maximum number of SDK worker generations; restart Altium before another reload.", new
                 {
+                    reason = "reload-budget",
                     retained,
                     max_retained = budget,
                     native_hard_limit = MaxRetainedContexts,
-                    policy_source = "server.json"
+                    policy_source = "server.json",
+                    hint = RestartHint
+                });
+            // Every retained generation keeps its assemblies and SDK objects: the memory ceiling ends a chain before
+            // the count does when the worker is large (also with the ceiling lifted for development).
+            var ceiling = ServerConfig.LastGood(null!)?.LifecycleMemoryCeilingBytes;
+            var privateMemory = CurrentPrivateMemory();
+            if (retained > 0 && ceiling is long limit && privateMemory > limit)
+                throw new ApiException(409, "WORKER_RESTART_REQUIRED", "X2 private memory is over the configured lifecycle memory ceiling with retained worker generations; restart Altium before another reload.", new
+                {
+                    reason = "memory-ceiling",
+                    retained,
+                    private_memory_bytes = privateMemory,
+                    memory_ceiling_bytes = limit,
+                    policy_source = "server.json lifecycleMemoryCeilingBytes",
+                    hint = RestartHint
                 });
             if (_inflightInvocations > 0 || (_active is not null && (bool)_active.Invoke("get_HasExclusiveOperation")!))
                 throw new ApiException(409, "WORKER_BUSY", "The action worker owns an asynchronous Altium operation and cannot be reloaded yet.");
@@ -306,7 +334,7 @@ internal static class ReloadableWorkerHost
         if (!File.Exists(source))
             throw new FileNotFoundException("Reloadable worker DLL was not found.", source);
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant();
-        if (expected is not null && !hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (expected is not null && !FileSha256.Matches(expected, hash))
             throw new ApiException(409, "WORKER_HASH_MISMATCH", "The staged worker does not match expected_sha256.", new
             {
                 expected,
@@ -363,7 +391,30 @@ internal static class ReloadableWorkerHost
         var code = error.TryGetProperty("code", out var codeValue) ? codeValue.GetString() ?? "ALTIUM_OPERATION_FAILED" : "ALTIUM_OPERATION_FAILED";
         var message = error.TryGetProperty("message", out var messageValue) ? messageValue.GetString() ?? code : code;
         object? details = error.TryGetProperty("details", out var detailsValue) ? detailsValue.Clone() : null;
+        if (error.TryGetProperty("exception_type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String)
+            details = WithExceptionType(details, typeValue.GetString()!);
         throw new ApiException(status, code, message, details);
+    }
+
+    /// <summary>A foreign (native or runtime) exception is diagnosable only by its type, so the Worker's
+    /// <c>exception_type</c> goes into the error details; etch's own <see cref="ApiException"/> is typed by its code.
+    /// Object or missing details get the field; other details stay as they are.</summary>
+    private static object? WithExceptionType(object? details, string exceptionType)
+    {
+        if (exceptionType == "Etch.Plugin.ApiException")
+            return details;
+        var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (details is JsonElement element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+                return details;
+            foreach (var property in element.EnumerateObject())
+                merged[property.Name] = property.Value.Clone();
+        }
+        else if (details is not null)
+            return details;
+        merged.TryAdd("exception_type", exceptionType);
+        return merged;
     }
 
     private static ActionCapability[] ParseCapabilities(string json)
@@ -469,6 +520,14 @@ internal static class ReloadableWorkerHost
         }
     }
 
+    private const string RestartHint = "Dev hosts: etch dev reload recycles this instance's Altium through its watchdog and loads the staged build. Otherwise restart Altium.";
+
+    private static long CurrentPrivateMemory()
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return process.PrivateMemorySize64;
+    }
+
     private static int RetainedContextCount() => RetiredContexts.Count;
     internal static int RetainedContexts => RetainedContextCount();
     internal static int ReloadBudget => EffectiveReloadBudget();
@@ -500,11 +559,23 @@ internal static class ReloadableWorkerHost
         // private System.Text.Json per retained AD26 worker generation eventually
         // cross-wires generic anonymous-type metadata (JsonTypeInfo<T>) after hot
         // reloads. Only the worker assembly itself is shadow-loaded here.
+        // A host outside the default context (registered build in a plugin context, or the etch-host-pin copy) resolves
+        // everything else through its own context, so the worker binds the same Etch.Plugin/Altium/DXP copies as the host.
+        private static readonly AssemblyLoadContext HostContext =
+            AssemblyLoadContext.GetLoadContext(typeof(ReloadableWorkerHost).Assembly) ?? Default;
+
         protected override Assembly? Load(AssemblyName assemblyName)
         {
-            if (assemblyName.Name == Path.GetFileNameWithoutExtension(ProviderDataFileName))
-                return LoadFromAssemblyPath(Path.Combine(shadowRoot, ProviderDataFileName));
-            return null;
+            switch (HostPinCore.WorkerResolve(assemblyName.Name, HostContext == Default))
+            {
+                case "shadow":
+                    return LoadFromAssemblyPath(Path.Combine(shadowRoot, ProviderDataFileName));
+                case "host":
+                    try { return HostContext.LoadFromAssemblyName(assemblyName); }
+                    catch (FileNotFoundException) { return null; }   // not resolvable there: fall back to Default
+                default:
+                    return null;
+            }
         }
     }
 
@@ -523,6 +594,7 @@ internal static class ReloadableWorkerHost
         internal ActionCapability[] CapabilityList { get; } = capabilityList;
         internal DateTimeOffset LoadedUtc { get; } = loadedUtc;
         internal Stream? Resource(string name) => _entryType?.Assembly.GetManifestResourceStream(name);
+        internal BuildIdentity? Identity => _entryType is null ? null : BuildIdentity.Read(_entryType.Assembly);
         internal object? Invoke(string method, params object?[] arguments)
         {
             var type = _entryType ?? throw new ObjectDisposedException(nameof(WorkerGeneration));

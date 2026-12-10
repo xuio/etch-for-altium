@@ -1,0 +1,3 @@
+SOP,Package Specifications,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,Footprint Specifications,,,,,,,,,,,,,
+FootprintName,FootprintDescription,Hmin,Hmax,Bmin,Bmax,Lmin,Lmax,Emin,Emax,Dmin,Dmax,Amin,Amax,A1min,A1max,A2min,A2max,PinCount,Pitch,AbsentPins,PinOrder,cmin,cmax,D2min,D2max,E2min,E2max,DensityLevel,JTmin,JHmin,JSmin,DrawingNote,Z,C,G,X,Y,E2t,D2t,A,B,R1,R2,V1,V2,PadTrimming
+SSOP65P780X200-28N,"SSOP-28, 0.65 mm pitch, 5.3 mm body, IPC-7351B density N",7.4,8.2,0.22,0.38,0.55,0.95,5.0,5.6,9.9,10.5,,2.0,0.05,0.25,1.65,1.85,28,0.65,,,0.09,0.25,,,,,N,,,,,,,,,,,,,,,,,,

@@ -53,6 +53,11 @@ RULE_KINDS = {
     "testpoint-style": "TestPointStyle", "assembly-testpoint-style": "AssyTestPointStyle",
     "testpoint-usage": "TestPointUsage", "assembly-testpoint-usage": "AssyTestPointUsage",
     "smd-to-corner": "SMDToCorner", "smd-to-plane": "SMDToPlane", "max-min-height": "MaxMinHeight",
+    "minimum-annular-ring": "MinimumAnnularRing", "hole-to-hole-clearance": "HoleToHoleClearance",
+    "net-antennae": "NetAntennae", "acute-angle": "AcuteAngle",
+    "minimum-solder-mask-sliver": "MinimumSolderMaskSliver",
+    "silk-to-solder-mask-clearance": "SilkToSolderMaskClearance", "silk-to-silk-clearance": "SilkToSilkClearance",
+    "routing-via-style": "RoutingViaStyle", "plane-connect": "PowerPlaneConnectStyle", "plane-clearance": "PowerPlaneClearance",
 }
 _KIND_KEYS = {re.sub(r"[^a-z0-9]", "", spelling.lower()): writer
               for writer, altium in RULE_KINDS.items() for spelling in (writer, altium, "eRule_" + altium)}
@@ -60,9 +65,9 @@ CLASS_KINDS = {"upsert-net-class": "net", "upsert-component-class": "component"}
 RULE_DEFAULTS = {"scope1": "All", "scope2": "All", "enabled": True, "comment": ""}
 #: Lengths (nanometres in the writers' shape, ``*_nm``) by section; the file names them without ``_nm``.
 _RULE_LENGTHS = frozenset({
-    "air_gap", "amplitude", "board_edge_clearance", "component_clearance", "distance", "gap", "grid",
+    "air_gap", "amplitude", "board_edge_clearance", "expansion", "min_diameter", "max_diameter", "preferred_diameter", "component_clearance", "distance", "gap", "grid",
     "grid_tolerance", "horizontal_gap", "limit", "max_gap", "max_hole", "max", "max_size", "max_uncoupled",
-    "max_width", "min_gap", "min_hole", "min", "min_size", "min_spacing", "min_width", "preferred_gap",
+    "max_width", "min_gap", "min_hole", "min", "min_size", "min_sliver", "min_spacing", "min_width", "preferred_gap",
     "preferred_hole", "preferred", "preferred_size", "preferred_width", "relief_width", "tolerance", "vertical_gap"})
 _PROFILE_LENGTHS = frozenset({"trace_width", "trace_gap"})
 

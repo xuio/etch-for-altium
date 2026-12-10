@@ -53,6 +53,31 @@ Check("same_dialog_selection_edit_and_disabled_transition", DialogStructuralIden
 Check("different_skeleton_fails_closed", !DialogStructuralIdentity.Matches(profile, Content("Rules", "file01", "All Rules", extra: true)));
 Check("order_irrelevant_controls", DialogStructuralIdentity.Matches(profile, Content("Rules", "file01", "All Rules", reverse: true)));
 Check("wrong_form_fails_closed", !DialogStructuralIdentity.Matches(profile, Content("Rules", "", "", kind: "UnknownDialog")));
+JsonElement FileDialog(bool addressEdit, bool unrelated = false)
+{
+    var controls = new List<object> {
+        new { path = "0", className = "WorkerW", text = "", controlId = 0, style = 0 },
+        new { path = "0/0", className = "ReBarWindow32", text = "", controlId = 0, style = 0 },
+        new { path = "0/0/0", className = "Address Band Root", text = "", controlId = 0, style = 0 },
+        new { path = "0/0/0/0", className = "msctls_progress32", text = "", controlId = 0, style = 0 },
+        new { path = "1", className = "Button", text = "&Save", controlId = 1, style = 0 },
+        new { path = "2", className = "Button", text = "Cancel", controlId = 2, style = 0 }
+    };
+    if (addressEdit)
+    {
+        controls.Add(new { path = "0/0/0/0/0", className = "ComboBoxEx32", text = "", controlId = 41477, style = 0 });
+        controls.Add(new { path = "0/0/0/0/0/0", className = "ComboBox", text = "", controlId = 41477, style = 0 });
+        controls.Add(new { path = "0/0/0/0/0/0/0", className = "Edit", text = "C:\\work", controlId = 41477, style = 0 });
+    }
+    if (unrelated) controls.Add(new { path = "3", className = "Edit", text = "", controlId = 1148, style = 0 });
+    return JsonSerializer.SerializeToElement(new { className = "#32770", title = "Export Rules to File", controls });
+}
+var breadcrumb = DialogStructuralIdentity.FromContent(FileDialog(false));
+var editMode = DialogStructuralIdentity.FromContent(FileDialog(true));
+Check("file_dialog_address_bar_edit_mode_matches_breadcrumb_profile", DialogStructuralIdentity.Matches(breadcrumb, FileDialog(true)));
+Check("file_dialog_breadcrumb_matches_edit_mode_profile", DialogStructuralIdentity.Matches(editMode, FileDialog(false)));
+Check("file_dialog_other_extra_control_fails_closed", !DialogStructuralIdentity.Matches(breadcrumb, FileDialog(true, unrelated: true)));
+Check("address_bar_rows_only_ignored_for_file_dialogs", !DialogStructuralIdentity.Matches(breadcrumb with { ClassName = "TForm_Other" }, JsonSerializer.SerializeToElement(new { className = "TForm_Other", title = "Export Rules to File", controls = new object[0] })));
 foreach (var denied in new[] { "License", "Sign in", "Account", "Altium 365" }) {
     var malicious = DialogStructuralIdentity.FromContent(Content(denied, "", ""));
     Check("deny_wins_" + denied, !DialogStructuralIdentity.Matches(malicious, Content(denied, "", "")));
@@ -102,6 +127,25 @@ Check("wpf_button_caption_is_structure", !DialogStructuralIdentity.Matches(wpfPr
 Check("wpf_rows_only_for_wpf_hosts", !DialogStructuralIdentity.Matches(wpfProfile, Wpf("x", winForm: true)) && DialogStructuralIdentity.FromContent(Wpf("x", winForm: true)).Skeleton.All(row => !row.Contains("wpf-")));
 Check("wpf_list_rows_are_content", wpfProfile.Skeleton.Any(row => row.Contains("DocumentList")) && wpfProfile.Skeleton.All(row => !row.Contains("ListBoxItem")));
 Check("wpf_deny_before_match", !DialogStructuralIdentity.Matches(wpfProfile, JsonSerializer.SerializeToElement(new { className = "HwndWrapper[DefaultDomain;;0f0e0d0c-0b0a-0908-0706-050403020100]", title = "Sign in", controls = Array.Empty<object>(), automationElements = Array.Empty<object>() })));
+// DISMISS-WPF-CLASS: recovery accepts the raw WPF host class exactly as GetClassName reports it, and nothing looser.
+var rawWpf = "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]";
+Check("recovery_class_wpf_raw_accepted", DialogStructuralIdentity.IsRecoveryWindowClass(rawWpf));
+Check("recovery_class_wpf_upper_guid_accepted", DialogStructuralIdentity.IsRecoveryWindowClass("HwndWrapper[DefaultDomain;;EF15F2F7-3C1A-4B8E-9D2F-0A1B2C3D4E5F]"));
+Check("recovery_class_wpf_named_domain_accepted", DialogStructuralIdentity.IsRecoveryWindowClass("HwndWrapper[X2.exe;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"));
+Check("recovery_class_win32_still_accepted", new[] { "#32770", "TForm", "TMessageForm", "WindowsForms10.Window.8.app.0.1320344_r3_ad1" }.All(DialogStructuralIdentity.IsRecoveryWindowClass));
+foreach (var (name, value) in new[]
+{
+    ("empty", ""), ("canonical_star", "HwndWrapper[DefaultDomain;;*]"), ("trailing_newline", rawWpf + "\n"), ("win32_trailing_newline", "TForm\n"),
+    ("embedded_newline", "HwndWrapper[Default\nDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("control_char", "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]\u0001"),
+    ("nul", "TForm\0"), ("short_guid", "HwndWrapper[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5]"), ("guid_no_dashes", "HwndWrapper[DefaultDomain;;ef15f2f73c1a4b8e9d2f0a1b2c3d4e5f0000]"),
+    ("guid_braces", "HwndWrapper[DefaultDomain;;{ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f}]"), ("single_separator", "HwndWrapper[DefaultDomain;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("extra_field", "HwndWrapper[DefaultDomain;;x;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("nested_bracket", "HwndWrapper[Default]Domain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("space_in_domain", "HwndWrapper[Default Domain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("other_prefix", "Hwnd[DefaultDomain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("suffix_after_bracket", rawWpf + "x"), ("prefix_before", "x" + rawWpf), ("quote", "HwndWrapper[Default\"Domain;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("empty_domain", "HwndWrapper[;;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"), ("domain_over_64", "HwndWrapper[" + new string('a', 65) + ";;ef15f2f7-3c1a-4b8e-9d2f-0a1b2c3d4e5f]"),
+    ("win32_over_128", new string('a', 129)), ("bracket_set_win32", "TForm[1]"), ("semicolon_win32", "TForm;TApplication"),
+})
+    Check("recovery_class_rejects_" + name, !DialogStructuralIdentity.IsRecoveryWindowClass(value));
 Check("wpf_profile_encode_decode", DialogStructuralIdentity.Decode(DialogStructuralIdentity.Encode(wpfProfile)).Sha256 == wpfProfile.Sha256);
 JsonElement Menu(string[] items, string kind = "TdxBarSubMenuControl", string title = "") => JsonSerializer.SerializeToElement(new
 {
@@ -125,6 +169,12 @@ Check("menu_shadow_without_menu_fails_closed", !DialogStructuralIdentity.MenuSha
 Check("menu_shadow_with_children_or_title_fails_closed", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", true, 1, true) &&
     !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "Shadow", true, 0, true) && !DialogStructuralIdentity.MenuShadow("TdxBarShadowPart", "", false, 0, true));
 Check("menu_shadow_class_is_exact", !DialogStructuralIdentity.MenuShadow("TdxBarShadowPartX", "", true, 0, true));
+Check("heads_up_overlay_without_controls_is_passive", DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 0, 0));
+Check("heads_up_overlay_with_controls_fails_closed", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 1, 0) &&
+    !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Form4", 0, 1));
+Check("heads_up_overlay_class_is_exact", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfo", "Form4", 0, 0) &&
+    !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucentX", "Form4", 0, 0));
+Check("heads_up_overlay_deny_first", !DialogStructuralIdentity.HeadsUpInfoOverlay("TForm_HeadsUpInfoTranslucent", "Sign in", 0, 0));
 var importFile = DialogStructuralIdentity.Require("sha256:c00576757ae2c8181188d227ea19fb7a49db4741a0d0e5fb39358bb52993b169");
 var importFileLate = DialogStructuralIdentity.Require("sha256:1c31c9d8f806cd63988a6c7e1b1dc757064cfb4756081b17f384a9871d90d735");
 Check("import_file_variant_is_the_audited_late_structure", importFileLate.Sha256 == "sha256:1b53f2f741e702a9ffdcfcc4b9d9e7b0cd515bb06ba2031b17980d0cede18bac" &&
@@ -230,6 +280,182 @@ Check("progress_window_other_title_is_not_waited", !DialogStructuralIdentity.Pro
 Check("progress_window_vcl_class_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(cls: "TMessageForm")));
 Check("progress_window_sign_in_text_is_denied", !DialogStructuralIdentity.ProgressWindow(Progress(label: "Sign in to Altium 365")));
 Check("progress_window_denied_title_is_not_waited", !DialogStructuralIdentity.ProgressWindow(Progress(title: "Sign in")));
+// Privacy: a synthetic Windows save dialog whose folder list, address bar, file name edit and title
+// carry a fake private name. The public identity keeps structure and button captions only.
+const string Secret = "Zebrafish-Orchard-7Q";
+JsonElement SaveDialog(string title) => JsonSerializer.SerializeToElement(new
+{
+    className = "#32770", title, controlId = (int?)null, style = 0, extendedStyle = 0, automationStatus = "ok",
+    controls = new object[] {
+        new { path = "0", className = "DUIViewWndClassName", text = "", controlId = (int?)null },
+        new { path = "0/0", className = "ToolbarWindow32", text = @"Address: C:\Users\cad\" + Secret, controlId = (int?)1001 },
+        new { path = "1", className = "Edit", text = Secret + ".RUL", controlId = (int?)1148 },
+        new { path = "2", className = "Button", text = "&Save", controlId = (int?)1 },
+        new { path = "3", className = "Button", text = "Cancel", controlId = (int?)2 } },
+    automationElements = new object[] {
+        new { path = "0", controlType = "ControlType.TreeItem", className = "", name = Secret, automationId = "", frameworkId = "Win32" },
+        new { path = "1", controlType = "ControlType.ListItem", className = "", name = Secret + " (quick access)", automationId = "", frameworkId = "DirectUI" },
+        new { path = "2", controlType = "ControlType.Edit", className = "Edit", name = "File name:", automationId = "1148", frameworkId = "Win32" } }
+});
+var plain = SaveDialog("Export Rules to File");
+var identity = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(plain, "sha256:abc"));
+using (var parsed = JsonDocument.Parse(identity))
+{
+    var root = parsed.RootElement;
+    Check("privacy_identity_never_carries_window_text", !identity.Contains(Secret, StringComparison.OrdinalIgnoreCase) && !identity.Contains("Users", StringComparison.Ordinal));
+    Check("privacy_identity_keeps_structure", root.GetProperty("dialog_class").GetString() == "#32770" && root.GetProperty("dialog_title").GetString() == "Export Rules to File" &&
+        root.GetProperty("structural_identity_sha256").GetString() == DialogStructuralIdentity.FromContent(plain).Sha256 &&
+        !root.GetProperty("structural_identity").GetProperty("redacted").GetBoolean() &&
+        root.GetProperty("buttons").EnumerateArray().Select(value => value.GetString()).SequenceEqual(new[] { "&Save", "Cancel" }) &&
+        root.GetProperty("control_count").GetInt32() == 5 && root.GetProperty("automation_element_count").GetInt32() == 3);
+}
+var titled = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(SaveDialog(@"Confirm - C:\Work\" + Secret + @"\board.PcbDoc")));
+Check("privacy_title_path_redacted", !titled.Contains(Secret, StringComparison.Ordinal) && titled.Contains("\u0022redacted\u0022:true", StringComparison.Ordinal) || !titled.Contains(Secret, StringComparison.Ordinal) && titled.Contains("\"redacted\":true", StringComparison.Ordinal));
+Check("privacy_text_keeps_labels", DialogPrivacy.PublicText("Select Design Rules") == "Select Design Rules" && DialogPrivacy.PublicText("Import/Export") == "Import/Export" &&
+    DialogPrivacy.PublicText("Altium Designer (26.12)") == "Altium Designer (26.12)" && DialogPrivacy.PublicText("Export Rules...") == "Export Rules...");
+Check("privacy_text_redacts_paths_and_files", DialogPrivacy.PublicText(Secret + ".PrjPcb - Altium") == "<redacted> - Altium" &&
+    DialogPrivacy.PublicText(@"\\server\share\" + Secret) == "<redacted>" && DialogPrivacy.PublicText("open /home/" + Secret + " now") == "open <redacted> now" &&
+    !DialogPrivacy.PublicText(@"D:\" + Secret + " folder").Contains(Secret, StringComparison.Ordinal));
+var menu = JsonSerializer.SerializeToElement(new
+{
+    className = "TdxBarSubMenuControl", title = "", controls = Array.Empty<object>(),
+    automationElements = new object[] { new { path = "0", controlType = "ControlType.MenuItem", className = "TdxBarItemLink", name = "1 " + Secret + ".PrjPcb", automationId = "", frameworkId = "Win32" } }
+});
+var menuIdentity = JsonSerializer.Serialize(DialogPrivacy.PublicIdentity(menu));
+Check("privacy_menu_item_file_redacted", !menuIdentity.Contains(Secret, StringComparison.Ordinal) && menuIdentity.Contains("\"redacted\":true", StringComparison.Ordinal));
+// Import Wizard start page: audited structure (stable component names included) with exactly one unique
+// XP bit button the driver may name. No Yes/No "Confirm" is declared: the wizard never answers one.
+var wizardStart = DialogStructuralIdentity.Require("sha256:88f59a876a6ad32f276d8378149baee20fbc62710cc3fa953e4345a46134c2a5");
+Check("import_wizard_start_profile", wizardStart.ClassName == "TImporterManagerForm" && wizardStart.NormalizedTitle == "Import Wizard" &&
+    wizardStart.Skeleton.Count(row => row == "[\"TXPBitBtn\",\"\",\"TXPExtPanel\",\"\\u0026Next\"]") == 1 &&
+    wizardStart.Skeleton.Contains("[\"stable-name\",\"TXPTabSheet\",\"Sheet_Start\"]"));
+var wizardConfirmDeclared = true;
+try { _ = DialogStructuralIdentity.Require("sha256:60f9e9ff0dbddd1e414370028fd7d251eb0925c2f2a0473951653186931fc8bb"); }
+catch (System.IO.InvalidDataException) { wizardConfirmDeclared = false; }
+Check("import_wizard_declares_no_confirm", !wizardConfirmDeclared);
+// WinForms forms (KiCad Import Wizard): the app-domain suffix of every class is dropped, the designer
+// control names are stable-name rows, and the structure is used only after two equal captures >= 250 ms apart.
+JsonElement KiCad(string suffix = "0.1320344_r3_ad1", bool settled = true, string form = "ImporterWizardForm_KiCad", bool extraButton = false, string title = "KiCad Import Wizard")
+{
+    string W(string kind) => "WindowsForms10." + kind + ".app." + suffix;
+    var controls = new List<object> {
+        new { path = "0", className = W("Window.8"), text = "", controlId = (int?)15875992 },
+        new { path = "0/0", className = W("Window.8"), text = "", controlId = (int?)11937196 },
+        new { path = "0/0/0", className = W("Window.b"), text = "&Cancel", controlId = (int?)9058808 },
+        new { path = "0/0/1", className = W("Window.b"), text = "< &Back", controlId = (int?)16723702 },
+        new { path = "0/0/2", className = W("Window.b"), text = "&Next >", controlId = (int?)26164764 },
+        new { path = "0/0/3", className = W("Window.b"), text = "&Finish", controlId = (int?)40000 } };
+    if (settled)
+        controls.AddRange(new object[] {
+            new { path = "0/1", className = W("Window.8"), text = "", controlId = (int?)7677478 },
+            new { path = "0/1/0", className = W("Window.8"), text = "", controlId = (int?)26950198 },
+            new { path = "0/1/0/0", className = W("Window.b"), text = "Add", controlId = (int?)9968544 } });
+    if (extraButton)
+        controls.Add(new { path = "0/0/4", className = W("Window.b"), text = "&Help", controlId = (int?)1234567 });
+    var automation = new List<object> {
+        new { path = "0", controlType = "ControlType.Pane", className = W("Window.8"), name = "", automationId = "main_TableLayoutPanel", frameworkId = "WinForm" },
+        new { path = "1", controlType = "ControlType.Button", className = W("Window.b"), name = "Next >", automationId = "button_Next", frameworkId = "WinForm" },
+        new { path = "2", controlType = "ControlType.Tree", className = W("Window.8"), name = "Add KiCad designs", automationId = "treeList_DesignFiles", frameworkId = "WinForm" },
+        new { path = "3", controlType = "ControlType.TreeItem", className = "", name = "C:\\Etch\\board.kicad_pcb", automationId = "row_0", frameworkId = "WinForm" },
+        new { path = "4", controlType = "ControlType.MenuBar", className = "", name = "System Menu Bar", automationId = form, frameworkId = "WinForm" },
+        new { path = "5", controlType = "ControlType.Button", className = "", name = "Remove", automationId = "", frameworkId = "" } };
+    if (extraButton)
+        automation.Add(new { path = "6", controlType = "ControlType.Button", className = W("Window.b"), name = "Help", automationId = "button_Help", frameworkId = "WinForm" });
+    return JsonSerializer.SerializeToElement(new { className = W("Window.8"), title, controls, automationElements = automation });
+}
+var kicad = DialogStructuralIdentity.FromContent(KiCad());
+Check("winforms_class_canonical", DialogStructuralIdentity.CanonicalClass("WindowsForms10.Window.8.app.0.1320344_r3_ad1") == "WindowsForms10.Window.8.app" &&
+    DialogStructuralIdentity.CanonicalClass("WindowsForms10.BUTTON.app.0.2bf8098_r9_ad1") == "WindowsForms10.BUTTON.app" && kicad.ClassName == "WindowsForms10.Window.8.app");
+Check("winforms_class_only_exact_shape", DialogStructuralIdentity.CanonicalClass("WindowsForms10.Window.8.app.0.1320344") == "WindowsForms10.Window.8.app.0.1320344" &&
+    DialogStructuralIdentity.CanonicalClass("XWindowsForms10.Window.8.app.0.1320344_r3_ad1") == "XWindowsForms10.Window.8.app.0.1320344_r3_ad1" &&
+    DialogStructuralIdentity.CanonicalClass("TImporterManagerForm") == "TImporterManagerForm" && !DialogStructuralIdentity.IsWinFormsForm("TImporterManagerForm"));
+Check("winforms_skeleton_has_no_suffix_or_handle_ids", kicad.Skeleton.All(row => !row.Contains("1320344", StringComparison.Ordinal) && !row.Contains("40000", StringComparison.Ordinal)));
+Check("winforms_stable_names", kicad.Skeleton.Contains("[\"winforms-name\",\"ControlType.Button\",\"WindowsForms10.Window.b.app\",\"button_Next\"]") &&
+    kicad.Skeleton.Contains("[\"winforms-name\",\"ControlType.MenuBar\",\"\",\"ImporterWizardForm_KiCad\"]") &&
+    kicad.Skeleton.Contains("[\"winforms-name\",\"ControlType.Tree\",\"WindowsForms10.Window.8.app\",\"treeList_DesignFiles\"]") &&
+    !kicad.Skeleton.Any(row => row.Contains("row_0", StringComparison.Ordinal) || row.Contains("board", StringComparison.Ordinal)));
+Check("winforms_suffix_variant_matches", DialogStructuralIdentity.Matches(kicad, KiCad(suffix: "0.2bf8098_r9_ad1")) && DialogStructuralIdentity.Matches(kicad, KiCad(suffix: "0.1320344_r12_ad3")));
+Check("winforms_other_controls_do_not_match", !DialogStructuralIdentity.Matches(kicad, KiCad(extraButton: true)) && !DialogStructuralIdentity.Matches(kicad, KiCad(settled: false)));
+Check("winforms_other_form_name_does_not_match", !DialogStructuralIdentity.Matches(kicad, KiCad(form: "ImporterWizardForm_Eagle")));
+Check("winforms_other_title_does_not_match", !DialogStructuralIdentity.Matches(kicad, KiCad(title: "Eagle Import Wizard")));
+Check("winforms_control_class_rule", DialogStructuralIdentity.SameControlClass("WindowsForms10.Window.b.app.0.2bf8098_r9_ad1", "WindowsForms10.Window.b.app") &&
+    !DialogStructuralIdentity.SameControlClass("WindowsForms10.Window.b.app.0.2bf8098_r9_ad1", "WindowsForms10.Window.8.app") &&
+    DialogStructuralIdentity.SameControlClass("TXPBitBtn", "TXPBitBtn") && !DialogStructuralIdentity.SameControlClass("TXPBitBtnX", "TXPBitBtn") &&
+    !DialogStructuralIdentity.SameControlClass("TXPBitBtn", "TXPBitBtn.app"));
+Check("winforms_privacy_names_are_not_captions", !((string[])DialogPrivacy.PublicIdentity(KiCad())["buttons"]!).Any(value => value.Contains('_')));
+// Settle with a fake clock: captures are returned in order; the clock advances by each sleep.
+bool SettleKiCad(Box[] captures, out Box last, out int captured, Box? first = null)
+{
+    var now = DateTimeOffset.UnixEpoch;
+    var index = 0;
+    var result = WinFormsSettle.Run<Box>(first ?? captures[index++], () => index < captures.Length ? captures[index++] : null, box => box.Content, () => now, step => now += step, out last);
+    captured = index;
+    return result;
+}
+var partial = new Box(KiCad(settled: false));
+var full = new Box(KiCad());
+Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, full], out var settledLast, out _) && DialogStructuralIdentity.Matches(kicad, settledLast.Content));
+{
+    // The first capture already has the declared structure, but the next one differs: not matched.
+    var flipClock = DateTimeOffset.UnixEpoch;
+    var flips = 0;
+    var unsettled = WinFormsSettle.Matches<Box>(kicad, full, () => flips++ % 2 == 0 ? partial : full, box => box.Content, () => flipClock, step => flipClock += step, out _);
+    Check("winforms_unsettled_not_matched", DialogStructuralIdentity.Matches(kicad, full.Content) && !unsettled);
+}
+{
+    var flip = 0;
+    var clock = DateTimeOffset.UnixEpoch;
+    var alternating = WinFormsSettle.Matches<Box>(kicad, new Box(KiCad(settled: false)), () => new Box(KiCad(settled: flip++ % 2 == 0)), box => box.Content, () => clock, step => clock += step, out _);
+    Check("winforms_alternating_never_settles", !alternating && clock - DateTimeOffset.UnixEpoch >= WinFormsSettle.Timeout);
+    var single = WinFormsSettle.Matches<Box>(kicad, full, () => null, box => box.Content, () => clock, step => clock += step, out _);
+    Check("winforms_single_capture_not_matched", !single);
+    var noGap = 0;
+    var fast = WinFormsSettle.Run<Box>(full, () => full, box => box.Content, () => DateTimeOffset.UnixEpoch.AddMilliseconds(noGap++ * 10), _ => { }, out _);
+    Check("winforms_captures_closer_than_gap_not_settled", !fast);
+}
+{
+    var calls = 0;
+    var rules = new Box(Content("Rules", "", ""));
+    Check("non_winforms_settle_is_a_no_op", WinFormsSettle.Run<Box>(rules, () => { calls++; return rules; }, box => box.Content, () => DateTimeOffset.UnixEpoch, _ => calls++, out var same) && calls == 0 && ReferenceEquals(same, rules));
+}
+// Dialog text matching: linear, bounded, fail closed for deny lists (the Fanout Options regex-timeout crash).
+{
+    string[] deny = [@"\bdelete\b", @"\bremove\b", @"\bconvert\b", @"\bupdate\s+(?:the\s+)?file\b", @"\boverwrite\b", @"\brecover(?:y|ed|ing)?\b", @"\bsave\s+changes\b"];
+    DialogTextMatch.Warm(deny);
+    var rows = string.Join("\n", Enumerable.Range(0, 200).Select(i => $"Fanout option {i}: Via placement mode Fanout_Inwards ✓ αβγ {new string('x', 7)}"));
+    Check("dialog_text_large_input_is_bounded", rows.Length <= DialogTextMatch.MaxInput);
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var any = false;
+    for (var n = 0; n < 40; n++)
+        foreach (var pattern in deny)
+            any |= DialogTextMatch.Deny(rows, pattern);
+    Check("dialog_text_large_dialog_no_deny_word", !any);
+    Check("dialog_text_large_dialog_is_fast", clock.Elapsed < TimeSpan.FromSeconds(20));
+    Check("dialog_text_deny_word_matches", DialogTextMatch.Deny(rows + "\nDo you want to Delete it?", deny[0]));
+    var oversize = new string('a', DialogTextMatch.MaxInput + 1);
+    Check("dialog_text_oversize_deny_fails_closed", DialogTextMatch.Deny(oversize, deny[0]));
+    Check("dialog_text_oversize_allow_fails_open", !DialogTextMatch.Allow(oversize, "a+"));
+    Check("dialog_denied_oversize_title_fails_closed", DialogStructuralIdentity.Denied("TFanoutOptionsForm", oversize));
+    Check("dialog_denied_plain_title_passes", !DialogStructuralIdentity.Denied("TFanoutOptionsForm", "Fanout Options"));
+    Check("dialog_sign_in_still_denied", DialogStructuralIdentity.SignIn("TForm", "Sign in to Altium 365"));
+}
+{
+    // DIALOG-NAME-RECORD: the invoked control is recorded by its own declared label only.
+    var uia = DialogInvokedControl.Uia("OK", "TXPBitBtn", "ControlType.Button", "", "OK", "TXPBitBtn", "UiaInvoke");
+    Check("invoked_control_uia_records_label", uia is { Name: "OK", MatchedBy: "uia-name", ControlType: "ControlType.Button", AutomationId: null, Activation: "UiaInvoke" });
+    Check("invoked_control_uia_mismatch_is_null", DialogInvokedControl.Uia("Cancel", "TXPBitBtn", "ControlType.Button", "7", "OK", "TXPBitBtn", "UiaInvoke") is null);
+    var win32 = DialogInvokedControl.Win32("&Yes", "TButton", 6, "&Yes", "TButton", "ButtonMessage");
+    Check("invoked_control_win32_records_label_and_id", win32 is { Name: "&Yes", MatchedBy: "window-text", AutomationId: "6", ControlType: null });
+    Check("invoked_control_win32_mismatch_is_null", DialogInvokedControl.Win32("Secret row text", "TButton", 6, "&Yes", "TButton", "ButtonMessage") is null);
+    var json = uia!.ToJson().ToJsonString();
+    Check("invoked_control_json_snake_case", json.Contains("\"automation_id\":null") && json.Contains("\"matched_by\":\"uia-name\"") && json.Contains("\"control_class\":\"TXPBitBtn\""));
+    Check("invoked_control_serializer_snake_case", JsonSerializer.Serialize(uia, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Contains("\"control_type\":\"ControlType.Button\""));
+    var one = new { allowed_controls = new[] { new { control_class = "TXPBitBtn", control_text = "OK" } } };
+    Check("invoked_control_delegation_single", DialogInvokedControl.FromDelegationEvidence(one) is { Name: "OK", ControlClass: "TXPBitBtn", MatchedBy: "declared-allow-list", Activation: null });
+    var two = new { allowed_controls = new[] { new { control_class = "TXPBitBtn", control_text = "OK" }, new { control_class = "TXPBitBtn", control_text = "Cancel" } } };
+    Check("invoked_control_delegation_ambiguous_is_null", DialogInvokedControl.FromDelegationEvidence(two) is null);
+    Check("invoked_control_delegation_missing_is_null", DialogInvokedControl.FromDelegationEvidence(null) is null && DialogInvokedControl.FromDelegationEvidence(new { other = 1 }) is null);
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

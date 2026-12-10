@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.IO;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -19,7 +20,16 @@ internal static class ProjectScaffoldActions
             throw new ApiException(409, "NATIVE_DOCUMENT_TARGET_EXISTS", path);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         try { client.StartServer(server); } catch (Exception) { /* already running; OpenNewDocument reports a real failure */ }
-        var created = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false) ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
+        IServerDocument? opened;
+        try { opened = IClientHelper.OpenNewDocument(client, kind, Path.GetFileName(path), path, false); }
+        catch (ArgumentException error) when (error.Message.Contains("same key", StringComparison.Ordinal))
+        {
+            // Altium's own open-document list holds a stale entry (HARNESS-DUPKEY); only an instance restart clears it.
+            throw new ApiException(409, "ALTIUM_DOCUMENT_LIST_STALE",
+                $"Altium's open-document list holds a stale entry, so it cannot create {path}; restart the Altium instance and retry.",
+                new { kind, path, native_message = error.Message, exception_type = error.GetType().FullName, hint = "restart the instance (etch --instance-ctl stop, then start)" });
+        }
+        var created = opened ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
         created.SetModified(true);
         if (!created.DoSafeChangeFileNameAndSave(path, ""))
             throw new ApiException(422, "NATIVE_DOCUMENT_SAVE_REJECTED", path, new { kind, native_filename = created.GetFileName() });
@@ -30,16 +40,60 @@ internal static class ProjectScaffoldActions
             IClientHelper.CloseDocument(client, open);
     }
 
-    private static string? OptionalTemplate(JsonElement document)
+    /// <summary>etch's own template location (C:\Etch\templates): a relative <c>template</c> name resolves here, never
+    /// against the Altium process working folder (C:\WINDOWS\system32).</summary>
+    internal static string TemplateRoot => EtchPaths.Sub("templates");
+
+    /// <summary>Resolves a template path (scaffold documents and the sheet book's blank SchDoc): a full path stays as
+    /// given, a relative name resolves under <see cref="TemplateRoot"/> and may not leave it (rules in
+    /// <see cref="Etch.ProviderData.TemplatePathCore"/>). The template root is etch's built-in READ-ONLY template location: a result inside
+    /// it is read without being an allowed root; any other result must lie under an allowed root. Callers only read the
+    /// result (exists, hash, open to inspect, copy FROM). Null without a template.</summary>
+    internal static string? ResolveTemplate(string? value)
     {
-        var value = JsonFields.String(document, "template");
-        return string.IsNullOrWhiteSpace(value) ? null : ServerConfig.Load().RequireAllowedPath(value);
+        try
+        {
+            return Etch.ProviderData.TemplatePathCore.Resolve(value, TemplateRoot, candidate =>
+            {
+                try { _ = ServerConfig.Load().RequireAllowedPath(candidate); return true; }
+                catch (ApiException error) when (error.Code == "PATH_NOT_ALLOWED") { return false; }
+            })?.Path;
+        }
+        catch (Etch.ProviderData.TemplatePathCore.Refused refused)
+        {
+            throw TemplateOutside(value!, refused.Resolved, refused.Message);
+        }
+    }
+
+    /// <summary>Resolves a scaffold document's <c>template</c> through <see cref="ResolveTemplate(string?)"/>.</summary>
+    internal static string? ResolveTemplate(JsonElement document) => ResolveTemplate(JsonFields.String(document, "template"));
+
+    private static ApiException TemplateOutside(string value, string? resolved, string reason) =>
+        new ApiException(400, "SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS", $"Template '{value}': {reason}.", new
+        {
+            template = value,
+            resolved,
+            template_root = TemplateRoot
+        });
+
+    /// <summary>Plan-time template check: resolved, inside the allowed roots and present, so apply never finds out.</summary>
+    private static string? PlannedTemplate(JsonElement document)
+    {
+        var template = ResolveTemplate(document);
+        if (template is not null && !File.Exists(template))
+            throw new ApiException(404, "SCAFFOLD_TEMPLATE_NOT_FOUND", $"Template not found: {template}", new
+            {
+                template = JsonFields.String(document, "template"),
+                resolved = template,
+                template_root = TemplateRoot
+            });
+        return template;
     }
 
     internal static void CreateBlankSchDoc(IClient client, string outputPath, string templatePath, JsonElement documentOptions)
     {
         var output = ServerConfig.Load().RequireAllowedPath(outputPath);
-        var template = ServerConfig.Load().RequireAllowedPath(templatePath);
+        var template = ResolveTemplate(templatePath) ?? throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", "A blank SchDoc template path is required.");
         if (!output.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !template.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase) || !File.Exists(template))
             throw new ApiException(400, "BLANK_SHEET_TEMPLATE_INVALID", template);
         if (File.Exists(output))
@@ -69,6 +123,7 @@ internal static class ProjectScaffoldActions
                     id = Required(document, "id"),
                     file = Required(document, "file"),
                     template = JsonFields.String(document, "template"),
+                    template_path = PlannedTemplate(document),
                     sheet = SheetFromPolicy(options, policy)
                 });
             }
@@ -81,6 +136,7 @@ internal static class ProjectScaffoldActions
                     id = Required(document, "id"),
                     file = Required(document, "file"),
                     template = JsonFields.String(document, "template"),
+                    template_path = PlannedTemplate(document),
                     vertices_nm = vertices
                 });
             }
@@ -90,7 +146,8 @@ internal static class ProjectScaffoldActions
                     action = "create-outjob",
                     id = Required(document, "id"),
                     file = Required(document, "file"),
-                    template = JsonFields.String(document, "template")
+                    template = JsonFields.String(document, "template"),
+                    template_path = PlannedTemplate(document)
                 });
             else
                 throw new ApiException(400, "SCAFFOLD_DOCUMENT_KIND_UNSUPPORTED", kind);
@@ -121,13 +178,16 @@ internal static class ProjectScaffoldActions
         if (string.IsNullOrWhiteSpace(expected))
             throw new ApiException(400, "SCAFFOLD_PLAN_HASH_REQUIRED", "Apply requires the host plan desired_hash.");
         var actualDesiredHash = DesiredHash(desired);
-        if (!expected.Equals(actualDesiredHash, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actualDesiredHash))
             throw new ApiException(409, "SCAFFOLD_PLAN_STALE", "The scaffold desired document no longer matches the host plan.", new
             {
                 expected,
                 actual = actualDesiredHash
             });
         var destination = ServerConfig.Load().RequireAllowedPath(Required(parameters, "destination"));
+        // Every template resolves before anything touches the disk: a bad template is a refusal, never a rollback.
+        foreach (var document in desired.GetProperty("documents").EnumerateArray())
+            _ = ResolveTemplate(document);
         if (Directory.Exists(destination) && Directory.EnumerateFileSystemEntries(destination).Any())
             throw new ApiException(409, "DESTINATION_NOT_EMPTY", destination);
         Directory.CreateDirectory(destination);
@@ -152,7 +212,7 @@ internal static class ProjectScaffoldActions
                     throw new ApiException(400, "DOCUMENT_PATH_ESCAPE", relative);
                 var path = Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar));
                 // No template: Altium creates the document (OpenNewDocument + save-as); the steps below are the same.
-                var template = OptionalTemplate(document);
+                var template = ResolveTemplate(document);
                 AutomationModule.LeaseDocumentPaths([path]);
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 if (template is not null && !File.Exists(template))
@@ -251,6 +311,8 @@ internal static class ProjectScaffoldActions
                 project_sha256 = HashFile(projectPath),
                 desired_hash = expected,
                 compile_success = true,
+                // Reported, never changed: a scaffold keeps whatever rule system Altium gave the new project.
+                rule_system = PcbRuleSystem.ProjectRuleSystem(project),
                 sheets,
                 pcbs,
                 outjobs,
@@ -302,7 +364,7 @@ internal static class ProjectScaffoldActions
         var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
         SchematicDocumentActions.ApplySheetFormat(schematic, sheet.Style, sheet.Orientation, sheet.UseCustom, sheet.CustomX, sheet.CustomY);
         document.SetModified(true);
-        if (!document.DoSafeFileSave(""))
+        if (!Etch.ProviderData.RestartRollbackCore.Sealed(document.DoSafeFileSave("")))
             throw new ApiException(422, "SCHDOC_SAVE_REJECTED", path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null)
@@ -617,7 +679,7 @@ internal static class ProjectScaffoldActions
             return;
         var serverDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         serverDocument.SetModified(true);
-        serverDocument.DoSafeFileSave("");
+        { serverDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
 
     private static void WriteProject(string path, string name, JsonElement desired)

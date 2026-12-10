@@ -7,7 +7,7 @@ POC = ROOT / "native/managed-plugin/src/Etch.Plugin"
 
 def test_record_and_locator_fields_are_the_documented_contract():
     source = (POC / "ObjectRecords.cs").read_text()
-    assert 'Schema = "org.etch.object-record"' in source and 'Version = "1.1.0"' in source
+    assert 'Schema = "org.etch.object-record"' in source and 'Version = "1.2.0"' in source
     assert "record Locator(string document_path, string document_sha256, string identity, string? unique_id, string? guid, string? dimension_guid, string fingerprint_sha256)" in source
     assert ("record Record(string document, string kind, int object_id, string? unique_id, string? designator, string? physical_designator, Owner? owner, string? pad,\n"
             "        string? net, string? layer, double[]? bounds_mm, Locator locator, object? mapping, string[] unavailable_fields)") in source
@@ -16,9 +16,11 @@ def test_record_and_locator_fields_are_the_documented_contract():
 def test_locator_identity_follows_the_s4_save_reopen_results():
     source = (POC / "ObjectRecords.cs").read_text()
     pcb = source[source.index("internal static Record Pcb("):source.index("private static object Geometry(")]
-    assert 'dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "dimension_parent"' in pcb
+    # NETEDIT4 (live par2 1.8.6): free-primitive GUIDs regenerate per load of a file that stored none -> fingerprint
+    assert 'dimensionChild ? dimensionGuid is null ? "fingerprint_only" : "fingerprint"' in pcb
     assert '(component is not null || pad is not null || room) && uniqueId is not null ? "unique_id"' in pcb
-    assert 'guid is not null ? "guid"' in pcb
+    assert 'guid is not null ? "fingerprint"' in pcb
+    assert '? "guid"' not in pcb and '"dimension_parent"' not in pcb
     sch = source[source.index("internal static Record Sch("):]
     assert 'uniqueId is null ? "fingerprint_only" : "unique_id"' in sch
 
@@ -50,3 +52,13 @@ def test_pcb_component_records_carry_the_physical_designator_outside_the_fingerp
     assert "physicalDesignator" not in fingerprint[:fingerprint.index(";")]
     sch = source[source.index("internal static Record Sch("):]
     assert 'new Record("sch", kind, id, uniqueId, designator, null, owner,' in sch
+
+
+def test_pcb_child_records_carry_the_owner_physical_designator():
+    """A pad on a multi-channel board names its owner's annotated designator (R4_CHB), not only the source one (R4)."""
+    source = (POC / "ObjectRecords.cs").read_text()
+    assert "record Owner(string kind, string? designator, string? unique_id, string? physical_designator = null)" in source
+    pcb = source[source.index("internal static Record Pcb("):source.index("private static object Geometry(")]
+    assert "PCB.IPCB_ComponentHelper.GetState_Name(ownerComponent)?.GetState_Text()" in pcb
+    fingerprint = pcb[pcb.index("var fingerprint = "):]
+    assert "owner = owner?.designator," in fingerprint[:fingerprint.index(";")]

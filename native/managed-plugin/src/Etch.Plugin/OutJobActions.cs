@@ -328,21 +328,21 @@ internal static class OutJobActions
             throw new ApiException(409, "BOMDOC_ALREADY_EXISTS", target);
         var before = FileSha256(projectPath);
         var expected = RequiredString(parameters, "expected_project_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new
             {
                 expected,
                 actual = before
             });
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".activebom.bak";
-        File.Copy(projectPath, backup, false);
+        { File.Copy(projectPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         DXP.IServerDocument? created = null;
         var phase = "start";
         var serverStarts = new List<object>();
         try
         {
             phase = "compile-project";
-            if (project.DM_NeedsCompile() && !project.DM_Compile())
+            if (project.DM_NeedsCompile() && !WorkspaceActions.CompileLeased(project, client))
                 throw new ApiException(422, "PROJECT_COMPILE_FAILED", projectPath);
             phase = "start-bom-server";
             foreach (var name in new[] { "ActiveBOM", "BOM" })
@@ -383,7 +383,7 @@ internal static class OutJobActions
                 project.DM_AddSourceDocument(target);
             var projectDocument = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             projectDocument.SetModified(true);
-            if (!projectDocument.DoSafeFileSave(""))
+            if (!Etch.ProviderData.RestartRollbackCore.Sealed(projectDocument.DoSafeFileSave("")))
                 throw new ApiException(422, "PROJECT_SAVE_REJECTED", projectPath);
             phase = "readback";
             var member = project.DM_IndexOfSourceDocument(target) >= 0;
@@ -454,7 +454,7 @@ internal static class OutJobActions
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var before = FileSha256(projectPath);
         var expected = RequiredString(parameters, "expected_project_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after inspection.", new
             {
                 expected,
@@ -470,13 +470,13 @@ internal static class OutJobActions
                 authority = "typed IProject source-document membership"
             };
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(projectPath, backup, false);
+        { File.Copy(projectPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         try
         {
             project.DM_AddSourceDocument(path);
             var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             server.SetModified(true);
-            server.DoSafeFileSave("");
+            { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             if (project.DM_IndexOfSourceDocument(path) < 0)
                 throw new ApiException(422, "OUTJOB_PROJECT_ATTACH_READBACK_MISMATCH", path);
             return new
@@ -521,7 +521,7 @@ internal static class OutJobActions
         }
         var before = FileSha256(projectPath);
         var expected = RequiredString(parameters, "expected_project_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after inspection.", new
             {
                 expected,
@@ -539,17 +539,20 @@ internal static class OutJobActions
                 authority = "typed IProject source-document membership"
             };
         var backup = projectPath + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(projectPath, backup, false);
+        { File.Copy(projectPath, backup, false); Etch.ProviderData.RestartRollbackCore.Track(projectPath, backup); }
         try
         {
             foreach (var path in missing)
                 project.DM_AddSourceDocument(path);
             var server = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", projectPath);
             server.SetModified(true);
-            server.DoSafeFileSave("");
+            { server.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             var unreadable = missing.Where(path => project.DM_IndexOfSourceDocument(path) < 0).ToArray();
             if (unreadable.Length > 0)
                 throw new ApiException(422, "PROJECT_DOCUMENT_ADD_READBACK_MISMATCH", "Added documents are not project members after save.", unreadable);
+            var after = FileSha256(projectPath);
+            // A host restart from here until the job's terminal receipt restores the project from this backup (restart rollback).
+            Etch.ProviderData.RestartRollbackCore.Record(projectPath, backup, before, after);
             return new
             {
                 status = "added",
@@ -557,7 +560,7 @@ internal static class OutJobActions
                 added = missing,
                 backup,
                 input_project_sha256 = before,
-                output_project_sha256 = FileSha256(projectPath),
+                output_project_sha256 = after,
                 libraries = LibrarySources(project),
                 authority = "typed IProject.DM_AddSourceDocument, safe-save and immediate native membership readback"
             };
@@ -617,7 +620,7 @@ internal static class OutJobActions
                 name,
                 kind = DeclaredMediumKind(path, name),
                 output_path = raw.GetState_OutputPath(),
-                output_base_path = settings?.GetState_OutputBasePath(),
+                output_base_path = DeclaredOutputBasePath(path, name) ?? settings?.GetState_OutputBasePath(),
                 open_output = settings?.GetOpenOutput(),
                 targeted = string.Equals(group?.GetTargetOutputMediumName(), name, StringComparison.OrdinalIgnoreCase),
                 enabled_outputs = enabled
@@ -637,6 +640,18 @@ internal static class OutJobActions
         return InspectionArtifacts.Complete(parameters, result);
     }
 
+    /// <summary>The full output folder of a container: null when not requested, "" to clear it, a relative folder
+    /// resolved against the project folder (never Altium's working directory), always inside the allowed roots.</summary>
+    internal static string? ResolveOutputBasePath(IProject project, string? requested)
+    {
+        if (requested is null || requested.Length == 0) return requested;
+        var folder = Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? throw new ApiException(422, "PROJECT_FOLDER_UNAVAILABLE", project.DM_ProjectFullPath());
+        string resolved;
+        try { resolved = Etch.ProviderData.OutputFolderCore.ResolveBase(folder, requested); }
+        catch (Etch.ProviderData.ApprovalInputException error) { throw new ApiException(error.Status, error.Code, error.Message, (object?)error.Details); }
+        return ServerConfig.Load().RequireAllowedPath(resolved);
+    }
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "outjob.apply params", "project_path", "path", "expected_sha256", "target_medium", "output_path", "outputs");
@@ -646,7 +661,7 @@ internal static class OutJobActions
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var before = FileSha256(path);
         var expected = RequiredString(parameters, "expected_sha256");
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!Etch.ProviderData.FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "OutJob changed after inspection.", new
             {
                 expected,
@@ -669,8 +684,10 @@ internal static class OutJobActions
             if (spec.TryGetProperty("page_options", out page))
                 JsonFields.Only(page, "outjob output page_options", "paper_kind", "fit_to_page");
         }
+        // A bad output folder (reserved device name, outside the allowed roots) refuses before any backup or write.
+        var outputPath = ResolveOutputBasePath(project, JsonFields.String(parameters, "output_path"));
         var backup = path + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak";
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_OPEN_FAILED", path);
         if (document.GetModified())
             throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
@@ -698,9 +715,19 @@ internal static class OutJobActions
             var group = medium.OutputGroup() ?? throw new ApiException(422, "OUTPUT_GROUP_MODEL_UNAVAILABLE", targetName);
             group.SetProject((WS_Interfaces.IWSM_Project)(object)project);
             group.SetTargetOutputMediumName(medium.GetState_Name());
-            var outputPath = JsonFields.String(parameters, "output_path");
+            // output_path is the container's output folder (Altium's OutputBasePath, read back by outjob.inspect as
+            // output_base_path). A relative folder is relative to the project folder, as in Altium's own OutJobs; the
+            // result reports the resolved full path. Writing IWSM_OutputMedium.SetState_OutputPath did not persist.
+            // While the medium is release managed (ReleaseManaged{n}=1) Altium saves its default "Project Outputs for
+            // ..." folder and drops OutputBasePath; its own OutJobs with a chosen folder have ReleaseManaged{n}=0 and
+            // keep a folder under the project relative to it. "" clears the folder and hands it back to Altium.
             if (outputPath is not null)
-                medium.SetState_OutputPath(outputPath);
+            {
+                var mediumSettings = medium.Settings() ?? throw new ApiException(422, "OUTPUT_MEDIUM_SETTINGS_UNAVAILABLE", targetName);
+                mediumSettings.SetState_ReleaseManaged(outputPath.Length == 0);
+                mediumSettings.SetState_OutputBasePath(outputPath.Length == 0 ? outputPath
+                    : Etch.ProviderData.OutputFolderCore.StoredBase(Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? "", outputPath));
+            }
             var all = Enumerable.Range(0, outputDocument.GetState_OutputerCount()).Select(i => EDP.IWSM_OutputJobDocumentHelper.GetState_Outputer(outputDocument, i)).Where(v => v is not null).Cast<EDP.IOutputer>().ToArray();
             var applied = new List<object>();
             foreach (var spec in specs)
@@ -775,7 +802,7 @@ internal static class OutJobActions
                 });
             }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             IClientHelper.CloseDocument(client, document);
             var reopened = IClientHelper.OpenDocument(client, "OUTPUTJOB", path) ?? throw new ApiException(422, "OUTJOB_REOPEN_FAILED", path);
             var declared = DeclaredMedia(path);
@@ -784,6 +811,15 @@ internal static class OutJobActions
             var persistedDocument = IWorkspaceHelper.DM_GetOutputJobDocumentByPath(workspace, path) ?? throw new ApiException(422, "OUTJOB_MODEL_UNAVAILABLE", path);
             var persistedMedium = Enumerable.Range(0, persistedDocument.GetState_OutputMediumCount()).Select(index => EDP.IWSM_OutputJobDocumentHelper.GetState_OutputMedium(persistedDocument, index)).SingleOrDefault(value => value is not null && value.GetState_Name().Equals(targetName, StringComparison.OrdinalIgnoreCase));
             var boundProjectPath = persistedMedium is null ? "" : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).OutputGroup()?.ProjectPath() ?? "";
+            if (outputPath is not null)
+            {
+                var persistedBase = DeclaredOutputBasePath(path, targetName) ?? (persistedMedium is null ? null : ((WS_Interfaces.IWSM_OutputMedium)(object)persistedMedium).Settings()?.GetState_OutputBasePath());
+                // Altium may store a folder under the project folder relative to it; compare the resolved full paths.
+                var projectFolder = Path.GetDirectoryName(project.DM_ProjectFullPath()) ?? "";
+                var persistedFull = string.IsNullOrEmpty(persistedBase) || Path.IsPathRooted(persistedBase) ? persistedBase : Path.GetFullPath(Path.Combine(projectFolder, persistedBase));
+                if (!string.Equals(Etch.ProviderData.OutputFolderCore.NormalizeBase(persistedFull), Etch.ProviderData.OutputFolderCore.NormalizeBase(outputPath), StringComparison.OrdinalIgnoreCase))
+                    throw new ApiException(422, "OUTJOB_OUTPUT_PATH_NOT_PERSISTED", "The container's output folder did not read back as written after save/reopen.", new { requested = outputPath, actual = persistedBase });
+            }
             if (string.IsNullOrWhiteSpace(boundProjectPath) || !Path.GetFullPath(boundProjectPath).Equals(Path.GetFullPath(project.DM_ProjectFullPath()), StringComparison.OrdinalIgnoreCase))
                 throw new ApiException(422, "OUTJOB_PROJECT_BINDING_WRITE_FAILED", "The native OutJob output group did not retain the requested project binding after save/reopen.", new
                 {
@@ -944,7 +980,6 @@ internal static class OutJobActions
         if (!File.Exists(path) || !path.EndsWith(".OutJob", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "OUTJOB_NOT_FOUND", path);
         var outputDirectory = ServerConfig.Load().RequireAllowedPath(RequiredString(parameters, "output_directory"));
-        Directory.CreateDirectory(outputDirectory);
         var kind = (JsonFields.String(parameters, "output_kind") ?? "folder").ToLowerInvariant();
         if (kind is not ("folder" or "pdf" or "multimedia" or "hard-copy"))
             throw new ApiException(400, "OUTPUT_KIND_INVALID", kind);
@@ -977,6 +1012,14 @@ internal static class OutJobActions
                 requested = medium,
                 declared_media = declaredMedia
             });
+        // Before anything runs (no compile, no generator): a container holding an output that raised a blocking Altium
+        // "Error" message box live (power-plane print set, harness layout drawing print) is refused, never run.
+        if (Etch.ProviderData.OutputFamilyCore.BlockedInMedium(File.ReadAllText(path), declared) is { Length: > 0 } blocked)
+            throw new ApiException(422, "OUTJOB_OUTPUT_NOT_RUNNABLE", "The container holds an output that raises a blocking Altium Error message box; remove it from the container or run it in Altium by hand.", new
+            {
+                output_medium = declared,
+                outputs = blocked.Select(item => new { index = item.Index, name = item.Name, native_type = item.NativeType, type = item.Type }).ToArray()
+            });
         medium = declared;
         var declaredKind = DeclaredMediumKind(path, medium);
         if (declaredKind is null)
@@ -991,6 +1034,8 @@ internal static class OutJobActions
                 declared = declaredKind,
                 output_medium = medium
             });
+        // Created only after every refusal above (kind, medium, not-runnable output), so a refused run leaves no empty folder.
+        Directory.CreateDirectory(outputDirectory);
         var profBefore = Prof.Span("outjob.fingerprint_before");
         var before = Directory.EnumerateFiles(outputDirectory, "*", SearchOption.AllDirectories)
             .ToDictionary(path => path, path => FileFingerprint(path), StringComparer.OrdinalIgnoreCase);
@@ -1016,6 +1061,8 @@ internal static class OutJobActions
         bool? silentFileGeneration = null;
         var configurationCount = 0;
         var expectsBom = false;
+        var bomViews = new List<string>();
+        var bomReportViews = new List<string>();
         var missingFiles = new List<string>();
         var incompatibleOutputs = new List<string>();
         var pageMismatches = new List<object>();
@@ -1105,7 +1152,14 @@ internal static class OutJobActions
                     continue;
                 var native = (WS_Interfaces.IWSM_Outputer)(object)outputer;
                 activeOutput = native.DM_ViewName();
-                expectsBom |= native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase) || native.DM_ViewName().Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase);
+                if (native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase) || native.DM_ViewName().Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase))
+                {
+                    expectsBom = true;
+                    bomViews.Add(native.DM_ViewName());
+                    // The BOM report (generator "BOM"), not the Simple BOM: its files are "<output name>-<project>.<ext>".
+                    if (native.DM_GeneratorName().Equals("BOM", StringComparison.OrdinalIgnoreCase))
+                        bomReportViews.Add(native.DM_ViewName());
+                }
                 phase = "check-output-compatibility";
                 // OutputMediumAdapter.Generate converts each list entry with
                 // `(entry as EDP.IOutputer)?.ToClass<OutputConfiguration>()`.
@@ -1269,7 +1323,7 @@ internal static class OutJobActions
             // settings while the native medium executes. Authored state is restored below.
             phase = "persist-temporary-output-transaction";
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             phase = "dispatch-native-output-batch";
             AutomationModule.ReportActivity("outjob.native-dispatch", $"Generating {medium}", 0, configurationCount, new
             {
@@ -1462,7 +1516,7 @@ internal static class OutJobActions
                     outputJob.SetTargetOutputMediumName(targetMediumBeforeRun);
             }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             // The temporary output transaction is intentionally persisted for
             // generators that re-read the OutJob.  A second safe-save after
             // restoring the object model is semantically clean but can still
@@ -1514,7 +1568,13 @@ internal static class OutJobActions
             });
         // Gerber's aperture-macro library (<board>-macro.APR_LIB) is empty by design when no
         // aperture macros are used; every other zero-byte artifact still invalidates the run.
-        var emptyByDesign = files.Where(value => value.bytes == 0 && value.path.EndsWith(".APR_LIB", StringComparison.OrdinalIgnoreCase)).Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+        // ODB++ writes empty entity files (a layer's "features" with no objects on it, empty attribute lists) and an empty
+        // netlist report when the board has nothing for them; these are part of the format, so a medium that runs
+        // Altium's ODB generator accepts zero-byte files inside its odb tree and its *_netlist.rep report.
+        var odb = configuredOutputs.Any(value => string.Equals(value.Native.DM_GeneratorName(), "ODB", StringComparison.OrdinalIgnoreCase));
+        var emptyByDesign = files.Where(value => value.bytes == 0 && (value.path.EndsWith(".APR_LIB", StringComparison.OrdinalIgnoreCase)
+                || (odb && Etch.ProviderData.OutputerGenerationCore.IsOdbEmptyByDesign(Path.GetRelativePath(outputDirectory, value.path)))))
+            .Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         var zeroByteFiles = files.Where(value => value.bytes == 0 && !emptyByDesign.Contains(value.path)).Select(value => value.path).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
         if (zeroByteFiles.Length > 0)
             throw new ApiException(422, "ZERO_BYTE_OUTPUT", "Native generation produced one or more zero-byte artifacts. The release is invalid and no artifact may be removed or patched after generation.", new
@@ -1523,7 +1583,9 @@ internal static class OutJobActions
                 output_medium = medium,
                 files = zeroByteFiles
             });
-        if (kind == "folder" && expectsBom && !files.Any(value => value.path.Contains(Path.DirectorySeparatorChar + "BOM" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(value.path).Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase)))
+        if (kind == "folder" && expectsBom && !files.Any(value => value.path.Contains(Path.DirectorySeparatorChar + "BOM" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) || Path.GetFileName(value.path).Contains("Bill of Materials", StringComparison.OrdinalIgnoreCase)
+                // A BOM report writes "<output name>-<project>.<ext>", whatever the output is called.
+                || bomViews.Any(view => view.Length > 0 && Path.GetFileName(value.path).StartsWith(view + "-", StringComparison.OrdinalIgnoreCase))))
             throw new ApiException(422, "BOM_OUTPUT_MISSING", "The selected native folder container completed without a fresh BOM artifact.", new
             {
                 path,
@@ -1566,6 +1628,7 @@ internal static class OutJobActions
             native_results = nativeResults,
             native_fallback_used = nativeFallbackUsed,
             expects_bom = expectsBom,
+            bom_report_outputs = bomReportViews,
             missing_intermediate_warnings = missingFiles,
             skipped_outputs = skippedOutputs,
             warnings = skippedOutputs,
@@ -1597,6 +1660,22 @@ internal static class OutJobActions
         .Select(match => match.Groups["name"].Value.Trim()).Where(value => value.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static string? DeclaredTargetMedium(string path) => Regex.Match(File.ReadAllText(path), @"(?im)^TargetOutputMedium=(?<name>[^\r\n]+)\r?$") is { Success: true } match ? match.Groups["name"].Value.Trim() : null;
+
+    /// <summary>The container's output folder as saved in the OutJob file ([PublishSettings] OutputBasePath{n} of the
+    /// medium's index). The native IWSM_OutputMediumSettings.GetState_OutputBasePath reads "" on a loaded OutJob even
+    /// when the file holds a folder, so the readback and inspect use the saved file.</summary>
+    internal static string? DeclaredOutputBasePath(string path, string medium)
+    {
+        var raw = File.ReadAllText(path);
+        foreach (Match match in Regex.Matches(raw, @"(?im)^OutputMedium(?<index>\d+)=(?<name>[^\r\n]+)\r?$"))
+        {
+            if (!string.Equals(match.Groups["name"].Value.Trim(), medium, StringComparison.OrdinalIgnoreCase))
+                continue;
+            var value = Regex.Match(raw, $@"(?im)^OutputBasePath{match.Groups["index"].Value}=(?<value>[^\r\n]*)\r?$");
+            return value.Success ? value.Groups["value"].Value.Trim() : null;
+        }
+        return null;
+    }
 
     private static string? DeclaredMediumKind(string path, string medium)
     {

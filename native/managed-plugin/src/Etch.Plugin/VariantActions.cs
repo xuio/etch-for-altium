@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -19,7 +20,7 @@ internal static class VariantActions
             throw new ApiException(403, "VARIANT_APPLY_CANARY_ONLY", "variant.apply writes only seed projects under <work root>\\canaries; use design.variant.plan and design.variant.apply (approval-bound) for any other project.", path);
         var expected = RequiredString(parameters, "expected_sha256");
         var input = Hash(path);
-        if (!input.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -228,7 +229,7 @@ internal static class VariantActions
     {
         var document = IProjectHelper.DM_ServerDocument(project) ?? throw new ApiException(422, "PROJECT_SERVER_DOCUMENT_UNAVAILABLE", project.DM_ProjectFullPath());
         document.SetModified(true);
-        document.DoSafeFileSave("");
+        { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
     }
     private static string RequiredString(JsonElement value, string name) => value.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()) ? field.GetString()! : throw new ApiException(400, "FIELD_REQUIRED", name);
     private static string Hash(string path)
@@ -241,7 +242,7 @@ internal static class VariantActions
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
 }

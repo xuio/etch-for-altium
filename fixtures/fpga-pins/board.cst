@@ -1,0 +1,7 @@
+// Physical constraints
+IO_LOC "clk" A1;
+IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "led[0]" A2;
+IO_LOC "led[1]" B1;
+IO_LOC "uart_tx" B2;
+IO_LOC "uart_rx" C1;

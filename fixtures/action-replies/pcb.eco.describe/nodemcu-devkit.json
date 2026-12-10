@@ -1,0 +1,220 @@
+{
+ "_recording": {
+  "action": "pcb.eco.describe",
+  "args": {
+   "pcb_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "expected_pcb_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "expected_project_sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957"
+  },
+  "fixture": "open-source/nodemcu-devkit",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded",
+  "truncated": {
+   "max_items": 5,
+   "arrays": {
+    "reply.result.differences": 8
+   },
+   "array_count": 1
+  }
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 9860,
+  "id": "e312276ab51f46a79db2f7ca3cf91e0f",
+  "action": "pcb.eco.describe",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T16:25:10.2617738+00:00",
+  "completedUtc": "2026-12-09T16:25:17.4698294+00:00",
+  "result": {
+   "status": "previewed",
+   "project_path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+   "pcb_path": "nodemcu\\NODEMCU_ESP12.PcbDoc",
+   "project_sha256": "933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+   "pcb_sha256": "5060fb6f0e80af09c8d5af376038a4e55044b28ae1d4dfa6a1fa354a6ea1e2f2",
+   "preview_hash": "8b8fbc49a654be4d70493fc2898e3d8e12c22f3a478ccf97c815b53f2289862d",
+   "difference_count": 8,
+   "differences": [
+    {
+     "index": 0,
+     "difference_id": "b558070193ce91ecee2b0524cb4ae93ea0cf302cc9e6df2bef68420fe20de460",
+     "kind": "eDifference_ExtraRoomDefinition",
+     "kind_description": "Extra Room Definitions",
+     "object_kind": "eIdDifference",
+     "tree_descriptor": "Extra Room Definitions",
+     "semantic_fields": {},
+     "impact": {
+      "domains": [
+       "placement-room"
+      ],
+      "risk": "medium",
+      "requires_compile": true,
+      "requires_drc": false
+     },
+     "opaque": true,
+     "object_address": "61022163",
+     "runtime_type": "Altium.WorkspaceManager.Differences.Difference_ExtraRoomDefinition",
+     "semantic_occurrence": 0,
+     "valid_update_source": false,
+     "valid_update_target": true
+    },
+    {
+     "index": 1,
+     "difference_id": "59295402bdc166786c9a42103044ab8a4afc16ffa65f8a887f9b65207adc7c0e",
+     "kind": "eDifference_ExtraRule",
+     "kind_description": "Extra Rules",
+     "object_kind": "eIdDifference",
+     "tree_descriptor": "Extra Rules",
+     "semantic_fields": {
+      "object1_unique_id": "BQUDZBHH"
+     },
+     "impact": {
+      "domains": [],
+      "risk": "unknown",
+      "requires_compile": true,
+      "requires_drc": false
+     },
+     "opaque": false,
+     "object_address": "55090623",
+     "runtime_type": "Altium.WorkspaceManager.Differences.Difference_ExtraRule",
+     "semantic_occurrence": 0,
+     "valid_update_source": false,
+     "valid_update_target": true
+    },
+    {
+     "index": 2,
+     "difference_id": "2133aef8ae52a23a40d4184146e78a8cba6b87665159e73ebb31bd25c42e2d42",
+     "kind": "eDifference_ExtraRule",
+     "kind_description": "Extra Rules",
+     "object_kind": "eIdDifference",
+     "tree_descriptor": "Extra Rules",
+     "semantic_fields": {
+      "object1_unique_id": "UOPSQMTE"
+     },
+     "impact": {
+      "domains": [],
+      "risk": "unknown",
+      "requires_compile": true,
+      "requires_drc": false
+     },
+     "opaque": false,
+     "object_address": "36819035",
+     "runtime_type": "Altium.WorkspaceManager.Differences.Difference_ExtraRule",
+     "semantic_occurrence": 0,
+     "valid_update_source": false,
+     "valid_update_target": true
+    },
+    {
+     "index": 3,
+     "difference_id": "11fc2923663e5ed11f65b01b315374fbd1f931f2a7f49e9bd068bb4b10c78434",
+     "kind": "eDifference_ExtraRule",
+     "kind_description": "Extra Rules",
+     "object_kind": "eIdDifference",
+     "tree_descriptor": "Extra Rules",
+     "semantic_fields": {
+      "object1_unique_id": "NYYMCBXV"
+     },
+     "impact": {
+      "domains": [],
+      "risk": "unknown",
+      "requires_compile": true,
+      "requires_drc": false
+     },
+     "opaque": false,
+     "object_address": "49292216",
+     "runtime_type": "Altium.WorkspaceManager.Differences.Difference_ExtraRule",
+     "semantic_occurrence": 0,
+     "valid_update_source": false,
+     "valid_update_target": true
+    },
+    {
+     "index": 4,
+     "difference_id": "7465105d53f58bc50a1fe5133a3ab066fd116e3c7263e7f49df482e2aa39cbed",
+     "kind": "eDifference_ExtraRule",
+     "kind_description": "Extra Rules",
+     "object_kind": "eIdDifference",
+     "tree_descriptor": "Extra Rules",
+     "semantic_fields": {
+      "object1_unique_id": "LMFHYEOD"
+     },
+     "impact": {
+      "domains": [],
+      "risk": "unknown",
+      "requires_compile": true,
+      "requires_drc": false
+     },
+     "opaque": false,
+     "object_address": "45089471",
+     "runtime_type": "Altium.WorkspaceManager.Differences.Difference_ExtraRule",
+     "semantic_occurrence": 0,
+     "valid_update_source": false,
+     "valid_update_target": true
+    }
+   ],
+   "support_initialized": false,
+   "comparison_returned": false,
+   "report_path": "<host>/NODEMCU_ESP12-bdcf69c6cfb045b69de964a92e610e98.txt",
+   "compile_performed": true,
+   "authority": "AD26 compiled project plus ProjectHelper.DoCompare and typed IDifference descriptors; no ECO action was created or performed",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "nodemcu\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=83f05ec800317b90;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=1a97b87edb97485e",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 6231,
+  "error": null,
+  "warnings": [
+   {
+    "code": "ACTION_DEPRECATED",
+    "message": "pcb.eco.describe is an old name, removed in the next minor release: use pcb.eco.inspect",
+    "replacement": "pcb.eco.inspect",
+    "removal": "next minor",
+    "next": {
+     "mcp": "etch_exec name=pcb.eco.inspect",
+     "cli": "etch call pcb.eco.inspect"
+    }
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param pcb_path is an old name, removed in the next minor release: use path",
+    "param": "pcb_path",
+    "replacement": "path",
+    "removal": "next minor"
+   },
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   },
+   "Altium 26.12.2.9 is new for etch: run `etch upgrade check` (self test) or `etch upgrade qualify --manual --family connectivity --reason \"...\"`, or wait for the maintainer list (`etch update check`)"
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 756.39,
+   "lifecycle_initial_census": 2.404,
+   "queue_wait": 192.39,
+   "dispatch_preflight": 16.379,
+   "native_action": 6424.708,
+   "main_thread_total": 7206.291,
+   "messages_after_and_diff": 0.508,
+   "lifecycle_finish_receipt": 1.442,
+   "lifecycle_finish": 763.992,
+   "lifecycle_finish_census_before_close": 6.119,
+   "messages_before": 0.233,
+   "action_total": 7206.291
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

@@ -15,6 +15,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import base64
 import hashlib
 import json
 import ntpath
@@ -22,6 +23,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import sys
+import threading
 from typing import Any, Callable, TextIO
 from urllib.parse import urlencode
 
@@ -29,6 +31,7 @@ from . import etch_platform, etch_site, library_form, library_state
 from .ir_namespace import matches
 from .managed_bridge import JobWaitTimeout, ManagedBridge, ManagedBridgeError
 from .etch_instances import selected_instance, validate_instance
+from .artifacts import sha256_matches
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 DEFAULT_HOST_WORK_ROOT = r"C:\Etch\work"
@@ -176,6 +179,12 @@ def auth_hint() -> str:
             "matches bearerToken in the host's server.json")
 
 
+def _bridge_options(options: dict[str, Any]) -> dict[str, Any]:
+    """Every daily client tells the `etch run --session` store about its jobs (a write clears the kept states)."""
+    from . import etch_code
+    return {"before_submit": etch_code.clear_sessions_on_write, **options}
+
+
 def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
     """The daily host client shared by the ``etch`` CLI and the MCP daily tools.
 
@@ -210,7 +219,7 @@ def configured_bridge(args: Any, **options: Any) -> ManagedBridge:
         watch = etch_dialogs.DialogWatch(settings.state_dir) if etch_dialogs.enabled() and "dialog_handler" not in options else None
         if watch is not None:
             extra["dialog_handler"] = watch
-        bridge = client_bridge(args, **{**extra, **options})
+        bridge = client_bridge(args, **_bridge_options({**extra, **options}))
         if watch is not None:
             watch.bridge = bridge
         return bridge
@@ -232,6 +241,11 @@ def error_hint(exc: BaseException, *, url: str = DEFAULT_URL, timeout: float = 3
     if isinstance(exc, ManagedBridgeError):
         error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
         code = error.get("code") if isinstance(error, dict) else None
+        if exc.status in (0, 503) and code in ("CONNECTION_ERROR", "HTTP_ERROR"):
+            settings = _settings_or_none()
+            if _is_local(settings) and (hint := etch_platform.unregistered_loopback_hint(
+                    getattr(settings, "url", None), getattr(settings, "server_config", None))):
+                return hint
         if exc.status == 0 and code == "CONNECTION_ERROR":
             return connection_hint(url)
         if exc.status in (401, 403) and code in (None, "UNAUTHORIZED", "AUTHENTICATION_REQUIRED", "INVALID_TOKEN", "HTTP_ERROR"):
@@ -562,6 +576,20 @@ class Stager:
         self.log = log or (lambda message: print(message, file=sys.stderr))
         self.uploaded_bytes = 0
 
+    def remote_sha256_many(self, natives: list[str]) -> dict[str, str | None] | None:
+        """``remote_sha256`` for many host files, BATCH_ITEMS per signed request; None when the host has no batch routes."""
+        if not natives or not _batch_routes(self.bridge):
+            return None
+        found: dict[str, str | None] = {}
+        for chunk in _chunks(list(natives)):
+            replies = self.bridge.artifact_batch("hashes", [{"path": native} for native in chunk])
+            if replies is None:
+                return None
+            if [reply.get("path") for reply in replies] != chunk:
+                raise ValueError("artifact batch hashes: the host answered for other files than requested")
+            found.update((reply["path"], reply["sha256"].lower() if reply.get("sha256") else None) for reply in replies)
+        return found
+
     def remote_sha256(self, native: str) -> str | None:
         """SHA-256 of a host file, or None if absent, without downloading it.
 
@@ -654,17 +682,114 @@ class Stager:
 
 #: Parallel artifact downloads; each request is one short HTTPS round trip to the host.
 DOWNLOAD_WORKERS = 6
+#: Batched artifact routes (/v1/artifacts/batch/*): at most this many files per signed request (host cap 512) ...
+BATCH_ITEMS = 256
+#: ... and at most this many raw bytes per write batch: base64 + JSON stay under the host's default 1 MiB request
+#: limit. A batch the host still refuses with 413 is halved; a single file then goes through the single-file route.
+BATCH_WRITE_BYTES = 600_000
+
+
+def _chunks(items: list, max_items: int = BATCH_ITEMS, size: Callable[[Any], int] | None = None,
+            max_bytes: int | None = None) -> list[list]:
+    chunks: list[list] = []
+    batch: list = []
+    total = 0
+    for item in items:
+        n = size(item) if size else 0
+        if batch and (len(batch) >= max_items or (max_bytes is not None and total + n > max_bytes)):
+            chunks.append(batch)
+            batch, total = [], 0
+        batch.append(item)
+        total += n
+    if batch:
+        chunks.append(batch)
+    return chunks
+
+
+def _batch_routes(bridge: Any) -> bool:
+    return callable(getattr(type(bridge), "artifact_batch", None)) and not getattr(bridge, "_artifact_batch_missing", False)
+
+
+def _run_batch(bridge: Any, op: str, batch: list[tuple[dict, Any]], handle: Callable[[list[dict], list], None],
+               single: Callable[[Any], None]) -> bool:
+    """Send ``batch`` (``(request item, caller item)`` pairs) as one request; 413 halves it, a lone item that is still
+    too large goes through ``single``. False when the host has no batch routes (nothing was sent then)."""
+    try:
+        replies = bridge.artifact_batch(op, [payload for payload, _ in batch])
+    except ManagedBridgeError as exc:
+        if exc.status != 413:
+            raise
+        if len(batch) == 1:
+            single(batch[0][1])
+            return True
+        middle = len(batch) // 2
+        return (_run_batch(bridge, op, batch[:middle], handle, single)
+                and _run_batch(bridge, op, batch[middle:], handle, single))
+    if replies is None:
+        return False
+    if len(replies) != len(batch) or any(reply.get("path") != payload["path"] for reply, (payload, _) in zip(replies, batch)):
+        raise ValueError(f"artifact batch {op}: the host answered for other files than requested")
+    handle(replies, [item for _, item in batch])
+    return True
+
+
+def _store_verified(target: Path, data: bytes, expected_sha256: str) -> None:
+    actual = hashlib.sha256(data).hexdigest()
+    if not sha256_matches(expected_sha256, actual):
+        raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".download")
+    temporary.write_bytes(data)
+    os.replace(temporary, target)
+
+
+def _download_batched(bridge: Any, items: list[tuple[str, str, Path]]) -> list[tuple[str, str, Path]]:
+    """Batched reads; returns the items still to fetch one by one (all of them when the host has no batch routes)."""
+    def handle(replies: list[dict], batch: list[tuple[str, str, Path]]) -> None:
+        for reply, (_, digest, target) in zip(replies, batch):
+            _store_verified(target, base64.b64decode(reply["content_base64"]), digest)
+
+    chunks = _chunks(items)
+    for index, chunk in enumerate(chunks):
+        if not _run_batch(bridge, "read", [({"path": n, "sha256": d}, (n, d, t)) for n, d, t in chunk], handle,
+                          lambda item: bridge.download_artifact(*item)):
+            return [item for rest in chunks[index:] for item in rest]
+    return []
 
 
 def download_all(bridge: ManagedBridge, items: list[tuple[str, str, Path]]) -> None:
-    """Download ``(host path, sha256, local target)`` items concurrently (each hash-verified)."""
+    """Download ``(host path, sha256, local target)`` items (each hash-verified): batched when the host has the
+    batch routes (one signed request per BATCH_ITEMS files), else concurrently one by one."""
+    if len(items) > 1 and _batch_routes(bridge) and not any(etch_platform.same_path(t, n) for n, _, t in items):
+        items = _download_batched(bridge, items)
     if len(items) <= 1:
         for native, digest, target in items:
             bridge.download_artifact(native, digest, target)
         return
+    # First failure stops the batch: queued downloads are cancelled, not sent (a refused host, e.g.
+    # REPLAY_CACHE_FULL, otherwise got one more request per remaining object). The shared flag makes this
+    # independent of when the main thread wakes: a worker that picks up an item after a failure sends nothing,
+    # so at most DOWNLOAD_WORKERS requests (those already in flight) go out.
+    failed = threading.Event()
+
+    def fetch(native: str, digest: str, target: Path) -> None:
+        if failed.is_set():
+            return
+        try:
+            bridge.download_artifact(native, digest, target)
+        except BaseException:
+            failed.set()
+            raise
+
     with ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS) as pool:
-        for future in [pool.submit(bridge.download_artifact, *item) for item in items]:
-            future.result()
+        futures = [pool.submit(fetch, *item) for item in items]
+        try:
+            for future in futures:
+                future.result()
+        except BaseException:
+            pool.shutdown(wait=True, cancel_futures=True)
+            raise
 
 
 def _refuse_other_kind_bundle(local: Path, bundle_local: Path) -> None:
@@ -955,9 +1080,12 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
         raise InputError("LIBRARY_TYPE_UNSUPPORTED", f"etch new makes a .SchLib or .PcbLib, not {local.name}")
     if suffix == ".pcblib" and not template:
         raise InputError("TEMPLATE_REQUIRED", "a new PcbLib needs --template <host path of a native PcbLib to copy and clear>; a new SchLib needs none")
-    if local.exists() and not overwrite:
+    # A host path (C:\\... on a Mac/Linux client) names the library on the host: it is created there and nothing is
+    # written on this machine (a local download would be a file literally named after the host path).
+    on_host = is_host_path(str(local))
+    if not on_host and local.exists() and not overwrite:
         raise InputError("FILE_EXISTS", f"{local} exists; pass --overwrite to replace it with an empty library")
-    native = slot_path(stager.settings, local)
+    native = str(local) if on_host else slot_path(stager.settings, local)
     if not overwrite and stager.remote_sha256(native) is not None:
         raise InputError("HOST_SLOT_OCCUPIED", f"the host slot {native} already holds a library (etch fetch downloads it); "
                          "pass --overwrite to replace it with an empty library")
@@ -965,14 +1093,29 @@ def new_library(stager: "Stager", local: Path, *, template: str | None = None, o
     digest = str(result.get("sha256") or stager.remote_sha256(native) or "").lower()
     if not digest:
         raise ValueError(f"the host did not report the new library {native}")
-    if os.path.normcase(os.path.abspath(str(local.expanduser()))) != os.path.normcase(native):
-        local.parent.mkdir(parents=True, exist_ok=True)
-        stager.bridge.download_artifact(native, digest, local)
-    stager.manifest.set(native, digest, local)
+    if not on_host:             # a host path stays on the host: no local copy, no slot manifest entry
+        if os.path.normcase(os.path.abspath(str(local.expanduser()))) != os.path.normcase(native):
+            local.parent.mkdir(parents=True, exist_ok=True)
+            stager.bridge.download_artifact(native, digest, local)
+        stager.manifest.set(native, digest, local)
     return {"library": str(local), "host_path": native, "library_kind": result.get("library_kind"),
             "sha256": digest, "template": result.get("template"), "removed_component_count": result.get("removed_component_count"),
             # AD26 keeps one default symbol in a new SchLib; the first `etch apply` that creates a symbol removes it.
             "placeholder_component": result.get("placeholder_component")}
+
+
+def _trusted_assets_gone(stager: Stager, trusted: list[tuple[Path, str, str]]) -> bool:
+    """True when the host no longer holds a model the slot manifest trusts.
+
+    One batch hash request covers them all; an older host without batch routes gets one probe per
+    host folder, which catches the case that matters (a deleted scratch folder)."""
+    remote = stager.remote_sha256_many([native for _, native, _ in trusted])
+    if remote is not None:
+        return any(remote.get(native) != digest for _, native, digest in trusted)
+    first: dict[str, tuple[Path, str, str]] = {}
+    for item in trusted:
+        first.setdefault(ntpath.dirname(item[1]).lower(), item)
+    return any(stager.remote_sha256(native) != digest for _, native, digest in first.values())
 
 
 def stage_assets(stager: Stager, bundle: dict, root: Path, native_directory: str) -> dict:
@@ -994,6 +1137,11 @@ def stage_assets(stager: Stager, bundle: dict, root: Path, native_directory: str
         stager._require_content(local)
         items.append((local, ntpath.join(native_directory, *relative.parts), sha256_file(local)))
     pending = [item for item in items if stager.slot_reset or stager.manifest.get(item[1]) != item[2]]
+    trusted = [item for item in items if item not in pending]
+    if trusted and _trusted_assets_gone(stager, trusted):
+        # MODEL-CACHE-STALE: the host folder was deleted after the manifest recorded it; trust nothing.
+        stager.slot_reset = True
+        pending = items
 
     def probe_and_upload(item: tuple[Path, str, str]) -> tuple[Path, str, str, str | None, bool]:
         local, native, digest = item

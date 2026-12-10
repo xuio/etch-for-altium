@@ -1,0 +1,123 @@
+{
+ "_recording": {
+  "action": "vcs.inspect",
+  "args": {
+   "project_path": "vcs\\NODEMCU_ESP12.PrjPCB"
+  },
+  "fixture": "open-source/nodemcu-devkit (git-tracked copy, one fixture commit)",
+  "etch_version": "etch 1.8.10",
+  "instance": "par4",
+  "date": "2026-12-09",
+  "status": "succeeded"
+ },
+ "reply": {
+  "instance_id": "par4",
+  "process_id": 13172,
+  "id": "10317e8913034eda8b56a2f418ccfaba",
+  "action": "vcs.inspect",
+  "status": "succeeded",
+  "startedUtc": "2026-12-09T17:58:30.5206057+00:00",
+  "completedUtc": "2026-12-09T17:58:31.2814452+00:00",
+  "result": {
+   "project": "vcs\\NODEMCU_ESP12.PrjPCB",
+   "linked": true,
+   "provider": "ptGit",
+   "connected": true,
+   "repository_root": null,
+   "working_copy_root": "vcs",
+   "current_revision": "45bd8d3107fb6b2ce09bbfbdb9f14d55353afde7",
+   "ahead": 1,
+   "behind": 0,
+   "files": [
+    {
+     "path": "vcs\\NODEMCU_ESP12.PrjPCB",
+     "status": [
+      "vcsControlled",
+      "vcsUpdated"
+     ],
+     "location": "NODEMCU_ESP12.PrjPCB",
+     "revision": "Not in version control"
+    },
+    {
+     "path": "vcs\\NODEMCU_ESP12.SchDoc",
+     "status": [
+      "vcsControlled",
+      "vcsUpdated"
+     ],
+     "location": "NODEMCU_ESP12.SchDoc",
+     "revision": null
+    },
+    {
+     "path": "vcs\\NODEMCU_ESP12.PcbDoc",
+     "status": [
+      "vcsControlled",
+      "vcsUpdated"
+     ],
+     "location": "NODEMCU_ESP12.PcbDoc",
+     "revision": null
+    }
+   ],
+   "git_refs": {
+    "working_copy_root": "vcs",
+    "branch": "main",
+    "detached": false,
+    "head": "45bd8d3107fb6b2ce09bbfbdb9f14d55353afde7",
+    "upstream": null,
+    "ahead": null,
+    "behind": null,
+    "clean": true,
+    "branches": [
+     {
+      "name": "main",
+      "commit": "45bd8d3107fb6b2ce09bbfbdb9f14d55353afde7",
+      "upstream": null,
+      "current": true
+     }
+    ],
+    "tags": [],
+    "remotes": [],
+    "credentials_redacted": true
+   },
+   "authority": "AD26 typed IVcsManager/IVcsProject/IGitVcsProject readback; git_refs from the installed Git CLI (read-only, credentials redacted)",
+   "resource_actuals": {
+    "opened_modified_documents": [
+     {
+      "path": "vcs\\NODEMCU_ESP12.PrjPCB",
+      "sha256_before_open": "sha256:933e4c4cca539041148132a8d02ee6901b4c0c7e0d2093c6082161705737e957",
+      "fingerprint_at_open": "docn=2;doc=c687a73589bb0f44;par=e3b0c44298fc1c14;var=e3b0c44298fc1c14;opt=095b9154fb535361",
+      "modified_at_open": true
+     }
+    ]
+   }
+  },
+  "resultBytes": 1733,
+  "error": null,
+  "warnings": [
+   {
+    "code": "PARAM_DEPRECATED",
+    "message": "param project_path is an old name, removed in the next minor release: use project",
+    "param": "project_path",
+    "replacement": "project",
+    "removal": "next minor"
+   }
+  ],
+  "cancellationRequested": false,
+  "timingsMs": {
+   "lifecycle_finish_reconcile_and_final_census": 223.864,
+   "lifecycle_initial_census": 1.366,
+   "queue_wait": 62.228,
+   "dispatch_preflight": 15.071,
+   "native_action": 510.751,
+   "main_thread_total": 759.769,
+   "messages_after_and_diff": 0.161,
+   "lifecycle_finish_receipt": 1.43,
+   "lifecycle_finish": 233.371,
+   "lifecycle_finish_census_before_close": 8.036,
+   "messages_before": 0.159,
+   "action_total": 759.769
+  },
+  "progress": null,
+  "coalesced_with": null,
+  "stream": null
+ }
+}

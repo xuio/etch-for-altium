@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -208,7 +209,7 @@ internal static class McadActions
         var path = OpenPath(client, parameters, "pcb.mcad.apply");
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "");
         var input = Sha256(path);
-        if (!input.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,
@@ -272,7 +273,7 @@ internal static class McadActions
             }
             finally { server.PostProcess(); }
             document.SetModified(true);
-            document.DoSafeFileSave("");
+            { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
             PcbRuleActions.Close(client, path);
             IClientHelper.OpenDocument(client, "PCB", path);
             var readback = PcbRuleActions.Objects(Board(path));
@@ -335,7 +336,7 @@ internal static class McadActions
     /// XY extent of a component's own primitives (pads, bodies, outlines), without its designator
     /// and comment texts, which the native component bounding rectangle includes.
     /// </summary>
-    private static (int X1, int Y1, int X2, int Y2) FootprintBounds(PCB.IPCB_Component component)
+    internal static (int X1, int Y1, int X2, int Y2) FootprintBounds(PCB.IPCB_Component component)
     {
         var group = (PCB.IPCB_Group)component;
         var iterator = PCB.IPCB_GroupHelper.GroupIterator_Create(group) ?? throw new ApiException(422, "PCB_GROUP_ITERATOR_UNAVAILABLE", "");
@@ -516,7 +517,7 @@ internal static class McadActions
         return id;
     }
 
-    private static int OwnershipIndex(string kind, string id)
+    internal static int OwnershipIndex(string kind, string id)
     {
         var item = BitConverter.ToUInt16(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"mcad:{kind}:{id}")));
         return Tag | (item == 0 ? 1 : item);
@@ -575,7 +576,7 @@ internal static class McadActions
         return points;
     }
 
-    private static string OpenPath(IClient client, JsonElement parameters, string action)
+    internal static string OpenPath(IClient client, JsonElement parameters, string action)
     {
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path")
             ?? throw new ApiException(400, "PATH_REQUIRED", action + " requires params.path."));
@@ -587,21 +588,21 @@ internal static class McadActions
         return path;
     }
 
-    private static PCB.IPCB_Board Board(string path) => PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
+    internal static PCB.IPCB_Board Board(string path) => PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
         ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
 
     private static long[] Point(int x, int y) => [NativeUnits.CoordToNanometers(x), NativeUnits.CoordToNanometers(y)];
 
-    private static string Backup(string path)
+    internal static string Backup(string path)
     {
         var root = Path.Combine(Path.GetDirectoryName(path)!, EtchSidecars.Backups);
         Directory.CreateDirectory(root);
         var backup = Path.Combine(root, Path.GetFileName(path) + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + ".bak");
-        File.Copy(path, backup, false);
+        { File.Copy(path, backup, false); Etch.ProviderData.RestartRollbackCore.Track(path, backup); }
         return backup;
     }
 
-    private static string Sha256(string path)
+    internal static string Sha256(string path)
     {
         using var stream = File.OpenRead(path);
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();

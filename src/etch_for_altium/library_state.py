@@ -90,6 +90,10 @@ def _normalize(value: Any, key: str | None = None) -> Any:
         # desired/observed identity.
         if isinstance(source.get("font_spec"), dict):
             source.pop("font_id", None)
+        # Paste sized by percent: Altium derives the paste expansion from the
+        # percent, so the expansion is not part of the primitive's identity.
+        if "paste_mask_percent" in source:
+            source.pop("paste_mask_expansion_internal", None)
         if source.get("kind") == "track" and all(key in source for key in ("x1_internal", "y1_internal", "x2_internal", "y2_internal")):
             first = (source["x1_internal"], source["y1_internal"])
             second = (source["x2_internal"], source["y2_internal"])
@@ -312,7 +316,7 @@ def symbol_ir_refusals(document: dict) -> list[tuple[str, str]]:
     return refusals
 
 
-def semantic_step_hash(payload: bytes | str) -> str:
+def semantic_step_hash(payload: bytes | str, *, legacy: bool = False) -> str:
     """Hash stable STEP geometry while retaining raw bytes as a separate asset hash.
 
     Altium's Open CASCADE exporter changes timestamps, assembly occurrence IDs,
@@ -327,6 +331,10 @@ def semantic_step_hash(payload: bytes | str) -> str:
     text = text.replace("\r\n", "\n")
     text = re.sub(r"(FILE_NAME\s*\(\s*'[^']*'\s*,\s*)'[^']*'", r"\1'<timestamp>'", text)
     text = re.sub(r"(NEXT_ASSEMBLY_USAGE_OCCURRENCE\s*\(\s*)'[^']*'", r"\1'<occurrence>'", text)
+    # v2: the Open CASCADE writer's assembly product name ends in a per-process
+    # counter ('Open CASCADE STEP translator 7.9 240'), so unchanged models differed.
+    if not legacy:
+        text = re.sub(r"'(Open CASCADE STEP translator [0-9.]+) [0-9]+'", r"'\1 <n>'", text)
     presentation = text.find("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION")
     if presentation >= 0:
         text = text[:presentation]

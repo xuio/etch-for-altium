@@ -1,5 +1,7 @@
 from __future__ import annotations
 import contextlib as _contextlib
+from .dialog_privacy import scrub as scrub_dialog_text
+from . import etch_async
 from .etch_product import env_get
 
 """Authenticated client for the HTTP server hosted inside the Altium extension."""
@@ -31,6 +33,7 @@ from pathlib import Path
 import hashlib
 from .model_alignment import build_alignment_html, build_alignment_plan
 from . import library_state
+from .artifacts import sha256_matches
 
 
 _SVG_TRANSFORM_RE = re.compile(r"([A-Za-z]+)\s*\(([^)]*)\)")
@@ -101,15 +104,58 @@ SIGN_IN_MESSAGE = ("Altium opened an Altium 365 / account sign-in window. etch n
                    "without typing anything and the job stopped. Sign in yourself in Altium only if you want to, then "
                    "clear the dialog stop (`etch dialog dismiss`) and run the job again.")
 
+#: Plan handles: a plan reply carries ``plan_id`` = ``pl-<family>-<yyyymmddThhmmss>-<hex8>``; the family names the
+#: apply action that consumes it (mirror of PlanHandleCore.Families, checked by tests/test_plan_handles.py).
+PLAN_ID_FAMILIES = {
+    "pcb": "design.pcb.apply", "outjob": "design.outjob.apply", "draftsman": "design.draftsman.apply",
+    "workspace": "design.workspace.apply", "variant": "design.variant.apply", "library": "library.state.apply",
+    "state": "design.state.apply",
+}
+PLAN_ID_PATTERN = re.compile(r"^pl-([a-z]+)-\d{8}T\d{6}-[0-9a-f]{8}$")
+
+
+def plan_id_apply_action(plan_id: str) -> str:
+    """The apply action of a plan id's family; ValueError for anything that is not a plan id."""
+    match = PLAN_ID_PATTERN.match(plan_id or "")
+    if match is None or match.group(1) not in PLAN_ID_FAMILIES:
+        raise ValueError(f"not a plan id: {plan_id!r} (expected pl-<family>-<utc>-<hex8>, families "
+                         f"{', '.join(PLAN_ID_FAMILIES)})")
+    return PLAN_ID_FAMILIES[match.group(1)]
+
+
 class ManagedBridgeError(RuntimeError):
     def __init__(self, status: int, payload: dict):
         self.status = status
-        self.payload = payload
+        # An older host's unknown-dialog error carries the window's whole capture: keep structure only.
+        self.payload = scrub_dialog_text(payload) if isinstance(payload, dict) else payload
         error = payload.get("error", payload)
         super().__init__(error.get("message", str(error)))
 
 
 TERMINAL_JOB_STATES = frozenset({"succeeded", "failed", "canceled", "interrupted"})
+
+#: Altium design-document extensions the CAM verification actions refuse (mirrors NotCamExtensions in
+#: CamVerificationActions.cs). The client refuses them before a job is queued: on the host a design document opened
+#: as a CAM file blocked the queue for minutes (CAM-PROBE-WRONG-TYPE).
+CAM_PATH_ACTIONS = frozenset({"cam.verify.inspect", "cam.verify.capture", "cam.verify.dialog_probe"})
+NOT_CAM_EXTENSIONS = (".PcbDoc", ".SchDoc", ".PrjPcb", ".PcbLib", ".SchLib", ".IntLib", ".OutJob", ".PcbDwf",
+                      ".PrjMbd", ".MbsDoc", ".MbaDoc", ".Harness", ".BomDoc")
+
+
+def refuse_non_cam_path(action: str, params: dict | None) -> None:
+    """Raise CAM_INPUT_KIND_UNSUPPORTED (409) for a CAM verification action given an Altium design document."""
+    path = params.get("path") if action in CAM_PATH_ACTIONS and isinstance(params, dict) else None
+    if not isinstance(path, str):
+        return
+    extension = ntpath.splitext(path.strip())[1].lower()
+    if extension in {e.lower() for e in NOT_CAM_EXTENSIONS}:
+        raise ManagedBridgeError(409, {"error": {
+            "code": "CAM_INPUT_KIND_UNSUPPORTED",
+            "message": f"{action} needs a CAM file (Gerber, ODB++, NC drill), not an Altium design document "
+                       f"({extension}); no job submitted.",
+            "details": {"path": path}}})
+
+
 #: Longest single long-poll request (the host caps wait_ms at 25 s).
 LONG_POLL_S = 20.0
 #: Long-poll cap while a progress display (``on_poll``) is installed, so it sees ``progress`` about once a second.
@@ -406,7 +452,13 @@ def _proof_error(code: str, message: str) -> ManagedBridgeError:
     return ManagedBridgeError(0 if code == "CONNECTION_ERROR" else 502, {"error": {"code": code, "message": message}})
 
 
-def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_file: str | None) -> None:
+#: Upper bound of the health pre-check before a job submit on a named instance; a busy host gets this long
+#: (or the client's ``timeout_s`` when that is shorter) before the call fails without submitting.
+HEALTH_PRECHECK_TIMEOUT_CAP_S = 15.0
+
+
+def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_file: str | None,
+                        timeout: float = HEALTH_PRECHECK_TIMEOUT_CAP_S) -> None:
     """Raise unless the listener at ``base`` proves it holds ``token``. Never logs the token or the answer."""
     key = (base, instance_id or "", hashlib.sha256(token.encode("utf-8")).hexdigest())
     if time.monotonic() - _SERVER_PROOF_OK.get(key, float("-inf")) < SERVER_PROOF_TTL_S:
@@ -417,11 +469,16 @@ def _check_server_proof(base: str, token: str, *, instance_id: str | None, ca_fi
     request = Request(base + "/v1/health?" + urlencode({"proof_nonce": nonce}), headers=headers)
     context = _ssl_context(ca_file) if ca_file and base.lower().startswith("https:") else None
     try:
-        with urlopen(request, timeout=5, context=context) as response:
+        with urlopen(request, timeout=timeout, context=context) as response:
             value = json.loads(response.read())
     except (HTTPError, URLError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, TimeoutError):
+            raise _proof_error("CONNECTION_ERROR", f"server-proof health check timed out after {timeout:g} s; no job "
+                               f"was submitted ({base} did not answer the server identity check; the token was not "
+                               "sent)") from exc
         raise _proof_error("CONNECTION_ERROR", f"{base} did not answer the server identity check "
-                           f"({getattr(exc, 'reason', exc)}); the token was not sent") from exc
+                           f"({reason}); the token was not sent") from exc
     proof = value.get("server_proof") if isinstance(value, dict) else None
     mac = proof.get("mac") if isinstance(proof, dict) else None
     if not isinstance(mac, str):
@@ -441,15 +498,20 @@ def forget_server_proof() -> None:
     _SERVER_PROOF_OK.clear()
 
 
-def open_request(request: Request, *, timeout: float, ca_file: str | None = None, instance_id: str | None = None):
-    """Open one client request: server proof first when it carries a bearer token, then etch's transport policy."""
+def open_request(request: Request, *, timeout: float, ca_file: str | None = None, instance_id: str | None = None,
+                 proof_timeout: float | None = None):
+    """Open one client request: server proof first when it carries a bearer token, then etch's transport policy.
+
+    The proof's health call waits ``proof_timeout`` (default: min(timeout, HEALTH_PRECHECK_TIMEOUT_CAP_S))."""
     url = request.full_url
     authorization = request.get_header("Authorization") or ""
     if authorization.startswith("Bearer ") and server_proof_needed(url, ca_file):
         parts = urlsplit(url)
         prefix = parts.path.rsplit("/v1/", 1)[0] if "/v1/" in parts.path else ""
         _check_server_proof(f"{parts.scheme}://{parts.netloc}{prefix}", authorization[len("Bearer "):],
-                            instance_id=instance_id, ca_file=ca_file)
+                            instance_id=instance_id, ca_file=ca_file,
+                            timeout=(min(timeout, HEALTH_PRECHECK_TIMEOUT_CAP_S) if proof_timeout is None
+                                     else proof_timeout))
     context = _ssl_context(ca_file) if ca_file and url.lower().startswith("https:") else None
     try:
         return urlopen(request, timeout=timeout, context=context) if context is not None else urlopen(request, timeout=timeout)
@@ -458,6 +520,9 @@ def open_request(request: Request, *, timeout: float, ca_file: str | None = None
             forget_server_proof()
         raise
 
+
+#: Guards ManagedBridge.job_warnings (bridge-lifetime, distinct texts) across concurrent call threads.
+_WARNINGS_LOCK = threading.Lock()
 
 @dataclass(frozen=True)
 class ManagedBridge:
@@ -476,6 +541,9 @@ class ManagedBridge:
     cancel_on_interrupt: bool = False
     #: ``call_job`` raises :class:`JobDetached` right after submit instead of waiting.
     detach: bool = False
+    #: Called with (action, params) before every job is submitted (the MCP server clears its etch_code sessions
+    #: on a non-read action there, whatever route submitted it).
+    before_submit: Callable[[str, dict], Any] | None = field(default=None, compare=False, repr=False)
     on_submit: Callable[[dict], Any] | None = field(default=None, compare=False, repr=False)
     on_poll: Callable[[dict, float], Any] | None = field(default=None, compare=False, repr=False)
     #: PEM CA bundle for an https base_url (the host's self-signed host-only certificate).
@@ -531,7 +599,7 @@ class ManagedBridge:
                  sign_action: str | None = None, sign_params: dict | None = None,
                  timeout: float | None = None) -> dict:
         if method != "GET" and self.instance_id not in (None, "default"):
-            self.health()  # An older/wrong endpoint must fail before a mutation is submitted.
+            self._precheck_health()  # An older/wrong endpoint must fail before a mutation is submitted.
         data = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
         headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json",
                    "X-Etch-Client": client_header()}
@@ -610,7 +678,7 @@ class ManagedBridge:
                     size += len(chunk)
                 span["bytes_in"] = size
             actual = digest.hexdigest()
-            if expected_sha256 is not None and actual != expected_sha256.lower():
+            if expected_sha256 is not None and not sha256_matches(expected_sha256, actual):
                 raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
             announced = received.get(announced_header) if announced_header else None
             if announced and announced.lower() != actual:
@@ -628,7 +696,8 @@ class ManagedBridge:
             temporary.unlink(missing_ok=True)
 
     def _urlopen(self, request: Request, timeout: float):
-        return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id)
+        return open_request(request, timeout=timeout, ca_file=self.ca_file, instance_id=self.instance_id,
+                            proof_timeout=min(self.timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S))
 
     def _validate_instance(self, value: dict) -> None:
         if self.instance_id is None:
@@ -637,19 +706,26 @@ class ManagedBridge:
         if actual != self.instance_id and not (actual is None and self.instance_id == "default"):
             raise ManagedBridgeError(409, {"error": {"code": "INSTANCE_MISMATCH", "message": "Selected etch instance does not match the endpoint; no mutation submitted."}})
 
-    def health(self) -> dict:
+    def health(self, *, timeout: float = 5, precheck: bool = False) -> dict:
         headers = {"X-Etch-Client": client_header()}
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         request = Request(self.base_url.rstrip("/") + "/v1/health", headers=headers)
         try:
-            with self._urlopen(request, timeout=5) as response:
+            with self._urlopen(request, timeout=timeout) as response:
                 value = json.loads(response.read())
                 self._validate_instance(value)
                 return value
-        except URLError as exc:
-            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR",
-                                     "message": str(exc.reason)}}) from exc
+        except (URLError, TimeoutError) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            message = str(reason)
+            if precheck and isinstance(reason, TimeoutError):
+                message = f"health pre-check timed out after {timeout:g} s; no job was submitted ({message})"
+            raise ManagedBridgeError(0, {"error": {"code": "CONNECTION_ERROR", "message": message}}) from exc
+
+    def _precheck_health(self) -> dict:
+        """Health pre-check before a mutation on a named instance: min(timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S)."""
+        return self.health(timeout=min(self.timeout_s, HEALTH_PRECHECK_TIMEOUT_CAP_S), precheck=True)
 
     def ready(self) -> dict:
         request = Request(self.base_url.rstrip("/") + "/v1/ready", headers={"X-Etch-Client": client_header()})
@@ -746,7 +822,7 @@ class ManagedBridge:
         from .etch_platform import same_path
         if same_path(destination, native_path) and destination.is_file():   # local mode: already in place
             actual = _sha256_file(destination)
-            if actual.lower() != expected_sha256.lower():
+            if not sha256_matches(expected_sha256, actual):
                 raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
             return {"path": str(destination), "sha256": actual, "size": destination.stat().st_size,
                     "media_type": None, "in_place": True}
@@ -756,6 +832,24 @@ class ManagedBridge:
         return {"path": str(destination), "sha256": actual, "size": size,
                 "media_type": headers.get("content-type")}
 
+    def artifact_batch(self, op: str, items: list[dict]) -> list[dict] | None:
+        """One signed ``POST /v1/artifacts/batch/<op>`` (``hashes``, ``read`` or ``write``) for many small files.
+
+        Every item keeps its own sha256 check on the host (and the caller checks read content again); one request
+        claims one replay-cache nonce instead of one per file. Returns the reply ``items``, or None when the host
+        predates the batch routes (404 ROUTE_NOT_FOUND, remembered): callers then use the single-file routes."""
+        if getattr(self, "_artifact_batch_missing", False):
+            return None
+        try:
+            value = self._request("POST", "/v1/artifacts/batch/" + op, {"items": items})
+        except ManagedBridgeError as exc:
+            error = exc.payload.get("error") if isinstance(exc.payload, dict) else None
+            if exc.status == 404 and isinstance(error, dict) and error.get("code") == "ROUTE_NOT_FOUND":
+                object.__setattr__(self, "_artifact_batch_missing", True)   # frozen dataclass: per-bridge memo
+                return None
+            raise
+        return value["items"]
+
     def upload_artifact(self, source: Path, native_path: str, *, overwrite: bool = False,
                         expected_current_sha256: str | None = None) -> dict:
         """Atomically stage a content-addressed host file inside the allowed VM workspace."""
@@ -763,7 +857,7 @@ class ManagedBridge:
         query={"path":native_path,"sha256":digest,"overwrite":str(overwrite).lower()}
         if expected_current_sha256:query["expected_current_sha256"]=expected_current_sha256
         if self.instance_id not in (None, "default"):
-            self.health()
+            self._precheck_health()
         headers={"Authorization":"Bearer "+self.token,"X-Etch-Client":client_header(),
                  "Content-Type":"application/octet-stream","Content-Length":str(len(payload))}
         if self.instance_id is not None:
@@ -865,6 +959,9 @@ class ManagedBridge:
             # One fresh key per submission: satisfies requireIdempotencyForMutations
             # and dedupes transport retries, while a re-run of the command is a new job.
             idempotency_key = "etch-" + uuid.uuid4().hex
+        refuse_non_cam_path(action, params)
+        if self.before_submit is not None:
+            self.before_submit(action, dict(params or {}))
         from .project_scaffold import expand_request
         request: dict = {"action": action, "params": expand_request(action, params) or {}}
         if self_test is not None:
@@ -888,6 +985,7 @@ class ManagedBridge:
             self.dialog_handler(True)
             job = self._request("POST", "/v1/jobs", request, idempotency_key=idempotency_key)
         _note_profiled_job(job)
+        etch_async.note_submitted(job)   # an MCP call that outlives its wait names this job in its handle
         return job
 
     def get_job(self, job_id: str, *, compact: bool = False, wait_ms: int = 0) -> dict:
@@ -934,7 +1032,10 @@ class ManagedBridge:
         delay = max(0.0, self.poll_initial_s)
         try:
             with _profiled("client.wait_job"):
-                return self._wait_job(job_id, started, limit, delay)
+                job = self._wait_job(job_id, started, limit, delay)
+                if isinstance(job, dict) and isinstance(job.get("error"), dict):
+                    job = dict(job, error=scrub_dialog_text(job["error"]))   # structure only, never window text
+                return job
         finally:
             finish = getattr(self.on_poll, "finish", None)
             if callable(finish):
@@ -949,8 +1050,12 @@ class ManagedBridge:
         if self.instance_id is not None:
             headers["X-Etch-Instance"] = self.instance_id
         request = Request(self.base_url.rstrip("/") + f"/v1/jobs/{job_id}/stream{query}", headers=headers)
+        # A bounded wait reads with at most the remaining wait (it only shrinks), so a blocked read between
+        # events ends at the deadline instead of overrunning it by up to STREAM_READ_TIMEOUT_S.
+        read_timeout = STREAM_READ_TIMEOUT_S if limit is None else \
+            min(STREAM_READ_TIMEOUT_S, max(0.5, limit - (time.monotonic() - started)))
         try:
-            response = self._urlopen(request, timeout=STREAM_READ_TIMEOUT_S)
+            response = self._urlopen(request, timeout=read_timeout)
         except HTTPError as exc:
             try: body = json.loads(exc.read())
             except Exception: body = {}
@@ -972,6 +1077,9 @@ class ManagedBridge:
                 try:
                     raw = response.readline()
                 except (OSError, http.client.HTTPException) as exc:
+                    elapsed = time.monotonic() - started
+                    if limit is not None and elapsed >= limit:      # the read timed out at the wait deadline
+                        raise JobWaitTimeout(job_id, elapsed, last) from exc
                     raise _StreamFallback(str(exc)) from exc
                 if not raw:
                     raise _StreamFallback("stream ended")
@@ -1044,10 +1152,13 @@ class ManagedBridge:
                     time.sleep(delay)
                     delay = min(max(self.poll_max_s, self.poll_initial_s), delay * 1.5 if delay else self.poll_initial_s)
             for warning in job.get("warnings") or []:
-                if warning not in self.job_warnings:
-                    self.job_warnings.append(warning)
-                    if self.on_warning is not None:
-                        self.on_warning(warning)
+                etch_async.note_warning(warning)      # per call (MCP calls may run on concurrent threads)
+                with _WARNINGS_LOCK:
+                    new = warning not in self.job_warnings
+                    if new:
+                        self.job_warnings.append(warning)
+                if new and self.on_warning is not None:
+                    self.on_warning(warning)
             return job
         except KeyboardInterrupt:
             if not self.cancel_on_interrupt:
@@ -1087,6 +1198,10 @@ class ManagedBridge:
 
     def call(self, action: str, params: dict | None = None,
              *, idempotency_key: str | None = None) -> dict:
+        if action in {"schematic.apply", "harness.apply"} and not (params or {}).get("compare"):
+            from . import schematic_plan_ir as schematic_ir
+            if schematic_ir.enabled():              # SCHIR: IR plan route, opt-in until live-proven
+                return schematic_ir.routed_apply(self, params or {}, action=action)
         return self.call_job(action, params, idempotency_key=idempotency_key).get("result", {})
 
     def inspect_library_model_transforms(self, path: str, output_directory: str,
@@ -1727,6 +1842,16 @@ class ManagedBridge:
         return self.call("vcs.commit", {"project_path": project_path,
             "files": files, "message": message, "stage": stage})
 
+    def vcs_refs_plan(self, project_path: str, operation: str, **fields) -> dict:
+        """Plan a branch/tag/fetch/fast-forward-pull operation (operation: branch.create, branch.switch,
+        branch.delete, tag.create, tag.delete, fetch, pull; fields: name, start_point, target, message, remote)."""
+        return self.call("vcs.refs.plan", {"project_path": project_path, "operation": operation, **fields})
+
+    def vcs_refs_apply(self, project_path: str, operation: str, expected_plan_hash: str, **fields) -> dict:
+        """Apply a reviewed vcs.refs.plan; the host re-plans and refuses a changed plan (VCS_REF_PLAN_STALE)."""
+        return self.call("vcs.refs.apply", {"project_path": project_path, "operation": operation,
+            "expected_plan_hash": expected_plan_hash, **fields})
+
     def visual_inspect(self, path: str, output_directory: str, manifest_path: str,
                        semantic_artifact_path: str, **options) -> dict:
         """Capture native editor evidence and typed semantic state in one Altium job."""
@@ -1824,6 +1949,15 @@ class ManagedBridge:
         return self.call("design.workspace.apply", {
             "path": path, "desired_bundle_path": desired_bundle_path,
             "plan_path": plan_path, **options})
+
+    def apply_plan_id(self, plan_id: str, **options) -> dict:
+        """Apply a stored plan by its plan_id: the plugin resolves path, bundles, plan file and hash from the handle."""
+        return self.call(plan_id_apply_action(plan_id), {"plan_id": plan_id, **options})
+
+    def review_plan_id(self, plan_id: str, **options) -> dict:
+        """plan.review of a stored plan by its plan_id (review file defaults into the handle folder)."""
+        plan_id_apply_action(plan_id)
+        return self.call("plan.review", {"plan_id": plan_id, **options})
 
     def converge_library_state(self, path: str, desired_bundle_path: str, **options) -> dict:
         """Refresh, plan, stage, apply, re-export and prove native convergence."""

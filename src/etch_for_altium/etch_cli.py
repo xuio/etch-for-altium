@@ -14,11 +14,12 @@ from typing import Any
 
 from .etch_product import env_get, env_has
 from . import etch_cli_ux as ux
-from . import etch_actions, etch_board, etch_circuit, etch_daily, etch_design, etch_islands, etch_mcad, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
-from .etch_client import _print, url_given
+from . import etch_async, etch_actions, etch_board, etch_ibis, etch_circuit, etch_daily, design_sparse, etch_design, etch_islands, etch_mcad, etch_netquery, etch_ops, etch_render_doc, etch_resources, etch_snapshot, etch_views, etch_warnings
+from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
 from .schematic_surfaces import DigestBudgetError
+from .artifacts import sha256_matches
 
 try:  # internal lab verbs: a top-level package of the private ops repository (ops/python on PYTHONPATH)
     import etch_lab
@@ -31,6 +32,46 @@ def _error_code(exc: BaseException) -> str:
     """Stable error code of a client-side exception: its ``code`` attribute, else the class name."""
     code = getattr(exc, "code", None)
     return code if isinstance(code, str) and code else type(exc).__name__.upper()
+
+#: `etch --inline` for this run (set by main); ETCH_REPLY_INLINE=1 does the same for every run.
+_INLINE_RUN = [False]
+
+
+def _wait_limit(args: argparse.Namespace) -> float | None:
+    """The client's job-wait limit: --wait-seconds (handle on timeout) or --wait-timeout (error on timeout)."""
+    seconds = getattr(args, "wait_seconds", None)
+    if seconds is None:
+        return getattr(args, "wait_timeout", None)
+    if getattr(args, "wait_timeout", None) is not None:
+        raise etch_daily.InputError("ARGUMENT_INVALID", "--wait-seconds and --wait-timeout exclude each other")
+    args.wait_seconds = etch_async.wait_seconds(seconds)
+    return args.wait_seconds
+
+
+def _print(value: object) -> None:
+    """Every CLI JSON reply under the one inline cap of the MCP replies (etch_ops.reply_inline_max_bytes()): over it
+    the spill shape is printed instead (result_file, counts and first rows, paging hint). `etch --inline` or
+    ETCH_REPLY_INLINE=1 prints it in full."""
+    if _INLINE_RUN[0] or etch_ops.reply_inline_forced() or not isinstance(value, (dict, list)):
+        _print_full(value)
+        return
+    from .mcp_server import capped_value
+    reply, _failed, _spilled = capped_value(value)
+    _print_full(reply)
+
+
+def _print_capped(value: object, inline: bool) -> int:
+    """`etch call` / `etch host` output under the same inline cap as the MCP reply; --inline prints it all."""
+    from . import etch_errors
+    value = etch_errors.annotate(value)
+    if inline or _INLINE_RUN[0] or etch_ops.reply_inline_forced():
+        _print_full(value)
+        return 0
+    from .mcp_server import capped_value
+    reply, failed, _spilled = capped_value(value)
+    _print_full(reply)
+    return 1 if failed else 0
+
 
 def _options(raw: str | None, path: Path | None) -> dict:
     text = path.read_text(encoding="utf-8-sig") if path else (raw or "{}")
@@ -82,6 +123,12 @@ def _add_staging_flags(parser: argparse.ArgumentParser, *, restamp: bool = True,
                             help="Never rewrite a stale desired-bundle content_hash client-side")
     if assets:
         parser.add_argument("--assets", type=Path, help="Local directory holding the desired bundle's model assets")
+
+
+def _schematic_scope(args: argparse.Namespace, kind: str) -> None:
+    """``etch pull --scope schematic``: only a SchDoc (bundle) or a PrjPcb (index + one bundle per sheet)."""
+    if getattr(args, "scope", None) == "schematic" and kind not in {"sheet", "project"}:
+        raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --scope schematic takes a .SchDoc or .PrjPcb")
 
 
 def _state_dir() -> Path | None:
@@ -139,6 +186,18 @@ def _load_export(args: argparse.Namespace, project: str | None) -> dict:
     return document
 
 
+def _json_object(text: str, flag: str) -> dict:
+    """A JSON object given inline or as a path to a JSON file."""
+    path = Path(text).expanduser()
+    inline = text.lstrip().startswith(("{", "["))
+    if not inline and not path.is_file() and (path.suffix.lower() == ".json" or "/" in text or "\\" in text):
+        raise ValueError(f"{flag}: file not found: {text}")
+    value = json.loads(path.read_text(encoding="utf-8-sig") if not inline and path.is_file() else text)
+    if not isinstance(value, dict):
+        raise ValueError(f"{flag} needs a JSON object")
+    return value
+
+
 def _islands(args: argparse.Namespace) -> int:
     """``etch islands``: DC-separated net groups and what bridges them (over the design export)."""
     try:
@@ -152,10 +211,74 @@ def _islands(args: argparse.Namespace) -> int:
         ux.emit_error({"error": {"code": "ISLANDS_" + type(exc).__name__.upper(), "message": str(exc)}}, indent=None)
         return 2
     if args.json:
-        _print(report)
+        from .mcp_server import island_sections
+        _print(island_sections(report, args.sections))
     else:
         print("\n".join(etch_islands.format_text(report)))
     return getattr(args, "_snapshot_exit", 0)
+
+
+def _netq_error(exc: BaseException) -> int:
+    code = (exc.code if isinstance(exc, etch_snapshot.SnapshotError) else "QUERY_INVALID"
+            if isinstance(exc, etch_netquery.QueryError) else "QUERY_INPUT_" + type(exc).__name__.upper())
+    ux.emit_error({"error": {"code": code, "message": str(exc)}}, indent=None)
+    return 2
+
+
+def _ask_design(args: argparse.Namespace) -> int:
+    """``etch ask``: a declarative read-only question over the compiled design (export, saved .json or snapshot)."""
+    try:
+        document = _load_export(args, args.project)
+        result = etch_netquery.query(document, args.source, where=args.where or [],
+                                     select=[name.strip() for name in args.select.split(",")] if args.select else None,
+                                     limit=args.limit, variant=args.variant, sort=args.sort, group_by=args.group_by)
+    except (etch_snapshot.SnapshotError, ValueError, OSError) as exc:
+        return _netq_error(exc)
+    if args.json:
+        _print(result)
+    else:
+        print("\n".join(etch_netquery.format_text(result)))
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _erc_read(args: argparse.Namespace, project: str) -> dict:
+    """The ERC configuration: a saved ``project.options.pull`` .json (no host) or a live native read of the project."""
+    if project.lower().endswith(".json"):
+        return etch_netquery.erc_config(json.loads(Path(project).expanduser().read_text(encoding="utf-8")))
+    bridge = _bridge(args)
+    return etch_ops.erc_config(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), project)
+
+
+def _summary(args: argparse.Namespace) -> int:
+    """``etch summary``: one-call project overview; folds in the ERC configuration of a live project."""
+    try:
+        document = _load_export(args, args.project)
+        erc = None
+        if args.erc:
+            erc = _erc_read(args, args.erc)
+        elif (args.project or "").lower().endswith(".prjpcb") and not etch_snapshot.handle_from(args) and not args.no_erc:
+            erc = _erc_read(args, args.project)
+        result = etch_netquery.summary(document, erc=erc)
+    except (etch_snapshot.SnapshotError, ValueError, OSError) as exc:
+        return _netq_error(exc)
+    if args.json:
+        _print(result)
+    else:
+        print("\n".join(etch_netquery.format_summary(result)))
+    return getattr(args, "_snapshot_exit", 0)
+
+
+def _erc_config(args: argparse.Namespace) -> int:
+    """``etch erc-config``: the project's ERC levels and connection matrix (native read, no compile)."""
+    try:
+        result = _erc_read(args, args.project)
+    except (ValueError, OSError) as exc:
+        return _netq_error(exc)
+    if args.json:
+        _print(result)
+    else:
+        print("\n".join(etch_netquery.format_erc(result, all_rows=args.all)))
+    return 0
 
 
 def _snapshot_operand(parser: argparse.ArgumentParser) -> None:
@@ -289,6 +412,49 @@ def _snapshot_read(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reuse(args: argparse.Namespace, bridge) -> int:
+    from . import etch_reuse
+    log = lambda line: print(line, file=sys.stderr)  # noqa: E731
+    try:
+        if args.reuse_mode == "capture":
+            block = etch_reuse.live_capture(bridge, pcb=args.pcb, book=etch_reuse.load_json(args.book), page_key=args.page,
+                                            anchor=args.anchor, block_id=args.block_id, margin_nm=round(args.margin_mm * 1_000_000))
+            etch_reuse.write_json(args.out, block)
+            _print({"block": str(args.out), "block_sha256": block["block_sha256"], "parts": block["schematic"]["designators"],
+                    "copper": len(block["pcb"]["copper"]), "nets": block["pcb"]["nets"]})
+            return 0
+        if args.reuse_mode == "plan":
+            value = etch_reuse.live_plan(bridge, etch_reuse.verify_block(etch_reuse.load_json(args.block)),
+                                         etch_reuse.load_json(args.book), pcb=args.pcb,
+                                         placements=json.loads(args.placements.read_text()))
+            etch_reuse.write_json(args.out, value)
+            if args.json or not sys.stdout.isatty():
+                _print({k: value[k] for k in ("plan_sha256", "empty", "book_changed", "applicable", "conflicts", "instances")})
+            etch_daily.emit_lines(etch_reuse.format_plan(value))
+            return 3 if value["conflicts"] else 0
+        if args.reuse_mode == "pcb-plan":
+            value = etch_reuse.live_pcb_plan(bridge, etch_reuse.verify_block(etch_reuse.load_json(args.block)), pcb=args.pcb,
+                                             placements=json.loads(args.placements.read_text()))
+            etch_reuse.write_json(args.out, value)
+            _print({k: value[k] for k in ("plan_sha256", "empty", "applicable", "conflicts", "target")})
+            return 3 if value["conflicts"] else 0
+        if args.reuse_mode == "pcb-apply":
+            stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+            _print(etch_reuse.live_pcb_apply(bridge, etch_reuse.load_json(args.plan), pcb=args.pcb, receipt=args.receipt,
+                                             current_sha256=lambda: stager.remote_sha256(args.pcb), if_hash=args.if_hash,
+                                             dry_run=args.dry_run, allow_locked=args.allow_locked))
+            return 0
+        stager = etch_daily.Stager(bridge, etch_daily.load_settings())
+        _print(etch_reuse.live_apply(bridge, stager, etch_reuse.load_json(args.plan), pcb=args.pcb, project=args.project,
+                                     target=args.target, book_path=str(args.book), library=args.library,
+                                     library_hashes=args.library_hashes, template=args.template, log=log,
+                                     allow_locked=args.allow_locked, sheets=etch_ops.sheets, eco=etch_ops.eco))
+        return 0
+    except etch_reuse.ReuseError as error:
+        _print({"error": {"code": error.code, "message": str(error), "details": error.details}})
+        return 2
+
+
 def _bridge(args: argparse.Namespace):
     """Client for the host: etch config/env fill url + token; waits never time out a healthy job.
     Refused (SNAPSHOT_UNSUPPORTED) while a snapshot handle is selected."""
@@ -296,7 +462,7 @@ def _bridge(args: argparse.Namespace):
     def announce(job: dict) -> None:
         print(f"etch: job {job.get('id')} {job.get('action') or ''} {job.get('status') or ''}".rstrip(), file=sys.stderr)
 
-    bridge = etch_daily.configured_bridge(args, wait_timeout_s=getattr(args, "wait_timeout", None),
+    bridge = etch_daily.configured_bridge(args, wait_timeout_s=_wait_limit(args),
                                           cancel_on_interrupt=True, detach=bool(getattr(args, "detach", False)),
                                           on_submit=announce,
                                           on_warning=lambda text: print(f"etch: WARNING: {text}", file=sys.stderr))
@@ -448,7 +614,30 @@ def _prepare_library(args: argparse.Namespace, bridge, options: dict, *, restamp
                                     assets=getattr(args, "assets", None), log=_note)
 
 
+PLAN_ID_HELP = "Stored plan id (plan_id of a plan reply); path, bundles, plan file and hash resolve server-side"
+STRICT_APPLY_HELP = "Refuse any document change since the plan (no scope rebase)"
+
+
+def _need(args: argparse.Namespace, *names: str) -> None:
+    """Without --plan-id the classic path/file flags stay required."""
+    missing = [name for name in names if not getattr(args, name, None)]
+    if missing:
+        flags = ", ".join(name if name == "path" else "--" + name.replace("_", "-") for name in missing)
+        raise etch_daily.InputError("ARGUMENT_INVALID", f"{flags} required without --plan-id")
+
+
+def _plan_id_options(args: argparse.Namespace) -> dict:
+    options = _options(args.options, args.options_file)
+    if getattr(args, "strict", False):
+        options["strict"] = True
+    return options
+
+
 def _daily_apply(args: argparse.Namespace, bridge) -> int:
+    if args.plan_id:
+        _print(bridge.apply_plan_id(args.plan_id, **_plan_id_options(args)))
+        return 0
+    _need(args, "path", "desired")
     def show_plan(summary: dict, strict: bool) -> None:
         etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=strict,
                                                      specs=etch_daily.desired_specs(args.desired)))
@@ -469,6 +658,8 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
     prepared = _prepare_library(args, waiter, options, restamp=not (args.no_restamp or args.release))
     try:
         value = waiter.plan_library_state(prepared.library, prepared.desired, **{**options, **prepared.extra})
+        from . import library_sparse
+        library_sparse.refuse_violations(value, prepared.notes.get("patch"))
         summary = etch_daily.summarize_plan(value)
         etch_daily.emit_lines(etch_daily.format_plan(summary, color=sys.stderr.isatty(), strict=args.release,
                                                      specs=etch_daily.desired_specs(args.desired)))
@@ -480,7 +671,7 @@ def _staged_plan(args: argparse.Namespace, bridge, options: dict) -> dict:
 
 
 _DOCUMENT_RENDER_FLAGS = ("part", "net", "region", "region_absolute", "layers", "size", "all_sheets", "pdf", "force", "drc",
-                          "violation")
+                          "violation", "highlight_part", "net_class", "component_class", "query", "highlight_mode")
 
 
 def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
@@ -488,18 +679,32 @@ def _render(args: argparse.Namespace, bridge) -> tuple[dict, int]:
         if args.only or args.strict or args.detach or getattr(args, "camera_distance", None) is not None or getattr(args, "camera_fov", None) is not None:
             raise etch_daily.InputError("ARGUMENT_INVALID", "--only/--strict/--detach/--camera-distance/--camera-fov apply to library renders, not documents")
         parts = [item.strip() for raw in args.part for item in raw.split(",") if item.strip()]
+        try:
+            views = etch_render_doc.document_views(getattr(args, "views", None), _options(args.options, args.options_file))
+        except ValueError as exc:
+            raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
         value = etch_render_doc.render_documents(
             _with(bridge, detach=False), args.path, args.output_directory, size=etch_render_doc.parse_size(args.size),
             layers=etch_render_doc.parse_layers(args.layers), parts=parts, margin=args.margin, net=args.net,
             region=etch_render_doc.parse_region(args.region), region_absolute=args.region_absolute,
             all_sheets=args.all_sheets, pdf=args.pdf,
             force=args.force, overwrite_host=args.overwrite_host, log=_note, drc=getattr(args, "drc", False),
-            violation=getattr(args, "violation", None), projection=getattr(args, "projection", None))
+            violation=getattr(args, "violation", None), projection=getattr(args, "projection", None),
+            highlight_parts=getattr(args, "highlight_part", None), net_classes=getattr(args, "net_class", None),
+            component_classes=getattr(args, "component_class", None), query=getattr(args, "query", None),
+            highlight_mode=getattr(args, "highlight_mode", None), views=views)
         return value, 0
     used = [flag for flag in _DOCUMENT_RENDER_FLAGS if getattr(args, flag, None)]
     if used:
         raise etch_daily.InputError("ARGUMENT_INVALID", "--" + ", --".join(flag.replace("_", "-") for flag in used) + " apply to SchDoc/PcbDoc/PrjPcb renders")
     options = _options(args.options, args.options_file)
+    if getattr(args, "views", None):
+        if options.get("views"):
+            raise etch_daily.InputError("ARGUMENT_INVALID", "pass the views once: --views or --options '{\"views\": [...]}', not both")
+        try:
+            options = dict(options, views=etch_render_doc.parse_views(args.views))
+        except ValueError as exc:
+            raise etch_daily.InputError("ARGUMENT_INVALID", str(exc)) from None
     for flag, key in (("camera_distance", "camera_distance"), ("camera_fov", "camera_fov_deg")):
         if getattr(args, flag, None) is not None:
             options = dict(options or {}, **{key: getattr(args, flag)})
@@ -540,9 +745,10 @@ CORE_COMMANDS = ux.VISIBLE_COMMANDS
 #: Not ``fetch``: its path is where the host copy lands, and a missing local file is simply fetched.
 _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "outputs": ("project",),
                 "render": ("path",), "pull": ("path",), "apply": ("path", "desired", "desired_positional"),
-                "export": ("project",), "islands": ("project",), "trace": ("project",), "spice": ("project",),
+                "export": ("project",), "islands": ("project",), "ask": ("project",), "summary": ("project",),
+                "erc-config": ("project",), "trace": ("project",), "spice": ("project",),
                 "snapshot": ("project",), "find": ("document",), "show": ("document",), "open": ("project",),
-                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project",),
+                "board": ("project",), "mcad": ("project", "exchange"), "project": ("project",), "diff": ("project", "against"),
                 **{f"pcb {name}": ("source",) for name in ("geometry", "under", "gaps", "net", "clearance", "distance",
                                                           "pair", "reference")},
                 "pcb copper-at": ("input",), "model": ("library",), "ipc": ("inputs",), "sheets": ("project",),
@@ -550,13 +756,13 @@ _INPUT_PATHS = {"check": ("path",), "sync": ("project",), "eco": ("project",), "
                 # release plan/apply/review and evidence check: the design path may be absent (an offline plan of a
                 # bundle, a saved-report check); their bundle and plan inputs must exist
                 "release plan": ("desired", "desired_positional"), "release apply": ("desired", "desired_positional", "plan"),
-                "release review": ("plan",), "drift": ("input",), "lint": ("path",), "cross-probe": ("project",),
+                "release review": ("plan",), "drift": ("input",), "status": ("input",), "lint": ("path",), "cross-probe": ("project",),
                 "upgrade-gate-run": ("project",)}
 
 
 #: Inputs these protocol verbs pass to the plugin unchanged: they must be absolute host paths (nothing is staged).
 _HOST_ONLY_PATHS = {"cross-probe": ("project", "pcb"), "upgrade-gate-run": ("project", "pcb", "pcblib", "schlib"),
-                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",)}
+                    "swap-optimize-probe": ("project", "pcb"), "pin-swap-option-set": ("pcb",), "pcb stitch": ("pcb",), "pcb route": ("pcb",)}
 
 
 def _require_input_paths(args: argparse.Namespace) -> None:
@@ -653,12 +859,17 @@ def main(argv: list[str] | None = None) -> int:
     selector.add_argument("--remote", action="store_true")
     selector.add_argument("--color", default=None)
     selector.add_argument("--json", dest="json_errors", action="store_true")
+    selector.add_argument("--inline", dest="reply_inline", action="store_true")
     selected, _ = selector.parse_known_args(argv)
+    _INLINE_RUN[0] = bool(selected.reply_inline)
     ux.Colour.configure(selected.color)
     ux.ErrorFormat.configure(selected)
     if selected.local or selected.remote:       # same as ETCH_MODE; wins over the config file
         os.environ["ETCH_MODE"] = "local" if selected.local else "remote"
     profile, profile_trace, argv = _profile_flags(list(argv) if argv is not None else sys.argv[1:])
+    from . import etch_errors
+    words = [word for word in argv if not word.startswith("-")]
+    token = etch_errors.CALL_NAME.set(words[0] if words else "")    # the verb an error's next call names
     try:
         with instance_context(selected.instance):
             return _profiled_main(argv, profile_trace) if profile else _main(argv)
@@ -666,10 +877,13 @@ def main(argv: list[str] | None = None) -> int:
         code = getattr(exc, "code", None) or "INSTANCE_CONFIG_INVALID"
         ux.emit_error({"error": {"code": code, "message": str(exc)}}, hint=etch_daily.error_hint(exc), indent=None)
         return 2
+    finally:
+        etch_errors.CALL_NAME.reset(token)        # in-process runs (etch_exec) never leak it into later replies
+        _INLINE_RUN[0] = False
 
 
 #: Command groups whose subcommands are dispatched by their full path (`pcb gaps`, `release apply`, ...).
-_PATH_GROUPS = {"pcb": "pcb_command", "release": "release_command", "batch": "batch_command"}
+_PATH_GROUPS = {"pcb": "pcb_command", "cam": "cam_command", "release": "release_command", "batch": "batch_command"}
 _EVIDENCE_PATHS = {"check", "sync-verify", "sync-replay"}
 
 
@@ -703,13 +917,85 @@ def _command_path(args: argparse.Namespace) -> str:
     return " ".join(words)
 
 
+def _run_script(bridge: Any, args: argparse.Namespace) -> int:
+    """`etch run`: the CLI twin of MCP etch_code (same sandbox, caps and read-only guard as etch_call --read-only)."""
+    from . import etch_code, etch_mcp_catalog, etch_naming
+    from .mcp_server import _shape_job
+    name = getattr(args, "session", None)
+    bad = None
+    if (args.reset or args.info) and name is None:
+        bad = "--reset and --info need --session NAME"
+    elif name is not None and not etch_code.SESSION_NAME_RE.fullmatch(name):
+        bad = f"--session must be 1-{etch_code.SESSION_NAME_CHARS} of letters, digits, '.', '_', '-'"
+    elif args.script is None and not (args.reset or args.info):
+        bad = "a script file (or - for stdin) is required"
+    if bad:
+        print(f"etch run: CODE_BAD_PARAMS: {bad}", file=sys.stderr)
+        return 2
+    sessions = etch_code.FileCodeSessions(etch_code.session_dir()) if name is not None else None
+    if args.info:
+        _print(sessions.info(name))
+        return 0
+    if args.reset:
+        gone = sessions.reset(name)
+        if args.script is None:
+            _print({"session": name, "reset": gone})
+            return 0
+    script = sys.stdin.read() if args.script == "-" else Path(args.script).read_text(encoding="utf-8")
+    settings = etch_daily.load_settings()
+
+    def call_host(action: str, params: dict[str, Any]) -> Any:
+        wire, params, notices = etch_naming.resolve(action, params)
+        try:
+            params = etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", wire, params), "read-only",
+                                              read_only_route=True)
+        except etch_mcp_catalog.PolicyRefusal as exc:
+            raise etch_code.CodeCallRefused(exc.code, exc.text) from None
+        job = etch_ops.call_job_file_result(bridge, settings, wire, params, inline=False, idempotency_key=None,
+                                            warnings=notices)
+        return _shape_job(job, {"verbose": False, "fields": [], "name": wire})
+
+    envelope = etch_code.run_script(script, call_host=call_host, max_calls=args.max_calls, sessions=sessions,
+                                    session=name, fingerprint=lambda: etch_code.workspace_fingerprint(
+                                        bridge.call("workspace.inspect", {})), fingerprint_mode=args.fingerprint,
+                                    skills=etch_code.CodeSkills(etch_code.skills_dir()))
+    if args.json or not sys.stdout.isatty():
+        _print(envelope)
+    else:
+        if (envelope.get("session") or {}).get("cleared"):
+            print(f"etch run: session {name} started empty ({envelope['session']['cleared']})", file=sys.stderr)
+        if envelope.get("stdout"):
+            print(envelope["stdout"], end="" if envelope["stdout"].endswith("\n") else "\n")
+        if envelope.get("ok"):
+            _print(envelope.get("result"))
+        else:
+            print(f"etch run: {envelope['error']['code']}: {envelope['error']['message']}", file=sys.stderr)
+    return 0 if envelope.get("ok") else (2 if (envelope.get("error") or {}).get("code") in
+                                         ("CODE_BAD_PARAMS", "CODE_RUNTIME_MISSING") else 1)
+
 def build_parser() -> argparse.ArgumentParser:
     """The full `etch` argument parser (no side effects); tests parse documented command lines with it."""
     return _main([], parser_only=True)
 
 
-def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
-    from . import __version__
+#: Environment variables the parser reads while it is built (option defaults). The parser is built once per process and
+#: rebuilt only when one of these (or the lab verbs module) changes; a build costs ~30 ms.
+_PARSER_ENV = ("ETCH_URL", "ETCH_TOKEN_FILE", "ETCH_SERVER_CONFIG", "ETCH_TIMEOUT", "ETCH_VERBOSE", "ETCH_SNAPSHOT")
+#: [(key, (parser, subparsers action))] of the last build; one slot, so changed variables never pile up parsers.
+_PARSER_CACHE: list[Any] = [None]
+
+
+def _parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
+    """The cached (root parser, its subparsers action); built on first use and when a build input changed."""
+    key = (tuple(os.environ.get(name) for name in _PARSER_ENV), id(etch_lab), id(ux.EtchParser))
+    cached = _PARSER_CACHE[0]
+    if cached is None or cached[0] != key:
+        cached = _PARSER_CACHE[0] = (key, _build_parser_parts())
+    return cached[1]
+
+
+def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
+    from . import __version__, etch_code
     parser = ux.EtchParser(
         prog="etch",
         usage="etch [global options] COMMAND [args]",
@@ -728,6 +1014,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     parser.add_argument("--json", dest="json_errors", action="store_true",
                         help="Print errors as the full JSON envelope (default on a terminal: one line + hint; "
                              "pipes, agents and scripts always get JSON; also ETCH_ERRORS=json|human)")
+    parser.add_argument("--inline", dest="reply_inline", action="store_true",
+                        help="Print JSON replies in full; by default a reply over 32 KiB (ETCH_REPLY_INLINE_MAX_BYTES) "
+                             "is written to the etch state folder and the spill shape is printed (result_file, counts, "
+                             "first rows, paging hint; page it with `etch result`). Also ETCH_REPLY_INLINE=1")
     parser.add_argument("--color", choices=("auto", "always", "never"), default=None,
                         help="Colour on a terminal (default auto; honours NO_COLOR, FORCE_COLOR, TERM=dumb)")
     parser.add_argument("--timeout", type=float, default=float(env_get("ETCH_TIMEOUT", "30")),
@@ -739,6 +1029,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="Stop waiting for a job after this many seconds (default: wait until it finishes)")
     parser.add_argument("--detach", action="store_true",
                         help="Submit the (final) job, print its id and return without waiting")
+    parser.add_argument("--wait-seconds", type=float, default=None,
+                        help="Wait at most this many seconds (0 = none, max 600), then print a running job handle "
+                             "{job_id, status: running, eta_s} and exit 0; the job goes on (`etch job <id> --wait`)")
     parser.add_argument("--profile", action="store_true",
                         help="Profile this command in the plugin and print where the time went on stderr (also after the "
                              "command; docs/PROFILING.md)")
@@ -778,18 +1071,86 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     actions_p.add_argument("--family", help="only this family, e.g. pcb, schematic, render")
     actions_p.add_argument("--read-only", action="store_true", help="leave out mutating actions")
     actions_p.add_argument("--json", action="store_true")
-    describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values), errors and an example call for one action; no host")
-    describe_p.add_argument("action")
+    search_p = sub.add_parser("search", help="Find verbs, native actions and raw host tools (the etch_search rows: name, "
+                                            "kind, read_only, summary); no host")
+    search_p.add_argument("query", nargs="*", help="words that must all match (synonyms count)")
+    search_p.add_argument("--kind", choices=["verb", "action", "tool"], help="only this kind of row")
+    search_p.add_argument("--limit", type=int, default=12, help="rows (default 12)")
+    search_p.add_argument("--include-hidden", action="store_true",
+                          help="also rows not callable here (not promoted, or needing the private overlay)")
+    search_p.add_argument("--include-legacy", action="store_true",
+                          help="also the legacy aliases (old direct writers kept for one release)")
+    search_ro = search_p.add_mutually_exclusive_group()
+    search_ro.add_argument("--read-only", dest="read_only", action="store_const", const=True, default=None,
+                           help="only read-only rows")
+    search_ro.add_argument("--writes", dest="read_only", action="store_const", const=False, help="only writing rows")
+    search_p.add_argument("--json", action="store_true")
+    describe_p = sub.add_parser("describe", help="Params (types, required, defaults, allowed values) and an example call "
+                                                "for one verb, action or tool (the etch_describe reply); no host")
+    describe_p.add_argument("name", metavar="name", nargs="+",
+                            help="etch search names or direct tools (etch_open); several give {count, results}")
+    describe_p.add_argument("--sections", nargs="+", metavar="KEY",
+                            help="keep only these keys of each entry (e.g. params example errors)")
+    describe_p.add_argument("--verbose", action="store_true", help="add the error codes and source notes")
+    describe_p.add_argument("--schema", action="store_true", help="only the typed JSON Schemas of params and result "
+                                                                   "(etch_describe sections=[\"schema\"])")
+    describe_p.add_argument("--stub", action="store_true",
+                            help="the typed Python stub of each action (preview; same as --sections stub)")
     describe_p.add_argument("--json", action="store_true")
+    api_p = sub.add_parser("api", help="Typed Python stubs of the action catalogue (preview); no host")
+    api_sub = api_p.add_subparsers(dest="api_command", required=True)
+    api_stubs = api_sub.add_parser("stubs", help="Write etch_api/<family>.pyi (one function per action) under --out")
+    api_stubs.add_argument("--out", required=True, metavar="DIR", help="folder that gets the etch_api/ package")
+    api_stubs.add_argument("--json", action="store_true")
+    ibis_p = sub.add_parser("ibis-check", help="Check an IBIS file on this machine: components, models, pin table and "
+                                              "pin-map mismatches against a symbol's pins; no host")
+    ibis_p.add_argument("file", help="the .ibs file")
+    ibis_p.add_argument("--component", help="IBIS [Component] name (required when the file has several)")
+    ibis_p.add_argument("--pins", help="the symbol's pin designators, comma-separated (e.g. 1,2,3,4,5)")
+    ibis_p.add_argument("--json", action="store_true")
     describe_warning_p = sub.add_parser("describe-warning", help="Full text of a warning printed as a short code "
                                                                   "(e.g. SNAP-LIBS-3f2a1c); no host")
     describe_warning_p.add_argument("code")
+    run_p = sub.add_parser("run", help="Run a read-only Python script of etch calls in a sandbox (code mode; needs Deno "
+                                       "and ETCH_PYODIDE_DIR)")
+    run_p.add_argument("script", nargs="?", help="script file (- = stdin); etch_api.<family>.<function>(**params), set `result`; "
+                                        "find actions in the script with etch_api.search('words') and etch_api.help(name)")
+    run_p.add_argument("--max-calls", type=int, default=etch_code.DEFAULT_MAX_CALLS,
+                       help=f"etch calls allowed (default {etch_code.DEFAULT_MAX_CALLS}, max {etch_code.MAX_CALLS_LIMIT}, MCP max_calls)")
+    run_p.add_argument("--json", action="store_true", help="print the full reply envelope")
+    run_p.add_argument("--session", metavar="NAME",
+                       help="REPL session (MCP session): keep variables, defs and imports for the next `etch run "
+                            "--session NAME`; files under the etch cache, cleared by any etch write, a change of the "
+                            f"open documents, {etch_code.SESSION_IDLE_S // 60} min idle, or more than "
+                            f"{etch_code.SESSION_MAX} sessions (least recently used goes); name: letters, digits, . _ -")
+    run_p.add_argument("--reset", action="store_true", help="forget the session's state first (alone: just forget it)")
+    run_p.add_argument("--info", action="store_true", help="print the session's runs, size and limits; runs nothing")
+    run_p.add_argument("--fingerprint", choices=etch_code.FINGERPRINT_MODES, default="workspace",
+                       help="session reset on a change of the open documents: workspace (default) reads "
+                            "workspace.inspect before the run; off never reads it (writes and idle still clear)")
     call_p = sub.add_parser("call", help="Run any managed action and print its job result")
     call_p.add_argument("action")
     call_p.add_argument("--params", help="JSON object")
     call_p.add_argument("--params-file", type=Path)
     call_p.add_argument("--inline", action="store_true",
-                        help="print a file result in full even when it is over 16 MiB (default: print its reference)")
+                        help="print the reply in full even over 32 KiB, and a file result even over 16 MiB (default: "
+                             "a summary and the path of the full reply, as MCP)")
+    call_p.add_argument("--read-only", action="store_true",
+                        help="refuse unless the action is read-only and writes no file (MCP etch_exec_read)")
+    call_p.add_argument("--idempotency-key", help="makes a retry of the same call safe (MCP idempotency_key)")
+    call_p.add_argument("--fields", nargs="+", metavar="KEY",
+                        help="keep only these result keys (implies --compact; MCP fields)")
+    call_p.add_argument("--compact", action="store_true",
+                        help="the MCP reply shape: no envelope bookkeeping or empty keys (default: the full job, "
+                             "MCP verbose)")
+    from .etch_mcp_catalog import RAW_TOOLS
+    host_p = sub.add_parser("host", help="Run one raw host tool (health, activity, artifacts, ...) with the MCP tool's "
+                                         "parameters; prints its JSON result")
+    host_p.add_argument("tool", choices=sorted(name.removeprefix("etch_").replace("_", "-") for name in RAW_TOOLS))
+    host_p.add_argument("--args", help="JSON object of the tool's parameters (as etch_describe etch_<tool> lists)")
+    host_p.add_argument("--args-file", type=Path)
+    host_p.add_argument("--inline", action="store_true",
+                        help="print the reply in full even over 32 KiB (default: a summary and the path of the full reply)")
     find_p = sub.add_parser("find", help="Find objects in a host PcbDoc/SchDoc with Altium's own query language (pcb.query/sch.query)")
     find_p.add_argument("document", help="host path of the .PcbDoc or .SchDoc")
     find_p.add_argument("expression", help="e.g. \"InNet('GND') and IsPad\" or IsSchComponent")
@@ -821,6 +1182,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     show_target.add_argument("--uid", help="unique id (with --kind for a PCB component/pad/net)")
     show_target.add_argument("--drc-result", type=Path, help="saved DRC result (JSON); with --index")
     show_target.add_argument("--record", type=Path, help="saved object record or locator (from find/selection)")
+    show_target.add_argument("--violation", help="one DRC violation row as inline JSON or a JSON file")
     show_p.add_argument("--pad")
     show_p.add_argument("--kind", choices=("net", "pad", "component", "primitive", "schematic-pin", "schematic-component"))
     show_p.add_argument("--index", type=int, default=0, help="violations[] row of --drc-result (default 0)")
@@ -841,13 +1203,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     open_p.add_argument("--close", action="store_true", help="close the project instead")
     outputs_p = sub.add_parser("outputs", help="Run an OutJob container on the host and download the generated files")
     outputs_p.add_argument("project")
-    outputs_p.add_argument("--package", choices=("fab", "assembly", "docs", "all"),
-                           help="Standard outputs: fab = Gerber/drill/IPC-2581 (+ copper-layer check), assembly = pick&place/STEP/BOM, "
-                                "docs = schematic/assembly/fabrication PDFs. CHANGES LOCAL PROJECT FILES on first use: a missing "
-                                "OutJob is added from --templates DIR and bound into the .PrjPcb (needs --allow-project-changes)")
+    outputs_p.add_argument("--package", choices=("fab", "assembly", "manufacturing", "docs", "all"),
+                           help="Standard outputs: fab = Gerber/NC drill/ODB++/IPC-2581 (+ copper-layer check), assembly = "
+                                "pick&place/STEP/BOM, manufacturing = fab + assembly, docs = schematic/assembly/fabrication PDFs. "
+                                "CHANGES PROJECT FILES on first use: a missing Fabrication/Assembly OutJob is made through Altium "
+                                "(or added from --templates DIR) and bound into the .PrjPcb (needs --allow-project-changes)")
     outputs_p.add_argument("--templates", metavar="DIR",
-                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) for --package when the "
-                                "project has none (default: $ETCH_OUTJOB_TEMPLATES; etch ships no templates)")
+                           help="Folder with template OutJobs (Fabrication.OutJob, Assembly.OutJob) to use instead of the "
+                                "OutJobs etch makes through Altium (default: $ETCH_OUTJOB_TEMPLATES; local projects only)")
     outputs_p.add_argument("--allow-project-changes", action="store_true",
                            help="Let --package add a missing template OutJob to the local project and bind an unbound "
                                 "medium (changes the OutJob and the .PrjPcb)")
@@ -863,10 +1226,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sync_p.add_argument("--drc", action="store_true", help="Also run native DRC")
     sync_p.add_argument("--apply-eco", action="store_true", help="Apply the schematic -> PCB ECO (daily work root; "
                         "release plugin only, a source build shows and plans ECOs)")
-    sync_p.add_argument("--outputs", choices=("fab", "assembly", "docs", "all"), help="Also generate this output package")
+    sync_p.add_argument("--outputs", choices=("fab", "assembly", "manufacturing", "docs", "all"),
+                        help="Also generate this output package")
     sync_p.add_argument("--out", type=Path, help="Output destination (default ./etch-outputs/<project stem>)")
     sync_p.add_argument("--allow-project-changes", action="store_true",
-                        help="With --outputs: let a missing OutJob be added from $ETCH_OUTJOB_TEMPLATES and an unbound medium be "
+                        help="With --outputs: let a missing OutJob be made through Altium (or added from $ETCH_OUTJOB_TEMPLATES) and an unbound medium be "
                              "bound into the .PrjPcb (changes the local project)")
     sync_p.add_argument("--json", action="store_true")
     clean_p = sub.add_parser("clean", help="List stale host work-root slots; --yes removes them")
@@ -925,6 +1289,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="read from this `etch snapshot` handle; never contacts Altium (also ETCH_SNAPSHOT)")
     export_p.add_argument("--out", help="Write here instead of stdout")
     export_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    export_p.add_argument("--sections", type=lambda text: [part.strip() for part in text.split(",") if part.strip()], action="extend", metavar="KEY[,KEY]",
+                          help="Only these top-level keys (e.g. components,nets); --out still gets the whole document")
     view_p = sub.add_parser("view", help="Compact design views from the export: netlist, parts, placement, stackup, "
                                          "part DES, net NAME, near DES --within MM")
     view_p.add_argument("kind", choices=etch_views.KINDS)
@@ -951,6 +1317,76 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     copper_at_p.add_argument("--project", action="store_true",
                              help="Evaluate an SMD pad on a layer it has no copper on, projected (copper under its footprint, "
                                   "e.g. a reference plane); without it such a pad is indeterminate")
+    route_p = pcb_sub.add_parser("route", help="Routing helpers (etch does not route): context, quality, plan (read-only check) or apply paths you choose",
+                                 description="context: unrouted connections, dominant width/clearance/via/diff-pair rules per net, layers, pads "
+                                             "and nearby copper as compact tables. plan: expand a batch of paths (corner styles any/45/45-arc/90/"
+                                             "90-arc/rounded, differential pair, bus, one-pad escape) with rule widths and vias, check them read-only "
+                                             "with Altium's scoped clearance rules and list only the violations. apply: write the plan through "
+                                             "the topology writer under the batch's prefix (hash-bound; replaces only that batch) and report the DRC delta, "
+                                             "unrouted connections per net and the quality rows of the batch's nets. quality: read-only metrics "
+                                             "per net, net class and pair (length vs Manhattan, vias, corners, stubs, neck-downs, skew, gaps). corridors: per "
+                                             "layer, the free bands for a straight track between two points (rule width and clearance, own-net copper "
+                                             "is no obstacle). vias: legal via sites next to pads ranked by escape length (rule via, clearance, "
+                                             "escape track, mask slivers).")
+    route_p.add_argument("route_mode", choices=("context", "quality", "corridors", "vias", "plan", "apply"), help="context | quality | corridors | vias | plan | apply")
+    route_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (context, quality, corridors, vias, plan)")
+    route_p.add_argument("--from", dest="start", help="corridors: X,Y start of the straight track (board mm)")
+    route_p.add_argument("--to", dest="end", help="corridors: X,Y end of the straight track (board mm)")
+    route_p.add_argument("--net", help="corridors: the net routed (its copper is no obstacle; its width rule is the default width)")
+    route_p.add_argument("--layers", help="corridors: comma list of signal layers (default all)")
+    route_p.add_argument("--width", type=float, help="corridors, vias: track width in mm (default: the net's preferred width rule)")
+    route_p.add_argument("--search", type=float, help="corridors: offsets searched on each side of the line, mm (default 2, max 25)")
+    route_p.add_argument("--max-bands", type=int, help="corridors: bands per layer, nearest the line first (default 3)")
+    route_p.add_argument("--pads", help="vias: comma list of pad refs (a pad row: earlier pads' first sites are obstacles for later ones)")
+    route_p.add_argument("--count", type=int, help="vias: sites per pad (default 3)")
+    route_p.add_argument("--max-escape", type=float, help="vias: furthest via centre from the pad edge, mm (default 2)")
+    route_p.add_argument("--step", type=float, help="vias: search step along each direction, mm (default 0.05)")
+    route_p.add_argument("--via", help="vias: DIAMETER/HOLE in mm (default: the net's routing via style rule)")
+    route_p.add_argument("--layer", help="vias: layer of the escape track (default: the pad's layer)")
+    route_p.add_argument("--angles", help="vias: comma list of escape directions in degrees (default 0,45,...,315)")
+    route_p.add_argument("--tented", choices=("yes", "no"), help="vias: whether new vias are tented (default: like most vias on the board)")
+    route_p.add_argument("--include-pours", action="store_true", help="corridors, vias: treat poured copper as an obstacle (default: skipped, a repour clears it)")
+    route_p.add_argument("--nets", help="context: comma-separated nets")
+    route_p.add_argument("--net-class", help="context: a net class")
+    route_p.add_argument("--component", help="context: component designator(s), comma-separated (their nets and pads, one read)")
+    route_p.add_argument("--area", help="context, quality: l,b,r,t in board mm (connections and obstacles inside; quality of copper inside)")
+    route_p.add_argument("--pairs", help="quality: extra differential pairs POS/NEG[,POS/NEG...] (the board's pair objects are always included)")
+    route_p.add_argument("--include", help="context: comma list of layers,rules,connections,pads,obstacles (default all)")
+    route_p.add_argument("--max-rows", type=int, default=400, help="context: rows per table (default 400)")
+    route_p.add_argument("--paths", help="plan: JSON batch {batch, defaults, paths:[{id, net|pair|bus|escape, layer, style, points, ...}]}")
+    route_p.add_argument("--plan", help="apply: the plan file `etch pcb route plan --out` wrote")
+    route_p.add_argument("--allow-violations", action="store_true", help="apply: write a plan that still lists violations")
+    route_p.add_argument("--replace", action="store_true", help="apply: replace the routes the batch already owns on the board")
+    route_p.add_argument("--no-repour", action="store_true", help="apply: do not repour (default: repour only the pours the written copper "
+                         "overlaps, before the DRC gate; refused together with --no-drc for a plan checked without poured copper)")
+    route_p.add_argument("--repour-all", action="store_true", help="apply: repour every polygon on the board instead of only the touched ones")
+    route_p.add_argument("--no-drc", action="store_true", help="apply: skip the DRC gate (default: new DRC rows the plan did not declare roll the write back)")
+    route_p.add_argument("--allow-stale-pour-rows", action="store_true", help="apply: accept DRC rows that repouring stale pours adds (default: such a write is refused, STALE_POUR_DRC_ROWS, and rolled back)")
+    route_p.add_argument("--no-quality", action="store_true", help="apply: skip the quality rows of the batch's nets")
+    route_p.add_argument("--out", help="Write the context/plan/result JSON here")
+    route_p.add_argument("--json", action="store_true", help="Full JSON instead of the compact text")
+    stitch_p = pcb_sub.add_parser("stitch", help="Via stitching over pours from a spec: plan (read-only), apply the plan, or remove the group",
+                                  description="plan: the desired etch-owned vias for a net (grid/staggered stitching over its pours, a polygon "
+                                              "or the board) clear of other-net copper, pads, keepouts, "
+                                              "component bounds and the board edge, landing in own-net copper on every layer; hash-bound. "
+                                              "apply: writes exactly that plan as etch-owned vias (hash-bound, backup/rollback) and repours. "
+                                              "remove: deletes every via of the group (prefix). Via fences along a net and via shields around a region: "
+                                              "the via fence plan and apply actions (listed by etch actions).")
+    stitch_p.add_argument("stitch_mode", choices=("plan", "apply", "remove"),
+                          help="plan (read-only, prints/writes the plan), apply (writes a plan), remove (deletes the group)")
+    stitch_p.add_argument("pcb", nargs="?", help="Host path of the PcbDoc (plan, remove)")
+    stitch_p.add_argument("--spec", help="plan: JSON/YAML spec {net, via:{diameter_mm, hole_mm}, stitch:{region, pitch_mm, pattern}, ...}")
+    stitch_p.add_argument("--plan", help="apply: the plan file `etch pcb stitch plan --out` wrote")
+    stitch_p.add_argument("--out", help="Write the plan/result JSON here")
+    stitch_p.add_argument("--net", help="remove: the stitched net")
+    stitch_p.add_argument("--prefix", help="remove: the group's managed prefix (default stitch-<net>)")
+    stitch_p.add_argument("--dry-run", action="store_true", help="remove: print the removal plan only")
+    stitch_p.add_argument("--no-repour", action="store_true", help="apply/remove: do not repour (default: repour only the pours the added or "
+                          "removed vias overlap, before the DRC gate)")
+    stitch_p.add_argument("--repour-all", action="store_true", help="apply/remove: repour every polygon on the board instead of only the touched ones")
+    stitch_p.add_argument("--no-drc", action="store_true", help="apply/remove: skip the DRC gate (default: a write that adds DRC rows is rolled back and refused)")
+    stitch_p.add_argument("--allow-stale-pour-rows", action="store_true", help="apply/remove: accept DRC rows that repouring stale pours adds (default: such a write is refused, STALE_POUR_DRC_ROWS, and rolled back)")
+    stitch_p.add_argument("--json", action="store_true", help="Full JSON (with the route list)")
     spatial_help = "pcb.copper.inspect result .json (no host) or a .PcbDoc (host path or local; fetched once read-only, cached by file SHA-256)"
     spatial_exit = "exit 0 = complete, 3 = printed but indeterminate (see indeterminate_reasons) or geometry truncated/unverified, 2 = usage/input error"
     geometry_p = pcb_sub.add_parser("geometry", help="Fetch + cache the whole board's copper geometry for these queries (one read-only host job)", epilog=spatial_exit)
@@ -995,6 +1431,19 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     spatial["reference"].add_argument("--reference-nets", required=True,
                                       help="Reference nets: comma list of names/globs or @ground (name-based); copper of any other net is an interruption")
 
+    cam_p = sub.add_parser("cam", help="CAM checks over the board's copper or its fab package (netlist compare)")
+    cam_sub = cam_p.add_subparsers(dest="cam_command", required=True)
+    cam_compare_p = cam_sub.add_parser(
+        "compare", help="Netlist compare: copper (the fab package's Gerber + NC drill, or the board database) against the "
+                        "board's pads or an IPC-D-356 file; lists opens, shorts and pads without copper. Read-only",
+        epilog="exit 0 = match, 1 = differences, 3 = indeterminate (see indeterminate_reasons), 2 = usage/input error")
+    cam_compare_p.add_argument("source", help=spatial_help)
+    cam_compare_p.add_argument("--fab", metavar="DIR", help="Fab package directory (RS-274X copper Gerbers + Excellon drill, "
+                               "e.g. from `etch outputs`); default: the board's own copper database")
+    cam_compare_p.add_argument("--ipc356", metavar="FILE", help="Reference netlist from an IPC-D-356/356A file instead of the board's pads")
+    cam_compare_p.add_argument("--resolution", type=float, metavar="MM", help="Raster resolution in mm (default 0.02)")
+    cam_compare_p.add_argument("--json", action="store_true", help="Full JSON result")
+    cam_compare_p.add_argument("--no-cache", action="store_true", help="Refetch the board geometry even when cached")
     islands_p = sub.add_parser("islands", help="Galvanic islands: net groups without a DC path between them, and the "
                                                "parts (caps, isolators, transformers, high-value resistors) that bridge them")
     islands_p.add_argument("project", nargs="?",
@@ -1007,6 +1456,45 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     islands_p.add_argument("--main", help="Net whose island is the reference (default: the island holding GND)")
     islands_p.add_argument("--json", action="store_true", help="Full report: islands, barriers, bridges, every part's kind/role/reason")
     islands_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    islands_p.add_argument("--sections", type=lambda text: [part.strip() for part in text.split(",") if part.strip()], action="extend", metavar="KEY[,KEY]",
+                           help="--json: only these report keys (warnings and ground-merge review rows always stay)")
+    ask_p = sub.add_parser("ask", help="Declarative questions over the compiled nets: unconnected pins, drivers, rails, "
+                                       "pins of a net, parts by parameter, classes, pairs, sheets, variants")
+    ask_p.add_argument("source", help=f"{', '.join(etch_netquery.SOURCES)} or a preset: "
+                                      + "; ".join(f"{name} ({text})" for name, (_s, _w, _f, text) in etch_netquery.PRESETS.items()))
+    ask_p.add_argument("project", nargs="?",
+                       help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    _snapshot_operand(ask_p)
+    ask_p.add_argument("--where", action="append", metavar="FIELD OP VALUE",
+                       help="Filter, repeatable (all must hold): = != < <= > >= ~ (glob); a|b = any of; list fields match "
+                            "any item, < > compare their length; param.<name> reads a part parameter")
+    ask_p.add_argument("--select", help="Comma list of fields to return (* = all)")
+    ask_p.add_argument("--group-by", help="One row per value of this field with count and members (a part inventory)")
+    ask_p.add_argument("--sort", help="Sort by this field (-field = descending)")
+    ask_p.add_argument("--variant", help="Apply this variant: Not Fitted parts leave every net, alternates replace the part number")
+    ask_p.add_argument("--limit", type=int, default=etch_netquery.DEFAULT_LIMIT, help="Rows returned (default 50; 0 = all)")
+    ask_p.add_argument("--json", action="store_true", help="JSON result")
+    ask_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    summary_p = sub.add_parser("summary", help="Project overview: sheets, counts, part kinds, rails, classes, pairs, variants, "
+                                               "parameters, compile state, ERC configuration")
+    summary_p.add_argument("project", nargs="?",
+                           help="Local .PrjPcb, host project path, or a saved `etch export` .json (no host); omit with --snapshot")
+    _snapshot_operand(summary_p)
+    summary_p.add_argument("--erc", metavar="PROJECT_OR_JSON", help="Read the ERC configuration from this project or saved "
+                                                                    "project-options .json (default: the live project)")
+    summary_p.add_argument("--no-erc", action="store_true", help="Skip the ERC configuration read")
+    summary_p.add_argument("--json", action="store_true", help="JSON result")
+    summary_p.add_argument("--no-cache", action="store_true", help="Re-read the design even when an export of these files is cached")
+    result_p = sub.add_parser("result", help="Page through a result that was too large to print (its result_file path)")
+    result_p.add_argument("path", help="result_file.local_path of the reply (under the etch state folder)")
+    result_p.add_argument("--key", help="dotted path of the list to page (default: the longest list), e.g. result.violations")
+    result_p.add_argument("--cursor", help="next_cursor of the previous page")
+    result_p.add_argument("--limit", type=int, help="rows per page (1-1000, default 50; a page also stops at half the reply cap)")
+    erc_p = sub.add_parser("erc-config", help="ERC configuration: each violation type's level and the connection matrix "
+                                              "(native read, no compile)")
+    erc_p.add_argument("project", help="Local .PrjPcb, host project path, or a saved project-options .json (no host)")
+    erc_p.add_argument("--all", action="store_true", help="List every violation type, not only errors and fatals")
+    erc_p.add_argument("--json", action="store_true", help="JSON result")
     def trace_stops(p: argparse.ArgumentParser) -> None:
         p.add_argument("--through", action="append", help="Supply/ground-like nets to walk through anyway (glob, comma list)")
         p.add_argument("--stop", action="append", help="Extra nets to stop at (glob, comma list)")
@@ -1039,7 +1527,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                                           "0 V links; other jumpers are left open and reviewed")
     spice_p.add_argument("--leak", type=float, help="Add a resistor of this value (e.g. 1e12) from every node to 0 "
                                                      "so floating nodes do not make .op singular (bench aid)")
-    spice_p.add_argument("--dialect", default="ltspice", help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
+    spice_p.add_argument("--dialect", default="ltspice", choices=etch_circuit.DIALECT_CHOICES, help="ltspice (default; fastspice is an alias), ngspice, spice3, xyce")
     spice_p.add_argument("--out", help="Write the netlist here (stdout otherwise)")
     spice_p.add_argument("--allow-incomplete", action="store_true", help="Exit 0 even when parts were left out (DNP, no value, open jumper)")
     spice_p.add_argument("--json", action="store_true", help="Model + review + netlist text as JSON")
@@ -1052,12 +1540,23 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     diff_p.add_argument("--json", action="store_true", help="Print the JSON diff")
     diff_p.add_argument("--allow-partial", action="store_true",
                         help="Diff even when an export is partial (its failed scopes are listed, not diffed reliably)")
+    diff_p.add_argument("--against", metavar="PROJECT",
+                        help="Compare PROJECT as it is with this second project (local or host path, e.g. a copy with a "
+                             "planned change) instead of git revisions")
+    diff_p.add_argument("--review", metavar="DIR",
+                        help="Also write one review artifact into this local directory: review.html + review.json + "
+                             "Altium renders (2D with the changed parts/nets highlighted, Bottom Layer, 3D) of both "
+                             "boards, the copper route delta and the DRC delta (read-only on both boards)")
+    diff_p.add_argument("--review-size", metavar="WxH", help="Render size for --review (default 1200x800)")
     ipc_p = sub.add_parser("ipc", help="Generate footprints with Altium's IPC batch generator and download the new PcbLibs")
     ipc_p.add_argument("inputs", nargs="+", help="IPC batch input files (CSV/XLSX), local or host paths")
     ipc_p.add_argument("--out", type=Path, help="Local destination (default ./etch-ipc/<first input stem>)")
     ipc_p.add_argument("--per-footprint", action="store_true", help="One PcbLib per footprint instead of per input file")
     ipc_p.add_argument("--no-3d", action="store_true", help="Skip native 3D body generation")
     ipc_p.add_argument("--probe", action="store_true", help="Only open and close Altium's batch dialog (no generation)")
+    ipc_p.add_argument("--pad-shape", choices=("profile", "wizard"), default="profile",
+                       help="profile (default): rounded lands on leaded and QFN/DFN signal pins, exposed pad rectangular "
+                            "(drawing profile footprint.pad_shape); wizard: keep the generator's lands")
     sheets_p = sub.add_parser("sheets", help="plan/apply an sch-layout sheet book; keep/restore hand-edited pages (PLAN_STALE)")
     sheets_p.add_argument("sheets_mode", choices=("plan", "apply", "keep", "restore"))
     sheets_p.add_argument("items", nargs="+", help="plan/apply: the book JSON; keep/restore: page keys, e.g. DIGITAL; "
@@ -1067,8 +1566,54 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     sheets_p.add_argument("--library", help="plan/apply: published SchLib the book binds to")
     sheets_p.add_argument("--library-hashes", help="plan/apply: library publication record the book binds to")
     sheets_p.add_argument("--template", help="plan/apply: trusted SchDoc template for new sheets")
+    sheets_p.add_argument("--allow-warning", action="append", default=[], metavar="KIND",
+                          help="apply: an Altium compile WARNING kind this book accepts (repeatable), for example "
+                               "eError_NetsWithNoDrivingSource; the blocking error lists the kinds. Errors are never allowed")
     sheets_p.add_argument("--overwrite-host", action="store_true", help="Replace host files changed since the last sync")
     sheets_p.add_argument("--json", action="store_true")
+    reuse_p = sub.add_parser("reuse", help="Reusable design blocks: capture a sheet + its layout, place it again with new designators and nets")
+    reuse_sub = reuse_p.add_subparsers(dest="reuse_mode", required=True)
+    reuse_capture = reuse_sub.add_parser("capture", help="Capture a book page and its parts, placement and copper (read-only)")
+    reuse_capture.add_argument("pcb", help="Source PcbDoc (host path)")
+    reuse_capture.add_argument("--book", type=Path, required=True, help="Sheet book that drew the source sheets")
+    reuse_capture.add_argument("--page", required=True, help="Page key of the block's sheet, e.g. SENSOR")
+    reuse_capture.add_argument("--anchor", required=True, help="Anchor part; placements give its position")
+    reuse_capture.add_argument("--block-id", help="Block name (default: the page's child id)")
+    reuse_capture.add_argument("--margin-mm", type=float, default=1.5, help="Copper capture margin around the block's pads")
+    reuse_capture.add_argument("--out", type=Path, required=True, help="Block file to write")
+    reuse_plan = reuse_sub.add_parser("plan", help="Plan placing a block into a target book and board")
+    reuse_plan.add_argument("pcb", help="Target PcbDoc (host path)")
+    reuse_plan.add_argument("--block", type=Path, required=True, help="Block file from etch reuse capture")
+    reuse_plan.add_argument("--book", type=Path, required=True, help="Sheet book that drew the target sheets")
+    reuse_plan.add_argument("--placements", type=Path, required=True,
+                            help="JSON list: instance, sheet_at {x,y}, at_nm [x,y], rotation, nets {block: target}, designators, no_erc")
+    reuse_plan.add_argument("--out", type=Path, required=True, help="Plan file to write")
+    reuse_plan.add_argument("--json", action="store_true")
+    reuse_apply = reuse_sub.add_parser("apply", help="Apply a reuse plan: sheets, ECO, placement and copper, repour, verify")
+    reuse_apply.add_argument("plan", type=Path, help="Plan file from etch reuse plan")
+    reuse_apply.add_argument("--pcb", required=True, help="Target PcbDoc (host path)")
+    reuse_apply.add_argument("--project", required=True, help="Target .PrjPcb (host path)")
+    reuse_apply.add_argument("--book", type=Path, required=True, help="The book the plan was made against")
+    reuse_apply.add_argument("--target", default="Top.SchDoc", help="Top sheet of the book")
+    reuse_apply.add_argument("--library", help="Published SchLib the book binds to")
+    reuse_apply.add_argument("--library-hashes", help="Library publication record the book binds to")
+    reuse_apply.add_argument("--template", help="Trusted SchDoc template for new sheets")
+    reuse_apply.add_argument("--allow-locked", action="store_true",
+                             help="Also move block parts that were already on the board and are locked (recorded in the result)")
+    reuse_pcb_plan = reuse_sub.add_parser("pcb-plan", help="Plan a block's layout onto parts already on the board (read-only, PCB only)")
+    reuse_pcb_plan.add_argument("pcb", help="Target PcbDoc (host path)")
+    reuse_pcb_plan.add_argument("--block", type=Path, required=True, help="Block file from etch reuse capture")
+    reuse_pcb_plan.add_argument("--placements", type=Path, required=True,
+                                help="JSON list: instance, at_nm [x,y], rotation, designators {block: board} (all block parts), nets {block: target}")
+    reuse_pcb_plan.add_argument("--out", type=Path, required=True, help="PCB plan file to write (plan_sha256 is the receipt)")
+    reuse_pcb_plan.add_argument("--json", action="store_true")
+    reuse_pcb_apply = reuse_sub.add_parser("pcb-apply", help="Apply a PCB reuse plan: placement and copper, repour, verify, silk")
+    reuse_pcb_apply.add_argument("plan", type=Path, help="Plan file from etch reuse pcb-plan")
+    reuse_pcb_apply.add_argument("--pcb", required=True, help="Target PcbDoc (host path)")
+    reuse_pcb_apply.add_argument("--receipt", required=True, help="The plan's plan_sha256 (from pcb-plan)")
+    reuse_pcb_apply.add_argument("--if-hash", help="Refuse unless this is the PcbDoc sha256 the plan was made against")
+    reuse_pcb_apply.add_argument("--dry-run", action="store_true", help="Check plan, receipt and target hash; write nothing")
+    reuse_pcb_apply.add_argument("--allow-locked", action="store_true", help="Also move mapped parts that are locked")
     project_p = sub.add_parser("project", help="pull: changed project files from the host slot; complete: add PcbDoc/OutJob/parameters from altium/<board>/board.json")
     project_p.add_argument("project_mode", choices=("pull", "complete"))
     project_p.add_argument("project", help=".PrjPcb (pull) or board.json (complete)")
@@ -1086,6 +1631,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     new_p.add_argument("--overwrite", action="store_true", help="Replace an existing local file or host working copy")
     dev_p = sub.add_parser("dev", help="Ship the plugin source to the host: reload = worker hot reload, install = host release + Altium restart")
     dev_p.add_argument("dev_mode", choices=("reload", "install"))
+    dev_p.add_argument("--previous", action="store_true",
+                       help="install only: put the selected (named) instance back on its previous host build, "
+                            "or on the shared build when it has none")
     model_p = sub.add_parser("model", help="3D model placement, LLM in the loop: inspect a footprint, preview candidate "
                              "transforms as Altium renders (--coarse: all 24 orientations), apply a previewed one")
     model_p.add_argument("model_action", choices=("inspect", "preview", "apply"))
@@ -1117,8 +1665,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     upgrade_p.add_argument("--family", action="append", default=[], help="check: run only this family; qualify: family to qualify (repeatable)")
     upgrade_p.add_argument("--all", action="store_true", help="qualify: every family of this Altium build")
     upgrade_p.add_argument("--reason", help="qualify --manual: why you trust this Altium build (required)")
-    upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build")
-    upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: do not ask for confirmation")
+    upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build whose families are all named by --family (or every one with --all); a dry run without --yes")
+    upgrade_p.add_argument("--record", action="append", default=[], help="qualify --revoke: remove only this record (id or recorded-at from the dry run; repeatable); an unknown id is refused")
+    upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: remove the listed records (without it, only list them)")
     upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON")
     update_p = sub.add_parser("update", help="Updates of the Windows installer install: check, install (verified), "
                               "auto on|off|status (daily check), skip X.Y.Z, bindings FILE (offline signed binding update)")
@@ -1132,7 +1681,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     update_p.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
     selftest_p = sub.add_parser("selftest", help="Live host smoke test: readiness, dialog latch, catalog parity, fixture refresh/converge/render")
     selftest_p.add_argument("--json", action="store_true")
-    status = sub.add_parser("status", help="Live host library sync status")
+    status = sub.add_parser("status", help="Live host library sync status (--input: the offline drift report, as `etch drift`)")
+    status.add_argument("--input", type=Path, help="offline: compose the project drift report from this input (no Altium)")
+    status.add_argument("--output", type=Path, help="offline: write the drift report here")
+    status.add_argument("--cached-only", action="store_true", help="offline: freshness/cache evidence only, no native files")
     status.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
     log_p = sub.add_parser("log", help="Show the plugin's access log (who ran what in Altium, newest first)")
     log_p.add_argument("--limit", type=int, default=30, help="Rows to show (1-1000, default 30)")
@@ -1150,12 +1702,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     profile_p.add_argument("--job", action="append", metavar="ID", help="report/trace: only these jobs (repeatable)")
     profile_p.add_argument("--out", type=Path, help="trace: write the Chrome trace JSON here (default etch-profile-trace.json)")
     profile_p.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
-    lint_p = sub.add_parser("lint", help="Check SchLib symbols or a drawn sheet against the drawing rules",
-                            description="Lint every symbol of a SchLib (Altium's native read-back: the library is "
-                                        "pulled first) or of a library bundle JSON (offline), or check a drawn .SchDoc "
+    lint_p = sub.add_parser("lint", help="Check SchLib/PcbLib parts or a drawn sheet against the drawing rules",
+                            description="Lint every symbol of a SchLib or every footprint of a PcbLib (Altium's native "
+                                        "read-back: the library is pulled first) or of a library bundle JSON (offline), "
+                                        "or check a drawn .SchDoc "
                                         "against the sheet layout contract (docs/SYMBOL-STYLE.md, docs/SHEET-STYLE.md). "
                                         "Exit 0 clean, 4 violations.")
-    lint_p.add_argument("path", help="A local .SchLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
+    lint_p.add_argument("path", help="A local .SchLib or .PcbLib, a library bundle .json (desired or pulled), or a .SchDoc host path")
     lint_p.add_argument("--svg", help="Sheets: Altium's SVG export of the same sheet (from etch render) for the text checks")
     lint_p.add_argument("--drawing-profile", metavar="NAME_OR_FILE",
                         help="Drawing rules to judge by: a built-in profile name or a profile JSON file (default: "
@@ -1173,6 +1726,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     job_mode = job.add_mutually_exclusive_group()
     job_mode.add_argument("--wait", action="store_true")
     job_mode.add_argument("--cancel", action="store_true")
+    job.add_argument("--timeout", dest="job_timeout", type=float, default=None,
+                     help="With --wait: wait at most this many seconds (max 600), then print the running handle again")
+
+    sub.add_parser("recovery", help="Show the host's startup recovery: interrupted jobs, their restart rollback, stale document locks")
 
     evidence = sub.add_parser("evidence", help="Lean release evidence: plan, build, lock, replay, budget; hash-bound checks; sync artifacts")
     evidence_sub = evidence.add_subparsers(dest="evidence_command", required=True)
@@ -1243,6 +1800,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
+    pull.add_argument("--scope", choices=("pcb.copper", "schematic"),
+                      help="PcbDoc: scoped copper pull (preview), returns copper resources; schematic: SchDoc/PrjPcb observe bundle only")
+    pull.add_argument("--select", action="append", help="PcbDoc: one copper net address (repeatable); the address form is in the copper desired state docs. "
+                      "Local library, or host PcbDoc dimensions/keepouts/text/fill/region/board-setup layers/rules/classes/xsignals: "
+                      "a resource address, name or glob (repeatable); the reply lists just those resources")
+    pull.add_argument("--only", type=Path, metavar="FILE", help="Local library or host PcbDoc with --select: write the selected resources as a patch "
+                      "file bound to this pull; edit it and pass it to `etch apply` / `etch release plan` (resources it does not name stay as they are)")
+    pull.add_argument("--members", action="store_true", help="Scoped copper pull: include normalized members, not only summaries")
+    pull.add_argument("--grid-nm", type=int, default=10, help="Scoped copper pull: coordinate rounding grid in nm")
+    pull.add_argument("--full", action="store_true",
+                      help="Scoped copper pull: full reply (board-wide dirty_addresses list + members), not the compact one")
     pull.add_argument(
         "--background",
         action="store_true",
@@ -1260,7 +1828,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     ):
         item = sub.add_parser(name, help=help_text)
         item.add_argument("path")
-        item.add_argument("--desired", required=True)
+        item.add_argument("--desired", "--desired-bundle-path", dest="desired", required=True)
         item.add_argument("--state", required=True)
         item.add_argument("--adoption-report", required=True)
         item.add_argument("--options", default="{}")
@@ -1271,9 +1839,19 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     plan = release_sub.add_parser("plan", help="Create a hash-bound library or schematic plan")
     plan.add_argument("path")
     plan.add_argument("desired_positional", nargs="?", metavar="desired")
-    plan.add_argument("--desired")
+    plan.add_argument("--desired", "--desired-bundle-path", dest="desired", help="the desired bundle (etch_plan desired_bundle_path)")
     plan.add_argument("--options", default="{}")
     plan.add_argument("--options-file", type=Path)
+    plan.add_argument("--strict", action="store_true",
+                      help="Bind the plan to the whole-document hash (any later edit refuses apply) instead of its scope")
+    plan.add_argument("--scope", choices=("schematic",),
+                      help="schematic: three-way SchDoc plan (last applied / desired / observed); desired = schematic.apply "
+                           "params, a sheet plan or a schematic-desired document")
+    plan.add_argument("--observed", type=Path, help="--scope schematic: local observe bundle (etch pull --scope schematic)")
+    plan.add_argument("--last-applied", type=Path, help="--scope schematic: last-applied record (default: none)")
+    plan.add_argument("--on-drift", choices=("block", "overwrite", "adopt"), default="block",
+                      help="--scope schematic: a managed object changed natively since the last apply")
+    plan.add_argument("--out", type=Path, help="--scope schematic: write the full plan here")
     _add_staging_flags(plan)
 
     verify = release_sub.add_parser("verify", help="Verify a saved etch bundle hash without Altium")
@@ -1289,12 +1867,14 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     cross_probe.add_argument("--width", type=int, default=1600)
     cross_probe.add_argument("--height", type=int, default=1000)
 
+    # No prefix matching: "--plan" must not silently become "--plan-id" (the daily apply has no plan file).
     apply = sub.add_parser(
-        "apply", help="Converge a library to desired state (daily)",
+        "apply", allow_abbrev=False, help="Converge a library to desired state (daily), or apply a stored plan by --plan-id",
         description="Plan, print the diff and electrical-risk table, then one converge job with the plan's "
                     "risk approvals inline. Local files are staged to their host slot and the converged library "
-                    "is written back. An approved release plan is applied with `etch release apply`.")
-    apply.add_argument("path")
+                    "is written back. An approved release plan is applied with `etch release apply`; "
+                    "--plan-id ID applies a stored plan (path and desired come from the plan).")
+    apply.add_argument("path", nargs="?")
     apply.add_argument("desired_positional", nargs="?", metavar="desired")
     apply.add_argument("--desired")
     apply.add_argument("--options", default="{}")
@@ -1304,33 +1884,38 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                        help="Stop (exit 3) instead of auto-approving electrical-risk rows")
     apply.add_argument("--full", action="store_true", help="Include the full plan and converge result in the JSON")
     apply.add_argument("--json", action="store_true", help="Print JSON even on a terminal")
+    apply.add_argument("--plan-id", help=PLAN_ID_HELP)
+    apply.add_argument("--strict", action="store_true", help=STRICT_APPLY_HELP)
     _add_staging_flags(apply)
 
     release_apply = release_sub.add_parser(
         "apply", help="Apply an exact approved plan (audited release chain)",
         description="Runs the audited release apply chain for one approved plan: --plan P --approval A "
-                    "--attribution-ledger L.")
-    release_apply.add_argument("path")
+                    "--attribution-ledger L, or --plan-id ID (every bound path from the stored plan).")
+    release_apply.add_argument("path", nargs="?")
     release_apply.add_argument("desired_positional", nargs="?", metavar="desired")
     release_apply.add_argument("--desired")
-    release_apply.add_argument("--plan", required=True, help="Exact approved plan")
-    release_apply.add_argument("--approval", required=True)
-    release_apply.add_argument("--attribution-ledger", required=True)
+    release_apply.add_argument("--plan", help="Exact approved plan (required without --plan-id)")
+    release_apply.add_argument("--approval", help="Required without --plan-id")
+    release_apply.add_argument("--attribution-ledger", help="Required without --plan-id")
+    release_apply.add_argument("--plan-id", help=PLAN_ID_HELP)
+    release_apply.add_argument("--strict", action="store_true", help=STRICT_APPLY_HELP)
     release_apply.add_argument("--options", default="{}")
     release_apply.add_argument("--options-file", type=Path)
 
     review = release_sub.add_parser("review", help="Stale-check a saved plan and render affected resources")
     review.add_argument("path")
-    review.add_argument("--desired", required=True)
+    review.add_argument("--desired", "--desired-bundle-path", dest="desired", required=True)
     review.add_argument("--plan", required=True)
     review.add_argument("--review", required=True)
-    review.add_argument("--output", required=True)
+    review.add_argument("--output", "--output-directory", dest="output", required=True)
     review.add_argument("--options", default="{}")
     review.add_argument("--options-file", type=Path)
 
     review_plan = release_sub.add_parser("review-plan", help="Hash-check and summarize any managed plan without UI")
-    review_plan.add_argument("plan")
-    review_plan.add_argument("--review", required=True)
+    review_plan.add_argument("plan", nargs="?")
+    review_plan.add_argument("--review", help="Required without --plan-id (defaults into the plan folder with it)")
+    review_plan.add_argument("--plan-id", help=PLAN_ID_HELP)
 
     approve = release_sub.add_parser("approve", help="Issue an exact hash-bound headless plan approval")
     approve.add_argument("plan")
@@ -1365,7 +1950,20 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="PcbDoc: frame these components (U500 or U500,C505; repeatable): their bounds + --margin; "
                              "SchDoc: crop the sheet to their bounds + --margin")
     render.add_argument("--margin", type=float, default=3.0, help="mm around --part bounds (default 3)")
-    render.add_argument("--net", help="PcbDoc: highlight this net (net-color, the rest dimmed); combinable with --part/--region")
+    render.add_argument("--net", help="PcbDoc: highlight this net (net-color, the rest dimmed); combinable with --part/--region; "
+                                      "with another focus flag or --highlight-mode it joins that query as InNet('<net>')")
+    render.add_argument("--highlight-part", action="append", default=[], metavar="DESIGNATORS",
+                        help="PcbDoc: highlight these components (InComponent; U1 or U1,C5; repeatable), the rest dimmed")
+    render.add_argument("--net-class", action="append", default=[], metavar="NAME",
+                        help="PcbDoc: highlight the nets of this net class (InNetClass, e.g. 'All Nets'; repeatable)")
+    render.add_argument("--component-class", action="append", default=[], metavar="NAME",
+                        help="PcbDoc: highlight the components of this component class (InComponentClass; repeatable)")
+    render.add_argument("--query", metavar="EXPR",
+                        help="Highlight what this Altium query matches (PcbDoc: e.g. \"IsVia or OnLayer('Top Layer')\"; "
+                             "SchDoc: schematic query, filter highlight); joined with the other focus flags by Or")
+    render.add_argument("--highlight-mode", choices=etch_render_doc.HIGHLIGHT_MODES,
+                        help="Altium's highlight method for the focus: dim (default: the rest dimmed), filter, dim-thicken, "
+                             "graph-thicken (SchDoc: filter only)")
     render.add_argument("--region", metavar="X1,Y1,X2,Y2",
                         help="PcbDoc: frame this area in mm relative to the board origin (the frame of etch export placement, "
                              "etch view and copper geometry; --region-absolute for absolute coordinates); "
@@ -1395,6 +1993,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                         help="PcbLib --projection perspective: Altium's camera field of view in degrees (1-120)")
     render.add_argument("--projection", choices=("orthographic", "perspective"),
                         help="3D views (PcbLib and PcbDoc): Altium's own 3D projection; default orthographic")
+    render.add_argument("--views", action="append", default=[], metavar="NAMES",
+                        help="PcbLib/PcbDoc: Altium's own cameras, comma-separated: " + ", ".join(etch_render_doc.VIEW_NAMES)
+                             + " (iso = isometric; default one 2d capture; same as --options '{\"views\": [...]}'); "
+                             "PcbDoc: not with --part/--region/--violation or a highlight focus")
     render.add_argument("--only", action="append", default=[], metavar="NAME",
                         help="Render only this footprint/symbol (repeatable; required for SchLib; a symbol renders all its parts)")
     render.add_argument("--strict", action="store_true", help="Fail (exit 3) on render quality findings")
@@ -1406,7 +2008,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                          "(the hash-bound checks are `etch evidence check`)")
     check.add_argument("path")
     check.add_argument("--pcb", action="append", help="Host project: PcbDoc(s) for --drc")
-    check.add_argument("--limit", type=int, default=40, help="Rows per section in the table")
+    check.add_argument("--limit", type=int, help="Rows per section (default 40 messages, 20 DRC rows per board)")
+    check.add_argument("--full", action="store_true", help="Every message and DRC row (the JSON is compact otherwise)")
     check.add_argument("--json", action="store_true", help="Print the JSON summary")
     check.add_argument("--drc", action="store_true")
 
@@ -1415,9 +2018,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     digest_p.add_argument("--report", required=True)
     digest_p.add_argument("--contract")
     digest_p.add_argument("--output")
-    digest_p.add_argument("--budget", type=int)
-    digest_p.add_argument("--policy-file", type=Path)
-    digest_p.add_argument("--capture-dir", type=Path, help="Optional override; default is the index capture_directory")
+    digest_p.add_argument("--budget", "--budget-bytes", type=int)
+    digest_p.add_argument("--policy-file", "--policy-path", type=Path)
+    digest_p.add_argument("--capture-dir", "--capture-directory", type=Path,
+                          help="Optional override; default is the index capture_directory")
     digest_p.add_argument("--design", action="store_true", help="Digest an org.etch.design-check-report")
 
     query_p = sub.add_parser("query", help="Host connectivity query over the mirror + compiled contract")
@@ -1426,9 +2030,28 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     query_p.add_argument("--contract")
     query_p.add_argument("--kind", required=True, choices=("net-of", "pins-of", "inter-sheet", "new-since", "finding", "message", "cross-document", "capture"))
     query_p.add_argument("--name")
-    query_p.add_argument("--previous")
+    query_p.add_argument("--previous", "--previous-report", help="earlier report for kind new-since")
     query_p.add_argument("--mirror-join", choices=("auto", "owner", "unique-name"))
     query_p.add_argument("--design", action="store_true", help="Query an org.etch.design-check-report")
+
+    copper_p = sub.add_parser("plan-copper", help="Three-way copper plan (preview, output only): desired/actual/last applied")
+    copper_p.add_argument("--desired", required=True)
+    copper_p.add_argument("--actual", required=True)
+    copper_p.add_argument("--prior-state", help="Last applied copper resources")
+    copper_p.add_argument("--output", help="Write the full plan here")
+    copper_p.add_argument("--resolve", action="append", default=[], metavar="ADDRESS=adopt|revert",
+                          help='Resolve one drift op, e.g. pcb.copper.net["GND"]=adopt (repeatable)')
+    copper_p.add_argument("--full", action="store_true", help="Print member lists, not only counts")
+
+    copper_a = sub.add_parser("apply-copper", help="Apply an applicable copper plan to a candidate PcbDoc (plan hash + fresh re-pull checked, verified, rollback)")
+    copper_a.add_argument("path", help="Host path of the candidate PcbDoc")
+    copper_a.add_argument("--plan", required=True, help="Full plan file (plan-copper --output)")
+    copper_a.add_argument("--plan-hash", required=True)
+    copper_a.add_argument("--desired", required=True)
+    copper_a.add_argument("--state", help="Last-applied copper state: read if present, written after a verified apply")
+    copper_a.add_argument("--work-dir", help="Local receipt directory (default <plan dir>/copper-apply); the re-pull bundle goes beside the PcbDoc on the host (.etch-copper-apply)")
+    copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
+    copper_a.add_argument("--drc-allowed-new", type=int, default=0)
 
     review_q = sub.add_parser("review-queue", help="Build a hash-bound agent review queue from native design diagnostics and captures")
     review_q.add_argument("--report", required=True)
@@ -1454,6 +2077,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         # Let the wait flags follow the verb too (`etch apply ... --detach`).
         subparser.add_argument("--wait-timeout", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         subparser.add_argument("--detach", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+        subparser.add_argument("--wait-seconds", type=float, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         # Global output flags after the verb too (`etch render X --color never`); a verb's own --json wins.
         subparser.add_argument("--color", choices=("auto", "always", "never"), default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         # --profile / --profile-trace are taken out of argv by main() before parsing; declared so help and docs know them.
@@ -1463,6 +2087,11 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             subparser.add_argument("--json", dest="json_errors", action="store_true", default=argparse.SUPPRESS,
                                    help=argparse.SUPPRESS)
     ux.polish(parser, sub)
+    return parser, sub
+
+
+def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
+    parser, sub = _parser_parts()
     if parser_only:
         return parser
 
@@ -1470,13 +2099,30 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
     help_all = "--help-all" in effective_argv
     if help_all:
         effective_argv = ["--help" if value == "--help-all" else value for value in effective_argv]
-    # Daily help lists the grouped core verbs; every other command still runs, it is only not listed.
+    # Daily help lists the grouped core verbs; every other command still runs, it is only not listed. The parser is
+    # shared (built once per process), so the block is set for this parse only and the previous value comes back.
+    previous_block = parser.command_block
     parser.command_block = ux.command_block(sub, include_hidden=help_all)
-    args = parser.parse_args(effective_argv)
+    try:
+        args = parser.parse_args(effective_argv)
+    finally:
+        parser.command_block = previous_block
     ux.Colour.configure(getattr(args, "color", None))
     ux.ErrorFormat.configure(args)
     args.url_explicit = url_given(effective_argv) or env_has("ETCH_URL")
     args.command = _command_path(args)
+    if args.command == "ibis-check":
+        try:
+            result = etch_ibis.check(args.file, component=args.component,
+                                     pins=[pin.strip() for pin in args.pins.split(",") if pin.strip()] if args.pins else None)
+        except (OSError, ValueError) as error:
+            print(f"etch ibis-check: {error}", file=sys.stderr)
+            return 2
+        if args.json or not sys.stdout.isatty():
+            _print(result)
+        else:
+            print("\n".join(etch_ibis.format_check(result)))
+        return 0 if result["ok"] else 1
     if args.command == "completion":
         shell = args.shell or ux.detect_shell()
         if shell is None:
@@ -1496,8 +2142,19 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         if args.desired and args.desired_positional and args.desired != args.desired_positional:
             parser.error("give the desired bundle once (positional or --desired)")
         args.desired = args.desired or args.desired_positional
-        if not args.desired:
+        if not args.desired and not getattr(args, "plan_id", None):
             parser.error(f"etch {args.command} needs a desired bundle: etch {args.command} <library> <desired>")
+        if getattr(args, "scope", None) == "schematic":
+            if not args.observed:
+                parser.error("etch release plan --scope schematic needs --observed <bundle> (etch pull --scope schematic)")
+            from . import schematic_plan_ir as schematic_ir
+            try:
+                _print(schematic_ir.plan_files(args.path, Path(args.desired), args.observed, args.last_applied,
+                                               args.on_drift, args.out))
+            except (OSError, ValueError) as exc:
+                _print({"error": {"code": "SCHEMATIC_PLAN_INVALID", "message": str(exc)}})
+                return 2
+            return 0
 
     if etch_lab is not None and args.command in etch_lab.OFFLINE_COMMANDS:
         return etch_lab.run_offline(args, _print, _error_code)
@@ -1510,8 +2167,10 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
         except _HANDLED as exc:
             return _report_error(exc, args)
         if args.json or not sys.stdout.isatty():
-            _print(summary)
-        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(summary, limit=args.limit)))
+            from .mcp_server import shape_check
+            _print(shape_check(summary, limit=args.limit, full=args.full))
+        etch_daily.emit_lines(ux.colour_summary(etch_ops.format_check(
+            summary, limit=max(len(summary["messages"]), 1) if args.full else args.limit or 40)))
         return 0 if summary["passed"] else 3
     if args.command == "evidence check":
         if args.drc and not args.design:
@@ -1609,6 +2268,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
             return 2
 
+    if args.command == "plan-copper":
+        try:
+            from .copper_ir import plan_files
+            value = plan_files(args.desired, args.actual, args.prior_state, args.resolve, args.full, args.output)
+        except (ValueError, OSError, KeyError) as exc:
+            ux.emit_error({"error": {"code": _error_code(exc), "message": str(exc)}})
+            return 2
+        _print(value)
+        return 0 if value["applicable"] else 1
+
     if args.command == "release verify":
         try:
             from .schematic_state import load, verify_document
@@ -1673,6 +2342,20 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 2
         if args.command == "islands":
             return _islands(args)
+        if args.command == "ask":
+            return _ask_design(args)
+        if args.command == "summary":
+            return _summary(args)
+        if args.command == "result":
+            from .etch_result_pages import page
+            try:
+                _print(page(args.path, key=args.key, cursor=args.cursor, limit=args.limit))
+            except etch_daily.InputError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc)}}, indent=None)
+                return 2
+            return 0
+        if args.command == "erc-config":
+            return _erc_config(args)
         if args.command == "snapshot" and (args.list or args.prune or args.show_handle is not None or args.scope
                                            or not (args.project or "").lower().endswith(".prjpcb")):
             return _snapshot_read(args)
@@ -1682,12 +2365,37 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.out:
                 Path(args.out).write_text(json.dumps(read.document, indent=2) + "\n", encoding="utf-8")
             else:
-                _print(read.document)
+                from .mcp_server import export_sections
+                _print(export_sections(read.document, args.sections))
             return read.exit_code
         if args.command == "trace":
             return _trace(args)
         if args.command == "spice":
             return _spice(args)
+        if args.command == "pcb route":
+            from . import etch_routing_paths
+            try:
+                return etch_routing_paths.run(args, lambda: _bridge(args))
+            except (etch_routing_paths.RouteError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "ROUTE_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
+        if args.command == "pcb stitch":
+            from . import etch_stitching
+            try:
+                return etch_stitching.run(args, lambda: _bridge(args))
+            except (etch_stitching.StitchError, ValueError, OSError, json.JSONDecodeError) as exc:
+                error = {"code": "STITCH_" + type(exc).__name__.upper(), "message": str(exc)}
+                if isinstance(getattr(exc, "detail", None), dict):   # undone / PARTIAL_APPLY: status, fence_refusal, grid_backup, drc
+                    error["details"] = exc.detail
+                ux.emit_error({"error": error})
+                return 2
+        if args.command.startswith("cam "):
+            from . import etch_cam_compare, etch_spatial
+            try:
+                return etch_cam_compare.run(args, lambda: _bridge(args))
+            except (etch_cam_compare.CamError, etch_spatial.SpatialError, ValueError, OSError, json.JSONDecodeError) as exc:
+                ux.emit_error({"error": {"code": "CAM_" + type(exc).__name__.upper(), "message": str(exc)}})
+                return 2
         if args.command.startswith("pcb "):
             from . import etch_spatial
             try:
@@ -1699,20 +2407,53 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = etch_actions.listing(args.filter, family=args.family, read_only=args.read_only)
             etch_actions.emit(value, etch_actions.listing_lines(value), args.json)
             return 0
+        if args.command == "api":
+            from . import etch_stubs
+            value = etch_stubs.write(args.out)
+            etch_actions.emit(value, [f"wrote {value['files']} stub files ({value['functions']} functions, "
+                                      f"{value['families']} families) to {value['out_dir']}"], args.json)
+            return 0
         if args.command == "describe-warning":
             return _describe_warning(args)
-        if args.command == "describe":
+        if args.command in ("search", "describe"):
+            from . import mcp_server
             try:
-                value = etch_actions.describe(args.action)
-            except ValueError as exc:
-                ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc)}})
+                if args.command == "search":
+                    value = mcp_server.search_reply({"query": " ".join(args.query) or None, "kind": args.kind,
+                                                     "limit": args.limit, "read_only": args.read_only,
+                                                     "include_hidden": args.include_hidden,
+                                                     "include_legacy": args.include_legacy})
+                    lines = [f"{row.get('sig') or row['name'] + ' ' + '|'.join(row['members'])}  {row['kind']}  "
+                             f"{'read' if row['read_only'] else 'write'}  {row['summary']}"
+                             + (f"  [hidden: {row['hidden']}]" if row.get("hidden") else "")
+                             for row in value.get("results", [])]
+                    lines += [f"... {value['truncated']} more (--limit)"] if value.get("truncated") else []
+                    hidden = value.get("hidden") or {}
+                    lines += [f"({sum(hidden.values())} hidden: "
+                              + ", ".join(f"{count} {code.replace('_', ' ')}" for code, count in hidden.items())
+                              + ("; --include-legacy, " if "legacy" in hidden else "; ")
+                              + "--include-hidden)"] if hidden else []
+                else:
+                    one = {"name": args.name[0]} if len(args.name) == 1 else {"names": args.name}
+                    sections = [*(args.sections or []), *(["schema"] if args.schema else []),
+                                *(["stub"] if args.stub and "stub" not in (args.sections or []) else [])]
+                    value = mcp_server.describe_reply({**one, "verbose": args.verbose, "sections": sections or None})
+                    entries = [entry for row in value.get("results", [value]) for entry in row.get("results", [row])]
+                    lines = (etch_actions.describe_lines(etch_actions.describe(args.name[0]))
+                             if value.get("kind") == "action" and not sections
+                             else [entry.get("stub") or f"# {entry.get('name')}: no stub (not a canonical action)"
+                                   for entry in entries] if args.stub and not args.sections and not args.schema
+                             else [json.dumps(value, indent=1, ensure_ascii=False)])
+            except (KeyError, ValueError, etch_daily.InputError) as exc:
+                ux.emit_error({"error": {"code": "UNKNOWN_ACTION", "message": str(exc).strip("'")}})
                 return 2
-            etch_actions.emit(value, etch_actions.describe_lines(value), args.json)
+            etch_actions.emit(value, lines, args.json)
             return 0
         if args.command == "dev":
             etch_snapshot.refuse_live(args, "etch dev")
             etch_resources.require_source_checkout("etch dev")
-            _print(etch_ops.dev_deploy(args.dev_mode, instance_id=etch_daily.load_settings().instance_id))
+            _print(etch_ops.dev_deploy(args.dev_mode, instance_id=etch_daily.load_settings().instance_id,
+                                         previous=args.previous))
             return 0
         if args.command == "doctor":
             etch_snapshot.refuse_live(args, "etch doctor")
@@ -1733,7 +2474,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.command == "show":
                 record = json.loads(args.record.read_text(encoding="utf-8-sig")) if args.record else None
-                violation = etch_live.drc_violation(args.drc_result, args.index) if args.drc_result else None
+                violation = (etch_live.drc_violation(args.drc_result, args.index) if args.drc_result
+                             else _json_object(args.violation, "--violation") if args.violation else None)
                 target = etch_live.show_target(args.document, net=args.net, designator=args.designator, pad=args.pad, pin=args.pin,
                                                uid=args.uid, kind=args.kind, violation=violation, record=record)
                 _print(etch_live.show(bridge, args.document, target, keep_open=args.keep_open))
@@ -1754,8 +2496,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(etch_live.close_project(bridge, args.project) if args.close
                    else etch_live.open_project(bridge, args.project, compile=not args.no_compile))
             return 0
-        if args.command in {"dialog", "call", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
-                            "export", "diff", "board", "mcad", "settings"}:
+        if args.command in {"dialog", "call", "run", "host", "selftest", "snapshot", "upgrade", "model", "fetch", "new", "outputs", "ipc", "sheets", "project", "eco", "clean", "sync",
+                            "export", "diff", "board", "mcad", "settings", "reuse"}:
             if args.command == "upgrade" and args.upgrade_action == "check":   # names every missing input, stages nothing
                 from . import etch_upgrade
                 etch_upgrade.preflight()
@@ -1779,6 +2521,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if not sys.stdout.isatty():
                     _print(result)
                 return 0
+            if args.command == "reuse":
+                return _reuse(args, bridge)
             if args.command == "mcad":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
                 log = lambda line: print(line, file=sys.stderr)  # noqa: E731
@@ -1825,17 +2569,25 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     Path(args.out).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
                     print(f"{len(document['components'])} components, {len(document['nets'])} nets -> {args.out}", file=sys.stderr)
                 else:
-                    _print(document)
+                    from .mcp_server import export_sections
+                    _print(export_sections(document, args.sections))
                 return _empty_export_exit(document)
             if args.command == "diff":
+                if args.review and etch_daily.is_host_path(args.review):
+                    raise etch_daily.InputError("ARGUMENT_INVALID", "--review writes into a directory on this machine, "
+                                                                    "not a host path")
                 changes = etch_ops.diff(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project,
                                         before=args.before, after=args.after, log=lambda line: print(line, file=sys.stderr),
-                                        allow_partial=args.allow_partial)
+                                        allow_partial=args.allow_partial, against=args.against, review=args.review,
+                                        review_size=etch_render_doc.parse_size(args.review_size))
                 for line in etch_ops.diff_partial_warnings(changes):
                     print(line, file=sys.stderr)
                 if args.json or not sys.stdout.isatty():
                     _print(changes)
                 etch_daily.emit_lines(etch_design.format_diff(changes, limit=args.limit))
+                if changes.get("review"):
+                    print(f"review: {Path(changes['review']['directory']) / 'review.html'} "
+                          f"({changes['review']['images']} image(s))", file=sys.stderr)
                 return 0
             if args.command == "sync":
                 summary = etch_ops.sync(bridge, etch_daily.Stager(bridge, etch_daily.load_settings()), args.project, drc=args.drc,
@@ -1881,7 +2633,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 summary = etch_ops.sheets(bridge, stager, args.items[0], project=args.project, target=args.target,
                                           library=args.library, library_hashes=args.library_hashes,
                                           template=args.template, apply=args.sheets_mode == "apply",
-                                          log=lambda line: print(line, file=sys.stderr))
+                                          log=lambda line: print(line, file=sys.stderr),
+                                          allow_warnings=args.allow_warning)
                 if args.json or not sys.stdout.isatty():
                     _print(summary)
                 etch_daily.emit_lines(etch_ops.format_sheets(summary))
@@ -1903,7 +2656,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     return 0 if value["passed"] else 3
                 if args.command == "outputs":
                     if not args.outjob:
-                        parser.error("etch outputs needs --package fab|assembly|all or --outjob NAME [--medium M]")
+                        parser.error("etch outputs needs --package fab|assembly|manufacturing|docs|all or --outjob NAME [--medium M]")
                     stem = Path(args.project.replace("\\", "/")).stem
                     _print(etch_ops.outputs(bridge, stager, args.project, args.outjob, medium=args.medium, kind=args.kind,
                                             destination=args.out or Path("etch-outputs") / stem,
@@ -1912,7 +2665,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                     stem = Path(args.inputs[0].replace("\\", "/")).stem
                     _print(etch_ops.ipc(bridge, stager, args.inputs, destination=args.out or Path("etch-ipc") / stem,
                                         per_footprint=args.per_footprint, no_3d=args.no_3d, probe=args.probe,
-                                        log=lambda line: print(line, file=sys.stderr)))
+                                        pad_shape=args.pad_shape, log=lambda line: print(line, file=sys.stderr)))
                 return 0
             if args.command == "new":
                 stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite)
@@ -1959,7 +2712,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 return 0
             if args.command == "upgrade" and args.upgrade_action in ("status", "qualify"):
                 from . import etch_compat
-                return etch_compat.run_cli(args, bridge, emit=_print, ask=_ask)
+                return etch_compat.run_cli(args, bridge, emit=_print)
             if args.command == "upgrade":
                 result = etch_upgrade.check(bridge, etch_daily.load_settings().state_dir,
                                             lambda line: print(line, file=sys.stderr), families=args.family or None)
@@ -1968,13 +2721,38 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 else:
                     print(etch_upgrade.format_summary(result))
                 return 0 if result["status"] == "passed" else 1
+            if args.command == "host":
+                from .mcp_server import McpServer
+                value = McpServer(bridge).run_host_tool("etch_" + args.tool.replace("-", "_"), _options(args.args, args.args_file))
+                return _print_capped(value, args.inline)
+            if args.command == "run":
+                return _run_script(bridge, args)
             if args.command == "call":
-                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action,
-                                                    _options(args.params, args.params_file), inline=args.inline)
+                from . import etch_errors, etch_naming
+                etch_errors.CALL_NAME.set(args.action)      # error replies name this action in their next call
+                args.action, params, notices = etch_naming.resolve(args.action, _options(args.params, args.params_file))
+                if args.read_only:      # the same guard as MCP etch_exec_read; the CLI user has full access
+                    from . import etch_mcp_catalog
+                    try:
+                        params = etch_mcp_catalog.enforce(etch_mcp_catalog.Call("action", args.action, params), "full",
+                                                          read_only_route=True)
+                    except etch_mcp_catalog.PolicyRefusal as exc:
+                        _print({"error": {"code": exc.code, "message": exc.text.replace("call etch_exec instead",
+                                                                                       "run it without --read-only")},
+                                "exit_code": 2})
+                        return 2
+                job = etch_ops.call_job_file_result(bridge, etch_daily.load_settings(), args.action, params,
+                                                    inline=args.inline, idempotency_key=args.idempotency_key,
+                                                    warnings=notices)
+                if args.compact or args.fields:
+                    from .mcp_server import _shape_job
+                    job = _shape_job(job, {"verbose": False, "fields": list(args.fields or []), "name": args.action})
                 if job.get("result_inline") is False:
                     print("etch call: " + job["hint"], file=sys.stderr)
-                _print(job)
-                return 0
+                for warning in job.get("warnings") or []:
+                    if isinstance(warning, dict) and warning.get("code") in ("ACTION_DEPRECATED", "PARAM_DEPRECATED"):
+                        print(f"etch call: {warning['code']}: {warning['message']}", file=sys.stderr)
+                return _print_capped(job, args.inline)
             result = etch_ops.selftest(bridge, etch_daily.load_settings(), lambda line: print(line, file=sys.stderr))
             if args.json or not sys.stdout.isatty():
                 _print(result)
@@ -2015,7 +2793,9 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 value = run_provider_cli(command, accepted_exit_codes=(0, 3))
             _print(value)
             return 0 if value.get("status") not in {"failed"} else 3
-        if args.command == "status":
+        if args.command == "status" and args.input is None and (args.output or args.cached_only):
+            raise etch_daily.InputError("ARGUMENT_INVALID", "--output and --cached-only need --input (the offline drift report)")
+        if args.command == "status" and args.input is None:
             value = _bridge(args).sync_status()
             _emit(value, _status_lines(value), args)
             return 0
@@ -2032,12 +2812,12 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                          start=Path(args.path).parent if not str(args.path).lower().endswith(".schdoc") else None)
             except drawing_profile.ProfileError as error:
                 raise etch_daily.InputError("ARGUMENT_INVALID", str(error)) from error
-        if args.command == "lint" and not str(args.path).lower().endswith((".schlib", ".schdoc")):
-            from .symbol_lint import format_findings, lint_bundle
-            value = lint_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
-            _emit(value, format_findings(value), args)
+        if args.command == "lint" and not str(args.path).lower().endswith((".schlib", ".schdoc", ".pcblib")):
+            from .symbol_lint import lint_library_bundle
+            value, lines = lint_library_bundle(json.loads(Path(args.path).read_text(encoding="utf-8")))
+            _emit(value, lines, args)
             return 0 if value["status"] == "clean" else 4
-        if args.command == "drift":
+        if args.command in ("drift", "status"):
             from .dotnet_core import project_status
             value = project_status(args.input, args.output, cached_only=args.cached_only)
             _print(value)
@@ -2053,6 +2833,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             return 0
 
         bridge = _bridge(args)
+        if args.command == "apply-copper":
+            from . import copper_apply
+            try:
+                value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
+                                                 work_dir=args.work_dir, drc=not args.no_drc,
+                                                 drc_allowed_new=args.drc_allowed_new)
+            except copper_apply.CopperApplyError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
+                return 2
+            _print(value)
+            return 0
         if args.command == "apply":
             return _daily_apply(args, bridge)
         if args.command == "render":
@@ -2063,12 +2854,18 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             if args.cancel:
                 value = bridge.cancel_job(args.id)
             elif args.wait:
+                if args.job_timeout is not None:
+                    args.wait_seconds = etch_async.wait_seconds(args.job_timeout)
+                    bridge = _with(bridge, wait_timeout_s=args.wait_seconds)
                 value = bridge.wait_job(args.id)
                 _print(value)
                 return 0 if value.get("status") == "succeeded" else 1
             else:
                 value = bridge.get_job(args.id)
             _print(value)
+            return 0
+        if args.command == "recovery":
+            _print(bridge.recovery())
             return 0
         if args.command == "convergence":
             if args.convergence_command == "plan":
@@ -2099,19 +2896,26 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _emit(value, etch_sheet_lint.format_findings(value), args)
             return 0 if value["status"] == "clean" else 4
         elif args.command == "lint":
-            from .symbol_lint import format_findings, lint_bundle
+            from .symbol_lint import lint_library_bundle
             local = Path(args.path)
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
             observed = local.with_name(local.stem + ".observed.json")
             etch_daily.pull_library(stager, local, observed)
-            value = {**lint_bundle(json.loads(observed.read_text(encoding="utf-8"))), "bundle": str(observed)}
-            _emit(value, format_findings(value), args)
+            value, lines = lint_library_bundle(json.loads(observed.read_text(encoding="utf-8")))
+            value = {**value, "bundle": str(observed)}
+            _emit(value, lines, args)
             return 0 if value["status"] == "clean" else 4
         elif args.command == "pull" and etch_daily.is_local_file(args.path):
             local = Path(args.path)
             stager = etch_daily.Stager(bridge, etch_daily.load_settings(), overwrite_host=args.overwrite_host)
             bundle_local = Path(args.bundle) if args.bundle else local.with_name(local.stem + ".observed.json")
             local_kind = _pull_kind(str(local))
+            if args.only and local_kind != "library":
+                raise etch_daily.InputError("ARGUMENT_INVALID", "--only writes a library patch file; pull a .PcbLib/.SchLib")
+            if args.select and local_kind != "library":
+                raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select is not supported for a local {local.suffix} pull; "
+                                            "sparse pulls cover .PcbLib/.SchLib and host .PcbDoc")
+            _schematic_scope(args, local_kind)
             if local_kind == "sheet":
                 value = etch_daily.pull_sheet(stager, local, bundle_local)
             elif local_kind != "library":
@@ -2119,11 +2923,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                                             "pass the host path with --bundle <host bundle path>")
             else:
                 value = etch_daily.pull_library(stager, local, bundle_local)
+                from . import library_sparse
+                value = {**value, **library_sparse.pull_extras(bundle_local, local, args.select, args.only)}
         elif args.command == "pull":
             if not args.bundle:
                 raise etch_daily.InputError("BUNDLE_REQUIRED", "etch pull of a host path needs --bundle <host bundle path>")
             options = _options(args.options, args.options_file)
             kind = _pull_kind(args.path)
+            if (args.select or args.only) and kind != "pcb":
+                raise etch_daily.InputError("SELECT_UNSUPPORTED", f"--select/--only are not supported for a host {kind} pull; "
+                                            "sparse pulls cover a local .PcbLib/.SchLib and a host .PcbDoc")
+            _schematic_scope(args, kind)
             if args.background and kind != "library":
                 raise etch_daily.InputError("ARGUMENT_INVALID", "etch pull --background is the library session-end path only")
             if args.background:
@@ -2161,10 +2971,22 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 bind_native_captures(index, options.get("capture_directory"))
                 dump(args.bundle, index)
                 value = {**value, "index_hash": index["content_hash"], "capture_directory": index.get("capture_directory")}
+            elif kind == "pcb" and args.select and not design_sparse.is_copper_select(args.scope, args.select):
+                # Sparse resource pull: the host writes the whole root; the reply and patch name only the selection.
+                # Remote mode mirrors the host root into a client folder first (reply key `mirror`).
+                value = design_sparse.pull(bridge, args.path, args.bundle, args.select, args.only, options)
             elif kind == "pcb":
+                from . import copper_ir
+                if args.only:
+                    raise etch_daily.InputError("ARGUMENT_INVALID", "--only writes a patch of non-copper resources; "
+                                                "a scoped copper pull has no patch file")
+                select = copper_ir.pull_select(args.scope, args.select)
                 value = bridge.call("design.pcb.pull", {
-                    "path": args.path, "output_directory": args.bundle, **options,
+                    "path": args.path, "output_directory": args.bundle, **options, **({"select": select} if select else {}),
                 })
+                if select:
+                    value = copper_ir.pull_reply(value, select, members=args.members, grid_nm=args.grid_nm,
+                                                  full=args.full)
             elif kind == "mba":
                 value = bridge.call("design.mba.pull", {
                     "path": args.path, "output_directory": args.bundle, **options,
@@ -2189,12 +3011,17 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 **_options(args.options, args.options_file),
             )
         elif args.command == "release plan":
-            options = _options(args.options, args.options_file)
+            options = _plan_id_options(args)
             if args.path.lower().endswith((".pcblib", ".schlib")):
                 value = _staged_plan(args, bridge, options)
                 _print(value)
                 return 0
-            value = (bridge.plan_design_pcb(args.path, args.desired, **options)
+            if args.path.lower().endswith(".pcbdoc"):
+                desired, named = design_sparse.resolve(args.desired, bridge)
+                value = bridge.plan_design_pcb(args.path, desired, **design_sparse.plan_options(args.desired, options))
+                design_sparse.refuse_violations(value, named)
+            else:
+                value = (bridge.plan_design_pcb(args.path, args.desired, **options)
                      if args.path.lower().endswith(".pcbdoc")
                      else bridge.plan_design_outjob(args.path, args.desired, **options)
                      if args.path.lower().endswith(".outjob")
@@ -2203,11 +3030,22 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.plan_design_workspace(args.path, args.desired, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.plan_library_state(args.path, args.desired, **options))
+        elif args.command == "release apply" and args.plan_id:
+            options = _plan_id_options(args)
+            for key, flag in (("approval_path", args.approval), ("attribution_ledger_path", args.attribution_ledger),
+                              ("plan_path", args.plan), ("path", args.path), ("desired_bundle_path", args.desired)):
+                if flag:
+                    options[key] = flag
+            value = bridge.apply_plan_id(args.plan_id, **options)
         elif args.command == "release apply":
-            options = _options(args.options, args.options_file)
+            _need(args, "path", "desired", "plan", "approval", "attribution_ledger")
+            options = _plan_id_options(args)
             options.pop("plan_path", None)
             options["approval_path"] = args.approval
             options["attribution_ledger_path"] = args.attribution_ledger
+            if args.path.lower().endswith(".pcbdoc"):
+                # A patch re-merges to the same root hash the plan was bound to; the host checks the binding.
+                args.desired = design_sparse.resolve(args.desired, bridge)[0]
             value = (bridge.apply_design_pcb(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".pcbdoc")
                      else bridge.apply_design_outjob(args.path, args.desired, args.plan, **options)
@@ -2217,12 +3055,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                      else bridge.apply_design_workspace(args.path, args.desired, args.plan, **options)
                      if args.path.lower().endswith(".dsnwrk")
                      else bridge.apply_library_state(args.path, args.desired, args.plan, **options))
+        elif args.command == "release review-plan" and args.plan_id:
+            value = bridge.review_plan_id(args.plan_id, **({"review_path": args.review} if args.review else {}))
         elif args.command == "release review":
+            _need(args, "path", "desired", "plan", "review", "output")
             value = bridge.review_library_state(
                 args.path, args.desired, args.plan, args.review, args.output,
                 **_options(args.options, args.options_file),
             )
         elif args.command == "release review-plan":
+            _need(args, "plan", "review")
             value = bridge.call("plan.review", {"plan_path": args.plan, "review_path": args.review})
         elif args.command == "release approve":
             params = {"plan_path": args.plan, "review_path": args.review,
@@ -2262,7 +3104,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if supplied_hash is None:
                     report["content_hash"] = expected_hash
                     dump(args.report, report)
-                elif supplied_hash != expected_hash:
+                elif not sha256_matches(supplied_hash, expected_hash):
                     raise ValueError("native schematic check report hash does not match canonical content")
                 value = {**value, "report_hash": report["content_hash"], "report_path": args.report}
         elif args.command == "release batch apply":
@@ -2271,7 +3113,8 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             value = execute(load(args.manifest), bridge.call_job, journal_path=Path(args.journal))
         else:
             raise AssertionError(args.command)
-        _print(value)
+        from . import etch_errors
+        _print(etch_errors.with_next(value, args.command))       # pull/plan/review name the usual next call
         return 0
     except _HANDLED as exc:
         return _report_error(exc, args)
@@ -2307,6 +3150,11 @@ def _report_error(exc: BaseException, args: argparse.Namespace) -> int:
     payload = exc.payload if isinstance(exc, ManagedBridgeError) else {
         "error": {"code": _error_code(exc), "message": str(exc)}
     }
+    if isinstance(exc, JobWaitTimeout) and getattr(args, "wait_seconds", None) is not None:
+        # --wait-seconds: the running handle is the answer, not a failure (the job goes on on the host).
+        _print(etch_async.running_handle(exc.job_id, exc.job, elapsed_s=exc.waited_s,
+                                         next_hint=f"etch job {exc.job_id} --wait"))
+        return 0
     if isinstance(exc, JobWaitTimeout):
         payload = {"error": {"code": "JOB_WAIT_TIMEOUT", "message": str(exc), "job_id": exc.job_id,
                              "job_status": exc.job.get("status")}}

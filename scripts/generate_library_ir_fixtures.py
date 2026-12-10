@@ -52,13 +52,13 @@ def polarized_capacitor():
 
 
 def connector():
-    built = boxed("J-CONNECTOR-GOLDEN", "J", [Part("USB CONNECTOR", [
+    built = boxed("X-CONNECTOR-GOLDEN", "X", [Part("USB CONNECTOR", [
         Group("power", [pin("vbus", 1, "VBUS", "supply", "power", "POWER", "supply", "VBUS")]),
         Group("usb", [pin("dp", 2, "USB_DP", "bidirectional", "passive", "USB", pair_id="usb", polarity="p"),
                       pin("dn", 3, "USB_DN", "bidirectional", "passive", "USB", pair_id="usb", polarity="n")]),
         Group("ground", [pin("gnd", 4, "GND", "ground", "power", "POWER", "ground", "VBUS")])])],
         kind="connector", edge="left")
-    return symbol("j-connector-golden", "J-CONNECTOR-GOLDEN", built, "Boxed connector with intact differential interface")
+    return symbol("x-connector-golden", "X-CONNECTOR-GOLDEN", built, "Boxed connector with intact differential interface")
 
 
 def converter():
@@ -150,7 +150,7 @@ def main():
     specs = [
         (symbol_docs[0], "chip-0201.json", "resistor", "GENERIC", "GOLDEN-R", {"value": "1K", "tolerance": "1%", "display_tolerance": False}),
         (symbol_docs[1], "radial-cap.json", "capacitor", "GENERIC", "GOLDEN-C", {"value": "100UF", "voltage": "25V", "display_voltage": True, "tolerance": "20%", "dielectric": "ELECTROLYTIC"}),
-        (symbol_docs[2], "usb-c-24.json", "connector", "GENERIC", "GOLDEN-J", {}),
+        (symbol_docs[2], "usb-c-24.json", "connector", "GENERIC", "GOLDEN-X", {}),
         (symbol_docs[3], "qfn68-ep.json", "converter", "GENERIC", "GOLDEN-SMPS", {}),
         (symbol_docs[4], "qfn68-ep.json", "ic", "GENERIC", "GOLDEN-QFN", {}),
         (symbol_docs[5], "fcbga1088.json", "memory", "GENERIC", "GOLDEN-DDR", {}),
