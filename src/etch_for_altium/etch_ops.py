@@ -1845,7 +1845,8 @@ def round_library_pads(bridge: ManagedBridge, stager: etch_daily.Stager, library
                                         log=log)
     if code != 0:
         raise RuntimeError(f"pad-shape apply on {library.name} ended with exit {code}: {json.dumps(value)[:400]}")
-    log(f"etch: {library.name}: {result['pads_rounded']} pad(s) rounded per the drawing profile")
+    log(f"etch: {library.name}: {result['pads_rounded']} pad(s) rounded, {result['pads_rectangular']} made rectangular "
+        "per the drawing profile")
     return {**result, "pad_shape_bundle": str(target)}
 
 

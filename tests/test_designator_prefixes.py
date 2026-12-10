@@ -33,7 +33,7 @@ def _prefix_warnings(report: dict) -> list[str]:
 
 def test_default_profile_version_and_prefixes():
     profile = dp.load("etch-default")
-    assert profile.data["version"] == "1.3.0"
+    assert profile.data["version"] == "1.4.0"
     assert profile.get("symbol.designator_prefixes.connector_prefixes") == ["X"]
     approved = profile.get("symbol.designator_prefixes.approved")
     assert {"X", "LED", "Y", "BH", "T", "TE", "FB"} <= set(approved) and "J" not in approved and "QZ" not in approved
