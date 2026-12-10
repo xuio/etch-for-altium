@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -208,7 +209,7 @@ internal static class McadActions
         var path = OpenPath(client, parameters, "pcb.mcad.apply");
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "");
         var input = Sha256(path);
-        if (!input.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

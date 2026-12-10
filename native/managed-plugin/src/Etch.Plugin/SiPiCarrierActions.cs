@@ -54,14 +54,14 @@ internal static class SiPiCarrierActions
         var manifestPath = Path.Combine(bundleRoot, "manifest.json");
         _ = DesignMerkle.VerifyBundle(manifestPath, bundleRoot);
         var manifest = JsonNode.Parse(File.ReadAllBytes(manifestPath))!.AsObject();
-        if (manifest["content_hash"]?.GetValue<string>() != expectedManifest)
+        if (!FileSha256.Matches(expectedManifest, manifest["content_hash"]?.GetValue<string>()))
             throw new ApiException(409, "PCB_MANIFEST_HASH_STALE", manifestPath, new
             {
                 expected = expectedManifest,
                 actual = manifest["content_hash"]?.GetValue<string>()
             });
         if (manifest["native"]?["path"]?.GetValue<string>() is not string nativePath || !Path.GetFullPath(nativePath).Equals(Path.GetFullPath(pcbPath), StringComparison.OrdinalIgnoreCase)
-            || manifest["native"]?["sha256"]?.GetValue<string>() != expectedPcb)
+            || !FileSha256.Matches(expectedPcb, manifest["native"]?["sha256"]?.GetValue<string>()))
             throw new ApiException(409, "PCB_MANIFEST_NATIVE_BINDING_MISMATCH", manifestPath);
         if (manifest["policy_hash"]?.GetValue<string>() != policyHash)
             throw new ApiException(409, "PCB_MANIFEST_POLICY_MISMATCH", manifestPath);

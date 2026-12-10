@@ -31,6 +31,7 @@ from . import etch_platform, etch_site, library_form, library_state
 from .ir_namespace import matches
 from .managed_bridge import JobWaitTimeout, ManagedBridge, ManagedBridgeError
 from .etch_instances import selected_instance, validate_instance
+from .artifacts import sha256_matches
 
 DEFAULT_URL = "http://127.0.0.1:8766"
 DEFAULT_HOST_WORK_ROOT = r"C:\Etch\work"
@@ -734,7 +735,7 @@ def _run_batch(bridge: Any, op: str, batch: list[tuple[dict, Any]], handle: Call
 
 def _store_verified(target: Path, data: bytes, expected_sha256: str) -> None:
     actual = hashlib.sha256(data).hexdigest()
-    if actual != expected_sha256.lower():
+    if not sha256_matches(expected_sha256, actual):
         raise ValueError(f"artifact hash mismatch: expected {expected_sha256}, got {actual}")
     target = Path(target)
     target.parent.mkdir(parents=True, exist_ok=True)

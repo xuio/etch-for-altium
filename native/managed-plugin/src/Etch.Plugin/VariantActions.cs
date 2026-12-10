@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -19,7 +20,7 @@ internal static class VariantActions
             throw new ApiException(403, "VARIANT_APPLY_CANARY_ONLY", "variant.apply writes only seed projects under <work root>\\canaries; use design.variant.plan and design.variant.apply (approval-bound) for any other project.", path);
         var expected = RequiredString(parameters, "expected_sha256");
         var input = Hash(path);
-        if (!input.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new
             {
                 expected,

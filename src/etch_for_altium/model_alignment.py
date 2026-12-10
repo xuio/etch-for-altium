@@ -17,6 +17,7 @@ import statistics
 from typing import Iterable
 
 from .native_units import nm_to_coord
+from .artifacts import sha256_matches
 
 
 SCHEMA = "org.etch.altium-model-alignment-plan"
@@ -329,7 +330,7 @@ def build_alignment_plan(contract: dict, *, step_path: str | Path | None = None)
     model = contract["model"]
     geometry = parse_step_geometry(step_path or model["asset_path"])
     expected_asset_hash = model.get("asset_sha256")
-    if expected_asset_hash and expected_asset_hash != geometry.sha256:
+    if expected_asset_hash and not sha256_matches(expected_asset_hash, geometry.sha256):
         raise ValueError("STEP asset changed after native inspection")
     profile = _profile(contract)
     current = _complete_native_transform(model["transform"])

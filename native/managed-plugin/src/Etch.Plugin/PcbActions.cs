@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Reflection;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -761,7 +762,7 @@ internal static class PcbActions
         var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(server, path) ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
         var before = BuildSnapshot(path, board);
-        if (!before.native_state_hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, before.native_state_hash))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbDoc changed after inspection.", new
             {
                 expected,

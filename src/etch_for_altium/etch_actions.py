@@ -17,6 +17,8 @@ from typing import Any
 from . import etch_resources
 
 SUMMARY_CHARS = 84
+LISTING_SUMMARY_CHARS = 58  # text listing only (LISTING-BUDGET); --json rows keep SUMMARY_CHARS
+_ARTICLES = {"a", "an", "the"}
 _SHORT_MATURITY = {"available": "", "canary-required": "canary", "available-diagnostic": "diag",
                    "available-experimental": "exp", "available-native-guarded": "guarded", "seed-only": "seed"}
 _PLACEHOLDER = {"string": "<{name}>", "integer": 0, "number": 0.0, "boolean": False, "string[]": [], "array": [],
@@ -95,11 +97,30 @@ def listing(text: str | None = None, *, family: str | None = None, read_only: bo
             "families": dict(sorted(families.items()))}
 
 
+def listing_summary(name: str, flags: str, text: str) -> str:
+    """The summary as the text listing shows it: words the row already states are dropped (a leading
+    "Read-only" on an [r] row; a leading verb that is a segment of the action name, with its article), then
+    the rest is capped at LISTING_SUMMARY_CHARS on a word boundary ("..." marks a cut)."""
+    words = text.split(" ")
+    if flags.startswith("r") and len(words) > 1 and words[0].lower().rstrip(",") == "read-only":
+        words = words[1:]
+    if len(words) > 1 and words[0].lower() in set(re.split(r"[._-]", name.lower())):
+        words = words[1:]
+        if len(words) > 1 and words[0].lower() in _ARTICLES:
+            words = words[1:]
+    text = " ".join(words)
+    if len(text) <= LISTING_SUMMARY_CHARS:
+        return text
+    return text[:LISTING_SUMMARY_CHARS - 3].rsplit(" ", 1)[0].rstrip(",;:") + "..."
+
+
 def listing_lines(value: dict[str, Any]) -> list[str]:
+    """The lean text listing (`etch actions`): one `family:` header per group, then one unindented
+    `name [flags] summary` row per action (budget: < 40_000 bytes for the whole catalogue)."""
     lines = [f"{value['count']} actions ({value['legend']}); `etch describe <action>` for params"]
     for family, rows in value["families"].items():
         lines.append(f"{family}:")
-        lines.extend(f"  {name} [{flags}] {text}" for name, flags, text in rows)
+        lines.extend(f"{name} [{flags}] {listing_summary(name, flags, text)}" for name, flags, text in rows)
     return lines
 
 

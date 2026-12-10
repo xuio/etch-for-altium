@@ -287,6 +287,18 @@
       }
     },
     {
+      "action": "dblib.inspect",
+      "description": "Read a local database library (.DbLib) through the public SDK: redacted connection string, tables (enabled, key, symbol/footprint/model fields, field->parameter mapping) and component counts; hash-checked read, no install, SVNDbLib and vault libraries refused.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "count_components": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "design.annotation_swap.apply",
       "description": "Apply declared annotation moves through Altium's native engines. Candidate pin swaps use the exact-provider native manual swapper with native-derived pad coordinates and bounded, fully receipted foreground input; immutable pad/net, compiled-delta, reverse-ECO, directional-sync, DRC and byte-exact rollback gates remain mandatory. Production foreground input requires a separate operator decision. sync_artifact_path (and its .preflight.json) always receives the typed difference set; sync_report_path (and its .preflight.txt) is Altium's native comparator report, which Altium writes only when differences exist, so a converged apply leaves no file there.",
       "effect": "write-design",
@@ -443,7 +455,7 @@
     },
     {
       "action": "design.draftsman.drawing.apply",
-      "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, native save, close/reopen readback, empty second plan, byte rollback.",
+      "description": "Apply a drawing plan through the typed, metadata-public Draftsman model without focus or template items: create and bind the document, add pages and items, remove items the spec names by id under if_hash, native save, close/reopen readback, empty second plan, byte rollback.",
       "effect": "write-design",
       "family": "draftsman",
       "maturity": "available",
@@ -1367,6 +1379,19 @@
       }
     },
     {
+      "action": "library.cmplib.inspect",
+      "description": "Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused.",
+      "effect": "read",
+      "family": "library",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "if_hash": "value",
+        "max_components": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "library.component_rule_check",
       "description": "Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation.",
       "effect": "read",
@@ -1634,6 +1659,18 @@
         "allow_delete": "value",
         "expected_sha256": "handle",
         "operations": "value",
+        "path": "design-doc"
+      }
+    },
+    {
+      "action": "library.pvlib.inspect",
+      "description": "Inspect a .PvLib pad/via library: templates with kind, sizes, revision and a content hash; read-only.",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
         "path": "design-doc"
       }
     },
@@ -3411,6 +3448,19 @@
       }
     },
     {
+      "action": "pcb.padvia_links.inspect",
+      "description": "Inspect pad/via template links: linked, unlinked, out_of_date, missing_template per pad and via; read-only.",
+      "effect": "read",
+      "family": "pcb-construction",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "limit": "value",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.panel.apply",
       "description": "Create or converge a panel PcbDoc: native embedded board array, outline with rails, fiducials, tooling holes, V-score lines or routed cutouts; save/reopen readback and project membership.",
       "effect": "write-design",
@@ -3531,7 +3581,10 @@
         "kinds": "value",
         "layer": "value",
         "owned_only": "value",
-        "path": "design-doc"
+        "path": "design-doc",
+        "probe_indices": "value",
+        "probe_tolerance_nm": "value",
+        "reference_probe": "value"
       }
     },
     {
@@ -5606,6 +5659,18 @@
       }
     },
     {
+      "action": "schematic.unions.inspect",
+      "description": "Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "settings.apply",
       "description": "Apply a settings plan: typed backup of every reviewed key, expected-value write, readback, full rollback on any mismatch, receipt. R2 items need a sealed operator approval of the plan hash; restart-effect items need accept_restart.",
       "effect": "write-host",
@@ -6238,12 +6303,13 @@
     },
     {
       "action": "workspace.close_project",
-      "description": "Close an explicit project through the native workspace and verify it is no longer loaded.",
+      "description": "Close an explicit project (project_path, or project_handle from workspace.inspect for a project outside the work roots, never saved) through the native workspace and verify it is no longer loaded.",
       "effect": "write-host",
       "family": "workspace",
       "maturity": "available",
       "mutating": true,
       "params": {
+        "project_handle": "handle",
         "project_path": "design-doc"
       }
     },

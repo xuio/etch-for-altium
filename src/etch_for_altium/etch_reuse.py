@@ -946,6 +946,142 @@ def project_file_stale(blockers: Any) -> bool:
     return bool(rows) and all("PrjPcb changed after managed apply" in text for text in texts)
 
 
+# PCB-only placement (gap U02). Altium's own PCB:PlaceReuseBlock places Workspace reuse-block items through the
+# Design Reuse panel (no process parameters); etch places its own block onto parts already on the target board.
+PCB_PLAN_SCHEMA = "org.etch.reuse-pcb-plan"
+
+
+def _lower_hash(value: Any) -> str | None:
+    return str(value).strip().lower() if value else None
+
+
+def pcb_plan(block: dict, *, placements: list[dict], board_components: dict[str, dict],
+             target_sha256: dict | None = None) -> dict:
+    """Plan the block's layout onto existing board parts (``designators``: block -> board). Deterministic; no Altium."""
+    verify_block(block)
+    if not placements:
+        raise ReuseError("REUSE_NO_PLACEMENTS", "nothing to place")
+    names = [p.get("instance") for p in placements]
+    if len(set(names)) != len(names) or not all(re.fullmatch(r"[A-Za-z0-9]{1,8}", str(n)) for n in names):
+        raise ReuseError("REUSE_INSTANCE_NAME", "instance names must be unique, 1-8 letters/digits", instances=names)
+    wanted = set(block["pcb"]["components"])
+    used: dict[str, str] = {}
+    instances, operations, conflicts, boxes = [], [], [], []
+    for p in placements:
+        inst = p["instance"]
+        designators = {str(k): str(v) for k, v in (p.get("designators") or {}).items()}
+        if set(designators) != wanted:
+            raise ReuseError("REUSE_PCB_DESIGNATOR_MAP", "map every block designator to a board designator",
+                             instance=inst, missing=sorted(wanted - set(designators), key=_designator_key),
+                             extra=sorted(set(designators) - wanted, key=_designator_key))
+        missing = sorted((d for d in designators.values() if d not in board_components), key=_designator_key)
+        if missing:
+            raise ReuseError("REUSE_PCB_COMPONENT_MISSING", "mapped parts are not on the board (run the ECO first)",
+                             instance=inst, designators=missing)
+        for d in designators.values():
+            if d in used or list(designators.values()).count(d) > 1:
+                raise ReuseError("REUSE_PCB_DESIGNATOR_REUSED", f"{d} is mapped twice", instance=inst,
+                                 other=used.get(d, inst), designator=d)
+            used[d] = inst
+        nets = net_map(block, p.get("nets"))
+        at_nm, degrees = [int(v) for v in p["at_nm"]], int(p.get("rotation", 0))
+        operations += room_operations(block, inst, at_nm, degrees, designators, nets)
+        box = footprint_box(block, at_nm, degrees)
+        for other_inst, other in boxes:
+            if not (box[2] < other[0] or other[2] < box[0] or box[3] < other[1] or other[3] < box[1]):
+                conflicts.append({"code": "REUSE_INSTANCES_OVERLAP", "instance": inst, "other": other_inst})
+        boxes.append((inst, box))
+        for d, comp in sorted(board_components.items()):
+            if d not in used and _inside(comp["at_nm"], box):
+                conflicts.append({"code": "REUSE_BOARD_OVERLAP", "instance": inst, "designator": d})
+        instances.append({"instance": inst, "designators": designators, "nets": nets, "at_nm": at_nm,
+                          "rotation": degrees, "silk": silk_placements(block, at_nm, degrees, designators)})
+    room = _seal({"block_sha256": block["block_sha256"], "operations": operations}, "plan_hash")
+    target = {k: _lower_hash(v) for k, v in (target_sha256 or {}).items()}
+    body = {"schema": PCB_PLAN_SCHEMA, "version": VERSION, "block_sha256": block["block_sha256"], "target": target,
+            "instances": instances, "room_plan": room, "conflicts": conflicts, "applicable": not conflicts}
+    return _seal(body, "plan_sha256")
+
+
+def verify_pcb_plan(value: dict) -> dict:
+    if not isinstance(value, dict) or value.get("schema") != PCB_PLAN_SCHEMA:
+        raise ReuseError("REUSE_PCB_PLAN_SCHEMA", "not a PCB reuse plan (etch reuse pcb-plan)")
+    body = {k: v for k, v in value.items() if k != "plan_sha256"}
+    if value.get("plan_sha256") != sha256_of(body):
+        raise ReuseError("REUSE_PLAN_HASH_MISMATCH", "the plan file changed after planning; plan again")
+    if not value.get("applicable"):
+        raise ReuseError("REUSE_PLAN_HAS_CONFLICTS", "resolve the conflicts and plan again", conflicts=value.get("conflicts"))
+    if not (value.get("target") or {}).get("pcb"):
+        raise ReuseError("REUSE_PLAN_UNBOUND", "the plan is not bound to a target PcbDoc hash; plan against the board")
+    return value
+
+
+def live_pcb_plan(bridge: Any, block: dict, *, pcb: str, placements: list[dict]) -> dict:
+    """Plan against the target board (read-only); a passing ``pcb.room.verify`` means nothing to do (``empty``)."""
+    room = _result(bridge.call("pcb.room.inspect", {"path": pcb, "include_geometry": False}))
+    if room.get("read_only_unchanged") is False:
+        raise ReuseError("REUSE_SOURCE_NOT_CLEAN", "pcb.room.inspect changed the target document")
+    first = pcb_plan(block, placements=placements, board_components=read_components(room),
+                     target_sha256={"pcb": room.get("sha256")})
+    verified = None
+    if first["applicable"]:
+        check = _result(bridge.call("pcb.room.verify", {"path": pcb, "plan": first["room_plan"]}))
+        verified = {"passed": bool(check.get("passed")), "difference_count": check.get("difference_count"),
+                    "differences": (check.get("differences") or [])[:16]}
+    body = {k: v for k, v in first.items() if k != "plan_sha256"}
+    body["room_verified"] = verified
+    body["empty"] = bool(verified and verified["passed"])
+    return _seal(body, "plan_sha256")
+
+
+def live_pcb_apply(bridge: Any, reuse_plan: dict, *, pcb: str, receipt: str, current_sha256: Callable[[], str],
+                   if_hash: str | None = None, dry_run: bool = False, allow_locked: bool = False) -> dict:
+    """Apply a sealed PCB reuse plan: hash-bound ``pcb.room.apply``, repour, ``pcb.room.verify`` readback, silk.
+
+    Refusals write nothing: a changed plan, a receipt that is not the plan's ``plan_sha256``, an ``if_hash`` other
+    than the planned PcbDoc hash, or a target that changed since planning. ``dry_run`` stops after those checks."""
+    verify_pcb_plan(reuse_plan)
+    if _lower_hash(receipt) != reuse_plan["plan_sha256"]:
+        raise ReuseError("REUSE_RECEIPT_MISMATCH", "the receipt is not this plan's plan_sha256",
+                         receipt=receipt, plan_sha256=reuse_plan["plan_sha256"])
+    planned = reuse_plan["target"]["pcb"]
+    if if_hash is not None and _lower_hash(if_hash) != planned:
+        raise ReuseError("REUSE_IF_HASH_MISMATCH", "if_hash is not the PcbDoc hash the plan was made against",
+                         if_hash=if_hash, planned=planned)
+    current = _lower_hash(current_sha256())
+    if current != planned:
+        raise ReuseError("REUSE_PLAN_STALE", "the target PcbDoc changed since planning; plan again",
+                         planned=planned, current=current)
+    room_plan = reuse_plan["room_plan"]
+    receipt_body = {"receipt": reuse_plan["plan_sha256"], "input_sha256": current,
+                    "operations": len(room_plan["operations"]),
+                    "instances": [i["instance"] for i in reuse_plan["instances"]]}
+    if dry_run:
+        return {"status": "dry-run", **receipt_body}
+    if reuse_plan.get("empty"):
+        return {"status": "unchanged", **receipt_body, "pcb_sha256": current}
+    steps: list[dict] = []
+    result = _result(bridge.call("pcb.room.apply", {"path": pcb, "expected_sha256": current, "plan": room_plan,
+                                                    "allow_replace_owned": True,
+                                                    "allow_locked_components": bool(allow_locked)}))
+    steps.append({"step": "room", "status": result.get("status"), "applied_count": result.get("applied_count"),
+                  "allow_locked_components": bool(allow_locked), "output_sha256": result.get("output_sha256")})
+    pour = _result(bridge.call("pcb.maintenance.run", {"path": pcb, "expected_sha256": _lower_hash(current_sha256()),
+                                                       "operation": "repour-all"}))
+    steps.append({"step": "repour", "status": pour.get("status")})
+    check = _result(bridge.call("pcb.room.verify", {"path": pcb, "plan": room_plan}))
+    steps.append({"step": "verify", "passed": check.get("passed"), "difference_count": check.get("difference_count")})
+    if not check.get("passed"):
+        raise ReuseError("REUSE_VERIFY_FAILED", "the placed block does not read back as planned", steps=steps,
+                         differences=(check.get("differences") or [])[:16])
+    silk = [row for inst in reuse_plan["instances"] for row in inst.get("silk") or []]
+    if silk:
+        placed = _result(bridge.call("pcb.silkscreen.apply", {"path": pcb, "expected_sha256": _lower_hash(current_sha256()),
+                                                               "placements": silk}))
+        steps.append({"step": "silk", "status": placed.get("status"), "placements": len(silk)})
+    return {"status": "applied", **receipt_body, "steps": steps, "pcb_sha256": _lower_hash(current_sha256())}
+
+
 def format_plan(value: dict) -> list[str]:
     lines = [f"reuse plan {value['plan_sha256'][:19]}: {'empty (nothing to do)' if value.get('empty') else 'changes'}"]
     for inst in value["instances"]:

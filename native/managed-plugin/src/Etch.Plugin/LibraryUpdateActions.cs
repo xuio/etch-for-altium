@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -125,7 +126,7 @@ internal static class LibraryUpdateActions
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Parts update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -666,7 +667,7 @@ internal static class LibraryUpdateActions
             {
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Footprint update failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -950,7 +951,7 @@ internal static class LibraryUpdateActions
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
     private static string HashText(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))).ToLowerInvariant();
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    private static bool FixedHash(string expected, string actual) => FileSha256.Matches(expected, actual);
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);

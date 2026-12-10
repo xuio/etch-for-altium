@@ -88,7 +88,7 @@ internal static class PcbGroupActions
         if (plan["plan_hash"]?.GetValue<string>() != GroupsCore.PlanHash(plan))
             throw new ApiException(409, "GROUPS_PLAN_HASH_MISMATCH", "The plan was edited after pcb.groups.plan; plan again.");
         var expected = PcbTopologyActions.Required(parameters, "expected_sha256");
-        if ("sha256:" + expected != plan["native_sha256"]?.GetValue<string>())
+        if (!FileSha256.Matches(expected, plan["native_sha256"]?.GetValue<string>()))
             throw new ApiException(409, "GROUPS_PLAN_NOT_FOR_THIS_STATE", "expected_sha256 differs from the plan's native_sha256.");
         PcbTopologyActions.GuardHash(context.Path, expected);
         var runDrc = JsonFields.Bool(parameters, "drc", true);

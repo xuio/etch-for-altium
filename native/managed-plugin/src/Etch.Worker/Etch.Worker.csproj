@@ -105,9 +105,11 @@
     <Compile Include="..\Etch.Plugin\LibraryActions.cs" Link="LibraryActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryMutationActions.cs" Link="LibraryMutationActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryModelActions.cs" Link="LibraryModelActions.cs" />
+    <Compile Include="..\Etch.Plugin\CmpLibActions.cs" Link="CmpLibActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryModelPreview.cs" Link="LibraryModelPreview.cs" />
     <Compile Include="..\Etch.Plugin\LibraryModelNormalize.cs" Link="LibraryModelNormalize.cs" />
     <Compile Include="..\Etch.Plugin\LibraryPackageActions.cs" Link="LibraryPackageActions.cs" />
+    <Compile Include="..\Etch.Plugin\DbLibActions.cs" Link="DbLibActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryRuleCheckActions.cs" Link="LibraryRuleCheckActions.cs" />
     <Compile Include="..\Etch.Plugin\LibraryProcessActions.cs" Link="LibraryProcessActions.cs" />
     <Compile Include="..\Etch.Plugin\LibrarySchemaActions.cs" Link="LibrarySchemaActions.cs" />
@@ -187,6 +189,7 @@
     <Compile Include="..\Etch.Plugin\PcbConstructionActions.cs" Link="PcbConstructionActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbDrillActions.cs" Link="PcbDrillActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbHoleActions.cs" Link="PcbHoleActions.cs" />
+    <Compile Include="..\Etch.Plugin\PadViaLibraryActions.cs" Link="PadViaLibraryActions.cs" />
     <Compile Include="..\Etch.Plugin\PcbBoardRegionActions.cs" Link="PcbBoardRegionActions.cs" />
     <Compile Include="..\Etch.Plugin\BoardSetupActions.cs" Link="BoardSetupActions.cs" />
     <Compile Include="..\Etch.Plugin\McadActions.cs" Link="McadActions.cs" />
@@ -260,6 +263,7 @@
     <Compile Include="..\Etch.Plugin\StepSemanticIdentity.cs" Link="StepSemanticIdentity.cs" />
     <Compile Include="..\Etch.Plugin\PrimitiveCensus.cs" Link="PrimitiveCensus.cs" />
     <Compile Include="..\Etch.Plugin\SchematicActions.cs" Link="SchematicActions.cs" />
+    <Compile Include="..\Etch.Plugin\SchematicUnionActions.cs" Link="SchematicUnionActions.cs" />
     <Compile Include="..\Etch.Plugin\SchematicDirectivePlan.cs" Link="SchematicDirectivePlan.cs" />
     <Compile Include="..\Etch.Plugin\SheetDrawingPlanActions.cs" Link="SheetDrawingPlanActions.cs" />
     <Compile Include="..\Etch.Plugin\SheetDrawingBookActions.cs" Link="SheetDrawingBookActions.cs" />

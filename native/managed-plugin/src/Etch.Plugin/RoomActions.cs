@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -92,7 +93,7 @@ internal static partial class RoomActions
         var path = RequirePath(parameters);
         var expected = RequiredString(parameters, "expected_sha256");
         var inputHash = HashFile(path);
-        if (!inputHash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, inputHash))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbDoc changed after planning.", new
             {
                 expected,
