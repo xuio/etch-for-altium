@@ -29,7 +29,8 @@ An Altium release newer than the table usually works without an etch update:
   1. `etch upgrade check`: the self test. It runs on throwaway copies of bundled fixtures, never on your
      documents, and qualifies every family that passes.
   2. `etch upgrade qualify --manual --family <family> --reason "..."`: your own decision, for example after you
-     tried the family by hand. `--revoke` takes it back.
+     tried the family by hand. `--revoke` takes it back; its dry run lists an `id` per record, and
+     `--record <id>` (repeatable; a recorded-at value also works) removes only the named records.
   3. The maintainer list: a signed list of known-good Altium builds. `etch update check` fetches the newest
      one.
 

@@ -180,6 +180,7 @@ etch upgrade check [--family F ...] [--json]           # after an Altium update:
 etch upgrade status                                    # per-family write qualification of the running Altium build (maintainer list, selftest, manual, or unqualified); applies the cached/bundled maintainer list first
 etch upgrade qualify --manual --family F [--family G] --reason "..."   # your own override: qualify writes in these families on the running Altium build (--all: every family)
 etch upgrade qualify --manual --revoke [--yes]         # remove your own manual qualifications for the running Altium build (asks first)
+etch upgrade qualify --manual --revoke --record ID [--record ID2] [--yes]   # remove only these records (ids or recorded-at values from the dry run); an unknown id is refused with the list
 etch update check | install [--yes] | auto on|off|status | skip X.Y.Z   # Windows installer installs: daily check, asks, installs only a digest- and signature-verified installer (INSTALL.md "Automatic updates"); pip installs: check only; also fetches the signed list of known-good Altium builds (`etch upgrade status` applies it)
 etch dialog status | dismiss | clear                 # guard health; close a blocking Altium dialog (screenshots); clear the latch
 etch call <action> --params '{...}'                    # any managed action, signed and idempotent

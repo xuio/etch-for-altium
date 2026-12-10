@@ -243,7 +243,7 @@ def test_a_bundled_list_signed_as_released_qualifies(store, tmp_path, monkeypatc
 
 def _args(**values):
     import argparse
-    base = dict(upgrade_action="qualify", manual=True, family=[], all=False, reason=None, revoke=False, yes=False)
+    base = dict(upgrade_action="qualify", manual=True, family=[], all=False, reason=None, revoke=False, yes=False, record=[])
     base.update(values)
     return argparse.Namespace(**base)
 
@@ -304,6 +304,87 @@ def test_revoke_family_scope_reaches_the_plugin_with_its_own_op(store, monkeypat
     bridge.altium_compat_record = lambda body: sent.append(body) or {"status": "revoked"}
     compat.run_cli(_args(revoke=True, family=["pcb"], yes=True), bridge, emit=[].append)
     assert sent == [{"op": "revoke-manual-families", "record": {"families": ["pcb"], "by": "alice"}}]
+
+
+def _two_variant_bom_records():
+    older = compat.append_record("manual", ["variant-bom"], "alice", "first try", None, build=BUILD,
+                                 at="2026-12-09T00:07:51Z")
+    newer = compat.append_record("manual", ["variant-bom"], "alice", "second try", None, build=BUILD,
+                                 at="2026-12-10T00:37:47Z")
+    return older, newer
+
+
+def test_revoke_dry_run_lists_a_stable_id_per_record(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    compat.run_cli(_args(revoke=True, family=["variant-bom"]), bridge, emit=out.append)
+    ids = [r["id"] for r in out[-1]["remove"]]
+    assert ids == [compat.record_id(older), compat.record_id(newer)] and len(set(ids)) == 2
+    assert ids[0].startswith("2026-12-09T00:07:51Z-") and ids[1].startswith("2026-12-10T00:37:47Z-")
+    compat.run_cli(_args(revoke=True, family=["variant-bom"]), bridge, emit=out.append)
+    assert [r["id"] for r in out[-1]["remove"]] == ids
+    assert compat.record_id({**older, "id": "kept-id"}) == "kept-id"
+
+
+def test_revoke_one_record_by_id_keeps_the_other(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    target = compat.record_id(older)
+    compat.run_cli(_args(revoke=True, family=["variant-bom"], record=[target]), bridge, emit=out.append)
+    dry = out[-1]
+    assert dry["dry_run"] is True and [r["id"] for r in dry["remove"]] == [target]
+    assert [r["id"] for r in dry["keep"]] == [compat.record_id(newer)] and dry["records"] == [target]
+    assert len(compat.load_records()) == 2
+    compat.run_cli(_args(revoke=True, family=["variant-bom"], record=[target], yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and out[-1]["remove"] == dry["remove"]
+    assert [r["at"] for r in compat.load_records()] == ["2026-12-10T00:37:47Z"]
+
+
+def test_revoke_record_selector_accepts_recorded_at_and_needs_no_family(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    compat.run_cli(_args(revoke=True, record=["2026-12-10T00:37:47Z"], yes=True), bridge, emit=out.append)
+    assert out[-1]["revoked"] == 1 and [r["id"] for r in out[-1]["remove"]] == [compat.record_id(newer)]
+    assert [r["at"] for r in compat.load_records()] == ["2026-12-09T00:07:51Z"]
+
+
+def test_revoke_unknown_record_is_refused_with_the_list(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    older, newer = _two_variant_bom_records()
+    bridge, out = Bridge(_summary()), []
+    with pytest.raises(CompatError) as caught:
+        compat.run_cli(_args(revoke=True, family=["variant-bom"], record=["nope"], yes=True), bridge, emit=out.append)
+    assert caught.value.code == "ALTIUM_QUALIFICATION_RECORD" and "nope" in str(caught.value)
+    assert compat.record_id(older) in str(caught.value.hint) and compat.record_id(newer) in str(caught.value.hint)
+    assert len(compat.load_records()) == 2 and out == []
+    compat.append_record("manual", ["pcb", "library"], "alice", "wide", None, build=BUILD, at="2026-12-08T00:00:00Z")
+    wide = compat.record_id(compat.load_records()[-1])
+    with pytest.raises(CompatError, match="not removed by this revoke"):
+        compat.run_cli(_args(revoke=True, family=["pcb"], record=[wide], yes=True), bridge, emit=out.append)
+    assert len(compat.load_records()) == 3
+
+
+def test_revoke_selected_records_reach_the_plugin_with_their_own_op(store, monkeypatch):
+    monkeypatch.setattr(compat, "user_name", lambda: "alice")
+    monkeypatch.setattr(compat, "plugin_holds_records", lambda path=None: True)
+    older, newer = _two_variant_bom_records()
+    sent = []
+    bridge = Bridge(_summary())
+    bridge.altium_compat_record = lambda body: sent.append(body) or {"status": "revoked"}
+    compat.run_cli(_args(revoke=True, family=["variant-bom"], record=[compat.record_id(older)], yes=True), bridge,
+                   emit=[].append)
+    assert sent == [{"op": "revoke-manual-records", "record": {"by": "alice"},
+                     "select": [{"at": "2026-12-09T00:07:51Z", "families": ["variant-bom"], "reason": "first try"}]}]
+
+
+def test_cli_parses_repeatable_record_selector():
+    from etch_for_altium import etch_cli
+    args = etch_cli.build_parser().parse_args(["upgrade", "qualify", "--manual", "--revoke", "--record", "a",
+                                               "--record", "b"])
+    assert args.record == ["a", "b"]
 
 
 def test_status_lists_every_family(store, monkeypatch):
