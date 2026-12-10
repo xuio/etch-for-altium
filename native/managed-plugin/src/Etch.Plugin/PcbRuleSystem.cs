@@ -883,11 +883,18 @@ internal static class PcbRuleSystem
     /// <summary>Route b (ruling main 05:49): when the native save did not reproduce the pre-add PrjPCB, restore add's own
     /// snapshot of it byte-exact the way Draftsman RemoveCreated does (close the project, copy, reload), with
     /// Constraints.xml deleted while the project is closed; then verify the reopened project. Restoring etch's own
-    /// pre-change snapshot is rollback, not a hand edit. Returns native_remove or backup_restore and the live project.</summary>
-    internal static (string Path, IProject Project) RestorePreAddProject(IClient client, IProject project, string projectPath, string constraintsXml, WriteProbeBaseline baseline)
+    /// pre-change snapshot is rollback, not a hand edit. Returns native_remove or backup_restore and the live project.
+    /// CSTRSCH28 (ruling main 06:10): the close drops the operator's open project documents, so the ones open before the
+    /// close that were already open at job start are recorded in order and reopened after the reload; documents the job
+    /// opened stay closed, and one that stays closed fails the restore with its path.</summary>
+    internal static (string Path, IProject Project) RestorePreAddProject(IClient client, IProject project, string projectPath, string constraintsXml, WriteProbeBaseline baseline, string[] openAtJobStart)
     {
         if (Sha256(projectPath) == baseline.ProjectSha256 && !File.Exists(constraintsXml))
             return ("native_remove", project);
+        var projectFiles = Enumerable.Range(0, project.DM_LogicalDocumentCount())
+            .Select(index => IProjectHelper.DM_LogicalDocuments(project, index)?.DM_FullPath())
+            .OfType<string>().Append(projectPath).ToArray();
+        var operatorOpen = ProjectReopenSet.DocumentsToReopen(WorkActions.OpenDocumentPaths(client), openAtJobStart, projectFiles, [constraintsXml]);
         var projectParams = JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default);
         _ = WorkspaceActions.CloseProject(client, projectParams);
         if (File.Exists(constraintsXml))
@@ -904,6 +911,20 @@ internal static class PcbRuleSystem
             throw new ApiException(422, "PROJECT_RESTORE_DOCUMENTS_DIFFER", projectPath, new { expected = baseline.ProjectDocuments, actual = documents });
         if (File.Exists(constraintsXml))
             throw new ApiException(422, "PROJECT_RESTORE_CONSTRAINTS_XML_RECREATED", constraintsXml);
+        // The project file itself comes back with ResolveProject; every other recorded document is opened natively again.
+        var reopenedDocuments = new List<string>();
+        foreach (var path in operatorOpen.Where(path => !string.Equals(path, projectPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (IClientHelper.GetDocumentByPath(client, path) is not null || !File.Exists(path))
+                continue;
+            var kind = client.GetDocumentKindFromDocumentPath(path);
+            if (!string.IsNullOrWhiteSpace(kind) && IClientHelper.OpenDocument(client, kind, path) is not null)
+                reopenedDocuments.Add(path);
+        }
+        var notReopened = ProjectReopenSet.NotReopened(operatorOpen, WorkActions.OpenDocumentPaths(client));
+        if (notReopened.Length > 0)
+            throw new ApiException(422, "PROJECT_RESTORE_REOPEN_FAILED", notReopened[0],
+                new { not_reopened = notReopened, reopened_documents = reopenedDocuments, operator_open_before_close = operatorOpen });
         return ("backup_restore", reopened);
     }
 
@@ -934,6 +955,8 @@ internal static class PcbRuleSystem
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         if (!File.Exists(projectPath))
             throw new ApiException(404, "PROJECT_FILE_NOT_FOUND", projectPath);
+        // CSTRSCH28: the operator's open documents before this job opens anything (a project restore reopens them).
+        var openAtJobStart = WorkActions.OpenDocumentPaths(client);
         var actual = Sha256(projectPath);
         if (!string.Equals(actual, expected.Replace("sha256:", ""), StringComparison.OrdinalIgnoreCase))
             throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new { expected, actual });
@@ -997,7 +1020,7 @@ internal static class PcbRuleSystem
                 DeleteConstraintsXml(client, constraintsXml);
                 constraintsXmlDeleted = true;
                 staleAfterSave = SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);
-                (projectRestore, project) = RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!);
+                (projectRestore, project) = RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart);
             }
         }
         catch (Exception error)

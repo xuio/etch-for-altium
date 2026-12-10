@@ -289,6 +289,30 @@ Case("bom_csv_export_hash_is_file_bytes", () =>
     return BomFileHash.Sha256(path) == BytesSha256(path);
 });
 
+// CSTRSCH28 (ruling main 06:10): a project close/reopen reopens exactly the operator's open project documents.
+Case("reopen_keeps_operator_project_documents_in_order", () =>
+    ProjectReopenSet.DocumentsToReopen(
+        [@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc", @"C:\p\a.pcbdoc", @"C:\p\P.PrjPcb"],
+        [@"C:\p\a.PcbDoc", @"C:\p\B.SchDoc", @"C:\p\P.PrjPcb"],
+        [@"C:\p\A.PcbDoc", @"C:\p\B.SchDoc"], [@"C:\p\P.PrjPcb"])
+    .SequenceEqual([@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc"]));
+Case("reopen_leaves_job_opened_documents_closed", () =>
+    ProjectReopenSet.DocumentsToReopen([@"C:\p\A.PcbDoc", @"C:\p\B.SchDoc"], [@"C:\p\B.SchDoc"],
+        [@"C:\p\A.PcbDoc", @"C:\p\B.SchDoc"], []).SequenceEqual([@"C:\p\B.SchDoc"]));
+Case("reopen_skips_foreign_and_excluded_documents", () =>
+    ProjectReopenSet.DocumentsToReopen([@"C:\q\Other.SchDoc", @"C:\p\Constraints.xml", @"C:\p\A.PcbDoc"],
+        [@"C:\q\Other.SchDoc", @"C:\p\Constraints.xml", @"C:\p\A.PcbDoc"],
+        [@"C:\p\A.PcbDoc", @"C:\p\Constraints.xml"], [@"C:\p\Constraints.xml"]).SequenceEqual([@"C:\p\A.PcbDoc"]));
+// Ruling main 06:25: the project file is never in the reopen set (ResolveProject owns it), even when listed as
+// open, at job start and among the project documents with nothing excluded.
+Case("reopen_never_lists_the_project_file", () =>
+    ProjectReopenSet.DocumentsToReopen([@"C:\p\P.PrjPcb", @"C:\p\A.SchDoc", @"C:\p\q.prjpcb"],
+        [@"C:\p\P.PrjPcb", @"C:\p\A.SchDoc", @"C:\p\q.prjpcb"],
+        [@"C:\p\A.SchDoc", @"C:\p\P.PrjPcb", @"C:\p\q.prjpcb"], []).SequenceEqual([@"C:\p\A.SchDoc"]));
+Case("reopen_lists_documents_still_closed", () =>
+    ProjectReopenSet.NotReopened([@"C:\p\B.SchDoc", @"C:\p\A.PcbDoc", @"C:\p\P.PrjPcb"], [@"c:\p\a.pcbdoc", @"C:\p\P.PrjPcb"])
+        .SequenceEqual([@"C:\p\B.SchDoc"]));
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

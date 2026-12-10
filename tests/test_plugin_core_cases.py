@@ -44,6 +44,9 @@ def core_cases():
     "bom_pascal_case_json_maps_to_snake_case", "bom_foreign_json_refused", "bom_invalid_json_refused", "bom_csv_unchanged",
     "bom_csv_unterminated_quote_refused", "bom_export_hash_equals_diff_before_hash", "bom_file_hash_covers_bom_bytes",
     "bom_csv_export_hash_is_file_bytes",
+    "reopen_keeps_operator_project_documents_in_order", "reopen_leaves_job_opened_documents_closed",
+    "reopen_skips_foreign_and_excluded_documents", "reopen_lists_documents_still_closed",
+    "reopen_never_lists_the_project_file",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

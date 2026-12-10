@@ -29,7 +29,11 @@ which always share one version number.
   project, copies that snapshot back byte-exact, reopens it and verifies hash, documents and the absent
   `Constraints.xml` (`project_restore` = `native_remove` or `backup_restore`). A snapshot outside the folder's
   backups or with another hash is 409 `SCHEMATIC_PROBE_SNAPSHOT_MISMATCH` before any write; a leftover after the
-  save no longer fails with `PROJECT_DOCUMENTS_NOT_SAVED` (now only a failed save does).
+  save no longer fails with `PROJECT_DOCUMENTS_NOT_SAVED` (now only a failed save does). The `backup_restore`
+  close no longer drops the operator's documents (CSTRSCH28): the project documents open before the close that were
+  already open when the job started are reopened in order after the reload (documents the job opened stay closed);
+  one that stays closed is 422 `PROJECT_RESTORE_REOPEN_FAILED` with its path. The `.PrjPcb` itself is never in that
+  set (the project reload restores it).
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

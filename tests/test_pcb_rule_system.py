@@ -457,7 +457,7 @@ def test_schematic_probe_remove_restores_the_pre_add_project_from_adds_snapshot(
         assert field in apply, field
     assert apply.index('"SCHEMATIC_PROBE_SNAPSHOT_MISMATCH"') < apply.index("Directory.CreateDirectory(backup);")
     write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
-    assert write.index("SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);") < write.index("RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!)")
+    assert write.index("SaveRestoredProjectDocuments(project, projectPath, documentsRemoved);") < write.index("RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart)")
     saving = _between(SOURCE, "internal static string[] SaveRestoredProjectDocuments(", "internal static string[] SavedProjectDocuments(")
     assert "stale.Length > 0" not in saving
     restore = _between(SOURCE, "internal static (string Path, IProject Project) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
@@ -469,3 +469,21 @@ def test_schematic_probe_remove_restores_the_pre_add_project_from_adds_snapshot(
     for code in ('"PROJECT_RESTORE_HASH_MISMATCH"', '"PROJECT_RESTORE_DOCUMENTS_DIFFER"', '"PROJECT_RESTORE_CONSTRAINTS_XML_RECREATED"'):
         assert code in restore[reopen:], code
     assert "WriteAllText" not in restore and "WriteAllBytes" not in restore
+
+
+def test_schematic_probe_restore_reopens_the_operator_documents_it_closed():
+    # CSTRSCH28 (ruling main 06:10): route b closes the project, so the documents open before the close that were the
+    # operator's (open at job start) are recorded in order and reopened after ResolveProject; job-opened ones stay
+    # closed. A document that stays closed fails with its path (no silent pass, no wider lifecycle contract).
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    assert apply.index("var openAtJobStart = WorkActions.OpenDocumentPaths(client);") < apply.index("Directory.CreateDirectory(backup);")
+    assert "RestorePreAddProject(client, project, projectPath, constraintsXml, baseline!, openAtJobStart)" in apply
+    restore = _between(SOURCE, "internal static (string Path, IProject Project) RestorePreAddProject(", "/// <summary>pcb.constraints.schematic_probe.apply (mutating")
+    record = restore.index("ProjectReopenSet.DocumentsToReopen(WorkActions.OpenDocumentPaths(client), openAtJobStart")
+    close = restore.index("WorkspaceActions.CloseProject(client, ")
+    resolve = restore.index("WorkspaceActions.ResolveProject(")
+    reopen = restore.index("IClientHelper.OpenDocument(client, ")
+    check = restore.index("ProjectReopenSet.NotReopened(")
+    assert record < close < resolve < reopen < check
+    assert '"PROJECT_RESTORE_REOPEN_FAILED"' in restore[check:]
+    assert "reopened_documents" in restore
