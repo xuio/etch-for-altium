@@ -58,7 +58,8 @@ which always share one version number.
 
 - Pad/via libraries, read-only (F06-PVLIB1): `library.pvlib.inspect` lists a `.PvLib` file's templates (kind, sizes,
   revision, `template_sha256`) and `pcb.padvia_links.inspect` reports pad/via template links as linked, unlinked,
-  out_of_date or missing_template. No library install, uninstall or edit.
+  out_of_date or missing_template. No library install, uninstall or edit. The PvLib document is read through a
+  kind-checked cast (no Altium type test); another kind answers 422 `PVLIB_DOCUMENT_UNAVAILABLE`.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

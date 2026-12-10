@@ -32,7 +32,9 @@ internal static class PadViaLibraryActions
             var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PVLIB", path)
                 ?? throw new ApiException(422, "PVLIB_OPEN_FAILED", path);
             var guard = ReadOnlyDocumentGuard.Begin(document, path, "library.pvlib.inspect", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
-            var library = (document is PCB.IPCB_PadViaLibraryDocument pvlib ? PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary(pvlib) : null)
+            PCB.IPCB_PadViaLibrary? library = null;
+            AltiumCast.TryTyped(() => library = PCB.IPCB_PadViaLibraryDocumentHelper.GetState_PadViaLibrary((PCB.IPCB_PadViaLibraryDocument)(object)document));
+            library = library
                 ?? throw new ApiException(422, "PVLIB_DOCUMENT_UNAVAILABLE", "The document did not expose IPCB_PadViaLibraryDocument.PadViaLibrary: " + path);
             var templates = Templates(library);
             var sealedResult = guard.Seal(new
