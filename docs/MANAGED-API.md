@@ -2686,10 +2686,12 @@ this Altium build lacks a member the route uses it fails with 422
 connection's `entry_ends`.
 
 `multiboard.assembly.export` writes a `.MbaDoc` assembly as STEP (`format: step`, the assembly document's
-`Export3DStep`) or Parasolid (`format: parasolid`, `MultiBoardAssembly:ExportPart` with `Action=ExportToXT` and
-`FileName`). `format: pdf3d` is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND` before any file or process work: on 26.12
-`ExportToPDF3D` ignores `FileName` and opens Altium's 'Export File' save dialog, so 3D PDF has no headless route; use
-STEP or Parasolid. `output_path` must carry the format's extension and may exist only with `overwrite: true`; the
+`Export3DStep`) or Parasolid (`format: parasolid`, the typed `IMBA_ServerDocument.Export3D(path, ePARASOLID)`), both
+through the object API with no dialog policy (any window is refused by the global monitor). The output's first bytes are
+read back (`ISO-10303-21` for STEP, `**ABCDEF` for Parasolid; otherwise `MBA_EXPORT_HEADER_MISMATCH`). `format: pdf3d`
+is refused with `MBA_EXPORT_FORMAT_DIALOG_BOUND` before any file or process work: on 26.12 `ExportToPDF3D` ignores
+`FileName` and opens Altium's 'Export File' save dialog and the typed `Export3D(path, ePDF)` writes nothing, so 3D PDF
+has no headless route; use STEP or Parasolid. `output_path` must carry the format's extension and may exist only with `overwrite: true`; the
 MbaDoc is not saved and its modified flag is restored. The MbaDoc is leased to the call before it is opened, so the
 document lifecycle check accepts it. STEP and Parasolid are proven live on 26.12.
 

@@ -165,6 +165,9 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- `multiboard.assembly.export` `format: parasolid` now goes through the typed `IMBA_ServerDocument.Export3D(path,
+  ePARASOLID)` instead of the `MultiBoardAssembly:ExportPart` menu process: no window is allowed, and STEP and
+  Parasolid outputs are read back by header (`MBA_EXPORT_HEADER_MISMATCH` when the file does not start like the format).
 
 - Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
   words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action

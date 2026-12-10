@@ -5,23 +5,26 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using DXP;
+using MBA = RT_MBA;
 using MBA2 = RT_MBA2.SDK;
 
 namespace Etch.Plugin;
 
 /// <summary><c>multiboard.assembly.export</c>: a STEP or Parasolid file of a MbaDoc, written without a dialog.
-/// STEP goes through the object API (<c>IMBA2_SDK_Document.Export3DStep</c>); Parasolid goes through Altium's own menu
-/// process <c>MultiBoardAssembly:ExportPart</c> with the target file name. 3D PDF is refused before any process call:
-/// Altium writes it only through its 'Export File' save dialog. The MbaDoc is read only: its hash must not change and
-/// its modified flag is restored.</summary>
+/// Both go through the typed object API with no window allowed: STEP through <c>IMBA2_SDK_Document.Export3DStep</c>,
+/// Parasolid through <c>IMBA_ServerDocument.Export3D(path, ePARASOLID)</c>; the output's first bytes are read back.
+/// 3D PDF is refused before any file work: Altium writes it only through its 'Export File' save dialog (the typed
+/// <c>Export3D(path, ePDF)</c> writes nothing, live 26.12). The MbaDoc is read only: its hash must not change and its
+/// modified flag is restored.</summary>
 internal static class MbaExportActions
 {
     internal const string Action = "multiboard.assembly.export";
 
-    private static readonly Dictionary<string, (string Process, string[] Extensions)> Formats = new(StringComparer.OrdinalIgnoreCase)
+    // Header = the first bytes every file of the format starts with (STEP part 21; Parasolid text transmit file).
+    private static readonly Dictionary<string, (string[] Extensions, string Header)> Formats = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["step"] = ("ExportToSTEP", [".step", ".stp"]),
-        ["parasolid"] = ("ExportToXT", [".x_t"])
+        ["step"] = ([".step", ".stp"], "ISO-10303-21"),
+        ["parasolid"] = ([".x_t"], "**ABCDEF")
     };
 
     internal static object Export(IClient client, JsonElement parameters)
@@ -30,8 +33,8 @@ internal static class MbaExportActions
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(Required(parameters, "path"));
         var format = Required(parameters, "format").ToLowerInvariant();
-        // Live 26.12: Action=ExportToPDF3D ignores FileName and opens Altium's 'Export File' save dialog (it delegates to
-        // Export3D:Export3D_PDF, the process behind the board 3D PDF error box), so refuse before any file or process work.
+        // Live 26.12: Action=ExportToPDF3D ignores FileName and opens Altium's 'Export File' save dialog, and the typed
+        // Export3D(path, ePDF) returns without writing anything, so refuse before any file or process work.
         if (format == "pdf3d")
             throw new ApiException(422, "MBA_EXPORT_FORMAT_DIALOG_BOUND",
                 "Altium writes a 3D PDF of a multi-board assembly only through its 'Export File' save dialog; use format step or parasolid.",
@@ -58,6 +61,7 @@ internal static class MbaExportActions
         MbaMirrorActions.WaitLoaded(sdk);
         AutomationModule.ReportActivity("mba.export", $"Exporting {format}");
         var watch = Stopwatch.StartNew();
+        // No ActionDialogPolicy: neither call expects a window, so the global monitor fails any modal closed.
         string route;
         if (format == "step")
         {
@@ -66,9 +70,8 @@ internal static class MbaExportActions
         }
         else
         {
-            var processParameters = $"Action={spec.Process}|FileName={output}";
-            NativeProcessPolicy.Dispatch(client, "MultiBoardAssembly:ExportPart", ref processParameters, IClientHelper.GetCurrentView(client));
-            route = $"MultiBoardAssembly:ExportPart Action={spec.Process}|FileName";
+            document.Export3D(output, AltiumEnum.Value<MBA.TMBAExport3DFormat>("ePARASOLID"));
+            route = "IMBA_ServerDocument.Export3D ePARASOLID";
         }
         var seconds = Math.Round(watch.Elapsed.TotalSeconds, 1);
         if (!wasModified && clientDocument.GetModified())
@@ -78,6 +81,10 @@ internal static class MbaExportActions
             throw new ApiException(500, "MBA_EXPORT_MUTATED_FILE", path, new { before, after });
         if (!File.Exists(output) || new FileInfo(output).Length == 0)
             throw new ApiException(422, "MBA_EXPORT_MISSING", "The native export wrote no file at output_path.", new { output, route, seconds });
+        var header = Header(output, spec.Header.Length);
+        if (!string.Equals(header, spec.Header, StringComparison.Ordinal))
+            throw new ApiException(422, "MBA_EXPORT_HEADER_MISMATCH", "The written file does not start like a " + format + " file.",
+                new { output, expected = spec.Header, actual = header, route });
         return new
         {
             status = "exported",
@@ -88,6 +95,14 @@ internal static class MbaExportActions
             route,
             seconds
         };
+    }
+
+    private static string Header(string file, int length)
+    {
+        var bytes = new byte[length];
+        using var stream = File.OpenRead(file);
+        var read = stream.Read(bytes, 0, length);
+        return System.Text.Encoding.ASCII.GetString(bytes, 0, read);
     }
 
     private static string Required(JsonElement value, string name) =>
