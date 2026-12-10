@@ -29,7 +29,7 @@ internal static class WorkspaceActions
         if (!File.Exists(path))
             throw new ApiException(404, "FILE_NOT_FOUND", path);
         var before = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
-        if (!string.Equals(before, expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "The candidate sheet changed on disk.", new
             {
                 expected,

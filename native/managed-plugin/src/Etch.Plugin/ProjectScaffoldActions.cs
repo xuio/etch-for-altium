@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.IO;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -168,7 +169,7 @@ internal static class ProjectScaffoldActions
         if (string.IsNullOrWhiteSpace(expected))
             throw new ApiException(400, "SCAFFOLD_PLAN_HASH_REQUIRED", "Apply requires the host plan desired_hash.");
         var actualDesiredHash = DesiredHash(desired);
-        if (!expected.Equals(actualDesiredHash, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actualDesiredHash))
             throw new ApiException(409, "SCAFFOLD_PLAN_STALE", "The scaffold desired document no longer matches the host plan.", new
             {
                 expected,

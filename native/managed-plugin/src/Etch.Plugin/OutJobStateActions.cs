@@ -44,7 +44,7 @@ internal static class OutJobStateActions
         var receiptPath = config.RequireAllowedPath(Required(parameters, "receipt_path"));
         using var stateLock = ProviderStateLock.Acquire(input.Path, "design.outjob.apply");
         var fresh = Build(input);
-        if (saved["content_hash"]?.GetValue<string>() != expected || fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "OUTJOB_PLAN_STALE", "Saved and freshly reproduced OutJob plans are not the exact approved plan.", new
             {
                 expected,

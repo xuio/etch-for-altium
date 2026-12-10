@@ -231,7 +231,7 @@ internal static partial class LibraryModelActions
         if (!parameters.TryGetProperty("changes", out var changes) || changes.ValueKind != JsonValueKind.Array || changes.GetArrayLength() == 0)
             throw new ApiException(400, "MODEL_CHANGES_REQUIRED", "changes must be a non-empty array.");
         var actual = Hash(path);
-        if (actual != expected)
+        if (!FileSha256.Matches(expected, actual))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed after model alignment planning.", new
             {
                 expected,
@@ -424,7 +424,7 @@ internal static partial class LibraryModelActions
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
         var before = Hash(path);
-        if (before != expected)
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed before transformed STEP export.", new
             {
                 expected,
@@ -540,7 +540,7 @@ internal static partial class LibraryModelActions
         var path = PathValue(parameters);
         var expected = Required(parameters, "expected_sha256").ToLowerInvariant();
         var libraryBefore = Hash(path);
-        if (libraryBefore != expected)
+        if (!FileSha256.Matches(expected, libraryBefore))
             throw new ApiException(409, "NATIVE_STATE_STALE", "PcbLib changed before board-level STEP probe.", new
             {
                 expected,

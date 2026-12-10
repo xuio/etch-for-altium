@@ -116,7 +116,7 @@ internal static partial class ReusableBlockActions
         var path = RequirePath(parameters, "path", ".SchDoc");
         var stableId = RequiredString(parameters, "stable_id");
         var parentHash = HashFile(path);
-        if (apply && !parentHash.Equals(RequiredString(parameters, "expected_sha256"), StringComparison.OrdinalIgnoreCase))
+        if (apply && !FileSha256.Matches(RequiredString(parameters, "expected_sha256"), parentHash))
             throw new ApiException(409, "NATIVE_STATE_STALE", "SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_sha256"), actual = parentHash });
         // Read before this call opens anything: opening a hidden sheet can set the modified flag without an edit.
         var parentModified = IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true;
@@ -321,9 +321,9 @@ internal static partial class ReusableBlockActions
         };
         if (apply)
         {
-            if (!parentHash.Equals(RequiredString(parameters, "expected_sha256"), StringComparison.OrdinalIgnoreCase))
+            if (!FileSha256.Matches(RequiredString(parameters, "expected_sha256"), parentHash))
                 throw new ApiException(409, "NATIVE_STATE_STALE", "Parent SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_sha256"), actual = parentHash });
-            if (!childHash.Equals(RequiredString(parameters, "expected_child_sha256"), StringComparison.OrdinalIgnoreCase))
+            if (!FileSha256.Matches(RequiredString(parameters, "expected_child_sha256"), childHash))
                 throw new ApiException(409, "NATIVE_STATE_STALE", "Child SchDoc changed after planning.", new { expected = JsonFields.String(parameters, "expected_child_sha256"), actual = childHash });
         }
         if (!apply || result.state == "unchanged")

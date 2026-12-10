@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -36,7 +37,7 @@ internal static class LogicalConnectivityActions
         if (string.IsNullOrWhiteSpace(expected))
             throw new ApiException(400, "LOGICAL_PLAN_HASH_REQUIRED", "Apply requires the host plan desired_hash.");
         var actualDesiredHash = "sha256:" + CanonicalJson.Hash(desired);
-        if (!expected.Equals(actualDesiredHash, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actualDesiredHash))
             throw new ApiException(409, "LOGICAL_PLAN_HASH_STALE", "Logical desired state changed after planning.", new
             {
                 expected,

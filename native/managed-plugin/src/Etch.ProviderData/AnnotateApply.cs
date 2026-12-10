@@ -43,7 +43,7 @@ public static class AnnotateApply
     /// is refused before any backup or write.</summary>
     public static void RequirePlanHash(string expected, string actual, [ErrorStatus(409)] string code, string message)
     {
-        if (!string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, actual))
             throw new AnnotateRefusal(409, code, message, new { expected, actual });
     }
 

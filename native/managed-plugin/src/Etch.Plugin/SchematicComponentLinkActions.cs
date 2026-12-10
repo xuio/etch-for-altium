@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -188,7 +189,7 @@ internal static class SchematicComponentLinkActions
                 IClientHelper.GetDocumentByPath(client, path)?.SetModified(false);
                 Close(client, path);
                 File.Copy(backup, path, true);
-                if (!Hash(path).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                if (!FileSha256.Matches(expected, Hash(path)))
                     throw new IOException("restored hash mismatch");
             }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Schematic component-link apply failed and rollback could not be verified.", new { phase, apply_error = error.Message, rollback_error = rollback.Message, backup }); }
@@ -383,7 +384,7 @@ internal static class SchematicComponentLinkActions
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
     private static string HashJson(JsonElement value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions.Default)))).ToLowerInvariant();
-    private static bool FixedHash(string expected, string actual) => expected.Length == 64 && actual.Length == 64 && CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(expected.ToLowerInvariant()), Encoding.ASCII.GetBytes(actual.ToLowerInvariant()));
+    private static bool FixedHash(string expected, string actual) => FileSha256.Matches(expected, actual);
     private static void RequireHash(string path, string expected)
     {
         var actual = Hash(path);

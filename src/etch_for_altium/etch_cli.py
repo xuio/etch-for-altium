@@ -19,6 +19,7 @@ from .etch_client import _print as _print_full, url_given
 from .managed_bridge import JobDetached, JobInterrupted, JobWaitTimeout, ManagedBridgeError
 from .schematic_state import DRC_NOT_IN_DOMAIN
 from .schematic_surfaces import DigestBudgetError
+from .artifacts import sha256_matches
 
 try:  # internal lab verbs: a top-level package of the private ops repository (ops/python on PYTHONPATH)
     import etch_lab
@@ -3071,7 +3072,7 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
                 if supplied_hash is None:
                     report["content_hash"] = expected_hash
                     dump(args.report, report)
-                elif supplied_hash != expected_hash:
+                elif not sha256_matches(supplied_hash, expected_hash):
                     raise ValueError("native schematic check report hash does not match canonical content")
                 value = {**value, "report_hash": report["content_hash"], "report_path": args.report}
         elif args.command == "release batch apply":

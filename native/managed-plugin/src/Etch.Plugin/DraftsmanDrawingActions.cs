@@ -71,7 +71,7 @@ internal static class DraftsmanDrawingActions
         AutomationModule.LeaseDocumentPaths([input.Path]);
         using var stateLock = ProviderStateLock.Acquire(input.Path, ApplyAction);
         var plan = BuildPlan(client, input);
-        if (plan["content_hash"]!.GetValue<string>() != expected)
+        if (!FileSha256.Matches(expected, plan["content_hash"]!.GetValue<string>()))
             throw new ApiException(409, "DRAFTSMAN_DRAWING_PLAN_STALE", "The freshly reproduced plan differs from expected_plan_hash.", new { expected, actual = plan["content_hash"]!.GetValue<string>() });
         var attribution = candidate ? null : ApprovalAttributionActions.Require(parameters, plan);
         var operations = plan["operations"]!.AsArray();
