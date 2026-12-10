@@ -1640,7 +1640,7 @@
     {
       "action": "library.pvlib.export",
       "description": "Export a board's pad/via templates to a new .PvLib; source guarded by if_hash, new file reopened and read back.",
-      "effect": "write",
+      "effect": "write-design",
       "family": "pcb-construction",
       "maturity": "available",
       "mutating": true,

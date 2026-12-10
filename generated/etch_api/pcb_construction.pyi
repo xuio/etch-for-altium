@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 
-# library.pvlib.export  effect=write
+# library.pvlib.export  effect=write-design
 def library_pvlib_export(
     *,
     if_hash: str,
