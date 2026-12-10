@@ -16,6 +16,9 @@ namespace Etch;
 /// Custom-shape pads: Altium normalizes the x/y size of a pad layer whose shape is customshape on a later
 /// whole-library save (a written 728346x531496 reads back 10000x10000), so for those layers the size fields are left
 /// out of the compare; the outline (custom_shapes), offsets and layer data still compare. Hashes stay as pulled.
+/// Symbol implementation links: Altium resets the provenance flags integrated_model and database_model on save of a
+/// SchLib (written true, read back false), so they are left out of the compare for implementations rows only; the
+/// model name, type, map, datafile links and the other flags still compare.
 /// </summary>
 public static class LibraryCompare
 {
@@ -31,6 +34,9 @@ public static class LibraryCompare
         (new[] { "mid_shape" }, new[] { "mid_x_size_internal", "mid_y_size_internal" }),
         (new[] { "bottom_shape" }, new[] { "bottom_x_size_internal", "bottom_y_size_internal" }),
     };
+
+    // Symbol implementation flags Altium sets itself on save (provenance of the model, not link content).
+    static readonly string[] ImplementationProvenanceKeys = { "integrated_model", "database_model" };
 
     /// <summary>Degrees in [0, 360); values within 1e-9 of a full turn become 0.</summary>
     public static double NormalizeDegrees(double value)
@@ -67,6 +73,10 @@ public static class LibraryCompare
                 if (shapeKeys.Any(key => IsCustomShape(obj[key])))
                     foreach (var key in sizeKeys)
                         obj.Remove(key);
+            if (obj["implementations"] is JsonArray implementations)
+                foreach (var implementation in implementations.OfType<JsonObject>())
+                    foreach (var key in ImplementationProvenanceKeys)
+                        implementation.Remove(key);
             foreach (var name in obj.Select(pair => pair.Key).ToList())
             {
                 if (RotationKeys.Contains(name))

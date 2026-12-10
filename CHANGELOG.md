@@ -144,6 +144,13 @@ which always share one version number.
 
 ### Fixed
 
+- Library converge (S12 footprint-link flag drift): writing symbols whose footprint links carry
+  `integrated_model`/`database_model` true into a SchLib refused with `LIBRARY_STATE_DRIFT_REMAINS`, because Altium
+  resets both provenance flags on save (seen: 39 symbols into a new SchLib, 143 links, 31 symbols drifted). Plan,
+  drift and collateral checks now leave these two flags out of symbol `implementations` rows (the model name, type,
+  pin map, datafile links and other flags still compare); pull still writes what Altium reports, so content hashes
+  do not change.
+
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
