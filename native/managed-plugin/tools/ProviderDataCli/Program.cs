@@ -5,6 +5,12 @@ using Etch.ProviderData;
 
 return Run(args);
 
+static JsonObject NativeTarget(string project, string archive)
+{
+    Etch.ProviderData.ProjectPackageCore.CheckNativeTarget(project, archive);
+    return new JsonObject { ["ok"] = true };
+}
+
 static JsonArray BrokenExporterChecks(JsonArray? rows)
 {
     var results = new JsonArray();
@@ -556,10 +562,16 @@ static int Run(string[] args)
                             "verify" => Etch.ProviderData.ProjectPackageCore.Verify(step["archive"]!.GetValue<string>()),
                             "unpack" => Etch.ProviderData.ProjectPackageCore.Unpack(step["archive"]!.GetValue<string>(), step["destination"]!.GetValue<string>()),
                             "entry" => JsonValue.Create(Etch.ProviderData.ProjectPackageCore.EntryName(step["name"]!.GetValue<string>())),
+                            "native-inspect" => Etch.ProviderData.ProjectPackageCore.InspectNative(step["archive"]!.GetValue<string>(), step["project"]!.GetValue<string>(),
+                                step["members"]!.AsArray().Select(m => m!.GetValue<string>()).ToArray()),
+                            "release-ledger" => Etch.ProviderData.Domain4State.BuildArtifactLedger(step["request"]!.AsObject()),
+                            "verify-ledger" => Etch.ProviderData.Domain4State.VerifyArtifactLedger(step["ledger"]!.AsObject(), true),
+                            "native-target" => NativeTarget(step["project"]!.GetValue<string>(), step["archive"]!.GetValue<string>()),
                             var other => throw new ArgumentException(other)
                         }));
                     }
                     catch (Etch.ProviderData.ProjectPackageException error) { results.Add((JsonNode?)new JsonObject { ["error"] = error.Code }); }
+                    catch (InvalidDataException error) { results.Add((JsonNode?)new JsonObject { ["error"] = error.Message }); }
                 }
                 Console.WriteLine(results.ToJsonString()); return 0;
             }

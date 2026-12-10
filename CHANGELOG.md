@@ -48,6 +48,18 @@ which always share one version number.
   schematic.apply `differential-pair` parameter sets (DifferentialPair=True), one per net, since Altium needs the
   directive on both nets; the plan object therefore requires `negative_at` (on-grid point on the negative net) next
   to `at` (positive net). Readback requires both (`<id>` and `<id>:negative`). Net class directives stay refused.
+- `project.package.apply` `engine: "native"`: Altium's own Project Packager through the typed
+  `IWSM_Workspace.DM_CreateProjectPackage` with a fixed managed `IProjectPackagerConfig` (no history, no generated
+  outputs, no server unlink); no dialog allow-list, so any modal or new window fails closed (`PACKAGE_NATIVE_WINDOW`)
+  and removes the archive; sources hashed before/after (`PACKAGE_MUTATED_FILE`); the zip is read back for the project
+  and every member (`PACKAGE_NATIVE_INCOMPLETE`, `PACKAGE_NATIVE_ENTRY_UNSAFE`). The etch zip stays the default.
+  Altium gets the archive name only (the zip is moved to `archive_path`); a 90 s watchdog aborts a hanging call
+  (504 `PACKAGE_NATIVE_TIMEOUT`, windows closed, archive removed) and the receipt/error list the config getters
+  Altium called. Opt-in; one name-only native call completed live (5-member zip, about 2 s, 9 config getters).
+- `release.run` `expected_paths` entries may be `{"path", "allow_empty": true}`: that zero-byte artifact is recorded
+  as `declared_empty` in the ledger (the verifier accepts zero bytes only with the flag); any other empty file still
+  fails. A failed `release.run` now closes every document it opened (no `STALE_OPEN_DOCUMENT` afterwards). The
+  host path guard no longer reads an `expected_paths` entry object's `path` as a host path (`PATH_NOT_ALLOWED`).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

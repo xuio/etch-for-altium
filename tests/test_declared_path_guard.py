@@ -45,3 +45,24 @@ def test_generated_key_set_comes_from_the_catalogue():
     text = GENERATED.read_text(encoding="utf-8")
     assert '"path",' in text and '"output_path",' in text
     assert "source_hierarchical_path" not in text
+
+
+def _release(entry: object) -> dict:
+    return {"project_path": "C:\\Etch\\p\\A.PrjPcb", "output_directory": "C:\\Etch\\p\\rel",
+            "artifact_path": "C:\\Etch\\p\\ledger.json",
+            "expected_paths": ["A.GTL", entry], "expected_products": []}
+
+
+def _walk(tmp_path: Path, params: dict, walk: str) -> dict:
+    source = tmp_path / "params.json"
+    source.write_text(json.dumps(params))
+    done = subprocess.run(["dotnet", str(ensure_cli()), "declared-path-guard", "--params", str(source),
+                           "--root", "C:\\Etch\\", "--action", "release.run", "--walk", walk],
+                          check=True, capture_output=True, text=True, env={**os.environ, "DOTNET_ROLL_FORWARD": "Major"})
+    return json.loads(done.stdout)
+
+
+def test_release_expected_path_objects_are_relative_names_not_host_paths(tmp_path):
+    params = _release({"path": "A-macro.APR_LIB", "allow_empty": True})
+    assert _walk(tmp_path, params, "lease") == {"paths": ["C:\\Etch\\p\\A.PrjPcb", "C:\\Etch\\p\\ledger.json"]}
+    assert _walk(tmp_path, _release({"path": "A.PcbDoc"}), "lifecycle") == {"paths": ["C:\\Etch\\p\\A.PrjPcb"]}

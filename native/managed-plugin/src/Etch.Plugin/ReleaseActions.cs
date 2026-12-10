@@ -30,7 +30,7 @@ internal static class ReleaseActions
         if (!documentPaths.Contains(projectPath, StringComparer.OrdinalIgnoreCase))
             throw new ApiException(400, "PROJECT_HASH_NOT_DECLARED", "document_paths must include project_path.");
         var planHash = RequiredQualifiedHash(parameters, "plan_hash");
-        var expectedPaths = Strings(parameters, "expected_paths").Select(NormalizeRelative).ToArray();
+        var (expectedPaths, expectedEntries) = ExpectedEntries(parameters);
         if (expectedPaths.Length == 0 || expectedPaths.Distinct(StringComparer.Ordinal).Count() != expectedPaths.Length)
             throw new ApiException(400, "EXPECTED_PATHS_INVALID", "expected_paths must be nonempty and unique.");
         if (!parameters.TryGetProperty("expected_products", out var expectedProductsElement) || expectedProductsElement.ValueKind != JsonValueKind.Array)
@@ -99,7 +99,7 @@ internal static class ReleaseActions
             ["artifact_root"] = outputDirectory,
             ["started_utc"] = started.ToString("O"),
             ["finished_utc"] = DateTimeOffset.UtcNow.ToString("O"),
-            ["expected_paths"] = new JsonArray(expectedPaths.Select(path => JsonValue.Create(path)).ToArray())
+            ["expected_paths"] = expectedEntries
         };
         JsonObject manifest;
         try
@@ -137,6 +137,39 @@ internal static class ReleaseActions
             throw new ApiException(400, "FIELD_REQUIRED", name);
         return value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()) ? item.GetString()! : throw new ApiException(400, "INVALID_FIELD_TYPE", name + " must contain strings.")).ToArray();
     }
+    /// <summary>expected_paths: each entry a relative path or {"path": ..., "allow_empty": true} (a declared-empty
+    /// artifact, recorded so in the ledger; every other zero-byte artifact still fails the release).</summary>
+    private static (string[] Paths, JsonArray Entries) ExpectedEntries(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("expected_paths", out var value) || value.ValueKind != JsonValueKind.Array)
+            throw new ApiException(400, "FIELD_REQUIRED", "expected_paths");
+        var paths = new List<string>();
+        var entries = new JsonArray();
+        foreach (var item in value.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+            {
+                var path = NormalizeRelative(item.GetString()!);
+                paths.Add(path);
+                entries.Add(JsonValue.Create(path));
+                continue;
+            }
+            if (item.ValueKind != JsonValueKind.Object)
+                throw new ApiException(400, "INVALID_FIELD_TYPE", "expected_paths must contain strings or {\"path\", \"allow_empty\"} objects.");
+            JsonFields.Only(item, "expected_paths entry", "path", "allow_empty");
+            var entryPath = NormalizeRelative(RequiredString(item, "path"));
+            var allowEmpty = item.TryGetProperty("allow_empty", out var flag) && flag.ValueKind switch
+            {
+                JsonValueKind.True => true,
+                JsonValueKind.False => false,
+                _ => throw new ApiException(400, "INVALID_FIELD_TYPE", "allow_empty must be a boolean.")
+            };
+            paths.Add(entryPath);
+            entries.Add(allowEmpty ? new JsonObject { ["path"] = entryPath, ["allow_empty"] = true } : JsonValue.Create(entryPath));
+        }
+        return (paths.ToArray(), entries);
+    }
+
     private static string NormalizeRelative(string value)
     {
         var normalized = value.Replace('\\', '/');

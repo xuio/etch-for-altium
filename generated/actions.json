@@ -4841,13 +4841,14 @@
     },
     {
       "action": "project.package.apply",
-      "description": "Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. Altium's Project Packager is a wizard dialog, so etch builds the bundle itself; no Altium document is written.",
+      "description": "Bundle a saved project into a new zip: the project file, its documents and project libraries from Altium's project model, optional outputs of an earlier fabrication run, and a deterministic manifest with every file's size and SHA-256; the zip is re-read and hash-checked before it is admitted. By default etch builds the bundle itself; engine native runs Altium's Project Packager through the typed DM_CreateProjectPackage (fixed config, no history, no server unlink, any window fails closed, sources hashed, zip read back). No Altium document is written.",
       "effect": "write-artifact",
       "family": "output",
       "maturity": "available",
       "mutating": true,
       "params": {
         "archive_path": "output-path",
+        "engine": "value",
         "library_paths": "design-doc",
         "outputs_directory": "design-doc",
         "project_path": "design-doc"
@@ -4993,7 +4994,7 @@
     },
     {
       "action": "release.run",
-      "description": "Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate exact expected fabrication/assembly products, emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
+      "description": "Preflight native OutJob source/project/container bindings; generate into a dedicated empty local root, validate exact expected fabrication/assembly products (an expected_paths entry may be {path, allow_empty} for a declared-empty file), emit a hash-bound artifact ledger, and restore the authored OutJob variant state and exact native bytes without external publication.",
       "effect": "write-artifact",
       "family": "output",
       "maturity": "available",
