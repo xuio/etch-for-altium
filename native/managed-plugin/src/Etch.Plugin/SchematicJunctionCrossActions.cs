@@ -53,6 +53,7 @@ internal static class SchematicJunctionCrossActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "schematic.junctions.cross.apply params", "path", "if_hash", "mode", "grid", "out_dir", "fault_after");
+        var gridParam = JsonFields.LengthString(parameters, "grid");      // H170: a unit string, refused bare before the document opens
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "INVALID_PARAMS", "path is required."));
         if (!File.Exists(path) || !path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
@@ -82,7 +83,7 @@ internal static class SchematicJunctionCrossActions
                 throw new ApiException(409, "SHA256_MISMATCH", path, new { if_hash = ifHash, actual_sha256 = input });
             server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "");
             schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
-            grid = parameters.TryGetProperty("grid", out _) ? JsonFields.Int(parameters, "grid") : schematic.GetState_SnapGridSize();
+            grid = gridParam is { } gridLength ? NativeUnits.NanometersToCoord(gridLength.Nm) : schematic.GetState_SnapGridSize();
             var request = Input(schematic, path, located, polygons);
             request["mode"] = mode;
             request["grid"] = grid;

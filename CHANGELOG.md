@@ -523,6 +523,11 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- Action and MCP lengths need units (H170 U6): `schematic.coords.round.plan`/`.apply` and
+  `schematic.junctions.cross.apply` `grid`, `multiboard.assembly.mating_candidates` `ray_radius` and the mate
+  items' `ray_radius` (the candidates reply now gives it as `"1mm"`), and the MCP `etch_spatial` `margin`/`within`/
+  `coupled_within` and `etch_render` `margin` take unit strings (`"100mil"`, `"0.5mm"`); any JSON number is refused
+  with `BARE_LENGTH`. Pixel width/height stay px.
 - CLI lengths need units (H170): every CLI length option (`--width`, `--max-escape`, `--margin`, `--grid`,
   `--region`, `--within`, `--search`, `--step`, `--coupled-within`, `--resolution`, `pcb route --from/--to/--via/--area`,
   `model --zoom`) and the MCP render `region` take unit strings (e.g. `0.2mm`, `8mil`, `0mm,0mm,20mm,10mm`); a bare

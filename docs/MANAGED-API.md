@@ -3816,8 +3816,8 @@ proved a three-difference apply and a forced post-execution rollback
 without an ECO dialog or focus dependency.
 
 Coordinate rounding: `schematic.coords.round.plan` {`path`, `grid`?} reads part, port, net label, junction and
-power object locations and wire vertices through the typed SCH API and snaps them to `grid` (internal SCH
-coordinates; default the document's snap grid; halves round away from zero) in the Altium-free core
+power object locations and wire vertices through the typed SCH API and snaps them to `grid` (a length with its unit, e.g.
+`"100mil"`; a bare number is `BARE_LENGTH`; reported in internal SCH coordinates; default the document's snap grid; halves round away from zero) in the Altium-free core
 `SchCoordRoundCore`. It returns `points` and `wire_vertices` ({`from`, `to`}), `off_grid_count` and `conflicts`
 (`SEGMENT_COLLAPSED`, `WIRE_OVERLAP`, `WIRE_NEW_TOUCH` between different wires that the snap newly creates); an
 apply must refuse a plan with conflicts. Component pins move with their part and are not snapped separately.

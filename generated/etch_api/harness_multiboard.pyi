@@ -103,7 +103,7 @@ def multiboard_assembly_mating_candidates(
     *,
     part_ids: list[Any] = ...,
     path: str = ...,
-    ray_radius: float = 1.0,
+    ray_radius: str = ...,
 ) -> dict[str, Any]:
     """Resolve stable native board/component mating faces using bounded axis-ray queries for reviewed mate creation."""
 

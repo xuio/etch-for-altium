@@ -16,6 +16,7 @@ internal static class SchematicCoordRoundActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "schematic.coords.round.plan params", "path", "grid");
+        var gridParam = JsonFields.LengthString(parameters, "grid");      // H170: a unit string, refused bare before the document opens
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "INVALID_PARAMS", "path is required."));
         if (!File.Exists(path) || !path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "SCHDOC_NOT_FOUND", path);
@@ -27,7 +28,7 @@ internal static class SchematicCoordRoundActions
         {
             var server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "");
             var schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
-            long grid = parameters.TryGetProperty("grid", out _) ? JsonFields.Int(parameters, "grid") : schematic.GetState_SnapGridSize();
+            long grid = gridParam is { } gridLength ? NativeUnits.NanometersToCoord(gridLength.Nm) : schematic.GetState_SnapGridSize();
             if (grid <= 0)
                 throw new ApiException(400, "ROUND_GRID_INVALID", "grid must be a positive internal SCH coordinate.");
             var (points, wires) = Collect(schematic, path, null, null);
@@ -35,7 +36,7 @@ internal static class SchematicCoordRoundActions
             plan["status"] = "planned";
             plan["path"] = path;
             plan["sha256"] = before;
-            plan["grid_source"] = parameters.TryGetProperty("grid", out _) ? "param" : "document snap grid";
+            plan["grid_source"] = gridParam is not null ? "param" : "document snap grid";
             plan["authority"] = "typed SCH location and wire vertex readback; component pins move with the part and are not snapped separately";
             return plan;
         }
@@ -57,6 +58,7 @@ internal static class SchematicCoordRoundActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "schematic.coords.round.apply params", "path", "if_hash", "grid", "out_dir", "fault_after");
+        var gridParam = JsonFields.LengthString(parameters, "grid");      // H170: a unit string, refused bare before the document opens
         var config = ServerConfig.Load();
         var path = config.RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "INVALID_PARAMS", "path is required."));
         if (!File.Exists(path) || !path.EndsWith(".SchDoc", StringComparison.OrdinalIgnoreCase))
@@ -83,7 +85,7 @@ internal static class SchematicCoordRoundActions
         {
             server = SCH.GlobalVars.SchServer ?? throw new ApiException(503, "SCH_SERVER_UNAVAILABLE", "");
             schematic = SCH.ISch_ServerInterfaceHelper.GetSchDocumentByPath(server, path) ?? throw new ApiException(422, "SCHDOC_NATIVE_UNAVAILABLE", path);
-            grid = parameters.TryGetProperty("grid", out _) ? JsonFields.Int(parameters, "grid") : schematic.GetState_SnapGridSize();
+            grid = gridParam is { } gridLength ? NativeUnits.NanometersToCoord(gridLength.Nm) : schematic.GetState_SnapGridSize();
             if (grid <= 0)
                 throw new ApiException(400, "ROUND_GRID_INVALID", "grid must be a positive internal SCH coordinate.");
             var (points, wires) = Collect(schematic, path, located, polygons);

@@ -283,12 +283,12 @@ def schematic_connectivity_inspect(
 
 
 # schematic.coords.round.apply  effect=write-design
-def schematic_coords_round_apply(*, if_hash: str, path: str, grid: int = ..., out_dir: str = ...) -> dict[str, Any]:
+def schematic_coords_round_apply(*, if_hash: str, path: str, grid: str = ..., out_dir: str = ...) -> dict[str, Any]:
     """Snap off-grid schematic coordinates to a grid, hash-bound"""
 
 
 # schematic.coords.round.plan  effect=read
-def schematic_coords_round_plan(*, path: str, grid: int = ...) -> dict[str, Any]:
+def schematic_coords_round_plan(*, path: str, grid: str = ...) -> dict[str, Any]:
     """Plan snapping off-grid schematic coordinates to a grid"""
 
 
@@ -326,7 +326,7 @@ def schematic_junctions_cross_apply(
     if_hash: str,
     mode: str,
     path: str,
-    grid: int = ...,
+    grid: str = ...,
     out_dir: str = ...,
 ) -> dict[str, Any]:
     """Add, remove or T-split cross junctions, hash-bound"""

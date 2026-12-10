@@ -430,7 +430,7 @@ def test_etch_spatial_runs_every_query_offline_from_saved_geometry(tmp_path):
     under = call(server, "etch_spatial", {"query": "under", "source": str(path), "part": ["U1"], "layers": ["L2"]})
     assert not under.get("isError") and "SPI" in under["value"]["foreign_track_nets"]
     assert under["value"]["geometry"]["source"] == "saved" and under["value"]["exit_code"] == 0
-    near = call(server, "etch_spatial", {"query": "gaps", "source": str(path), "net": "SPI", "within": 0.5})["value"]
+    near = call(server, "etch_spatial", {"query": "gaps", "source": str(path), "net": "SPI", "within": "0.5mm"})["value"]
     assert "SW" in near["text"] and near["exit_code"] == 0
     summary = call(server, "etch_spatial", {"query": "geometry", "source": str(path)})["value"]
     assert summary["status"] == "complete" and "text" not in summary
