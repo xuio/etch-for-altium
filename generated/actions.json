@@ -5605,6 +5605,18 @@
       }
     },
     {
+      "action": "schematic.unions.inspect",
+      "description": "Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists.",
+      "effect": "read",
+      "family": "schematic",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "settings.apply",
       "description": "Apply a settings plan: typed backup of every reviewed key, expected-value write, readback, full rollback on any mismatch, receipt. R2 items need a sealed operator approval of the plan hash; restart-effect items need accept_restart.",
       "effect": "write-host",

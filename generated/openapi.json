@@ -467,6 +467,7 @@
               "schematic.sheets.inspect",
               "schematic.state.plan",
               "schematic.topology.inspect",
+              "schematic.unions.inspect",
               "settings.apply",
               "settings.export",
               "settings.import",
