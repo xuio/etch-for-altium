@@ -10,7 +10,7 @@ using DXP;
 
 namespace Etch.Plugin;
 
-internal sealed record JobResourceBudget(int ExpectedDocumentCount, long MemoryCeilingBytes, int RenderCount, int EstimatedNativePasses, bool LargeJob, string PolicySource);
+internal sealed record JobResourceBudget(int ExpectedDocumentCount, long MemoryCeilingBytes, int RenderCount, int EstimatedNativePasses, bool LargeJob, string PolicySource, long HeadroomBytes = 0, long HardCapBytes = 0);
 
 /// <summary>Owns one serial native job's complete editor-document and resource-budget lifecycle.</summary>
 internal sealed class DocumentLifecycleSession
@@ -28,6 +28,7 @@ internal sealed class DocumentLifecycleSession
     private readonly long _blockingDialogSequenceBefore;
     private readonly HashSet<string> _retainedNativeDependencies = new(StringComparer.OrdinalIgnoreCase);
     private long _peakPrivateMemory;
+    private long? _openBaseline;
     private bool _finished;
 
     private DocumentLifecycleSession(ManagedJob job, IClient client, JobResourceBudget budget, Dictionary<string, NativeDocumentState> initial, HashSet<string> declared, string? retainedPath)
@@ -143,9 +144,15 @@ internal sealed class DocumentLifecycleSession
     /// unexpected-document detection without requiring the host to parse
     /// Altium project files or enter the object model on an exact cache hit.
     /// </summary>
+    // PS-MEM-PEAK9: open baseline B = private bytes at the job's first document lease/retention (declared project open,
+    // before the first native mutation). Unsampled B gives no relief: C = cfg.
+    private void SampleOpenBaseline() { if (_openBaseline is null) _openBaseline = PrivateMemory(); }
+    private long MemoryCeiling() => DocumentLifecycleCore.EffectiveMemoryCeiling(_budget.MemoryCeilingBytes, _openBaseline, _budget.HeadroomBytes, _budget.HardCapBytes);
+
     internal static void LeaseDocumentPaths(IEnumerable<string> paths)
     {
         var session = _current ?? throw new ApiException(500, "DOCUMENT_LIFECYCLE_NOT_ACTIVE", "Native document leases require an active lifecycle session.");
+        session.SampleOpenBaseline();
         foreach (var path in paths)
         {
             if (string.IsNullOrWhiteSpace(path))
@@ -157,6 +164,7 @@ internal sealed class DocumentLifecycleSession
     internal static void RetainNativeDependencyPaths(IEnumerable<string> paths)
     {
         var session = _current ?? throw new ApiException(500, "DOCUMENT_LIFECYCLE_NOT_ACTIVE", "Native dependency retention requires an active lifecycle session.");
+        session.SampleOpenBaseline();
         var retained = new List<string>();
         foreach (var path in paths)
         {
@@ -372,21 +380,24 @@ internal sealed class DocumentLifecycleSession
             findings.Add(new JsonObject { { "code", "NATIVE_PASS_BUDGET_MISMATCH" }, { "actual", resourceActuals.NativePasses }, { "expected", _budget.EstimatedNativePasses } });
         if (blockingModalIncidents > 0)
             findings.Add(new JsonObject { { "code", "BLOCKING_MODAL_INCIDENT_DURING_JOB" }, { "count", blockingModalIncidents } });
-        if (_peakPrivateMemory > _budget.MemoryCeilingBytes)
-            findings.Add(new JsonObject { { "code", "MEMORY_BUDGET_EXCEEDED" }, { "actual", _peakPrivateMemory }, { "maximum", _budget.MemoryCeilingBytes } });
+        // PS-MEM-PEAK9: one rule with DocumentLifecycleCore.Verify: over C = min(K, max(cfg, B + H)) the report is "failed".
+        var memoryCeiling = MemoryCeiling();
+        var memoryExceeded = DocumentLifecycleCore.MemoryBudgetExceeded(_peakPrivateMemory, memoryCeiling);
+        if (memoryExceeded)
+            findings.Add(new JsonObject { { "code", "MEMORY_BUDGET_EXCEEDED" }, { "actual", _peakPrivateMemory }, { "maximum", memoryCeiling } });
         // Budget/estimate mismatches are recorded but advisory: an estimate is not a safety
         // property. Documents left open and blocking dialogs still fail the job.
-        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH" or "MEMORY_BUDGET_EXCEEDED"));
+        var failed = actionOutcome != "succeeded" || findings.Any(value => value["code"]?.GetValue<string>() is not ("DOCUMENT_BUDGET_EXCEEDED" or "RENDER_BUDGET_MISMATCH" or "NATIVE_PASS_BUDGET_MISMATCH"));
         var report = new JsonObject
         {
             ["status"] = failed ? "failed" : "passed",
             ["action"] = _job.Action,
             ["worker"] = WorkerIdentity(),
-            ["budget"] = new JsonObject { { "expected_document_count", _budget.ExpectedDocumentCount }, { "memory_ceiling_bytes", _budget.MemoryCeilingBytes }, { "render_count", _budget.RenderCount }, { "estimated_native_passes", _budget.EstimatedNativePasses }, { "large_job", _budget.LargeJob }, { "policy_source", _budget.PolicySource } },
+            ["budget"] = new JsonObject { { "expected_document_count", _budget.ExpectedDocumentCount }, { "memory_ceiling_bytes", memoryCeiling }, { "config_ceiling_bytes", _budget.MemoryCeilingBytes }, { "open_baseline_bytes", _openBaseline }, { "headroom_bytes", _budget.HeadroomBytes }, { "hard_cap_bytes", _budget.HardCapBytes }, { "render_count", _budget.RenderCount }, { "estimated_native_passes", _budget.EstimatedNativePasses }, { "large_job", _budget.LargeJob }, { "policy_source", _budget.PolicySource } },
             ["actual"] = new JsonObject { { "initial_open_document_count", _initial.Count }, { "job_opened_document_count", openedByJob }, { "peak_open_document_count_observed", Math.Max(Math.Max(_initial.Count, beforeClose.Count), final.Count) }, { "final_open_document_count", final.Count }, { "peak_private_memory_bytes", _peakPrivateMemory }, { "render_count", resourceActuals.RenderCount }, { "native_passes", resourceActuals.NativePasses }, { "closed_document_count", closed }, { "retained_document_count", leases.Count(value => value.Ownership is "operator-retained" or "job-retained-native-dependency" or DocumentHandoffCore.KeptOwnership) }, { "unexpected_document_count", unexpected }, { "modified_job_owned_count", modifiedOwned }, { "opened_modified_unsaved_closed_count", openedModifiedDiscarded }, { "modal_incident_count", modalIncidents }, { "blocking_modal_incident_count", blockingModalIncidents } },
             ["leases"] = new JsonArray(leases.OrderBy(value => value.State.ResourceHash, StringComparer.Ordinal).ThenBy(value => value.Ownership, StringComparer.Ordinal).Select(value => (JsonNode?)new JsonObject { { "kind", value.State.Kind }, { "resource_hash", value.State.ResourceHash }, { "ownership", value.Ownership }, { "modified", value.State.Modified } }).ToArray()),
             ["findings"] = new JsonArray(findings.Select(value => (JsonNode?)value).ToArray()),
-            ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", _peakPrivateMemory > _budget.MemoryCeilingBytes }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
+            ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", memoryExceeded }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
             ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", value.State.Path }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
         };
         if (memoryCensus is not null)
@@ -590,6 +601,9 @@ internal static class DocumentLifecycle
     internal static JobResourceBudget Estimate(JobRequest request)
     {
         var config = ServerConfig.Load();
+        // PS-MEM-PEAK9: K = server.json cap or max(cfg, 18 GiB); H = 1.25 x measured (peak - open baseline) per action, 0 otherwise.
+        var hardCap = config.LifecycleMemoryHardCapBytes ?? Math.Max(config.LifecycleMemoryCeilingBytes, 19_327_352_832L);
+        var headroom = MeasuredHeadroomBytes(request.Action);
         if (request.Action == "project.review")
         {
             var views = request.Params.TryGetProperty("views", out var value) && value.ValueKind == JsonValueKind.Array ? value.GetArrayLength() : 6;
@@ -597,10 +611,12 @@ internal static class DocumentLifecycle
             var expected = request.Params.TryGetProperty("expected_document_count", out var count) && count.ValueKind == JsonValueKind.Number && count.TryGetInt32(out var supplied) ? supplied : 32;
             if (expected is < 1 or > 64)
                 throw new ApiException(400, "DOCUMENT_BUDGET_INVALID", "project.review expected_document_count must be 1..64.");
-            return new(expected, config.LifecycleMemoryCeilingBytes, views, 6, true, "project.review-v1 request/default + server.json");
+            return new(expected, config.LifecycleMemoryCeilingBytes, views, 6, true, "project.review-v1 request/default + server.json", headroom, hardCap);
         }
-        return new(DeclaredDocumentCount(request.Params), config.LifecycleMemoryCeilingBytes, 0, 1, false, "generic-native-action-v1 + server.json");
+        return new(DeclaredDocumentCount(request.Params), config.LifecycleMemoryCeilingBytes, 0, 1, false, "generic-native-action-v1 + server.json", headroom, hardCap);
     }
+    /// <summary>Measured headroom: design.annotation_swap.apply peak - open baseline 10,803 MiB (par3 m1/m2/m5, max) x 1.25.</summary>
+    internal static long MeasuredHeadroomBytes(string action) => action == "design.annotation_swap.apply" ? 13_504L * 1_048_576L : 0L;
     internal static object HealthSummary() => new { schema = "org.etch.document-lifecycle-health", version = "1.0.0", memory_ceiling_bytes = ServerConfig.LastGood(null!)?.LifecycleMemoryCeilingBytes, maximum_open_documents = ServerConfig.LastGood(null!)?.LifecycleMaximumOpenDocuments, worker_reload_budget = ReloadableWorkerHost.ReloadBudget, retained_worker_generations = ReloadableWorkerHost.RetainedContexts, reload_enabled = ReloadableWorkerHost.ReloadEnabled, reload_ceiling_disabled = ReloadableWorkerHost.ReloadCeilingDisabled, restart_required = ReloadableWorkerHost.RestartRequired, last_event = _lastEvent, startup_recovery = JobJournal.StartupRecovery, watchdog = WatchdogHealth(), authority = "native IClient server-module document census, atomic job journal, watchdog event ledger and config-bound resource/reload policy" };
     internal static void Publish(string kind, string jobId, object payload)
     {
@@ -627,7 +643,7 @@ internal static class DocumentLifecycle
             ["status"] = "failed",
             ["action"] = job.Action,
             ["worker"] = new JsonObject { { "sha256", string.IsNullOrWhiteSpace(worker.sha256) ? null : "sha256:" + worker.sha256 }, { "version", worker.version } },
-            ["budget"] = new JsonObject { { "expected_document_count", budget.ExpectedDocumentCount }, { "memory_ceiling_bytes", budget.MemoryCeilingBytes }, { "render_count", budget.RenderCount }, { "estimated_native_passes", budget.EstimatedNativePasses }, { "large_job", budget.LargeJob }, { "policy_source", budget.PolicySource } },
+            ["budget"] = new JsonObject { { "expected_document_count", budget.ExpectedDocumentCount }, { "memory_ceiling_bytes", budget.MemoryCeilingBytes }, { "config_ceiling_bytes", budget.MemoryCeilingBytes }, { "open_baseline_bytes", (long?)null }, { "headroom_bytes", budget.HeadroomBytes }, { "hard_cap_bytes", budget.HardCapBytes }, { "render_count", budget.RenderCount }, { "estimated_native_passes", budget.EstimatedNativePasses }, { "large_job", budget.LargeJob }, { "policy_source", budget.PolicySource } },
             ["actual"] = new JsonObject { { "initial_open_document_count", openDocuments }, { "job_opened_document_count", 0 }, { "peak_open_document_count_observed", openDocuments }, { "final_open_document_count", openDocuments }, { "peak_private_memory_bytes", memory }, { "render_count", 0 }, { "native_passes", 0 }, { "closed_document_count", 0 }, { "retained_document_count", 0 }, { "unexpected_document_count", 0 }, { "modified_job_owned_count", 0 }, { "modal_incident_count", DialogPolicyMonitor.HardStop ? 1 : 0 }, { "blocking_modal_incident_count", DialogPolicyMonitor.HardStop ? 1 : 0 } },
             ["leases"] = leases,
             ["findings"] = JsonSerializer.SerializeToNode(findings, JsonOptions.Default),

@@ -7,7 +7,7 @@
   "required": ["schema", "version", "provider_fingerprint", "status", "action", "worker", "budget", "actual", "leases", "findings", "restart_policy", "advisory", "content_hash"],
   "properties": {
     "schema": {"const": "org.etch.document-lifecycle-report"},
-    "version": {"const": "1.0.0"},
+    "version": {"enum": ["1.0.0", "1.1.0", "1.2.0"]},
     "provider_fingerprint": {"$ref": "#/$defs/hash"},
     "status": {"enum": ["passed", "failed"]},
     "action": {"type": "string", "minLength": 1},
@@ -27,7 +27,11 @@
         "render_count": {"type": "integer", "minimum": 0},
         "estimated_native_passes": {"type": "integer", "minimum": 0},
         "large_job": {"type": "boolean"},
-        "policy_source": {"type": "string", "minLength": 1}
+        "policy_source": {"type": "string", "minLength": 1},
+        "config_ceiling_bytes": {"type": "integer", "minimum": 1},
+        "open_baseline_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "headroom_bytes": {"type": "integer", "minimum": 0},
+        "hard_cap_bytes": {"type": "integer", "minimum": 1}
       }
     },
     "actual": {

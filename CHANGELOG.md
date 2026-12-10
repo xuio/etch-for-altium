@@ -139,6 +139,8 @@ which always share one version number.
 
 ### Fixed
 
+- Lifecycle memory ceiling is baseline-relative: C = min(K, max(cfg, open baseline + action headroom)) (headroom 13,504 MiB for `design.annotation_swap.apply`, 0 otherwise; `lifecycleMemoryHardCapBytes` K, default max(cfg, 18 GiB)). Writer and validator now apply one rule: over C the report is "failed", under C it is not rejected (the writer used to mark the overrun advisory while the validator rejected it). Report 1.2.0 records the cfg, baseline, headroom and cap; new `lifecycle-memory-ceiling` CLI command.
+
 - `design.annotation_swap.apply` no longer rolls back a large swap as `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS`
   when the final compile runs across a clock change that alters the width of the time text
   (SWAP-COMPILE-FALSE-CHANGE): a changed object whose only difference is its bounds is reported under

@@ -1553,6 +1553,15 @@ static int Run(string[] args)
                 if(artifactSet is not null){response["artifact_set_content_hash"]=artifactSet["content_hash"]?.DeepClone();response["artifact_count"]=artifactSet["artifact_count"]?.DeepClone();}
                 Console.WriteLine(response.ToJsonString()); return 0;
             }
+            case "lifecycle-memory-ceiling":
+            {
+                // PS-MEM-PEAK9: effective lifecycle memory ceiling C = min(K, max(cfg, B + H)) and the status it implies for a peak.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                long Num(string name)=>raw[name]?.GetValue<long>()??throw new ArgumentException(name+" required");
+                var ceiling=DocumentLifecycleCore.EffectiveMemoryCeiling(Num("configured"),raw["open_baseline"]?.GetValue<long>(),Num("headroom"),Num("hard_cap"));
+                var exceeded=DocumentLifecycleCore.MemoryBudgetExceeded(Num("peak"),ceiling);
+                Console.WriteLine(new JsonObject{{"ceiling_bytes",ceiling},{"exceeded",exceeded},{"status",exceeded?"failed":"passed"}}.ToJsonString());return 0;
+            }
             case "verify-document-lifecycle":
             {
                 var result=DocumentLifecycleCore.Verify(ProviderDocuments.Read(Required(options,"input")));

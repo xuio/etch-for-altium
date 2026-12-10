@@ -109,6 +109,8 @@ internal static partial class AnnotationSwapActions
         // PS-MEM-PEAK4: weak probes on every context etch drops; "alive" after a later gen2 collection means held.
         var heldProbes = new Dictionary<string, WeakReference>(StringComparer.Ordinal) { { "initial_context", new WeakReference(initial) }, { "initial_flattened_rcw", new WeakReference(initial.Flattened) } };
         JsonObject Held() => HeldMemory(preApplySheets, heldProbes);
+        // PS-MEM-PEAK9: the project is open and compiled, nothing mutated yet: the host samples the open baseline B here.
+        AutomationModule.LeaseDocumentPaths([projectPath]);
         RecordMemoryStep(memorySteps, "after-initial-compile", Held());
         var compileEffect = initial.CompileEffect;
         var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
