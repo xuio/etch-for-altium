@@ -242,6 +242,18 @@ PCB copper questions are one group, `etch pcb`, over one cached copper fetch per
 other nets within a distance), `net` (one net's summary), `clearance`, `distance`, `pair` and
 `reference`. `etch view near DES --within MM` is different: part centre distance from the design export.
 
+Token-cheap offline routing context is `etch copper`, over saved replies (a `pcb.routing.context` reply plus,
+optionally, a pull-copper reply; no host): `etch copper digest CTX [--copper CU]` prints a board digest of about
+2 kB (outline, layers, rules summary, parts with pose and side, nets with pads and routed/open state; cut at
+`--max-bytes`, default 2048, marked TRUNCATED). With `--nets A,B`, `--parts [A,B]` or `--region X0,Y0,X1,Y1
+[--layer L]` it prints capped rows instead (`--limit`, default 40); a cut ends with `... +N more rows (TRUNCATED;
+next: --page K ...)` and `--page K` (1-based) prints the next rows under a `page K/P` line; `--out FILE` writes the
+uncapped text. `etch copper freemap CTX [--copper CU] --layer L --region .. --width LEN [--clearance LEN] [--net N]
+[--step LEN]` prints, per row of the region, the free intervals where a track of that width keeps the clearance
+(default: the rule gap). Every length needs a unit (`24mm`); errors are `DIGEST_INPUT_INVALID`,
+`DIGEST_UNKNOWN_NET`, `DIGEST_UNKNOWN_PART`, `DIGEST_UNKNOWN_LAYER`, `DIGEST_REGION_TOO_LARGE` and
+`ARGUMENT_INVALID` (a `--page` outside 1..P).
+
 `etch cam compare PCB [--fab DIR] [--ipc356 FILE] [--resolution MM] [--json]` is a read-only netlist compare
 (a CAM open/short check). Copper is the fab package in `DIR` (RS-274X copper Gerbers + Excellon NC drill, for
 example from `etch outputs ... --out DIR`) or, without `--fab`, the board's own copper database (one

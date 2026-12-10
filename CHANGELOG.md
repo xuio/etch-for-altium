@@ -67,6 +67,10 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Offline routing context (`etch copper`, [docs/CLI-REFERENCE.md](docs/CLI-REFERENCE.md)): `etch copper digest`
+  prints a ~2 kB board digest from a saved `pcb.routing.context` reply (+ optional pull-copper reply); `--nets`,
+  `--parts`, `--region` print capped rows (`--limit`, `--page N` with a `next: --page` hint on a cut);
+  `etch copper freemap` prints the free intervals per row for a track width + clearance. Lengths need units.
 - Iterative copper apply (H172, [docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md)): `etch apply-copper` /
   `etch_apply_copper` take `--drc-mode report|gate` (default `report`: a new DRC row keeps the write and the reply
   lists the new rows per rule with object, net address and member id; `gate` rolls back on rows outside the IR's

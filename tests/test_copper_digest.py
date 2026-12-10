@@ -136,3 +136,29 @@ def test_mcp_descriptors_exist():
     assert text
     src = Path(caps.__file__).read_text()
     assert "'copper digest': _d('read'" in src and "'copper freemap': _d('read'" in src
+
+
+def test_region_pages_walk_every_row_with_a_next_hint(board):
+    region = [24 * MM, 17 * MM, 36 * MM, 21 * MM]
+    full = cd.query_region(board, region, limit=10_000).splitlines()
+    pages, page = [], 1
+    while True:
+        text = cd.query_region(board, region, limit=7, page=page).splitlines()
+        body = [line for line in text if not line.startswith(("... +", "page "))]
+        pages += body
+        if not text[-1].startswith("... +"):
+            break
+        assert f"next: --page {page + 1}" in text[-1]
+        page += 1
+    assert pages == full and page == -(-len(full) // 7)
+    assert cd.query_region(board, region, limit=7, page=2).splitlines()[0].startswith(f"page 2/{page}")
+    with pytest.raises(cd.DigestInputError) as err:
+        cd.query_region(board, region, limit=7, page=page + 1)
+    assert err.value.code == "ARGUMENT_INVALID"
+
+
+def test_cli_page_flag(capsys):
+    rc, out = _cli(capsys, "copper", "digest", CTX, "--copper", CU, "--parts", "U1", "--limit", "10", "--page", "2")
+    assert rc == 0 and out.out.startswith("page 2/") and "next: --page 3" in out.out
+    rc, out = _cli(capsys, "copper", "digest", CTX, "--copper", CU, "--parts", "U1", "--page", "0")
+    assert rc == 2 and "ARGUMENT_INVALID" in out.out + out.err

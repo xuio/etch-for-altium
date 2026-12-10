@@ -17,14 +17,16 @@ def _run(args: argparse.Namespace, limit: int | None = None) -> str:
         return copper_digest.freemap(board, args.layer, args.region_nm, args.width_nm, args.clearance_nm, args.net,
                                      args.step_nm)
     cap = limit if limit is not None else args.limit
-    if cap < 1 or args.max_bytes < 256:
-        raise copper_digest.DigestInputError("ARGUMENT_INVALID", "--limit must be >= 1 and --max-bytes >= 256")
+    page = args.page if limit is None else 1
+    if cap < 1 or args.max_bytes < 256 or page < 1:
+        raise copper_digest.DigestInputError("ARGUMENT_INVALID",
+                                             "--limit and --page must be >= 1 and --max-bytes >= 256")
     if args.nets is not None:
-        return copper_digest.query_nets(board, _names(args.nets), cap)
+        return copper_digest.query_nets(board, _names(args.nets), cap, page)
     if args.parts is not None:
-        return copper_digest.query_parts(board, _names(args.parts), cap)
+        return copper_digest.query_parts(board, _names(args.parts), cap, page)
     if args.region_nm is not None:
-        return copper_digest.query_region(board, args.region_nm, cap, args.layer)
+        return copper_digest.query_region(board, args.region_nm, cap, args.layer, page)
     return copper_digest.digest(board, args.max_bytes if limit is None else 1 << 30)
 
 
