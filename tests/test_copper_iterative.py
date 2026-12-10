@@ -248,3 +248,94 @@ def test_drc_objects_parse_mm_and_mil():
     assert objs == [{"kind": "track", "points_nm": [[1_500_000, 2_000_000], [3_000_000, 2_000_000]]},
                     {"kind": "via", "points_nm": [[2_540_000, 5_080_000]]}]
     assert copper_apply.drc_objects("Silk To Solder Mask (Clearance=0mm) Track Pad U1-1") == []
+
+
+# MASK-GATE1 (H177 amends H173): in gate mode a solder-mask sliver row between a via/track and a pad of ANOTHER net
+# blocks unless accepted; silk rows and other mask rows (same net, pad-pad) never block; report mode keeps the copper.
+def _prim(kind, net, component=None):
+    return {"kind": kind, "net": net, "component": component, "bounds_mm": [0.0, 0.0, 0.1, 0.1]}
+
+
+def _mask(first, second, rule="MinimumSolderMaskSliver"):
+    return {"rule": rule, "descriptor": "Minimum Solder Mask Sliver Constraint: (0.05mm < 0.1mm) Between "
+                                        f"{first['kind'].title()} And {second['kind'].title()} [Top Solder] Mask Sliver [0.05mm]",
+            "primitives": [first, second]}
+
+
+CROSS_VIA = _mask(_prim("via", "B"), _prim("pad", "GND", "U1"))
+CROSS_TRACK = _mask(_prim("track", "B"), _prim("pad", None, "U1"))
+SAME_NET = _mask(_prim("via", "B"), _prim("pad", "B", "U1"))
+PAD_PAD = _mask(_prim("pad", "B", "U1"), _prim("pad", "GND", "U1"))
+SILK = {"rule": "SilkToSolderMaskClearance", "descriptor": "Silk To Solder Mask (Clearance=0.1mm) Between Track And Pad",
+        "primitives": [_prim("track", None), _prim("pad", "GND", "U1")]}
+RENAMED = _mask(_prim("via", "B"), _prim("pad", "GND", "U1"), rule="FineMask")
+NO_OBJECTS = {"rule": "MinimumSolderMaskSliver", "descriptor": "Minimum Solder Mask Sliver Constraint: (0.05mm < 0.1mm)"}
+WIDTH_OK = {"rule": "Width", "object": "*", "reason": "the fixture's narrow track"}
+
+
+class MaskBridge(DrcBridge):
+    """DrcBridge plus fixed extra DRC rows in the after-write delta."""
+
+    def __init__(self, board, extra):
+        super().__init__(board); self.extra = extra
+
+    def call(self, action, params):
+        reply = super().call(action, params)
+        if action == copper_apply.NATIVE_ACTION and isinstance(reply, dict) and "drc" in reply:
+            drc = reply["drc"]; drc["added"] = drc["added"] + copy.deepcopy(self.extra)
+            drc["added_count"] += len(self.extra); drc["after"] += len(self.extra)
+            drc["added_by_rule"] = dict(Counter(r["rule"] for r in drc["added"]))
+        return reply
+
+
+def mask_setup(tmp_path, extra, accepted=(WIDTH_OK,)):
+    _, desired, last, p = setup(tmp_path, DESIRED)
+    return MaskBridge(BOARD, extra), {**desired, "accepted_drc": list(accepted)}, last, p
+
+
+@pytest.mark.parametrize("row", [CROSS_VIA, CROSS_TRACK, RENAMED, NO_OBJECTS])
+def test_gate_blocks_a_mask_sliver_against_a_pad_of_another_net(tmp_path, row):
+    bridge, desired, last, p = mask_setup(tmp_path, [row]); original = bridge.sha()
+    with pytest.raises(copper_apply.CopperApplyError) as error:
+        run(bridge, desired, last, p, tmp_path, drc_mode="gate")
+    drc = error.value.details["drc"]
+    assert error.value.code == "COPPER_DRC_REGRESSION" and bridge.sha() == original and drc["blocking_count"] == 1
+    assert "rollback_backup" in bridge.calls[-1][1] and not (tmp_path / "state.json").exists()
+    mask = [r for rule in drc["by_rule"] for r in rule["rows"] if r["rule"] != "Width"][0]
+    assert mask["blocks"] is True
+    assert mask["class"] == ("mask_unclassified" if row is NO_OBJECTS else "mask_cross_net")
+
+
+def test_gate_passes_an_accepted_cross_net_mask_row(tmp_path):
+    accepted = (WIDTH_OK, {"rule": "MinimumSolderMaskSliver", "object": "U1", "reason": "reviewed sliver"})
+    bridge, desired, last, p = mask_setup(tmp_path, [CROSS_VIA], accepted)
+    receipt = run(bridge, desired, last, p, tmp_path, drc_mode="gate")
+    assert receipt["status"] == "applied" and receipt["drc"]["blocking_count"] == 0
+    assert receipt["drc"]["unaccepted_count"] == 0
+
+
+def test_gate_never_blocks_silk_same_net_or_pad_pad_mask_rows(tmp_path):
+    bridge, desired, last, p = mask_setup(tmp_path, [SILK, SAME_NET, PAD_PAD])
+    receipt = run(bridge, desired, last, p, tmp_path, drc_mode="gate")
+    drc = receipt["drc"]
+    assert receipt["status"] == "applied" and drc["blocking_count"] == 0 and drc["unaccepted_count"] == 3
+    classes = sorted((r["class"], r["blocks"]) for rule in drc["by_rule"] for r in rule["rows"] if r["rule"] != "Width")
+    assert classes == [("mask_other", False), ("mask_other", False), ("silk", False)]
+
+
+def test_report_keeps_the_copper_and_lists_the_mask_row_class(tmp_path):
+    bridge, desired, last, p = mask_setup(tmp_path, [CROSS_VIA], accepted=())
+    original = bridge.sha()
+    receipt = run(bridge, desired, last, p, tmp_path)
+    drc = receipt["drc"]
+    assert receipt["status"] == "applied" and bridge.sha() != original and drc["mode"] == "report"
+    rows = {r["rule"]: r for rule in drc["by_rule"] for r in rule["rows"]}
+    assert rows["MinimumSolderMaskSliver"]["class"] == "mask_cross_net" and rows["Width"]["class"] == "rule"
+    assert drc["unaccepted_count"] == 2 and drc["blocking_count"] == 2
+
+
+def test_row_class_rule():
+    assert copper_apply.drc_row_class(CROSS_VIA) == "mask_cross_net"
+    assert copper_apply.drc_row_class(SAME_NET) == "mask_other"
+    assert copper_apply.drc_row_class({"rule": "SilkToSilkClearance", "descriptor": "Silk To Silk"}) == "silk"
+    assert copper_apply.drc_row_class({"rule": "Clearance", "descriptor": "Clearance Constraint"}) == "rule"
