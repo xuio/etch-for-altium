@@ -290,6 +290,11 @@ internal static class PcbConvertActions
             case "explode-polygon":
             {
                 JsonFields.Only(op, kind, "kind", "unique_id", "guid", "fingerprint");
+                // C06 ruling 11:23: no explode route is proven for polygons; the default route crashed Altium at close
+                // (live par2 job 44457b7e, rolled back), so plan and apply refuse before touching the group.
+                if (kind == "explode-polygon")
+                    throw new ApiException(501, "CONVERT_EXPLODE_POLYGON_UNSUPPORTED", $"{id}: explode-polygon is not supported: route free-primitives crashed Altium at close (live par2 job 44457b7e, rolled back); free-primitives-unwrapped and typed-copy were tested on components only.",
+                        new { kind, tested_routes = new[] { "free-primitives" }, untested_routes = new[] { "free-primitives-unwrapped", "typed-copy" } });
                 // Cast to the group only for a group family: an interface cast of another primitive raises in AD26.
                 var children = family is "eComponentObject" or "ePolyObject" ? GroupChildren((PCB.IPCB_Group)source) : Array.Empty<PCB.IPCB_Primitive>();
                 string group;
@@ -308,13 +313,17 @@ internal static class PcbConvertActions
         }
     }
 
-    internal static readonly string[] ExplodeRoutes = ["free-primitives", "free-primitives-unwrapped", "typed-copy"];
+    internal static readonly string[] ExplodeRoutes = ["typed-copy", "free-primitives", "free-primitives-unwrapped"];
 
-    /// <summary>Internal probe switch for the explode route (C06 route probe); default IPCB_Group.FreePrimitives inside PreProcess.</summary>
+    /// <summary>Default explode route (C06 ruling 11:23): typed copy, proven live on par2 (job 48b1599e); FreePrimitives
+    /// raised "Dead primitive" (jobs 49aad1a4, c93639e3).</summary>
+    internal const string DefaultExplodeRoute = "typed-copy";
+
+    /// <summary>Internal option for the explode route (C06 route probe); default <see cref="DefaultExplodeRoute"/> inside PreProcess.</summary>
     private static string ExplodeRoute(JsonElement parameters)
     {
         if (!parameters.TryGetProperty("explode_route", out var value))
-            return ExplodeRoutes[0];
+            return DefaultExplodeRoute;
         var route = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
         return route is not null && ExplodeRoutes.Contains(route, StringComparer.Ordinal) ? route
             : throw new ApiException(422, "CONVERT_EXPLODE_ROUTE_INVALID", "explode_route must be one of " + string.Join(", ", ExplodeRoutes) + ".");

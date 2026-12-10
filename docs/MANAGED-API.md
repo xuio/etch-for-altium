@@ -5945,8 +5945,12 @@ outline is an empty plan (`already_applied`). After pad-to-via the new via has l
 receipt's `created_geometry[].geometry_key` back as the op's `applied_geometry` and the re-plan is `already_applied`
 (no key: `PRIMITIVE_NOT_FOUND`; two matches: `PRIMITIVE_ID_AMBIGUOUS`).
 
-Explode: `explode-component` and `explode-polygon` (op fields `kind` plus one source locator) free the group's child
-primitives through the typed `IPCB_Group.FreePrimitives` and remove the emptied component or polygon; no process
+Explode: `explode-component` (op fields `kind` plus one source locator) adds a free, board-registered typed copy
+(`Internal_Replicate`) of every child primitive and removes the component (`IPCB_Group.FreePrimitives` raised "Dead
+primitive" live and stays an internal `explode_route` option only). `explode-polygon` is refused in plan and apply with
+501 `CONVERT_EXPLODE_POLYGON_UNSUPPORTED` (`tested_routes`: `free-primitives`, which crashed Altium at close and was
+rolled back; `untested_routes`: `free-primitives-unwrapped`, `typed-copy`); the polygon fields below describe the plan
+shape kept for a later route. No process
 command runs, so no dialog policy starts and any window fails closed. The plan effect lists `freed[]` (`family`,
 `layer`, `geometry_key`, `net`) and, for polygons, `pour_style` (hatch style; solid pours free regions, hatched pours
 tracks and arcs); `freed_count` sums them. Refused: another object kind (`CONVERT_SOURCE_KIND`), a locked group

@@ -414,7 +414,7 @@ def test_convert_explode_route_switch_is_one_internal_option() -> None:
     assert '"operations", "explode_route");' in apply and "var route = ExplodeRoute(parameters);" in apply
     assert 'var wrap = route != "free-primitives-unwrapped";' in apply
     assert "if (wrap) { server.PreProcess(); preprocessed = true; }" in apply and "if (wrap) server.PostProcess();" in apply
-    assert 'ExplodeRoutes = ["free-primitives", "free-primitives-unwrapped", "typed-copy"]' in CONVERT
+    assert 'ExplodeRoutes = ["typed-copy", "free-primitives", "free-primitives-unwrapped"]' in CONVERT
     assert '"CONVERT_EXPLODE_ROUTE_INVALID"' in CONVERT
     execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
     copy = execute[execute.index('if (route == "typed-copy")'):execute.index('phase = kind + ":free-primitives";')]
@@ -423,3 +423,23 @@ def test_convert_explode_route_switch_is_one_internal_option() -> None:
     assert copy.index("SetState_Component(clone, null);") < copy.index("board.AddPCBObject(clone);") < copy.index("DispatchMessage(board, clone, null, 2, clone);") < copy.index("board.RemovePCBObject(source);")
     assert "FreePrimitives" not in copy
     assert 'phase = kind + ":free-primitives-check";' in execute
+
+
+def test_convert_explode_component_default_route_is_typed_copy() -> None:
+    # C06 ruling 11:23 (owner H160): typed-copy proven live on par2 (job 48b1599e: 18 freed read back after reopen,
+    # re-plan PRIMITIVE_NOT_FOUND); FreePrimitives raised "Dead primitive" (jobs 49aad1a4, c93639e3).
+    assert 'internal const string DefaultExplodeRoute = "typed-copy";' in CONVERT
+    route = CONVERT[CONVERT.index("private static string ExplodeRoute("):]
+    route = route[:route.index("\n    }\n")]
+    assert "return DefaultExplodeRoute;" in route and "ExplodeRoutes[0]" not in route
+
+
+def test_convert_explode_polygon_is_501_naming_the_tested_routes() -> None:
+    # C06 ruling 11:23: the polygon explode crashed Altium at close on the default route (par2 job 44457b7e,
+    # rolled back); no route is proven for polygons, so plan and apply refuse before touching the group.
+    case = CONVERT[CONVERT.index('case "explode-polygon":'):CONVERT.index("internal static readonly string[] ExplodeRoutes")]
+    guard = case[:case.index("GroupChildren((PCB.IPCB_Group)source)")]
+    assert 'if (kind == "explode-polygon")' in guard
+    assert 'new ApiException(501, "CONVERT_EXPLODE_POLYGON_UNSUPPORTED"' in guard
+    for text in ("tested_routes", '"free-primitives"', "44457b7e", "untested_routes", '"typed-copy"'):
+        assert text in guard, text

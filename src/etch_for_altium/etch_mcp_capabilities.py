@@ -669,7 +669,7 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.connectivity.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
     'pcb.convert.apply': _d('write-design', {
-        "expected_plan_hash": "handle", "expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
+        "expected_plan_hash": "handle", "expected_sha256": "handle", "explode_route": "value", "operations": "value", "path": "design-doc"}),
     'pcb.convert.plan': _d('read', {"expected_sha256": "handle", "operations": "value", "path": "design-doc"}),
     'pcb.construction.apply': _d('write-design', {
         "bending_lines": "value", "expected_sha256": "handle", "pad_stacks": "value", "path": "design-doc",

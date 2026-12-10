@@ -203,6 +203,7 @@ def pcb_convert_apply(
     expected_sha256: str,
     operations: list[Any],
     path: str,
+    explode_route: str = ...,
 ) -> dict[str, Any]:
     """Apply a pcb.convert plan on the object API with safe-save, close/reopen readback of created and removed objects and..."""
 

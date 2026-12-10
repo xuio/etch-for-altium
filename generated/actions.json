@@ -2750,13 +2750,14 @@
       "params": {
         "expected_plan_hash": "handle",
         "expected_sha256": "handle",
+        "explode_route": "value",
         "operations": "value",
         "path": "design-doc"
       }
     },
     {
       "action": "pcb.convert.plan",
-      "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad, outline (tracks or a circle around a primitive on a chosen layer), explode-component and explode-polygon (IPCB_Group.FreePrimitives: the freed primitives are listed, the empty group is removed); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
+      "description": "Hash-bound plan for object conversions: pad-to-via (free through-hole pads), via-to-pad, outline (tracks or a circle around a primitive on a chosen layer), explode-component (typed copy: a free replica of every child primitive is listed, the component is removed; explode-polygon is refused with 501 CONVERT_EXPLODE_POLYGON_UNSUPPORTED); each operation names its source by unique_id, guid or fingerprint (pcb.query locator fields; fingerprint_sha256 is the reopen-stable identity of vias and other free primitives, whose guid regenerates per open); lists every created and removed object; a re-plan after apply is an empty no-op.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",
