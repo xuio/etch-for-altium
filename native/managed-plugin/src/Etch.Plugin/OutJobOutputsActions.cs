@@ -112,6 +112,8 @@ internal static class OutJobOutputsActions
             foreach (var property in raw.EnumerateObject())
                 settings[property.Name] = property.Value.ValueKind switch
                 {
+                    // Untyped members refuse every setting by name (OUTPUT_SETTINGS_NOT_TYPED), whatever its value.
+                    _ when member.Untyped is not null => property.Value.GetRawText(),
                     JsonValueKind.String => property.Value.GetString()!,
                     JsonValueKind.Array when property.Value.EnumerateArray().All(value => value.ValueKind == JsonValueKind.String) => property.Value.EnumerateArray().Select(value => value.GetString()!).ToArray(),
                     _ => throw new ApiException(400, "OUTPUT_SETTING_INVALID", $"{member.Family}/{member.Type}: '{property.Name}' must be text or a list of texts."),
@@ -418,11 +420,18 @@ internal static class OutJobOutputsActions
                 var match = Match(outputers, want) ?? throw new ApiException(422, "OUTJOB_OUTPUT_NOT_READ_BACK", want.View, new { outputs = outputers.Select(value => new { name = value.DM_ViewName(), generator = value.DM_GeneratorName() }).ToArray() });
                 if (want.Fields is { Count: > 0 } readFields && Etch.ProviderData.OutputFamilyCore.Drift(CurrentRecord(match), readFields) is { Length: > 0 } settingsDrift)
                     throw new ApiException(422, "OUTJOB_OUTPUT_SETTINGS_READBACK_MISMATCH", "The output settings did not read back as written.", new { name = match.DM_ViewName(), changes = settingsDrift.Select(row => new { field = row.Field, expected = row.Expected, actual = row.Actual }).ToArray() });
-                return (object)new { kind = want.Preset.Kind, type = want.Member?.Type, settings = SettingsView(want), name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)), report = want.Preset.Report is { } report ? ReportReadback(match, report) : null };
+                return (object)new { kind = want.Preset.Kind, type = want.Member?.Type, settings = SettingsView(want), stored_parameters = want.Member is { ReadbackParameters: true } ? StoredParameters(match) : null, name = match.DM_ViewName(), generator = match.DM_GeneratorName(), container = want.Medium, enabled = match.GetEnabledForOutputMedium(want.Medium), source = match.DM_GetDocumentPath(), raw_source = match.DM_GetRawDocumentPath(), configuration_record = Enumerable.Range(0, match.DM_ParameterCount()).Select(index => match.DM_Parameters(index)?.DM_Value()).FirstOrDefault(value => value is not null && value.Contains("Record=", StringComparison.Ordinal))?.Split('|').FirstOrDefault(field => field.StartsWith("Record=", StringComparison.Ordinal)), report = want.Preset.Report is { } report ? ReportReadback(match, report) : null };
             }).ToArray();
         }
         finally { if (opened) Close(client, path); }
     }
+
+    /// <summary>The outputer's stored parameters, bounded (Etch.ProviderData.OutputFamilyCore.StoredParameters): how
+    /// Altium stores a choice etch does not type (the Save As/Export format).</summary>
+    private static object[] StoredParameters(WS_Interfaces.IWSM_Outputer outputer) =>
+        Etch.ProviderData.OutputFamilyCore.StoredParameters(Enumerable.Range(0, outputer.DM_ParameterCount()).Select(index => outputer.DM_Parameters(index))
+                .Where(value => value is not null).Select(value => (value!.DM_Name() ?? "", value.DM_Value() ?? "")))
+            .Select(row => (object)new { name = row.Name, length = row.Length, fields = row.Fields, text = row.Text, truncated = row.Truncated }).ToArray();
 
     /// <summary>The BOM report settings read back by name: format, batch mode, grouped and shown columns.</summary>
     private static object ReportReadback(WS_Interfaces.IWSM_Outputer outputer, BomReport report)

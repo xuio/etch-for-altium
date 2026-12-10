@@ -5236,7 +5236,7 @@ A project with more than one PcbDoc (a board and its panel) refuses the project-
 (`PROJECT_PCB_AMBIGUOUS`); give the PCB output an explicit `source` (the full path of a PcbDoc in the project,
 `OUTPUT_SOURCE_NOT_IN_PROJECT` otherwise). It is stored as that full path and kept by the re-plan.
 
-#### Output families (`kind: netlist | report | validation | print`)
+#### Output families (`kind: netlist | report | validation | print | mcad | export`)
 
 An `outputs` entry `{kind: <family>, type, name?, container?, settings?}` creates one of Altium's registered
 outputers by its stock registration (category, generator and default output name), so the OutJob looks as if the
@@ -5246,7 +5246,7 @@ supported ones.
 - `netlist` (19, container `Folder Structure`, source the project): `edif`, `pads`, `orcad-pcb2`, `protel`,
   `protel2`, `multiwire`, `wirelist`, `cadnetix`, `calay`, `eesof`, `intergraph`, `mentor-boardstation`, `pcad`,
   `pcadnlt`, `pcad-pcb`, `rinf`, `scicards`, `tango`, `telesis`.
-- `report` (3, `Folder Structure`): `single-pin-nets`, `hierarchy` (project) and `test-points`
+- `report` (4, `Folder Structure`): `single-pin-nets`, `hierarchy`, `gost-bom` (project) and `test-points`
   (the board; typed `settings`: `units` `metric|imperial`, `formats` list of `csv|text|ipc|spreadsheet`, `sides`
   list of `top|bottom`, written into the outputer's record over Altium's stock record and read back; drift is planned
   as `set-settings` with field, expected and current).
@@ -5274,6 +5274,17 @@ supported ones.
   back as `ExportSTEP` and a DXF output as `AutoCAD PCB`; both count as the same generator. `pcb.export` with
   `format` `parasolid`, `vrml` or `idf` plus `project_path`, `outjob_path`, `output_directory` and `output_medium` runs
   such an OutJob (`dxf` keeps its own route with a DXF readback).
+- `export` (3, container `Folder Structure`): `ansys-edb` (Altium's `AnsysEDB` output, the board),
+  `save-as-export-pcb` (`Save As/Export PCB`, the board) and `save-as-export-schematic` (`Save As/Export Schematic`,
+  the project). With `report`/`gost-bom` (Altium's `GOSTBOM` output of the GOST BOM extension, the project) they take
+  no settings: a new output runs with Altium's defaults, and any `settings` entry fails with 400
+  `OUTPUT_SETTINGS_NOT_TYPED` naming the refused keys and the reason. The Save As/Export format (P-CAD ASCII, PADS
+  Logic, HyperLynx, Specctra, ...) is chosen in Altium's properties form and is not a typed parameter: `format` is
+  refused until a live readback shows that Altium stores it as a readable native parameter. To show how it is stored,
+  the apply readback of the two Save As/Export outputs carries `stored_parameters` (per outputer parameter: `name`,
+  `length`, the first 40 `key=value` `fields` with values cut to 120 characters, or `text` for a value without
+  fields, and `truncated`). None of the four has been run live yet; a run that raises an Altium save, Excel or error
+  window will be added to the not-runnable outputs.
 
 Not offered: the board stack report and BOM checks (Altium 26.12's outputer factory refuses both registrations;
 `bom.validate` covers the BOM checks), and two outputs Altium accepts but that wrote no file live (`Files Generated: 0`

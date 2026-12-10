@@ -9,9 +9,9 @@ import pytest
 from providerdata_cli import run_json
 
 
-def _check(cases=(), folders=(), left_to_action=(), blocked=()):
+def _check(cases=(), folders=(), left_to_action=(), blocked=(), parameters=()):
     return run_json("output-family-check", {"cases": list(cases), "folders": list(folders), "left_to_action": list(left_to_action),
-                                            "blocked": list(blocked)})
+                                            "blocked": list(blocked), "parameters": list(parameters)})
 
 
 def _members():
@@ -27,7 +27,7 @@ def test_families_cover_the_netlisters_reports_validation_and_prints():
     netlists = {t for f, t in members if f == "netlist"}
     assert len(netlists) == 19  # racal wrote no file live (Files Generated: 0), so it is not offered
     assert {"edif", "pads", "orcad-pcb2", "protel", "wirelist"} <= netlists
-    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "hierarchy", "test-points"}  # cross-reference wrote no file live
+    assert {t for f, t in members if f == "report"} == {"single-pin-nets", "hierarchy", "test-points", "gost-bom"}  # cross-reference wrote no file live
     assert {t for f, t in members if f == "validation"} == {
         "drc", "erc", "differences", "footprint-comparison", "configuration-compliance", "component-states", "bom-checks"}
     assert {"assembly-drawings", "pcb-prints", "drill-drawings", "harness-wiring-diagram"} <= {t for f, t in members if f == "print"}
@@ -399,3 +399,50 @@ def test_a_refused_run_creates_no_output_folder():
     for guard in ('"OUTPUT_KIND_INVALID"', '"OUTPUT_MEDIUM_NOT_DECLARED"', '"OUTJOB_OUTPUT_NOT_RUNNABLE"', '"OUTPUT_KIND_MISMATCH"'):
         assert body.index(guard) < create, guard
     assert create < body.index("Directory.EnumerateFiles(outputDirectory")
+
+
+def test_gost_bom_ansys_edb_and_save_as_export_are_offered_with_their_factory_identity():
+    members = _members()
+    identity = lambda m: (m["category"], m["generator"], m["view"], m["source"], m["medium"])
+    assert identity(members[("report", "gost-bom")]) == ("Report", "GOSTBOM", "GOST BOM", "project", "Folder Structure")
+    assert {t for f, t in members if f == "export"} == {"ansys-edb", "save-as-export-pcb", "save-as-export-schematic"}
+    assert identity(members[("export", "ansys-edb")]) == ("Export", "AnsysEDB", "Ansys EDB", "pcb", "Folder Structure")
+    assert identity(members[("export", "save-as-export-pcb")]) == (
+        "Export", "Save As/Export PCB", "Save As/Export PCB", "pcb", "Folder Structure")
+    assert identity(members[("export", "save-as-export-schematic")]) == (
+        "Export", "Save As/Export Schematic", "Save As/Export Schematic", "project", "Folder Structure")
+    # None of them has a typed setting or a stock record: Altium's own defaults run.
+    for key in [("report", "gost-bom"), ("export", "ansys-edb"), ("export", "save-as-export-pcb"), ("export", "save-as-export-schematic")]:
+        assert members[key]["settings"] == [] and members[key]["record"] is None, key
+    # The Save As/Export outputs report how Altium stores their format choice; the others do not.
+    assert {key for key, m in members.items() if m["readback_parameters"]} == {
+        ("export", "save-as-export-pcb"), ("export", "save-as-export-schematic")}
+
+
+def test_settings_on_outputs_without_typed_settings_are_refused_and_format_is_named():
+    rows = _check(cases=[
+        {"family": "report", "type": "gost-bom", "settings": {"template": "a"}},
+        {"family": "export", "type": "ansys-edb", "settings": {"units": "metric"}},
+        {"family": "export", "type": "save-as-export-pcb", "settings": {"format": "p-cad-ascii"}},
+        {"family": "export", "type": "save-as-export-schematic", "settings": {"format": "pads-logic"}},
+        {"family": "export", "type": "ansys-edb"},
+    ])["cases"]
+    assert [r["error"] for r in rows] == ["OUTPUT_SETTINGS_NOT_TYPED"] * 4 + [None]
+    assert "takes no settings" in rows[0]["message"]
+    assert "format" in rows[2]["message"] and "properties form" in rows[2]["message"]
+    assert "format" in rows[3]["message"]
+    # Members that keep typed settings still name an unknown one as before.
+    assert _check(cases=[{"family": "netlist", "type": "edif", "settings": {"x": "y"}}])["cases"][0]["error"] == "OUTPUT_SETTING_UNSUPPORTED"
+
+
+def test_stored_parameters_read_back_as_bounded_fields():
+    long_value = "v" * 300
+    record = "Record=UniExporterView|ExportFormat=P-CAD ASCII|Long=" + long_value + "|" + "|".join(f"F{i}=x" for i in range(80))
+    rows = _check(parameters=[[["OutputConfigurationParameter1", record], ["Other", "plain text"]], []])["parameters"]
+    first, second = rows[0]
+    assert first["name"] == "OutputConfigurationParameter1" and first["length"] == len(record)
+    assert first["fields"]["Record"] == "UniExporterView" and first["fields"]["ExportFormat"] == "P-CAD ASCII"
+    assert len(first["fields"]["Long"]) == 120 and first["truncated"] is True
+    assert len(first["fields"]) == 40
+    assert second == {"name": "Other", "length": 10, "fields": {}, "text": "plain text", "truncated": False}
+    assert rows[1] == []

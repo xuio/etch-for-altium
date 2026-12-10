@@ -7,6 +7,10 @@ which always share one version number.
 
 ### Added
 
+- `outjob.outputs.plan`/`apply` create four more outputs, all with Altium's defaults and no settings
+  (`OUTPUT_SETTINGS_NOT_TYPED` refuses any): `report`/`gost-bom` (GOST BOM), and a new `export` family with
+  `ansys-edb`, `save-as-export-pcb` and `save-as-export-schematic` (Altium's Universal Exporter). The Save As/Export
+  format is not typed (`format` is refused); the apply readback of those two lists the outputer's `stored_parameters`.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

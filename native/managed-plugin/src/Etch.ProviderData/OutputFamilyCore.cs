@@ -18,13 +18,20 @@ public static class OutputFamilyCore
     /// (".WirDoc", ".LdrDoc", ".BomDoc"). <paramref name="Aliases"/>: generator names Altium reports back for the
     /// created outputer when they differ from the factory name. <paramref name="Writes"/>: the extensions of the
     /// <c>&lt;project&gt;.&lt;ext&gt;</c> files the member writes into a folder container (two members that write the same
-    /// extension in one container overwrite each other's file); null when the file name is the member's own.</summary>
+    /// extension in one container overwrite each other's file); null when the file name is the member's own.
+    /// <paramref name="Untyped"/>: why the member takes no settings at all (any setting is refused with
+    /// <c>OUTPUT_SETTINGS_NOT_TYPED</c> and this reason); null for members whose settings are named one by one.
+    /// <paramref name="ReadbackParameters"/>: the apply readback lists the outputer's stored parameters
+    /// (<see cref="StoredParameters"/>), to show how Altium stores a choice etch does not type.</summary>
     public sealed record Member(string Family, string Type, string Category, string Generator, string View, string Source,
-        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null, string[]? Writes = null);
+        string MediumKind, string Medium, string? Record = null, string[]? Aliases = null, Setting[]? Settings = null, string[]? Writes = null,
+        string? Untyped = null, bool ReadbackParameters = false);
 
     private const string Files = "Generate Files";
     private const string Folder = "Folder Structure";
     private const string Pdf = "PDF";
+    private const string DefaultsOnly = "its settings live in Altium's properties form, whose stored record etch has not read back; a new output runs with Altium's defaults";
+    private const string FormatUntyped = "the export format is chosen in Altium's properties form and is not a typed etch parameter (format is refused until a live readback shows a readable native parameter; see stored_parameters in the apply reply); a new output runs with Altium's default format";
 
     // Altium's stock "Test Points For Assembly" record (CSV, imperial, both sides).
     public const string TestPointRecord = "AssyAdjacencyDistance=250000|AssyGenerateCSVFormat=True|AssyGenerateIPCFormat=False|AssyGenerateSpreadSheetFormat=False|AssyGenerateTextFormat=False|AssyOriginPosition=Relative|AssyOutlineLayer=56|AssyOutputAdjancencies=False|AssyOutputBoardOutline=False|AssyOutputTraces=False|AssyReportBottomLayerTestpoints=True|AssyReportTopLayerTestpoints=True|AssyUnits=Imperial|Record=TestPointView";
@@ -75,6 +82,9 @@ public static class OutputFamilyCore
         // BOM_ReportManufacturing (Files Generated 0 on PCB and harness projects). BOM_Violations is BOMViolations.OUT (DocumentKind BOM).
         // Altium 26.12's factory refuses the "Report Board Stack" registration under both of its names, so it is not offered.
         new("report", "test-points", "Assembly", "Test Points For Assembly", "Test Point Report", "pcb", Files, Folder, TestPointRecord, ["Test Points"], TestPointSettings),
+        // GOST BOM extension (GOSTBOM.OUT, OUT_GOSTBOM: Name=GOSTBOM, DocumentKind=SCH, CanPropertiesForm=True,
+        // DefaultFolderName=GOSTBOM); typed outjob.discover reads it as "GOST BOM" on the project.
+        new("report", "gost-bom", "Report", "GOSTBOM", "GOST BOM", "project", Files, Folder, Aliases: ["GOST BOM"], Untyped: DefaultsOnly),
 
         new("validation", "drc", "Validation", "Design Rules Check", "Design Rules Check", "pcb", Files, Folder, Aliases: ["DRC"]),
         new("validation", "erc", "Validation", "Electrical Rules Check", "Electrical Rules Check", "project", Files, Folder, Aliases: ["ERC"]),
@@ -102,6 +112,13 @@ public static class OutputFamilyCore
         new("mcad", "vrml", "Export", "ExportVRML", "Export VRML", "pcb", Files, Folder, Aliases: ["ExportSTEP"]),
         new("mcad", "idf", "Export", "ExportIDF", "Export IDF", "pcb", Files, Folder),
         new("mcad", "dxf", "Export", "AutoCAD dwg/dxf PCB", "AutoCAD dwg/dxf File PCB", "pcb", Files, Folder, Aliases: ["AutoCAD PCB"]),
+
+        // Exporters with an OutJob output (AD26 survey): Ansys EDB (OUT_AnsysEDB, no properties form) and Altium's
+        // Universal Exporter (UniExporterPCBSaveAS.OUT / UniExporterSCHSaveAs.OUT, OUT_UniExporter, properties form),
+        // the only OutJob route to P-CAD ASCII, PADS Logic, HyperLynx, Specctra and the other Save As formats.
+        new("export", "ansys-edb", "Export", "AnsysEDB", "Ansys EDB", "pcb", Files, Folder, Untyped: "Ansys EDB has no properties form; a new output runs with Altium's defaults"),
+        new("export", "save-as-export-pcb", "Export", "Save As/Export PCB", "Save As/Export PCB", "pcb", Files, Folder, Untyped: FormatUntyped, ReadbackParameters: true),
+        new("export", "save-as-export-schematic", "Export", "Save As/Export Schematic", "Save As/Export Schematic", "project", Files, Folder, Untyped: FormatUntyped, ReadbackParameters: true),
     ];
 
     public static readonly string[] Families = Members.Select(member => member.Family).Distinct().ToArray();
@@ -121,6 +138,8 @@ public static class OutputFamilyCore
     public static (SortedDictionary<string, string> Fields, string? Error, string? Message) Fields(Member member, IReadOnlyDictionary<string, object> settings)
     {
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (member.Untyped is { } why && settings.Count > 0)
+            return (fields, "OUTPUT_SETTINGS_NOT_TYPED", $"{member.Family}/{member.Type} takes no settings ({string.Join(", ", settings.Keys.OrderBy(key => key, StringComparer.Ordinal))} refused): {why}.");
         var specs = member.Settings ?? [];
         foreach (var (name, raw) in settings)
         {
@@ -172,6 +191,36 @@ public static class OutputFamilyCore
         static string Key(string? value) => (value ?? "").Replace(" ", "");
         return new[] { member.Generator }.Concat(member.Aliases ?? []).Any(name => Key(name).Equals(Key(native), StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>At most this many fields per stored parameter, each value cut to <see cref="StoredValueLength"/> characters.</summary>
+    public const int StoredFieldLimit = 40;
+    public const int StoredValueLength = 120;
+
+    /// <summary>An outputer's stored parameters, bounded for a reply: name, full value length, the first
+    /// <see cref="StoredFieldLimit"/> <c>key=value</c> fields of a record value (values cut to <see cref="StoredValueLength"/>),
+    /// or the cut text of a value without fields; <c>Truncated</c> when anything was left out.</summary>
+    public static StoredParameter[] StoredParameters(IEnumerable<(string Name, string Value)> parameters) =>
+        parameters.Select(parameter =>
+        {
+            var value = parameter.Value ?? "";
+            var pairs = value.Split('|').Where(item => item.Contains('=')).Select(item => item.Split('=', 2)).ToArray();
+            if (pairs.Length == 0)
+                return new StoredParameter(parameter.Name, value.Length, new SortedDictionary<string, string>(StringComparer.Ordinal),
+                    value.Length > StoredValueLength ? value[..StoredValueLength] : value, value.Length > StoredValueLength);
+            var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            var truncated = false;
+            foreach (var pair in pairs)
+            {
+                if (fields.ContainsKey(pair[0])) continue;
+                if (fields.Count == StoredFieldLimit) { truncated = true; break; }
+                truncated |= pair[1].Length > StoredValueLength;
+                fields[pair[0]] = pair[1].Length > StoredValueLength ? pair[1][..StoredValueLength] : pair[1];
+            }
+            return new StoredParameter(parameter.Name, value.Length, fields, null, truncated);
+        }).ToArray();
+
+    /// <summary>One stored outputer parameter as <see cref="StoredParameters"/> returns it.</summary>
+    public sealed record StoredParameter(string Name, int Length, SortedDictionary<string, string> Fields, string? Text, bool Truncated);
 
     /// <summary>Outputs <c>outjob.run</c> never runs (native OutputType -> etch print type): run live, each raised an
     /// Altium "Error" message box that blocks Altium until its process is restarted. Not offered by plan/apply either.</summary>
