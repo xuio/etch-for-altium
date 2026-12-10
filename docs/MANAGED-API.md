@@ -1020,7 +1020,9 @@ widen what a request may do.
   adds `copper_routes` (the selected nets' observed route rows, read back from
   the verified bundle, also on a cache hit) and `copper_missing`; see "Copper
   desired state (preview)".
-- `pcb.components.inspect`: read-only exact component-placement inspection.
+- `pcb.components.inspect`: read-only exact component-placement inspection. Each record also carries `layer`
+  (native layer, `top`/`bottom`), `mirrored` (true on the bottom side) and the raw `flipped_on_layer` flag; AD26 may
+  reopen a bottom part with the flag false and the Bottom Layer kept, so `side` and `mirrored` read either.
 - `pcb.groups.derive`: read-only component pre-grouping. Params: `path`, optional `connectors` (designator
   prefixes; default J, P, CN, USB, CON; `X` counts as a connector unless its comment names a frequency),
   `power_nets` / `ground_nets` (extra names; rails are also recognised by name and by three or more capacitors to
@@ -1059,6 +1061,13 @@ widen what a request may do.
   reopens and reads each pose back exactly (5 nm on XY); returns a `receipt` with `before`/`after` per part and the
   DRC before and after. Any failure restores the file byte for byte (`PCB_COMPONENTS_SWAP_ROLLED_BACK`). A plan
   without moves is a `no-op`. Live status: code only, live proof pending.
+- Component side changes (`pcb.components.swap.apply` and `design.pcb.apply` component `side`): the side is bottom
+  when FlippedOnLayer or the Bottom Layer says so; a change of side is Altium's native flip (`FlipComponent`: layer
+  and mirror together, refused with `COMPONENT_FLIP_FAILED` if the side did not change), then the declared
+  `rotation_udeg` is written, so readback compares side and rotation literally. `rotation_udeg` on the bottom side
+  is the rotation Altium reports there; Altium's own Flip maps a part at t to 180 - t (90 and 270 stay), so to
+  flip a part in place as Flip does declare `side` bottom with rotation 180 - t (SDK-free `FlipCore`,
+  ProviderDataCli `component-flip-plan`). Live status: code only, live proof pending.
 - `pcb.room.plan`: read-only room edits computed from the board, written only through `design.pcb.apply`. `path`,
   `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
   (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,

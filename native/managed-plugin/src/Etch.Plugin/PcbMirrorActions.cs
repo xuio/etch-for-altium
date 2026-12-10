@@ -536,12 +536,10 @@ internal static class PcbMirrorActions
     internal static JsonObject Component(PCB.IPCB_Component value)
     {
         var group = (PCB.IPCB_Group)value;
-        var primitive = (PCB.IPCB_Primitive)value;
         // AD26 may serialize a bottom-side component as Bottom Layer while
         // normalizing FlippedOnLayer back to false. The native layer is the
         // authoritative side discriminator in that representation.
-        var layer = PCB.IPCB_PrimitiveHelper.GetState_Layer(primitive);
-        var bottom = value.GetState_FlippedOnLayer() || layer == AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+        var bottom = PcbComponentSwapActions.Side(value) == "bottom";
         string? Optional(Func<string?> read)
         {
             try

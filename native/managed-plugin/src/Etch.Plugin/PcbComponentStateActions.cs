@@ -147,7 +147,12 @@ internal static class PcbComponentStateActions
                 }
             }
             var components = objects.Where(value => value.Internal_GetState_ObjectID() == (int)AltiumEnum.Value<PCB.TObjectId>("eComponentObject"))
-                .Cast<PCB.IPCB_Component>().Select(PcbMirrorActions.Component).Where(value =>
+                .Cast<PCB.IPCB_Component>().Select(native =>
+                {
+                    var record = PcbMirrorActions.Component(native);
+                    PcbComponentSwapActions.AddSideFields(record, native);
+                    return record;
+                }).Where(value =>
                     selected is null || selected.Contains(value["designator"]?.GetValue<string>() ?? ""))
                 .OrderBy(value => value["correlation_key"]?.GetValue<string>(), StringComparer.Ordinal).Select(value =>
                 {
@@ -174,7 +179,7 @@ internal static class PcbComponentStateActions
                 native_sha256 = "sha256:" + guard.HashBefore,
                 component_count = components.Length,
                 components,
-                exact_fields = new[] { "at_nm", "rotation_udeg", "side", "locked", "room_addresses", "correlation_key" },
+                exact_fields = new[] { "at_nm", "rotation_udeg", "side", "layer", "mirrored", "flipped_on_layer", "locked", "room_addresses", "correlation_key" },
                 view_focus_required = false,
                 authority = "typed IPCB_Component/IPCB_Group placement state plus native confinement-rule and component-class membership"
             }));

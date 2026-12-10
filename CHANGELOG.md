@@ -149,6 +149,12 @@ which always share one version number.
 
 ### Fixed
 
+- PCB component side changes: `pcb.components.swap.apply` left a reopened bottom part on the bottom when the plan
+  moved it to the top (it tested only FlippedOnLayer, which AD26 resets on reopen), and `design.pcb.apply` side
+  bottom wrote the raw layer and flag, so a 0 deg part read back 180 deg. Both now flip through Altium's native
+  `FlipComponent` only on a real side change (side = flag or Bottom Layer), then write the declared rotation;
+  `pcb.components.inspect` reports `layer`, `mirrored` and `flipped_on_layer`. Live proof pending.
+
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

@@ -1494,6 +1494,12 @@ static int Run(string[] args)
                 try{Console.WriteLine(SwapCore.Plan(raw).ToJsonString());return 0;}
                 catch(SwapCore.SwapException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
             }
+            case "component-flip-plan":
+            {
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                try{Console.WriteLine(FlipCore.Plan(raw).ToJsonString());return 0;}
+                catch(FlipCore.FlipException error){Console.Error.WriteLine(error.Code+": "+error.Message);return 2;}
+            }
             case "groups-derive":
             case "groups-plan":
             {

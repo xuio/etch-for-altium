@@ -1041,9 +1041,8 @@ internal static class DesignPcbStateActions
             primitive.BeginModify();
             try
             {
-                component.SetState_Rotation(spec["rotation_udeg"]!.GetValue<long>() / 1_000_000d);
-                PCB.IPCB_PrimitiveHelper.SetState_Layer(primitive, bottom ? AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer") : AltiumEnum.Value<PCB.TV6_Layer>("eV6_TopLayer"));
-                component.SetState_FlippedOnLayer(bottom);
+                // Side change = Altium's native flip (layer + mirror), then the declared rotation (DPCB-FLIP1).
+                PcbComponentSwapActions.SetSideAndRotation(component, bottom ? "bottom" : "top", spec["rotation_udeg"]!.GetValue<long>());
                 // Side/rotation setters may rebuild the component transform and
                 // quantize its anchor. Write the declared native anchor last.
                 group.SetState_XLocation(NativeUnits.NanometersToCoord(at[0]!.GetValue<long>()));

@@ -97,8 +97,42 @@ internal static class PcbComponentSwapActions
         catch (Exception error) { PcbTopologyActions.Rollback(client, context.Path, backup, error, "PCB_COMPONENTS_SWAP_ROLLED_BACK"); throw; }
     }
 
-    /// <summary>Side first (FlipComponent mirrors the part about its anchor), then rotation, then the anchor through MoveToXY
-    /// so the pads move with the component in the DRC cache (as pcb.room.apply places parts).</summary>
+    static bool BottomLayer(PCB.IPCB_Component component)
+        => PCB.IPCB_PrimitiveHelper.GetState_Layer((PCB.IPCB_Primitive)component) == AltiumEnum.Value<PCB.TV6_Layer>("eV6_BottomLayer");
+
+    /// <summary>Authoritative side (FlipCore.Side): AD26 normalizes FlippedOnLayer to false on reopen and keeps the Bottom Layer.</summary>
+    internal static string Side(PCB.IPCB_Component component) => FlipCore.Side(component.GetState_FlippedOnLayer(), BottomLayer(component));
+
+    /// <summary>Inspection fields: native layer (top/bottom), mirrored (FlipCore.Mirrored) and the raw FlippedOnLayer flag.</summary>
+    internal static void AddSideFields(JsonObject record, PCB.IPCB_Component component)
+    {
+        var flag = component.GetState_FlippedOnLayer();
+        var bottom = BottomLayer(component);
+        record["layer"] = bottom ? "bottom" : "top";
+        record["mirrored"] = FlipCore.Mirrored(flag, bottom);
+        record["flipped_on_layer"] = flag;
+    }
+
+    /// <summary>Declared side then rotation, inside the caller's Begin/EndModify. A side change is Altium's native flip
+    /// (FlipComponent: layer and mirror together; it maps rotation t to 180 - t); the declared rotation is written after it,
+    /// so readback compares side and rotation literally. Fails closed when the flip did not change the side.</summary>
+    internal static void SetSideAndRotation(PCB.IPCB_Component component, string side, long rotationUdeg)
+    {
+        try
+        {
+            if (FlipCore.NeedsFlip(component.GetState_FlippedOnLayer(), BottomLayer(component), side))
+            {
+                component.FlipComponent();
+                if (Side(component) != side)
+                    throw new ApiException(500, "COMPONENT_FLIP_FAILED", "Native FlipComponent did not move the component to the declared side.", new { side, side_after = Side(component) });
+            }
+        }
+        catch (FlipCore.FlipException error) { throw new ApiException(422, error.Code, error.Message); }
+        component.SetState_Rotation(FlipCore.Normalize(rotationUdeg) / 1_000_000d);
+    }
+
+    /// <summary>Side first (SetSideAndRotation: native flip only on a real side change), then rotation, then the anchor
+    /// through MoveToXY so the pads move with the component in the DRC cache (as pcb.room.apply places parts).</summary>
     static void SetPose(PCB.IPCB_Component component, JsonObject to)
     {
         var primitive = (PCB.IPCB_Primitive)component;
@@ -106,9 +140,7 @@ internal static class PcbComponentSwapActions
         primitive.BeginModify();
         try
         {
-            if (component.GetState_FlippedOnLayer() != (to["side"]!.GetValue<string>() == "bottom"))
-                component.FlipComponent();
-            component.SetState_Rotation(to["rotation_udeg"]!.GetValue<long>() / 1_000_000d);
+            SetSideAndRotation(component, to["side"]!.GetValue<string>(), to["rotation_udeg"]!.GetValue<long>());
             primitive.MoveToXY(NativeUnits.NanometersToCoord(at[0]!.GetValue<long>()), NativeUnits.NanometersToCoord(at[1]!.GetValue<long>()));
         }
         finally { primitive.EndModify(); }
