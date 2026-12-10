@@ -53,7 +53,13 @@ internal static class WorkspaceStateActions
             });
         if ((fresh["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new ApiException(409, "WORKSPACE_PLAN_BLOCKED", "Workspace plan has blockers.", fresh["blockers"]?.DeepClone());
-        var attribution = ApprovalAttributionActions.Require(parameters, fresh);
+        var desired = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
+        // Candidate-target rule (as design.pcb.apply, ServerConfig.IsCandidateOrDaily): a workspace whose own path and every
+        // desired member project path lie below <work root>\canaries\ or the daily work root, never below a release root,
+        // applies without the sealed approval and attribution ledger when no approval is supplied; the receipt says
+        // approval=candidate-target. Any other target (or a supplied approval) keeps the sealed route unchanged.
+        var candidateTarget = !ApprovalAttributionActions.InComposite && !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(input.Path) && MemberPaths(desired).All(CandidateMember);
+        var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);
         var existed = File.Exists(input.Path);
         var nativeBefore = existed ? QualifiedHash(input.Path) : null;
         if (nativeBefore != fresh["native_sha256"]?.GetValue<string>())
@@ -62,7 +68,6 @@ internal static class WorkspaceStateActions
                 expected = fresh["native_sha256"]?.GetValue<string>(),
                 actual = nativeBefore
             });
-        var desired = DesignMerkle.ReadCollections(Path.Combine(input.DesiredRoot, "manifest.json"), input.DesiredRoot);
         var projectHashes = MemberHashes(desired);
         var active = LiveWorkspace();
         var activePathBefore = active.DM_WorkspaceFullPath();
@@ -134,13 +139,17 @@ internal static class WorkspaceStateActions
                 throw new ApiException(422, "WORKSPACE_MEMBER_PROJECT_CHURN", "Workspace apply changed member project bytes.", changed);
             var focusedRestored = RestoreFocus(client, focusedRestoreEligible ? focusedBefore : null);
             var receipt = new JsonObject { { "schema", "org.etch.workspace-apply-receipt" }, { "version", DesignMerkle.Version }, { "status", "converged" }, { "path", input.Path }, { "plan_hash", expected }, { "native_sha256_before", nativeBefore }, { "native_sha256_after", QualifiedHash(input.Path) }, { "created", !existed }, { "second_plan_hash", second["content_hash"]?.DeepClone() }, { "second_plan_empty", true }, { "member_project_hashes_unchanged", true }, { "member_project_count", projectHashes.Count }, { "operator_workspace_temporarily_mutated", true }, { "operator_workspace_content_restored", true }, { "operator_workspace_serialization_normalized", operatorWorkspaceSerializationNormalized }, { "operator_workspace_sha256", operatorHash }, { "operator_workspace_runtime_path_before", activePathBefore }, { "operator_workspace_runtime_path_after", active.DM_WorkspaceFullPath() }, { "focused_document_before", focusedBefore }, { "focused_document_restored", focusedRestored }, { "focused_document_restore_skipped", focusedBefore is not null && !focusedRestoreEligible }, { "native_flow", "live IWSM_Workspace.Export_ToFile backup -> Import_FromFile/Export_ToFile candidate -> backup restore -> Import_FromFile reopen -> backup restore" }, { "setter_count", setters }, { "completed_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
-            ApprovalAttributionActions.Attach(receipt, attribution);
+            if (attribution is not null)
+                ApprovalAttributionActions.Attach(receipt, attribution);
+            else
+                receipt["approval"] = "candidate-target";
             Stamp(receiptPath, receipt);
             journal["status"] = "complete";
             journal["receipt_path"] = receiptPath;
             journal["completed_unix_ms"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             Stamp(journalPath, journal);
-            ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
+            if (attribution is not null)
+                ApprovalAttributionActions.Commit(attribution, receiptPath, receipt["content_hash"]!.GetValue<string>());
             return new
             {
                 status = "converged",
@@ -266,6 +275,8 @@ internal static class WorkspaceStateActions
         if (faultAfter == stage || faultAfter == "after-first-setter" && count == 1)
             throw new ApiException(422, "WORKSPACE_FAULT_INJECTED", stage);
     }
+    private static IEnumerable<string> MemberPaths(JsonObject collections) => collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []).Where(value => value["resource_type"]?.GetValue<string>() == "member").Select(value => value["spec"]?["project_path"]?.GetValue<string>() ?? "");
+    private static bool CandidateMember(string path) => Path.IsPathRooted(path) && ServerConfig.IsCandidateOrDaily(path);
     private static Dictionary<string, string> MemberHashes(JsonObject collections) => collections.SelectMany(pair => pair.Value?.AsArray().OfType<JsonObject>() ?? []).Where(value => value["resource_type"]?.GetValue<string>() == "member").Select(value => value["spec"]?["project_path"]?.GetValue<string>() ?? "").Where(File.Exists).ToDictionary(value => value, QualifiedHash, StringComparer.OrdinalIgnoreCase);
     private static InputsValue Inputs(JsonElement parameters)
     {

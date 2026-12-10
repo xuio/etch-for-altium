@@ -133,6 +133,11 @@ which always share one version number.
 
 ### Fixed
 
+- `design.workspace.apply` follows the candidate-target rule of `design.pcb.apply` (P10-EXEMPT1): without
+  `approval_path`, outside a composite, a DsnWrk whose own path and every desired member project path are
+  candidates (canaries or the daily work root, never a release root, no reparse segment) applies with no sealed
+  approval (receipt `approval: "candidate-target"`, no attribution ledger entry). Any other target, a relative or
+  empty member path, or a supplied approval keeps the sealed route unchanged.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

@@ -4107,6 +4107,12 @@ The variant chain uses the same helper with its own code,
 | design.pcb ledger | `design.pcb.plan`, `design.pcb.apply` | `approval_ledger_path` | The file is unreadable or corrupt, or the ledger contract fails | 404 `APPROVAL_LEDGER_NOT_FOUND` (missing file), 422 `JSON_DOCUMENT_INVALID` (parseable non-object) |
 | Plan lifecycle | `plan.review`, `plan.approve`, `plan.reject` | `plan_path`, `review_path`, `assertion_path` | Any of these files is missing, unreadable, corrupt or non-object | 422 `DOCUMENT_SCHEMA_INVALID`, 409 `DOCUMENT_HASH_STALE`, 422 `PLAN_SHAPE_INVALID`, 409 `PLAN_REVIEW_STALE`, the assertion-contract codes (403) |
 
+`design.workspace.apply` follows the candidate-target rule of `design.pcb.apply`: without
+`approval_path` (and outside a composite) a DsnWrk whose own path and every desired member
+`project_path` are candidate targets applies with no sealed approval (receipt
+`approval: "candidate-target"`). A relative or empty member path is no candidate; any other
+target keeps the generic channel above.
+
 Ordering: every generic-channel apply runs a plan-independent preflight
 first. The preflight reads both files and checks the stamp, decision and
 ledger shape. It runs before the action takes its provider lock, resolves or

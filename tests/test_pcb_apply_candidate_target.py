@@ -186,3 +186,40 @@ def test_pin_swap_option_set_accepts_instance_canaries_and_refuses_release_roots
     assert not _candidate(daily + r"\rel\board.PcbDoc", daily=daily, release=(daily + r"\rel",))
     assert not _candidate(r"C:\Etch\examples\Mini PC\board.PcbDoc", daily=daily)   # an original outside every candidate root
     assert not _candidate(r"C:\Etch\instances\par4\work\canaries\board.PcbDoc", daily=daily)   # another instance
+
+
+def _workspace_apply() -> str:
+    source = (PLUGIN / "WorkspaceStateActions.cs").read_text(encoding="utf-8")
+    return source[source.index("internal static object Apply("):source.index("private static ", source.index("internal static object Apply("))]
+
+
+def test_workspace_apply_takes_the_design_pcb_candidate_rule_for_the_workspace_and_every_member():
+    # P10 ruling (b): design.workspace.apply gets design.pcb.apply's candidate-target exception. A DsnWrk whose own path
+    # and every desired member project path are candidates applies without approval_path; anything else stays sealed.
+    apply = _workspace_apply()
+    assert ('var candidateTarget = !ApprovalAttributionActions.InComposite '
+            '&& !parameters.TryGetProperty("approval_path", out _) && ServerConfig.IsCandidateOrDaily(input.Path) '
+            '&& MemberPaths(desired).All(CandidateMember);') in apply
+    assert apply.index("ProviderStateLock.Acquire(") < apply.index("var candidateTarget =")
+    # Not a candidate, or an approval supplied -> the sealed Require refuses before the backup and any native call.
+    assert "var attribution = candidateTarget ? null : ApprovalAttributionActions.Require(parameters, fresh);" in apply
+    assert apply.index("ApprovalAttributionActions.Require(") < apply.index("File.Copy(input.Path, backup, true);")
+    assert apply.index("ApprovalAttributionActions.Require(") < apply.index("active.Export_ToFile(operatorBackup);")
+    assert 'receipt["approval"] = "candidate-target";' in apply
+    assert apply.count("if (attribution is not null)\n") >= 2
+    source = (PLUGIN / "WorkspaceStateActions.cs").read_text(encoding="utf-8")
+    # Members: every spec.project_path, existing or not; a relative or empty one is no candidate (fails closed).
+    assert "private static IEnumerable<string> MemberPaths(JsonObject collections)" in source
+    assert ("private static bool CandidateMember(string path) => Path.IsPathRooted(path) "
+            "&& ServerConfig.IsCandidateOrDaily(path);") in source
+
+
+@needs_cli
+def test_workspace_canary_is_a_candidate_and_outside_targets_take_the_sealed_route():
+    daily = r"C:\Etch\instances\par6\work"
+    assert _candidate(daily + r"\canaries\p10\ws.DsnWrk", daily=daily)
+    assert _candidate(daily + r"\canaries\p10\a\a.PrjPcb", daily=daily)
+    # A workspace or member outside every candidate root (release root, an original, another instance) -> sealed route.
+    assert not _candidate(r"C:\Etch\release\ws\ws.DsnWrk", daily=daily, release=(r"C:\Etch\release",))
+    assert not _candidate(r"C:\Etch\examples\Mini PC\Mini PC.PrjPcb", daily=daily)
+    assert not _candidate(r"C:\Etch\instances\par4\work\canaries\ws.DsnWrk", daily=daily)
