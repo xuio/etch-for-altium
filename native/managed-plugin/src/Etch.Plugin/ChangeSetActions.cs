@@ -63,7 +63,7 @@ internal static class ChangeSetActions
         }, JsonOptions.Default));
         var planElement = JsonSerializer.SerializeToElement(planned, JsonOptions.Default);
         var actualPlan = planElement.GetProperty("plan_hash").GetString()!;
-        if (expectedPlan.Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(expectedPlan), System.Text.Encoding.ASCII.GetBytes(actualPlan)))
+        if (FileSha256.Bare(expectedPlan).Length != 64 || !CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(expectedPlan)), System.Text.Encoding.ASCII.GetBytes(FileSha256.Bare(actualPlan))))
             throw new ApiException(409, "CHANGE_SET_PLAN_STALE", "Native change-set plan no longer matches.", new
             {
                 expected = expectedPlan,
@@ -225,7 +225,7 @@ internal static class ChangeSetActions
             if (expected.Length != 64 || expected.Any(value => !Uri.IsHexDigit(value)))
                 throw new ApiException(400, "SHA256_REQUIRED", id);
             var actual = HashFile(path);
-            if (requireCurrentHash && !expected.Equals(actual, StringComparison.OrdinalIgnoreCase))
+            if (requireCurrentHash && !FileSha256.Matches(expected, actual))
                 throw new ApiException(409, "NATIVE_STATE_STALE", path, new
                 {
                     expected,
@@ -340,7 +340,7 @@ internal static class ChangeSetActions
                     return EndReport(resource, ChangeSetEndCore.ReopenFailed, flagCleared, "open returned no document");
             }
             step = ChangeSetEndCore.EndFailed;
-            if (document is not null && document.GetModified() && HashFile(resource.path).Equals(expectedHash, StringComparison.OrdinalIgnoreCase))
+            if (document is not null && document.GetModified() && FileSha256.Matches(expectedHash, HashFile(resource.path)))
             {
                 document.SetModified(false);
                 flagCleared = !document.GetModified();

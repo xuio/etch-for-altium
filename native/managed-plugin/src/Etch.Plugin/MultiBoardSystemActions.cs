@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using DXP;
 using EDP;
+using Etch.ProviderData;
 using static Etch.Plugin.MultiBoardSystemPlan;
 
 namespace Etch.Plugin;
@@ -28,9 +29,9 @@ internal static partial class MultiBoardActions
         var expectedSha = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "multiboard.system.apply requires expected_sha256 (the MbsDoc sha256 from the plan).");
         var expectedPlan = JsonFields.String(parameters, "expected_plan_hash") ?? throw new ApiException(400, "EXPECTED_PLAN_HASH_REQUIRED", "multiboard.system.apply requires expected_plan_hash from multiboard.system.plan.");
         var state = SystemState(client, parameters);
-        if (!string.Equals(state.Sha256, expectedSha, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedSha, state.Sha256))
             throw new ApiException(409, "NATIVE_STATE_STALE", state.MbsPath, new { expected = expectedSha, actual = state.Sha256 });
-        if (!string.Equals(state.PlanHash, expectedPlan, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expectedPlan, state.PlanHash))
             throw new ApiException(409, "MULTIBOARD_SYSTEM_PLAN_STALE", "The plan changed since multiboard.system.plan; plan again.", new { expected = expectedPlan, actual = state.PlanHash });
         if (state.Result.Conflicts.Length > 0)
             throw new ApiException(409, "MULTIBOARD_SYSTEM_CONFLICT", "The plan has conflicts; nothing was changed.", new { conflicts = state.Result.Conflicts });

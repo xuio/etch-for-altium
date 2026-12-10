@@ -144,7 +144,7 @@ public static class Domain4State
         if (RequiredString(ledger, "schema") != LedgerSchema || RequiredString(ledger, "version") != DesignMerkle.Version)
             throw new InvalidDataException("Unsupported artifact ledger.");
         var expectedHash = RequiredString(ledger, "content_hash");
-        if (expectedHash != ArtifactLedgerHash(ledger))
+        if (!FileSha256.Matches(expectedHash, ArtifactLedgerHash(ledger)))
             throw new InvalidDataException("Artifact ledger content_hash mismatch.");
         var root = Path.GetFullPath(RequiredString(ledger, "artifact_root"));
         var paths = new HashSet<string>(StringComparer.Ordinal);

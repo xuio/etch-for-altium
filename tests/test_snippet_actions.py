@@ -94,7 +94,9 @@ def test_place_apply_hash_bound_with_byte_exact_rollback():
     apply = _body("PlaceApply")
     assert apply.index("RequireHash(request.Path, expected);") < apply.index("var backup = Backup(request.Path);")
     assert "File.Copy(backup, request.Path, true);" in apply
-    assert 'if (!Hash(request.Path).Equals(expected, StringComparison.OrdinalIgnoreCase))' in apply
+    # Restore check uses the one case-insensitive hash normalization (FileSha256.Matches; HASH-CASE-SWEEP).
+    assert "File.Copy(backup, request.Path, true);\n                if (!FileSha256.Matches(expected, Hash(request.Path)))\n" \
+        "                    throw new IOException(\"restored hash mismatch\");" in apply
     assert 'return new { status = "noop", path = request.Path, output_sha256 = expected, change_count = 0 };' in apply
 
 

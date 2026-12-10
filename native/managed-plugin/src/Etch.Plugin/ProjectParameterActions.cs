@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using EDP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -27,7 +28,7 @@ internal static class ProjectParameterActions
         if (expected.Length != 64 || !expected.All(char.IsAsciiHexDigit))
             throw new ApiException(400, "HASH_INVALID", "expected_sha256 must be the project file's SHA-256 as 64 hex characters, bare or as sha256:<hex>.");
         var before = Hash(path);
-        if (!before.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, before))
             throw new ApiException(409, "NATIVE_STATE_STALE", "Project changed after planning.", new
             {
                 expected,

@@ -31,3 +31,16 @@ def artifact_record(path: Path, *, root: Path | None = None) -> dict:
     }
 
 
+
+
+def sha256_bare(value: str) -> str:
+    """An expected SHA-256 in either printed form (bare hex or "sha256:" + hex, any case) as bare lower-case hex:
+    the Python twin of the managed FileSha256.Bare."""
+    text = value.strip()
+    return (text[7:] if text[:7].lower() == "sha256:" else text).lower()
+
+
+def sha256_matches(expected: str | None, actual: str | None) -> bool:
+    """True when expected (either printed form, any case) names the same SHA-256 as actual (FileSha256.Matches)."""
+    return expected is not None and actual is not None and len(sha256_bare(expected)) == 64 \
+        and sha256_bare(expected) == sha256_bare(actual)

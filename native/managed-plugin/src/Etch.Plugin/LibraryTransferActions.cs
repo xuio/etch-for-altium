@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.IO;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -97,7 +98,7 @@ internal static class LibraryTransferActions
             if (!verification.passed)
                 throw new ApiException(422, "LIBRARY_TRANSFER_READBACK_MISMATCH", "Native component clone did not survive save/close/reopen.", verification);
             var sourceAfter = HashFile(request.SourcePath);
-            if (!sourceAfter.Equals(request.ExpectedSourceSha256, StringComparison.OrdinalIgnoreCase))
+            if (!FileSha256.Matches(request.ExpectedSourceSha256, sourceAfter))
                 throw new ApiException(422, "LIBRARY_TRANSFER_SOURCE_CHANGED", "Source library changed during transfer.", new
                 {
                     expected = request.ExpectedSourceSha256,
@@ -139,7 +140,7 @@ internal static class LibraryTransferActions
                 open.Source.SetModified(false);
                 Close(client, request.DestinationPath);
                 File.Copy(backup, request.DestinationPath, true);
-                if (HashFile(request.DestinationPath) != request.ExpectedDestinationSha256)
+                if (!FileSha256.Matches(request.ExpectedDestinationSha256, HashFile(request.DestinationPath)))
                     throw new IOException("restored hash mismatch");
                 if (open.DestinationWasOpen)
                     IClientHelper.OpenDocument(client, request.Kind.ToUpperInvariant(), request.DestinationPath);

@@ -334,7 +334,7 @@ internal static class ReloadableWorkerHost
         if (!File.Exists(source))
             throw new FileNotFoundException("Reloadable worker DLL was not found.", source);
         var hash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(source))).ToLowerInvariant();
-        if (expected is not null && !hash.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (expected is not null && !FileSha256.Matches(expected, hash))
             throw new ApiException(409, "WORKER_HASH_MISMATCH", "The staged worker does not match expected_sha256.", new
             {
                 expected,

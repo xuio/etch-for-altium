@@ -58,7 +58,7 @@ internal static class ProjectConvergenceActions
         OutputFolders.Prepare(parameters, config, "attribution_ledger_path", "receipt_path", "artifact_path");
         var request = ProviderDocuments.Read(requestPath);
         var (fresh, _) = BuildFresh(client, request, config);
-        if (saved["content_hash"]?.GetValue<string>() != expected || fresh["content_hash"]?.GetValue<string>() != expected || !JsonNode.DeepEquals(saved, fresh))
+        if (!FileSha256.Matches(expected, saved["content_hash"]?.GetValue<string>()) || !FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
             throw new ApiException(409, "PROJECT_CONVERGENCE_PLAN_STALE", "Saved, freshly reproduced and expected composite plans differ.", new
             {
                 expected,

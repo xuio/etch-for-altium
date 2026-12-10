@@ -200,6 +200,15 @@ which always share one version number.
   stays open and the reason is recorded) before it removes the side files, so the `.PrjPcbStructure` Altium writes when
   the project unloads no longer reappears after the sweep; the folders are listed again after a 2 s settle. The journal
   and the 422 details record `rollback_project_close` (`closed`, `was-open`, `not-loaded` or `left-open: <reason>`).
+- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
+  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
+  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- Every action that checks a caller-supplied expected hash (`expected_sha256`, `expected_*_sha256`, `if_hash`,
+  `expected_plan_hash` and plan `content_hash` bindings, about 130 managed sites plus the Python CLI checks) now accepts
+  the hash upper case (as `Get-FileHash` prints it) or `sha256:`-prefixed, instead of refusing an unchanged file with
+  `NATIVE_STATE_STALE` / `*_PLAN_STALE` (HASH-CASE-SWEEP; seen in `pcb.grids.apply`, JRNROLL-LIVE2). All of them use
+  `FileSha256.Matches` (Python: `artifacts.sha256_matches`). Absent or empty values behave as before; a value that is
+  not a SHA-256 is refused with the site's existing error code.
 - `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
   the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
   is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.
@@ -210,9 +219,6 @@ which always share one version number.
 - Library form: pad-stack offsets (`offset_x/y`, `mid_offset_x/y`, `bottom_offset_x/y`) and
   `solder_mask_bottom_expansion` now take the short length form (`"0.12mm"`) like every other length, and pull
   writes them that way. Before, plan accepted the short name and converge rolled back with `UNKNOWN_FIELD` (F05-PADS).
-- `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
-  `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
-  `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
 - Harness wiring (HARNESS-WIRE-ENDPOINTS-NULL, closed): `harness.wiring.apply` failed its readback with
   `HARNESS_WIRING_READBACK_MISMATCH` (wire ends and pin wire lists empty) for a wiring diagram inside a `.PrjPcb`.
   Altium's harness engine connects wire ends only in a wiring diagram that belongs to a `.PrjHar` harness project or

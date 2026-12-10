@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text.Json;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -46,7 +47,7 @@ internal static class EnclosureActions
         var expected = JsonFields.String(parameters, "expected_sha256") ?? throw new ApiException(400, "EXPECTED_SHA256_REQUIRED", "");
         var expectedPlan = JsonFields.String(parameters, "plan_sha256") ?? throw new ApiException(400, "PLAN_SHA256_REQUIRED", "Run pcb.enclosure.plan first and send its plan_sha256.");
         var input = McadActions.Sha256(path);
-        if (!input.Equals(expected, StringComparison.OrdinalIgnoreCase))
+        if (!FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = input });
         var document = IClientHelper.GetDocumentByPath(client, path) ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         if (document.GetModified())
