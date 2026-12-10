@@ -41,6 +41,13 @@ Entry = tuple[bool, "str | None", str]
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
+    # pcb.rules.apply / design.pcb.apply / mcad rule scopes (B17FIX, H169/H170): refused before any change
+    "RULE_SCOPE_INVALID": (False, "describe", "AD26 rejects the normalized rule scope (line/char given); fix the scope"),
+    "RULE_SCOPE_UNIT_REQUIRED": (False, "describe", "A region coordinate in a rule scope has no unit; give mm, mil, um or in"),
+    "RULE_SCOPE_LENGTH_SYNTAX": (False, "describe", "A scope length is finer than 1 nm; give at most nanometre precision"),
+    "RULE_SCOPE_UNIT_UNKNOWN": (False, "describe", "A scope length has an unknown unit suffix; use mm, mil, um or in"),
+    "RULE_SCOPE_BOARD_UNIT_UNKNOWN": (False, "describe", "The board display unit is neither mm nor mil; the scope cannot be "
+                                      "normalized"),
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),
     # dblib.inspect (gap LB1): local .DbLib files only, read-only

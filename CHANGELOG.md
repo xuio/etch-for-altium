@@ -5,6 +5,15 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+- Rule scopes (B17, B18 input side; H169/H170): `pcb.rules.apply`, `design.pcb.apply` and the MCAD height-zone
+  rule never store an invalid scope again. Unit-suffixed lengths (mm, mil, um, in) are parsed to whole nm and
+  written as bare numbers in the board unit (exact in mm; on a mil board rounded to Altium's 0.0001 mil, never
+  refused); the reply echoes `scope1`/`scope2` `{input, stored, rounding_nm}` and `board_unit`. A bare region
+  length is refused (`RULE_SCOPE_UNIT_REQUIRED`), as are unknown units, sub-nm lengths and scopes AD26 rejects
+  (`RULE_SCOPE_INVALID` with line/char), all before any backup or change. `design.pcb.plan` compares rule scopes
+  in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
+
 ### Added
 - Lengths with units, core (H170 U1): `etch_lengths.py` (Python) and `LengthCore.cs` (Etch.ProviderData) parse
   `<number><unit>` (nm, um, mm, mil, in) to exact integer nm, format nm back to the shortest exact decimal with

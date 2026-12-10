@@ -128,6 +128,9 @@ internal static class PcbRuleActions
         foreach (var name in remove)
             if (!existing.ContainsKey(name))
                 throw new ApiException(404, "RULE_NOT_FOUND", name);
+        // B17: every scope is normalized (unit-suffixed literals -> bare numbers in the board unit) and validated
+        // natively before the backup; AD26 would store an invalid scope and raise a modal box on close/reopen.
+        var prepared = specs.Select(spec => PrepareScopes(board, spec)).ToArray();
         var backup = Backup(path);
         var applied = new List<object>();
         int[] batchAdded = [];
@@ -138,8 +141,9 @@ internal static class PcbRuleActions
             {
                 foreach (var name in remove)
                     board.RemovePCBObject(existing[name]);
-                foreach (var spec in specs)
+                for (var index = 0; index < specs.Length; index++)
                 {
+                    var spec = prepared[index].Spec;
                     var name = RequiredString(spec, "name");
                     var kindName = RequiredString(spec, "kind");
                     if (!Kinds.TryGetValue(kindName, out var kind))
@@ -159,19 +163,21 @@ internal static class PcbRuleActions
                             {
                                 name,
                                 kind = kindName,
-                                mode = "updated-in-place"
+                                mode = "updated-in-place",
+                                scope = prepared[index].Echo
                             });
                             continue;
                         }
                         board.RemovePCBObject(prior);
                     }
                     var rule = PCB.IPCB_ServerInterfaceHelper.PCBRuleFactory(server, kind) ?? throw new ApiException(422, "RULE_CREATE_FAILED", kindName);
-                    Configure(rule, spec, kindName, board);
+                    Configure(rule, prepared[index].Spec, kindName, board);
                     board.AddPCBObject(rule);
                     applied.Add(new
                     {
                         name,
-                        kind = kindName
+                        kind = kindName,
+                        scope = prepared[index].Echo
                     });
                 }
                 if (batchCheck.Length > 0)
@@ -214,10 +220,10 @@ internal static class PcbRuleActions
                     batch_missing = batchMissing,
                     batch_rule_kinds = batchReadback
                 });
-            foreach (var spec in specs)
+            for (var index = 0; index < specs.Length; index++)
             {
-                var actual = readbackRules.Single(value => value.GetState_Name().Equals(RequiredString(spec, "name"), StringComparison.OrdinalIgnoreCase));
-                if (!Matches(spec, actual, readbackBoard))
+                var actual = readbackRules.Single(value => value.GetState_Name().Equals(RequiredString(specs[index], "name"), StringComparison.OrdinalIgnoreCase));
+                if (!Matches(prepared[index].Spec, actual, readbackBoard))
                     throw new ApiException(422, "RULE_READBACK_MISMATCH", actual.GetState_Name(), new
                     {
                         actual = Detail(actual, readbackBoard)
@@ -240,6 +246,44 @@ internal static class PcbRuleActions
             };
         }
         catch (Exception error) { try { Close(client, path); File.Copy(backup, path, true); if (Hash(path) != input) throw new IOException("restored hash mismatch"); } catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Rule apply and rollback failed.", new { error = error.Message, rollback = rollback.Message }); } var api = error as ApiException; throw new ApiException(422, "PCB_RULES_APPLY_ROLLED_BACK", "Rule apply failed; original restored.", new { error = error.Message, code = api?.Code, details = api?.Details }); }
+    }
+
+    /// <summary>A rule spec whose scope1/scope2 hold the stored (normalized, natively valid) text, and the reply echo
+    /// {board_unit, scope1: {input, stored}, scope2: {input, stored}}.</summary>
+    internal sealed record PreparedScopes(JsonElement Spec, object Echo);
+
+    /// <summary>The board's display unit as the scope normalizer names it ("mm" or "mil").</summary>
+    internal static string BoardUnit(PCB.IPCB_Board board) =>
+        board.Internal_GetState_DisplayUnit() == (int)AltiumEnum.Value<PCB.TUnit>("eMetric") ? "mm" : "mil";
+
+    /// <summary>B17FIX (H169/H170): normalize both scopes of <paramref name="spec"/> with PcbRuleScopeCore (unit-suffixed
+    /// literals -> bare numbers in the board's display unit; a bare region length is refused), then check the stored
+    /// text with the lexical precheck and AD26's non-modal IsExpressionValid (as pcb.query). Mutates nothing; every
+    /// refusal is a 400 naming the rule, the field and the position. Shared by every PcbRuleActions.Configure site.</summary>
+    internal static PreparedScopes PrepareScopes(PCB.IPCB_Board board, JsonElement spec)
+    {
+        var name = JsonFields.String(spec, "name") ?? "";
+        var unit = BoardUnit(board);
+        var raw = (RT_PCB.IPCB_Board)(object)board;
+        var manager = ((RT_PCB.IPCB_BoardEx)(object)board).GetExpressionManager()
+            ?? throw new ApiException(422, "PCB_EXPRESSION_MANAGER_UNAVAILABLE", name);
+        var node = System.Text.Json.Nodes.JsonNode.Parse(spec.GetRawText())!.AsObject();
+        var echo = new Dictionary<string, object> { ["board_unit"] = unit };
+        foreach (var field in new[] { "scope1", "scope2" })
+        {
+            var input = JsonFields.String(spec, field) ?? "All";
+            var normalized = Etch.ProviderData.PcbRuleScopeCore.Normalize(input, unit);
+            if (normalized.Failure is { } refused)
+                throw new ApiException(400, refused.Code, refused.Message, new { rule = name, field, scope = input, position = refused.Position, token = refused.Token, board_unit = unit });
+            var stored = normalized.Stored!;
+            if (Etch.ProviderData.PcbQueryPrecheckCore.Check(stored) is { } lexical)
+                throw new ApiException(400, "RULE_SCOPE_INVALID", lexical.Message, new { rule = name, field, scope = input, stored, line = 0, @char = lexical.Position, message = lexical.Message, reason = lexical.Reason });
+            if (!manager.IsExpressionValid(stored, raw, out var line, out var character, out var message))
+                throw new ApiException(400, "RULE_SCOPE_INVALID", $"AD26 rejects {field} of rule '{name}': {message}", new { rule = name, field, scope = input, stored, line, @char = character, message });
+            node[field] = stored;
+            echo[field] = new { input, stored, rounding_nm = normalized.RoundingNm };
+        }
+        return new PreparedScopes(JsonSerializer.SerializeToElement(node, JsonOptions.Default), echo);
     }
 
     internal static void Configure(PCB.IPCB_Rule rule, JsonElement spec, string kind, PCB.IPCB_Board board)
