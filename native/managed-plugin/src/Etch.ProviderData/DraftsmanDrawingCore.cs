@@ -298,6 +298,18 @@ public static class DraftsmanDrawingCore
         return normalized;
     }
 
+    /// <summary>The spec an apply converges to: the normalized spec without its remove lists and if_hash. After a removal
+    /// the removed ids are gone and the native hash moved, so the second plan (idempotence check) is this spec; sending
+    /// the same remove list again is refused as stale.</summary>
+    public static JsonObject Converged(JsonObject normalized)
+    {
+        var converged = (JsonObject)normalized.DeepClone();
+        converged.Remove("if_hash");
+        foreach (var page in (converged["pages"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+            page.Remove("remove");
+        return converged;
+    }
+
     /// <summary>A page's remove list: 1..256 distinct {id, kind} of items as the readback reports them.</summary>
     private static JsonArray Removals(JsonNode? node, string where)
     {

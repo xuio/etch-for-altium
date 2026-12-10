@@ -113,7 +113,9 @@ internal static class DraftsmanDrawingActions
             Stamp(journalPath, journal);
             var applied = Mutate(client, input, operations, JsonFields.Int(parameters, "fault_after", -1));
             Step("readback", "reopening the drawing: readback and second plan");
-            var second = BuildPlan(client, input);
+            // The idempotence check is the spec without its removals: the removed ids are gone and the native hash moved.
+            var converged = DraftsmanDrawingCore.Converged(input.Desired);
+            var second = BuildPlan(client, input with { Desired = converged, DesiredHash = ProviderDocuments.QualifiedHash(converged) });
             if (second["operations"]!.AsArray().Count != 0)
                 throw new ApiException(422, "DRAFTSMAN_DRAWING_CONVERGENCE_FAILED", "Save, reopen and readback did not give an empty second plan.", new { operations = second["operations"]!.DeepClone(), readback = second["observed"]!.DeepClone() });
             if (sourceHash is not null && QualifiedHash(input.PcbPath!) != sourceHash)

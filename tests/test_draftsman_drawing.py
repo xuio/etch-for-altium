@@ -669,3 +669,17 @@ def test_removal_spec_errors(spec):
 def test_remove_item_goes_through_the_native_page_items_collection():
     assert 'case "remove_item":' in ACTIONS and "page.Items.Remove(removed)" in ACTIONS
     assert "catch (DraftsmanDrawingRefusal refusal) { throw new ApiException(409, refusal.Code" in ACTIONS
+
+
+def test_apply_second_plan_checks_the_spec_without_its_removals():
+    # After a removal the document hash moved and the removed ids are gone: the apply's second plan (the idempotence
+    # check) is the spec without its remove lists and if_hash; the same remove list sent again is refused as stale.
+    after = {"source_pcb": OBSERVED["source_pcb"], "pages": [
+        {**page, "items": [item for item in page["items"] if item["id"] != 5]} if page["index"] == 1 else page
+        for page in OBSERVED["pages"]]}
+    moved = "sha256:" + "cd" * 32
+    spec = {**SPEC, "if_hash": SHA, "pages": [{"items": [], "remove": [{"id": 5, "kind": "note"}]}]}
+    assert _plan(desired=spec, observed=after, native_sha256=moved, converged=True)["operations"] == []
+    assert _plan(desired=spec, observed=after, native_sha256=moved)["code"] == "DRAFTSMAN_DRAWING_IF_HASH_STALE"
+    assert "var second = BuildPlan(client, input with { Desired = converged, DesiredHash = ProviderDocuments.QualifiedHash(converged) });" in ACTIONS
+    assert "DraftsmanDrawingCore.Converged(input.Desired)" in ACTIONS

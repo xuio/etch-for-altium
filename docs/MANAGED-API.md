@@ -2081,7 +2081,9 @@ widen what a request may do.
   `DRAFTSMAN_REMOVE_KIND_MISMATCH`) refuses the whole plan, so nothing is
   applied. Apply removes through the page's native `Items` collection and
   re-checks id and kind against the open document; template title-block items
-  are never removable. Only typed calls to the
+  are never removable. The apply's second plan checks the spec without its
+  `remove` lists and `if_hash` (the removed ids are gone and the hash moved);
+  the same remove list sent again is refused as stale. Only typed calls to the
   metadata-public Draftsman model are used: the server document's own editor view
   (`MainServerDocumentEditorView.UI`, shown without focus when it has no view yet),
   the public item constructors, `Pages`/`Items`/`CurrentPage`, `SourceDocumentName`
