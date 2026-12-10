@@ -95,11 +95,13 @@ public static class DesignChurnCore
     }
 
     /// <summary>An expected route change on a moved component's own pad net (listed in the apply receipt).</summary>
-    public sealed record PadNetChange(string Address, string NetName, int Reidentified, int Added, int Removed)
+    /// <remarks><see cref="Collinear"/> counts the added/removed segments a collinear re-split explains (CHURN-2).</remarks>
+    public sealed record PadNetChange(string Address, string NetName, int Reidentified, int Added, int Removed, int Collinear = 0)
     {
         public JsonObject ToJson() => new()
         {
-            ["address"] = Address, ["net_name"] = NetName, ["reidentified"] = Reidentified, ["added"] = Added, ["removed"] = Removed
+            ["address"] = Address, ["net_name"] = NetName, ["reidentified"] = Reidentified, ["added"] = Added, ["removed"] = Removed,
+            ["collinear"] = Collinear
         };
     }
 
@@ -111,6 +113,8 @@ public static class DesignChurnCore
     /// (<paramref name="pads"/> of components in <paramref name="componentKeys"/>), the segment geometry is compared as a
     /// multiset (ids ignored). Pure re-IDs are expected; added/removed segments are expected only when each touches a
     /// moved pad (old or new position, pad shape + <see cref="PadToleranceNm"/>, same layer or a multi-layer pad / via).
+    /// Before that test, tracks of the same layer, width and attributes that share an endpoint on one line (within
+    /// <see cref="PadToleranceNm"/>) are merged on both sides, so a collinear re-split or merge is a re-ID (CHURN-2).
     /// Every other change stays unrelated.</summary>
     public static (string[] Expected, string[] Unrelated, PadNetChange[] PadNet) Classify(IReadOnlyDictionary<string, JsonObject> before,
         IReadOnlyDictionary<string, JsonObject> after, IReadOnlySet<string> affected, IReadOnlySet<string> componentKeys,
@@ -164,15 +168,94 @@ public static class DesignChurnCore
         var now = Segments(WithoutComponentSegments(b, componentKeys)!);
         var removed = Subtract(old, now);
         var added = Subtract(now, old);
-        if (!removed.Concat(added).All(segment => pads.Any(item => Touches(segment, item))))
+        var mergedOld = MergeCollinear(old);
+        var mergedNow = MergeCollinear(now);
+        var mergedRemoved = Subtract(mergedOld, mergedNow);
+        var mergedAdded = Subtract(mergedNow, mergedOld);
+        if (!mergedRemoved.Concat(mergedAdded).All(segment => pads.Any(item => Touches(segment, item))))
             return null;
         var oldIds = old.Select(item => item.Segment["id"]?.ToJsonString()).ToHashSet(StringComparer.Ordinal);
         var reidentified = now.Count(item => !oldIds.Contains(item.Segment["id"]?.ToJsonString())) - added.Count;
-        return new PadNetChange(address, netName, Math.Max(0, reidentified), added.Count, removed.Count);
+        var collinear = Math.Max(0, removed.Count + added.Count - mergedRemoved.Count - mergedAdded.Count);
+        return new PadNetChange(address, netName, Math.Max(0, reidentified), added.Count, removed.Count, collinear);
     }
 
     private static List<(string Key, JsonObject Segment)> Segments(JsonObject route)
         => (route["segments"] as JsonArray ?? []).OfType<JsonObject>().Select(segment => (GeometryKey(segment), segment)).ToList();
+
+    /// <summary>Tracks merged per attribute set (everything but id, union_id and the ends: layer, width, net, ...):
+    /// two tracks that share an end point P merge into one from far end to far end when P lies between the far ends
+    /// and within <see cref="PadToleranceNm"/> of their line. Track ends are written in a canonical order; arcs, vias
+    /// and other segments pass unchanged. Deterministic (groups and tracks in key order).</summary>
+    private static List<(string Key, JsonObject Segment)> MergeCollinear(List<(string Key, JsonObject Segment)> segments)
+    {
+        var result = new List<(string Key, JsonObject Segment)>();
+        var groups = new SortedDictionary<string, (JsonObject Template, List<((long X, long Y) A, (long X, long Y) B)> Lines)>(StringComparer.Ordinal);
+        foreach (var (key, segment) in segments)
+        {
+            if (segment["kind"]?.GetValue<string>() != "track" || Point(segment["start_nm"]) is not { } start || Point(segment["end_nm"]) is not { } end
+                || start == end)
+            {
+                result.Add((key, segment));
+                continue;
+            }
+            var template = segment.DeepClone().AsObject();
+            foreach (var name in new[] { "id", "union_id", "start_nm", "end_nm" })
+                template.Remove(name);
+            var attributes = GeometryKey(template);
+            if (!groups.TryGetValue(attributes, out var group))
+                groups[attributes] = group = (template, new List<((long X, long Y) A, (long X, long Y) B)>());
+            group.Lines.Add((start, end));
+        }
+        foreach (var (template, lines) in groups.Values)
+        {
+            lines.Sort((left, right) => Ordered(left).CompareTo(Ordered(right)));
+            for (var joined = true; joined;)
+            {
+                joined = false;
+                for (var i = 0; i < lines.Count && !joined; i++)
+                    for (var j = i + 1; j < lines.Count && !joined; j++)
+                        if (Join(lines[i], lines[j]) is { } line)
+                        {
+                            lines[i] = line;
+                            lines.RemoveAt(j);
+                            joined = true;
+                        }
+            }
+            foreach (var line in lines)
+            {
+                var (a, b) = Ordered(line);
+                var segment = template.DeepClone().AsObject();
+                segment["start_nm"] = new JsonArray(a.X, a.Y);
+                segment["end_nm"] = new JsonArray(b.X, b.Y);
+                result.Add((GeometryKey(segment), segment));
+            }
+        }
+        return result;
+    }
+
+    private static ((long X, long Y) A, (long X, long Y) B) Ordered(((long X, long Y) A, (long X, long Y) B) line)
+        => line.A.CompareTo(line.B) <= 0 ? line : (line.B, line.A);
+
+    /// <summary>The joined line of two tracks that share an end on one line (see <see cref="MergeCollinear"/>), else null.</summary>
+    private static ((long X, long Y) A, (long X, long Y) B)? Join(((long X, long Y) A, (long X, long Y) B) first, ((long X, long Y) A, (long X, long Y) B) second)
+    {
+        foreach (var (shared, farFirst) in new[] { (first.A, first.B), (first.B, first.A) })
+            foreach (var (other, farSecond) in new[] { (second.A, second.B), (second.B, second.A) })
+            {
+                if (shared != other || farFirst == farSecond)
+                    continue;
+                double ux = farFirst.X - shared.X, uy = farFirst.Y - shared.Y, vx = farSecond.X - shared.X, vy = farSecond.Y - shared.Y;
+                if (ux * vx + uy * vy >= 0)
+                    return null;
+                double lx = farSecond.X - farFirst.X, ly = farSecond.Y - farFirst.Y;
+                var distance = Math.Abs(lx * (shared.Y - farFirst.Y) - ly * (shared.X - farFirst.X)) / Math.Sqrt(lx * lx + ly * ly);
+                return distance <= PadToleranceNm + 0.5 ? (farFirst, farSecond) : null;
+            }
+        return null;
+    }
+
+    private static (long X, long Y)? Point(JsonNode? node) => node is JsonArray { Count: 2 } value ? (value[0]!.GetValue<long>(), value[1]!.GetValue<long>()) : null;
 
     /// <summary>Multiset difference by geometry key.</summary>
     private static List<JsonObject> Subtract(List<(string Key, JsonObject Segment)> left, List<(string Key, JsonObject Segment)> right)
@@ -264,7 +347,10 @@ public static class DesignChurnCore
                 ["pointers"] = new JsonArray(pointers.Select(item => (JsonNode?)item).ToArray())
             };
             if (total > pointers.Count)
+            {
                 row["pointers_truncated"] = true;
+                row["pointers_more"] = total - pointers.Count;
+            }
             changes.Add(row);
         }
         var result = new JsonObject
@@ -276,6 +362,8 @@ public static class DesignChurnCore
         {
             result["changes_truncated"] = true;
             result["more_addresses"] = new JsonArray(addresses.Skip(MaxChanges).Take(MaxChanges * 4).Select(value => (JsonNode?)value).ToArray());
+            if (addresses.Count > MaxChanges * 5)
+                result["addresses_more"] = addresses.Count - MaxChanges * 5;
         }
         return result;
     }
