@@ -29,6 +29,28 @@ Deletion defaults to `prevent_destroy: true`. `ignore_changes` can delegate
 specific dotted property paths—such as manually routed wire vertices—to the
 Altium editor. The planner never infers ownership from proximity or names.
 
+### Project state file
+
+For the layer stack and rooms, `design.pcb` keeps ownership in
+`<project dir>/.etch/state.json` (the directory of the nearest `.PrjPcb` at
+or up to three levels above the PcbDoc, else the PcbDoc's directory) instead
+of an `etch:` UniqueID on the native object. One row per managed address holds
+the native id, the readable name and the last-applied spec. The file travels
+with the project; `state_path` on `design.pcb.plan`/`design.pcb.apply`
+overrides the location.
+
+- An adopt of a state-backed kind writes a state row only: apply returns
+  `status: "state-only"` and never opens the PcbDoc.
+- A create or update writes the rows after the save/reopen/re-export from the
+  read-back native ids, then proves the empty second plan against the new
+  state. A rollback puts the previous state bytes back.
+- A board that still carries `etch:` markers for these kinds and has no state
+  rows plans with the markers imported in memory (`state.imported_in_memory`,
+  `state.import_required: true`); apply refuses with 409
+  `STATE_IMPORT_REQUIRED` until plan and apply run with `import_state: true`.
+- Other kinds (classes, differential pairs, polygons, via-profile templates)
+  keep their markers for now.
+
 ## Three-way planning
 
 The planner compares desired, last-applied and freshly observed properties.
