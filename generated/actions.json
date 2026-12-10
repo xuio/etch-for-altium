@@ -3299,6 +3299,35 @@
       }
     },
     {
+      "action": "pcb.jumpers.apply",
+      "description": "Set pad JumperIDs on a placed part (optional kind Jumper); hash guard, save/reopen readback, byte-exact rollback.",
+      "effect": "write-design",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": true,
+      "params": {
+        "assignments": "value",
+        "designator": "value",
+        "fault_after": "test-only",
+        "if_hash": "handle",
+        "out_dir": "output-path",
+        "path": "design-doc",
+        "set_kind": "value"
+      }
+    },
+    {
+      "action": "pcb.jumpers.inspect",
+      "description": "Read net jumpers, JumperID pad groups and net subnets.",
+      "effect": "read",
+      "family": "pcb-state",
+      "maturity": "available",
+      "mutating": false,
+      "params": {
+        "artifact_path": "output-path",
+        "path": "design-doc"
+      }
+    },
+    {
       "action": "pcb.layout.replicate.plan",
       "description": "Multi-channel layout replication (copy room formats): from a source room, plan every matched channel part's pose, the room shape and optionally the channel copper for the target rooms; apply with pcb.room.apply.",
       "effect": "read",

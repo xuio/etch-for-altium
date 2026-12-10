@@ -21,6 +21,7 @@ SITES = {
     "PcbRoomStateActions.cs": (1, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "SchematicActions.cs": (1, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "PcbComponentStateActions.cs": (2, "READ_ONLY_COMPONENT_INSPECTION_MUTATED_DOCUMENT"),
+    "PcbJumperActions.cs": (1, "PCB_JUMPERS_INSPECT_MUTATED_FILE"),
     "PcbActions.cs": (1, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "ReusableBlockActions.cs": (1, "READ_ONLY_INSPECTION_MUTATED_FILE"),
     "SchematicComponentLinkActions.cs": (2, "READ_ONLY_INSPECTION_MUTATED_FILE"),  # inspect + plan (RO-GUARD-2)
