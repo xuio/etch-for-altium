@@ -839,8 +839,10 @@ ACTIONS: dict[str, dict] = {
     }),
     'pcb.room.verify': _d('read', {"artifact_path": "output-path", "path": "design-doc", "plan": "value"}),
     'pcb.room.plan': _d('read', {
-        "artifact_path": "output-path", "component_class": "value", "designators": "value", "layer": "value", "line_nm": "value",
+        "artifact_path": "output-path", "component_class": "value", "designators": "value", "empty_class": "value", "layer": "value",
+        "layout": "value", "line_nm": "value",
         "margin_mm": "value", "name": "value", "new_component_class": "value", "new_room": "value", "op": "value",
+        "region_nm": "value", "rooms": "value", "spacing_mm": "value",
         "path": "design-doc", "room": "value", "shape": "value",
     }),
     'pcb.rooms.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),

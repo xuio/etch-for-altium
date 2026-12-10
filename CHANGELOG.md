@@ -234,6 +234,19 @@ which always share one version number.
   every wire and junction (`CROSS_READBACK_MISMATCH`), byte-exact rollback (`CROSS_APPLY_ROLLED_BACK`, else
   `ROLLBACK_FAILED`), receipt `out_dir/cross-receipt.json`, fault hook `ETCH_FAULT_CROSS_AFTER_SAVE=1`. Core
   `SchCrossJunctionCore` unit-tested; not live-proven.
+- `pcb.room.plan` `op: "arrange"` (Arrange Rooms): rooms with their class members move as rigid blocks into a grid
+  or row right of the board outline or inside `region_nm` (`spacing_mm`, `layout`); the plan lists each room's delta
+  and the member `moves`, `apply_room_plan` writes them for `design.pcb.apply`. Fault hook
+  `ETCH_FAULT_ARRANGE_AFTER_SAVE`. Live proof pending.
+- `pcb.room.plan` `op: "slice"` now moves membership: the members right of the line leave the sliced room's
+  component class (`update` with `add`/`remove` designator deltas) and join the new class (`create`, or `update` when
+  it exists). An old class left empty is removed together with its room by default (a class still bound to a room
+  cannot be deleted); `empty_class: "keep"` keeps it empty. Output adds `emptied_component_class`, `empty_class` and
+  `already_sliced`. Re-planning an applied slice is `no-change` instead of `ROOM_NAME_TAKEN`, and repairs a slice
+  that left members in the old class. `room_edits.apply_room_plan` applies class `update`/`remove` and room `remove`
+  (rooms below move up one priority place) and refuses removing a class a room is still bound to. New errors:
+  `ROOM_EMPTY_CLASS_INVALID`, `ROOM_SLICE_SAME_CLASS`.
+
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -526,6 +539,13 @@ which always share one version number.
 - `schematic.junctions.cross.apply` `split_t`: the new wire copies the source wire's colour and line width (typed
   `SetState_Color` / `SetState_LineWidth`) instead of Altium's default style (live finding S13-JUNCTIONS-LIVE1:
   8388608 / 1 vs 255 / 2); the reopen readback checks it (`style_mismatches`) and the reply lists `new_wires`.
+
+- `pcb.room.plan` `op: "slice"` re-plans (live defects of the first slice proof): a slice line off Altium's coordinate
+  lattice re-plans to `no-change` instead of `ROOM_NAME_TAKEN` (the snapped cut edge counts as on the line within one
+  2.54 nm step); a re-plan after `empty_class: "keep"` is `no-change` (`already_sliced: "old-class-empty"`) instead of
+  `ROOM_COMPONENT_CLASS_NO_BOARD_MEMBERS`; a `room-removed` no-change names `room`, `new_room`,
+  `new_component_class` and adds a `note`, and an unknown room without an applied slice is `ROOM_NOT_FOUND` naming it.
+
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

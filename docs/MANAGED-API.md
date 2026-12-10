@@ -1108,14 +1108,23 @@ widen what a request may do.
   one transaction, safe-saves, reopens, reads every pose back exactly and returns a before/after receipt with DRC
   before and after. Any failure restores the original file byte for byte (`PCB_COMPONENTS_ROTATION_ROLLED_BACK`).
 - `pcb.room.plan`: read-only room edits computed from the board, written only through `design.pcb.apply`. `path`,
-  `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
+  `op` `wrap`, `slice` or `arrange`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
   (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,
   `layer` (`top`/`bottom`), `shape` `rectangle` (default) or `hull`, `margin_mm` (default 0.5). `slice`: `room`,
-  `line_nm` (two points), `new_room`, `new_component_class`: the members right of the line move into a new class
-  and room, the old room keeps the left part. Vertices are snapped to Altium's coordinate lattice; an existing room
+  `line_nm` (two points), `new_room`, `new_component_class`, `empty_class` (`remove` default, or `keep`): the members
+  right of the line leave the old class (`update` with `add`/`remove` deltas) for the new class and room, the old room
+  keeps the left part. An old class left empty is removed with its room (`remove`; a class still bound to a room
+  cannot be deleted) or kept empty (`keep`); `emptied_component_class` reports it. A re-plan of an applied slice (new
+  room bound to the new class, old room left of the line or removed) is `no-change` (`already_sliced`) or only the
+  class edits still missing. The old room's cut edge counts as on the line within one 2.54 nm coordinate step (an
+  off-lattice line is snapped on apply). `already_sliced`: `room-left-of-line` (plan, class repairs only),
+  `old-class-empty` (`empty_class: "keep"` left the old class empty: no-change) or `room-removed` (the old room is gone
+  while the new room is bound to the new class: no-change; the reply names `room`, `new_room`,
+  `new_component_class` and a `note`, so a mistyped room name is visible). An unknown room with no applied slice is
+  `ROOM_NOT_FOUND` (404) naming the room. Vertices are snapped to Altium's coordinate lattice; an existing room
   that already fits gives `status: "no-change"`. Output (`org.etch.pcb-room-plan`): `status`, `rooms` (`action`
   `create`/`update`, `boundary_nm`, `shape_kind`, `rectangle_nm`, layer, `confinement_style`, `lock_components`,
-  `enabled`), `component_classes` (`create` with `members`), `members_not_on_board` (stale class members, skipped;
+  `enabled`; slice `remove`), `component_classes` (`create`/`update`/`remove` with `members`), `members_not_on_board` (stale class members, skipped;
   `ROOM_COMPONENT_CLASS_NO_BOARD_MEMBERS` when none is on the board) and `next`. Apply: write the plan into a
   `design.pcb.pull` bundle with `etch_for_altium.room_edits.apply_room_plan`, then `design.pcb.plan`/`design.pcb.apply`.
   A new room gets priority 1 and every existing room moves down one place, which is how Altium numbers a newly added
@@ -1123,7 +1132,19 @@ widen what a request may do.
   A replan after the apply is `no-change` and a fresh `design.pcb.plan` is empty. Errors: `ROOM_PLAN_OP_INVALID`,
   `ROOM_WRAP_TARGET_REQUIRED`, `ROOM_NOT_FOUND`, `ROOM_AMBIGUOUS`, `ROOM_NAME_TAKEN`, `ROOM_NAME_BOUND_TO_OTHER_CLASS`,
   `ROOM_COMPONENT_CLASS_NOT_FOUND`, `ROOM_COMPONENT_CLASS_AMBIGUOUS`, `ROOM_COMPONENT_CLASS_MEMBERS_DIFFER`,
+  `ROOM_EMPTY_CLASS_INVALID`, `ROOM_SLICE_SAME_CLASS`,
   `ROOM_SCOPE_NOT_COMPONENT_CLASS`, `ROOM_SLICE_ARC_UNSUPPORTED`, `ROOM_LAYER_INVALID`.
+  `arrange` (Design > Rooms > Arrange Rooms; typed geometry, no `ArrangeComponents` process call; live proof
+  pending): `rooms` (names; default every room bound to a component class), `region_nm` `[[x1,y1],[x2,y2]]` (else a
+  grid right of the board outline), `spacing_mm` (default 1), `layout` `grid` (default) or `row`. Each room and its
+  class members move as one rigid block (tracks/vias are not moved); rooms not selected are obstacles. Deltas are
+  multiples of 2540 nm (Altium lattice), so a re-plan is `no-change`. Output adds `arranged` (per room `delta_nm`,
+  `to_box_nm`, `members`), `moves` (`designator`, `from`/`to` `at_nm` + `rotation_udeg`), `target`, `board_box_nm`;
+  `apply_room_plan` writes the moves (refusing a member moved since the plan). `design.pcb.apply` with
+  `ETCH_FAULT_ARRANGE_AFTER_SAVE=1` fails an arrange after its save (byte-exact rollback proof). Errors:
+  `ROOM_ARRANGE_TARGET_REQUIRED`, `ROOM_ARRANGE_REGION_INVALID`, `ROOM_ARRANGE_REGION_TOO_SMALL`, `ROOM_ARRANGE_OVERLAP`,
+  `ROOM_ARRANGE_LAYOUT_INVALID`, `ROOM_ARRANGE_SPACING_INVALID`, `ROOM_ARRANGE_MEMBER_SHARED`,
+  `ROOM_ARRANGE_MEMBER_LOCKED`, `ROOM_ARRANGE_DUPLICATE_ROOM`.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional
   `designators`, `grid_mm` (default 0.5, relative to the board origin), `gap_mm` (default 0, courtyard to courtyard),

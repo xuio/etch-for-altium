@@ -18,13 +18,13 @@ internal static class RoomPlanActions
     internal static object Plan(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "pcb.room.plan params", "path", "op", "room", "component_class", "designators", "name", "shape",
-            "margin_mm", "layer", "line_nm", "new_room", "new_component_class", "artifact_path");
+            "margin_mm", "layer", "line_nm", "new_room", "new_component_class", "empty_class", "rooms", "region_nm", "spacing_mm", "layout", "artifact_path");
         var path = ServerConfig.Load().RequireAllowedPath(JsonFields.String(parameters, "path") ?? throw new ApiException(400, "FIELD_REQUIRED", "path"));
         if (!File.Exists(path) || !path.EndsWith(".PcbDoc", StringComparison.OrdinalIgnoreCase))
             throw new ApiException(404, "PCBDOC_NOT_FOUND", path);
         var op = JsonFields.String(parameters, "op") ?? throw new ApiException(400, "FIELD_REQUIRED", "op");
-        if (op is not ("wrap" or "slice"))
-            throw new ApiException(400, "ROOM_PLAN_OP_INVALID", "op is wrap or slice (create/edit/remove: design.pcb.plan room resources; arrange: pcb.placement.plan room=<name>).");
+        if (op is not ("wrap" or "slice" or "arrange"))
+            throw new ApiException(400, "ROOM_PLAN_OP_INVALID", "op is wrap, slice or arrange (create/edit/remove: design.pcb.plan room resources; components inside a room: pcb.placement.plan room=<name>).");
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)
             ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var guard = ReadOnlyDocumentGuard.Begin(document, path, "pcb.room.plan", static (message, details) => new ApiException(500, "READ_ONLY_INSPECTION_MUTATED_FILE", message, details));
@@ -40,7 +40,12 @@ internal static class RoomPlanActions
         JsonObject result;
         try
         {
-            result = op == "wrap" ? Wrap(parameters, rooms, classes, components) : Slice(parameters, rooms, classes, components);
+            result = op switch
+            {
+                "wrap" => Wrap(parameters, rooms, classes, components),
+                "slice" => Slice(parameters, rooms, classes, components),
+                _ => Arrange(parameters, board, rooms, classes, components)
+            };
         }
         catch (RoomPlanCore.PlanException error) { throw new ApiException(422, error.Code, error.Message); }
         result["schema"] = RoomPlanCore.Schema;
@@ -122,27 +127,168 @@ internal static class RoomPlanActions
         };
     }
 
+    /// <summary>op=arrange (Design > Rooms > Arrange Rooms, by typed geometry; no ArrangeComponents process call): each
+    /// selected room and its class members move as one rigid block into a grid (or one row) right of the board outline,
+    /// or inside region_nm. Rooms not selected are obstacles. Members are written as component poses, rooms as outline
+    /// updates; the plan lists the per-room delta. Locked members and members shared by two selected rooms are refused.</summary>
+    static JsonObject Arrange(JsonElement parameters, PCB.IPCB_Board board, PCB.IPCB_ConfinementConstraint[] rooms, PCB.IPCB_ObjectClass[] classes,
+        Dictionary<string, PCB.IPCB_Component[]> components)
+    {
+        var spacing = Nm(JsonFields.Double(parameters, "spacing_mm", 1.0));
+        var layout = JsonFields.String(parameters, "layout", "grid")!;
+        long[]? region = null;
+        if (parameters.TryGetProperty("region_nm", out var regionElement))
+        {
+            var corners = RoomPlanCore.Points(JsonNode.Parse(regionElement.GetRawText()));
+            if (corners.Length != 2)
+                throw new ApiException(400, "ROOM_ARRANGE_REGION_INVALID", "region_nm is [[x1,y1],[x2,y2]].");
+            region = [Math.Min(corners[0].X, corners[1].X), Math.Min(corners[0].Y, corners[1].Y), Math.Max(corners[0].X, corners[1].X), Math.Max(corners[0].Y, corners[1].Y)];
+        }
+        var selected = parameters.TryGetProperty("rooms", out _)
+            ? JsonFields.Strings(parameters, "rooms").Select(name => Single(rooms, name)).ToArray()
+            : rooms.Where(room => ComponentClassScope.IsMatch(room.GetState_Scope1Expression() ?? "")).ToArray();
+        var owner = new Dictionary<string, string>(StringComparer.Ordinal);
+        var blocks = new List<(PCB.IPCB_ConfinementConstraint Room, string Name, string Class, RoomPlanCore.Point[] Outline, string[] Members, string[] NotOnBoard)>();
+        var items = new List<RoomPlanCore.ArrangeItem>();
+        foreach (var room in selected)
+        {
+            var name = room.GetState_Name() ?? "";
+            var className = RoomClass(room);
+            var all = Members(SingleClass(classes, className));
+            var members = all.Where(components.ContainsKey).ToArray();
+            foreach (var designator in members)
+                if (!owner.TryAdd(designator, name))
+                    throw new ApiException(409, "ROOM_ARRANGE_MEMBER_SHARED", designator, new { rooms = new[] { owner[designator], name } });
+            var locked = members.Where(designator => PcbMirrorActions.Component(Only(components, designator))["locked"]?.GetValue<bool>() == true).ToArray();
+            if (locked.Length > 0)
+                throw new ApiException(409, "ROOM_ARRANGE_MEMBER_LOCKED", name, new { locked });
+            var outline = Outline(room);
+            var box = Bounds(outline.Select(p => new long[] { p.X, p.Y, p.X, p.Y }).Concat(members.Select(designator => Box(components, designator))));
+            blocks.Add((room, name, className, outline, members, all.Except(members, StringComparer.Ordinal).ToArray()));
+            items.Add(new RoomPlanCore.ArrangeItem(name, box));
+        }
+        var obstacles = rooms.Except(selected).Select(room => Bounds(Outline(room).Select(p => new long[] { p.X, p.Y, p.X, p.Y }))).ToList();
+        var outlineVertices = (PcbCopperActions.OutlineRaw(board)["segments"] as JsonArray ?? []).OfType<JsonObject>()
+            .Select(segment => segment["vertex_nm"] as JsonArray).OfType<JsonArray>().Select(v => new long[] { v[0]!.GetValue<long>(), v[1]!.GetValue<long>(), v[0]!.GetValue<long>(), v[1]!.GetValue<long>() }).ToArray();
+        var boardBox = outlineVertices.Length >= 3 ? Bounds(outlineVertices) : null;
+        var placements = RoomPlanCore.Arrange(items, region, boardBox, obstacles, spacing, layout).ToDictionary(p => p.Name, StringComparer.Ordinal);
+        var roomEdits = new JsonArray();
+        var moves = new JsonArray();
+        var arranged = new JsonArray();
+        foreach (var block in blocks.OrderBy(block => block.Name, StringComparer.Ordinal))
+        {
+            var placement = placements[block.Name];
+            arranged.Add(new JsonObject
+            {
+                ["room"] = block.Name,
+                ["delta_nm"] = new JsonArray(placement.Dx, placement.Dy),
+                ["to_box_nm"] = new JsonArray(placement.To.Select(v => (JsonNode?)v).ToArray()),
+                ["members"] = Array(block.Members),
+                ["members_not_on_board"] = Array(block.NotOnBoard)
+            });
+            if (placement.Dx == 0 && placement.Dy == 0)
+                continue;
+            var moved = block.Outline.Select(p => new RoomPlanCore.Point(p.X + placement.Dx, p.Y + placement.Dy)).ToArray();
+            roomEdits.Add(RoomEdit(block.Name, "update", block.Class, RoomPlanCore.Shape(RoomPlanCore.Canonical(moved)),
+                PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(block.Room), block.Room));
+            foreach (var designator in block.Members)
+            {
+                var pose = PcbMirrorActions.Component(Only(components, designator));
+                var at = pose["at_nm"]!.AsArray();
+                moves.Add(new JsonObject
+                {
+                    ["designator"] = designator,
+                    ["room"] = block.Name,
+                    ["from"] = new JsonObject { ["at_nm"] = at.DeepClone(), ["rotation_udeg"] = pose["rotation_udeg"]!.DeepClone() },
+                    ["to"] = new JsonObject
+                    {
+                        ["at_nm"] = new JsonArray(at[0]!.GetValue<long>() + placement.Dx, at[1]!.GetValue<long>() + placement.Dy),
+                        ["rotation_udeg"] = pose["rotation_udeg"]!.DeepClone()
+                    }
+                });
+            }
+        }
+        return new JsonObject
+        {
+            ["status"] = roomEdits.Count == 0 ? "no-change" : "planned",
+            ["route"] = "typed geometry (RoomPlanCore.Arrange shelf packing); writer design.pcb.apply (room outline + component pose setters); no ArrangeComponents process call",
+            ["target"] = region is null ? "outside-board" : "region",
+            ["layout"] = layout,
+            ["spacing_nm"] = spacing,
+            ["board_box_nm"] = boardBox is null ? null : new JsonArray(boardBox.Select(v => (JsonNode?)v).ToArray()),
+            ["arranged"] = arranged,
+            ["rooms"] = roomEdits,
+            ["moves"] = moves,
+            ["component_classes"] = new JsonArray()
+        };
+    }
+
+    static RoomPlanCore.Point[] Outline(PCB.IPCB_ConfinementConstraint room) => Enumerable.Range(0, room.GetState_PointCount()).Select(index =>
+    {
+        var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(room, index);
+        return new RoomPlanCore.Point(NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy));
+    }).ToArray();
+
+    static long[] Bounds(IEnumerable<long[]> boxes)
+    {
+        var all = boxes.ToArray();
+        return [all.Min(b => b[0]), all.Min(b => b[1]), all.Max(b => b[2]), all.Max(b => b[3])];
+    }
+
+    static PCB.IPCB_Component Only(Dictionary<string, PCB.IPCB_Component[]> components, string designator) =>
+        components[designator].Length == 1 ? components[designator][0] : throw new ApiException(409, "PCB_COMPONENT_AMBIGUOUS", designator);
+
     static JsonObject Slice(JsonElement parameters, PCB.IPCB_ConfinementConstraint[] rooms, PCB.IPCB_ObjectClass[] classes,
         Dictionary<string, PCB.IPCB_Component[]> components)
     {
-        var room = Single(rooms, JsonFields.String(parameters, "room") ?? throw new ApiException(400, "FIELD_REQUIRED", "room"));
+        var roomName = JsonFields.String(parameters, "room") ?? throw new ApiException(400, "FIELD_REQUIRED", "room");
         var newRoom = JsonFields.String(parameters, "new_room") ?? throw new ApiException(400, "FIELD_REQUIRED", "new_room");
-        if (rooms.Any(value => string.Equals(value.GetState_Name(), newRoom, StringComparison.OrdinalIgnoreCase)))
-            throw new ApiException(409, "ROOM_NAME_TAKEN", newRoom);
         var newClassName = JsonFields.String(parameters, "new_component_class") ?? newRoom;
         if (!parameters.TryGetProperty("line_nm", out var lineElement))
             throw new ApiException(400, "FIELD_REQUIRED", "line_nm");
         var line = RoomPlanCore.Points(JsonNode.Parse(lineElement.GetRawText()));
-        var boundary = Enumerable.Range(0, room.GetState_PointCount()).Select(index =>
+        var lineJson = new JsonArray(line.Select(p => (JsonNode?)new JsonArray(p.X, p.Y)).ToArray());
+        var existing = classes.Where(value => string.Equals(value.GetState_Name(), newClassName, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (existing.Length > 1)
+            throw new ApiException(409, "ROOM_COMPONENT_CLASS_AMBIGUOUS", newClassName);
+        // A re-plan of an applied slice: the new room exists bound to the new class. Anything else under that name is taken.
+        var taken = rooms.Where(value => string.Equals(value.GetState_Name(), newRoom, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var again = taken.Length == 1 && string.Equals(RoomClass(taken[0]), newClassName, StringComparison.OrdinalIgnoreCase);
+        if (taken.Length > 0 && !again)
+            throw new ApiException(409, "ROOM_NAME_TAKEN", newRoom);
+        var oldRoomExists = rooms.Any(value => string.Equals(value.GetState_Name(), roomName, StringComparison.OrdinalIgnoreCase));
+        var room = oldRoomExists ? Single(rooms, roomName) : null;
+        var boundary = room is not { } found ? null : Enumerable.Range(0, found.GetState_PointCount()).Select(index =>
         {
-            var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(room, index);
+            var segment = PCB.IPCB_ConfinementConstraintHelper.GetState_Segments(found, index);
             if ((int)segment.Kind != (int)AltiumEnum.Value<PCB.TPolySegmentType>("ePolySegmentLine"))
-                throw new ApiException(422, "ROOM_SLICE_ARC_UNSUPPORTED", room.GetState_Name() ?? "");
+                throw new ApiException(422, "ROOM_SLICE_ARC_UNSUPPORTED", found.GetState_Name() ?? "");
             return new RoomPlanCore.Point(NativeUnits.CoordToNanometers(segment.Vx), NativeUnits.CoordToNanometers(segment.Vy));
         }).ToArray();
-        var (left, right) = RoomPlanCore.Slice(boundary, line);
-        var className = RoomClass(room);
-        var classMembers = Members(SingleClass(classes, className));
+        var className = room is null ? "" : RoomClass(room);
+        var classMembers = room is null ? [] : Members(SingleClass(classes, className));
+        // An applied slice (new room bound to the new class) re-plans to no-change or the missing class edits; the
+        // core decides, including the old room gone (empty_class=remove) or left with an empty class (keep).
+        var (decision, reason) = RoomPlanCore.SliceReplan(again, oldRoomExists,
+            again && boundary is not null && RoomPlanCore.AlreadySliced(boundary, line), classMembers.Length);
+        switch (decision)
+        {
+            case "room-not-found":
+                throw new ApiException(404, "ROOM_NOT_FOUND", roomName);
+            case "name-taken":
+                throw new ApiException(409, "ROOM_NAME_TAKEN", newRoom + " exists and the slice line still cuts " + roomName);
+            case "no-change":
+                return new JsonObject
+                {
+                    ["status"] = "no-change", ["already_sliced"] = reason, ["room"] = roomName, ["new_room"] = newRoom,
+                    ["new_component_class"] = newClassName,
+                    ["note"] = reason == "room-removed"
+                        ? $"Room {roomName} not found; {newRoom} bound to class {newClassName} exists, so this is taken as an applied slice whose emptied room {roomName} was removed. If {roomName} is not the sliced room's name, re-plan with the right name."
+                        : $"Class {className} of room {roomName} is empty (empty_class=keep); nothing left to move into {newRoom}.",
+                    ["line_nm"] = lineJson, ["members_right_of_line"] = new JsonArray(), ["members_not_on_board"] = new JsonArray(),
+                    ["rooms"] = new JsonArray(), ["component_classes"] = new JsonArray(), ["emptied_component_class"] = null
+                };
+        }
         var notOnBoard = classMembers.Where(designator => !components.ContainsKey(designator)).ToArray();
         var members = OnBoard(classMembers, notOnBoard, className);
         var rightMembers = members.Where(designator =>
@@ -150,21 +296,32 @@ internal static class RoomPlanActions
             var box = Box(components, designator);
             return RoomPlanCore.Side(line, new RoomPlanCore.Point((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)) < 0;
         }).ToArray();
-        var existing = classes.Where(value => string.Equals(value.GetState_Name(), newClassName, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (existing.Length > 1)
-            throw new ApiException(409, "ROOM_COMPONENT_CLASS_AMBIGUOUS", newClassName);
-        var layer = PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room);
+        var classPlan = RoomPlanCore.SliceClasses(className, classMembers, newClassName, existing.Length == 1 ? Members(existing[0]) : null,
+            rightMembers, JsonFields.String(parameters, "empty_class"));
+        var dropOldRoom = classPlan["emptied_component_class"] is not null && (string?)classPlan["empty_class"] == "remove";
+        var roomEdits = new JsonArray();
+        if (dropOldRoom)  // a class still bound to a room cannot be deleted, so the emptied room goes first
+            roomEdits.Add(new JsonObject { ["name"] = room!.GetState_Name() ?? "", ["action"] = "remove", ["component_class"] = className });
+        if (!again)
+        {
+            var layer = PCB.IPCB_ConfinementConstraintHelper.GetState_ConstraintLayer(room!);
+            var (left, right) = RoomPlanCore.Slice(boundary!, line);
+            if (!dropOldRoom)
+                roomEdits.Add(RoomEdit(room!.GetState_Name() ?? "", "update", className, RoomPlanCore.Shape(Snap(left)), layer, room));
+            roomEdits.Add(RoomEdit(newRoom, "create", newClassName, RoomPlanCore.Shape(Snap(right)), layer, room));
+        }
+        var classEdits = (JsonArray)classPlan["component_classes"]!.DeepClone();
         return new JsonObject
         {
-            ["status"] = "planned",
-            ["line_nm"] = new JsonArray(line.Select(p => (JsonNode?)new JsonArray(p.X, p.Y)).ToArray()),
+            ["status"] = roomEdits.Count == 0 && classEdits.Count == 0 ? "no-change" : "planned",
+            ["already_sliced"] = again ? "room-left-of-line" : null,
+            ["line_nm"] = lineJson,
             ["members_right_of_line"] = Array(rightMembers),
             ["members_not_on_board"] = Array(notOnBoard),
-            ["rooms"] = new JsonArray(
-                RoomEdit(room.GetState_Name() ?? "", "update", className, RoomPlanCore.Shape(Snap(left)), layer, room),
-                RoomEdit(newRoom, "create", newClassName, RoomPlanCore.Shape(Snap(right)), layer, room)),
-            ["component_classes"] = existing.Length == 1 ? new JsonArray()
-                : new JsonArray(new JsonObject { ["name"] = newClassName, ["action"] = "create", ["members"] = Array(rightMembers) })
+            ["rooms"] = roomEdits,
+            ["component_classes"] = classEdits,
+            ["emptied_component_class"] = classPlan["emptied_component_class"]?.DeepClone(),
+            ["empty_class"] = classPlan["empty_class"]!.DeepClone()
         };
     }
 

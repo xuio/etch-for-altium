@@ -155,3 +155,219 @@ def test_create_shifts_untouched_existing_rooms():
 def test_apply_room_plan_refusals(plan, message):
     with pytest.raises(ValueError, match=message):
         apply_room_plan(bundle(), plan)
+
+
+# Slice membership (ROOMS4): the members right of the line leave the old component class, an emptied old class is
+# removed with its room (default) or kept, and a re-plan of an applied slice is empty.
+def classes(tmp_path, old, new, right, **extra):
+    data = {"op": "slice-classes", "old_class": "PWR", "old_members": old, "new_class": "AUX", "new_members": new,
+            "right_members": right, **extra}
+    return core(data, tmp_path)
+
+
+def test_slice_moves_right_members_out_of_the_old_class(tmp_path):
+    out = classes(tmp_path, ["U1", "C1", "C2"], None, ["C2"])
+    assert out["component_classes"] == [
+        {"name": "AUX", "action": "create", "members": ["C2"]},
+        {"name": "PWR", "action": "update", "members": ["C1", "U1"], "add": [], "remove": ["C2"]}]
+    assert out["emptied_component_class"] is None
+
+
+def test_slice_emptied_old_class_is_removed_by_default_and_reported(tmp_path):
+    out = classes(tmp_path, ["U1", "C1"], None, ["C1", "U1"])
+    assert out["component_classes"][1] == {"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["C1", "U1"]}
+    assert out["emptied_component_class"] == "PWR" and out["empty_class"] == "remove"
+
+
+def test_slice_emptied_old_class_is_kept_on_request(tmp_path):
+    out = classes(tmp_path, ["U1"], None, ["U1"], empty_class="keep")
+    assert out["component_classes"][1] == {"name": "PWR", "action": "update", "members": [], "add": [], "remove": ["U1"]}
+    assert out["emptied_component_class"] == "PWR" and out["empty_class"] == "keep"
+
+
+def test_slice_replan_after_apply_has_no_class_edits(tmp_path):
+    assert classes(tmp_path, ["U1"], ["C2"], [])["component_classes"] == []
+
+
+def test_slice_replan_repairs_members_left_in_the_old_class(tmp_path):
+    out = classes(tmp_path, ["U1", "C2"], ["C2"], ["C2"])
+    assert out["component_classes"] == [{"name": "PWR", "action": "update", "members": ["U1"], "add": [], "remove": ["C2"]}]
+
+
+def test_slice_existing_new_class_gains_the_moved_members(tmp_path):
+    out = classes(tmp_path, ["U1", "C1"], ["C9"], ["C1"])
+    assert out["component_classes"][0] == {"name": "AUX", "action": "update", "members": ["C1", "C9"], "add": ["C1"], "remove": []}
+
+
+@pytest.mark.parametrize("extra,code", [({"empty_class": "drop"}, "ROOM_EMPTY_CLASS_INVALID"),
+                                        ({"new_class": "pwr"}, "ROOM_SLICE_SAME_CLASS")])
+def test_slice_class_refusals(tmp_path, extra, code):
+    assert classes(tmp_path, ["U1"], None, ["U1"], **extra)["error"].startswith(code)
+
+
+@pytest.mark.parametrize("boundary,expected", [
+    ([[0, 0], [4 * MM, 0], [4 * MM, 10 * MM], [0, 10 * MM]], True),   # the left piece of an applied vertical slice at x=4
+    (SQUARE, False),                                                   # the line still cuts the room
+])
+def test_slice_already_applied_detection(tmp_path, boundary, expected):
+    # line x=4 upwards: left of the direction is x < 4
+    out = core({"op": "slice-check", "boundary_nm": boundary, "line_nm": [[4 * MM, -MM], [4 * MM, 11 * MM]]}, tmp_path)
+    assert out["already_sliced"] is expected
+
+
+# ROOMS4-FIX1 (live defects of ROOMS4-LIVE1): an off-lattice line, a re-plan after empty_class=keep, an unknown room.
+@pytest.mark.parametrize("edge,expected", [
+    (4 * MM + 1, True),    # Altium snapped the old room edge 1 nm past the line (x=19750000 -> 19750001 live)
+    (4 * MM + 2, True),    # still inside one 2.54 nm coordinate step
+    (4 * MM + 3, False),   # beyond one step: the line still cuts the room
+    (4 * MM - 1, True),
+])
+def test_slice_already_applied_tolerates_one_lattice_step(tmp_path, edge, expected):
+    boundary = [[0, 0], [edge, 0], [edge, 10 * MM], [0, 10 * MM]]
+    out = core({"op": "slice-check", "boundary_nm": boundary, "line_nm": [[4 * MM, -MM], [4 * MM, 11 * MM]]}, tmp_path)
+    assert out["already_sliced"] is expected
+
+
+def replan(tmp_path, **state):
+    data = {"op": "slice-replan", "new_room_bound": True, "old_room_exists": True, "line_clears_room": True,
+            "old_class_members": 3, **state}
+    return core(data, tmp_path)
+
+
+@pytest.mark.parametrize("state,decision,reason", [
+    ({}, "plan", "room-left-of-line"),                                    # applied slice: only missing class edits
+    ({"old_class_members": 0}, "no-change", "old-class-empty"),           # re-plan after empty_class=keep
+    ({"old_room_exists": False}, "no-change", "room-removed"),            # default remove dropped the old room
+    ({"old_room_exists": False, "new_room_bound": False}, "room-not-found", None),  # unknown room, nothing sliced
+    ({"line_clears_room": False}, "name-taken", None),                    # new room exists, line still cuts
+    ({"new_room_bound": False, "line_clears_room": None, "old_class_members": 0}, "plan", None),  # first slice
+])
+def test_slice_replan_decision(tmp_path, state, decision, reason):
+    out = replan(tmp_path, **state)
+    assert out["decision"] == decision and out["already_sliced"] == reason
+
+
+def test_apply_room_plan_moves_members_between_classes():
+    data = bundle()
+    data["classes"][0]["spec"]["member_addresses"] = ["pcb/component/c1", "pcb/component/u1"]
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "rooms": [edit("PWR", "update", "PWR", (0, 0, 5, 9)), edit("AUX", "create", "AUX", (5, 0, 9, 9))],
+            "component_classes": [{"name": "AUX", "action": "create", "members": ["C1"]},
+                                  {"name": "PWR", "action": "update", "members": ["U1"], "add": [], "remove": ["C1"]}]}
+    touched = apply_room_plan(data, plan)
+    assert data["classes"][0]["spec"]["member_addresses"] == ["pcb/component/u1"] and data["classes"][0]["ownership"] == "managed"
+    assert "pcb/class/a" in touched["classes"]
+
+
+def test_apply_room_plan_removes_emptied_room_and_class():
+    data = bundle()
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "rooms": [{"name": "PWR", "action": "remove", "component_class": "PWR"}, edit("AUX", "create", "AUX", (5, 0, 9, 9))],
+            "component_classes": [{"name": "AUX", "action": "create", "members": ["U1"]},
+                                  {"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["U1"]}]}
+    touched = apply_room_plan(data, plan)
+    assert [row["spec"]["name"] for row in data["rooms"]] == ["AUX"] and data["rooms"][0]["spec"]["priority"] == 1
+    assert [row["spec"]["name"] for row in data["classes"]] == ["AUX"]
+    assert "pcb/room/r" in touched["rooms"] and "pcb/class/a" in touched["classes"]
+
+
+def test_apply_room_plan_refuses_removing_a_class_a_room_still_uses():
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "component_classes": [{"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["U1"]}]}
+    with pytest.raises(ValueError, match="still bound"):
+        apply_room_plan(bundle(), plan)
+
+
+# ---- op=arrange: rooms (with their members, moved rigidly) packed outside the board or inside a region ----
+LAT = 2540  # deltas are whole multiples of 1000 Altium coords, so translated vertices stay on the lattice
+
+
+def arrange(tmp_path, items, **extra):
+    data = {"op": "arrange", "items": [{"name": n, "box_nm": list(b)} for n, b in items], "spacing_nm": MM}
+    data.update(extra)
+    return core(data, tmp_path)
+
+
+def boxes_after(out, items):
+    by = {p["name"]: p for p in out["placements"]}
+    return {n: [b[0] + by[n]["delta_nm"][0], b[1] + by[n]["delta_nm"][1], b[2] + by[n]["delta_nm"][0], b[3] + by[n]["delta_nm"][1]]
+            for n, b in items}
+
+
+def disjoint(a, b, gap):
+    return a[2] + gap <= b[0] or b[2] + gap <= a[0] or a[3] + gap <= b[1] or b[3] + gap <= a[1]
+
+
+ITEMS = [("A", (0, 0, 10 * MM, 5 * MM)), ("B", (2 * MM, 1 * MM, 8 * MM, 9 * MM)), ("C", (-5 * MM, -5 * MM, 15 * MM, 1 * MM))]
+BOARD = [0, 0, 30 * MM, 20 * MM]
+
+
+def test_arrange_outside_board_no_overlap_spacing_and_clear_of_board(tmp_path):
+    out = arrange(tmp_path, ITEMS, board_nm=BOARD)
+    assert out["op"] == "arrange" and len(out["placements"]) == 3
+    after = boxes_after(out, ITEMS)
+    names = [n for n, _ in ITEMS]
+    for i, a in enumerate(names):
+        assert after[a][0] >= BOARD[2] + MM, a
+        assert all(d % LAT == 0 for d in next(p for p in out["placements"] if p["name"] == a)["delta_nm"])
+        for b in names[i + 1:]:
+            assert disjoint(after[a], after[b], MM), (a, b)
+
+
+def test_arrange_inside_region_stays_inside(tmp_path):
+    region = [100 * MM, 100 * MM, 140 * MM, 140 * MM]
+    out = arrange(tmp_path, ITEMS, region_nm=region)
+    for name, box in boxes_after(out, ITEMS).items():
+        assert region[0] <= box[0] and box[2] <= region[2] and region[1] <= box[1] and box[3] <= region[3], name
+
+
+def test_arrange_row_layout_is_one_row(tmp_path):
+    out = arrange(tmp_path, ITEMS, board_nm=BOARD, layout="row")
+    after = boxes_after(out, ITEMS)
+    bottoms = [box[1] for box in after.values()]
+    assert max(bottoms) - min(bottoms) < LAT  # one row; each room snaps up by less than one lattice step
+
+
+def test_arrange_is_idempotent(tmp_path):
+    first = arrange(tmp_path, ITEMS, board_nm=BOARD)
+    moved = [(n, tuple(b)) for n, b in boxes_after(first, ITEMS).items()]
+    second = arrange(tmp_path, moved, board_nm=BOARD)
+    assert all(p["delta_nm"] == [0, 0] for p in second["placements"])
+
+
+@pytest.mark.parametrize("extra,code", [
+    ({"region_nm": [0, 0, 5 * MM, 5 * MM]}, "ROOM_ARRANGE_REGION_TOO_SMALL"),
+    ({}, "ROOM_ARRANGE_TARGET_REQUIRED"),
+    ({"board_nm": BOARD, "layout": "spiral"}, "ROOM_ARRANGE_LAYOUT_INVALID"),
+    ({"board_nm": BOARD, "spacing_nm": -1}, "ROOM_ARRANGE_SPACING_INVALID"),
+])
+def test_arrange_refusals(tmp_path, extra, code):
+    data = {"op": "arrange", "items": [{"name": n, "box_nm": list(b)} for n, b in ITEMS], "spacing_nm": MM}
+    data.update(extra)
+    assert code in core(data, tmp_path)["error"]
+
+
+def test_arrange_refuses_overlap_with_an_unarranged_obstacle(tmp_path):
+    out = arrange(tmp_path, ITEMS, region_nm=[100 * MM, 100 * MM, 140 * MM, 140 * MM], obstacles_nm=[[90 * MM, 90 * MM, 150 * MM, 150 * MM]])
+    assert "ROOM_ARRANGE_OVERLAP" in out["error"]
+
+
+def test_apply_room_plan_arrange_moves_room_and_members():
+    data = bundle()
+    data["components"][0]["spec"].update({"at_nm": [5, 5], "rotation_udeg": 0})
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned", "op": "arrange",
+            "rooms": [edit("PWR", "update", "PWR", (100, 0, 101, 1))], "component_classes": [],
+            "moves": [{"designator": "U1", "from": {"at_nm": [5, 5], "rotation_udeg": 0}, "to": {"at_nm": [105, 5], "rotation_udeg": 0}}]}
+    touched = apply_room_plan(data, plan)
+    assert touched["components"] == ["pcb/component/u1"]
+    assert data["components"][0]["spec"]["at_nm"] == [105, 5] and data["components"][0]["ownership"] == "managed"
+    assert data["rooms"][0]["spec"]["rectangle_nm"] == [100, 0, 101, 1]
+
+
+def test_apply_room_plan_arrange_refuses_a_member_moved_since_the_plan():
+    data = bundle()
+    data["components"][0]["spec"].update({"at_nm": [7, 7], "rotation_udeg": 0})
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned", "op": "arrange", "rooms": [], "component_classes": [],
+            "moves": [{"designator": "U1", "from": {"at_nm": [5, 5], "rotation_udeg": 0}, "to": {"at_nm": [105, 5], "rotation_udeg": 0}}]}
+    with pytest.raises(ValueError, match="moved since the plan"):
+        apply_room_plan(data, plan)

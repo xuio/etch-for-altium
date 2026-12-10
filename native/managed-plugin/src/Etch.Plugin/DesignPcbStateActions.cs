@@ -313,6 +313,9 @@ internal static class DesignPcbStateActions
             journal["status"] = "saved";
             journal["native_sha256_after"] = QualifiedFileHash(input.Path);
             StampWrite(journalPath, journal);
+            // Fault hook for the room-arrange proof (pcb.room.plan op=arrange): an apply that moves rooms and components
+            // fails after the save, so the byte-exact rollback of a saved arrange is provable live.
+            ArrangeSaveFault(roomResources.Length != 0 && movedComponentKeys.Count != 0);
 
             using var profReadback = Prof.Span("design_pcb.readback_pull");
             _ = PcbMirrorActions.Pull(client, JsonSerializer.SerializeToElement(new
@@ -1666,6 +1669,12 @@ internal static class DesignPcbStateActions
     private static int LayerId(PCB.IPCB_LayerObject_V7 layer) => (int)PCB.IPCB_LayerObject_V7Helper.LayerId(layer);
     private static int LayerId(JsonObject layer) => RequiredInt(layer, "layer_id");
     private static bool IsPlane(int id) => id >= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane1") && id <= (int)AltiumEnum.Value<PCB.TV6_Layer>("eV6_InternalPlane16");
+    // Test hook (env only, like Fault): a private apply step, so INJECTED_FAULT is not listed among the action's errors.
+    private static void ArrangeSaveFault(bool movedRoomsAndComponents)
+    {
+        if (movedRoomsAndComponents && Environment.GetEnvironmentVariable("ETCH_FAULT_ARRANGE_AFTER_SAVE") == "1")
+            throw new ApiException(500, "INJECTED_FAULT", "ETCH_FAULT_ARRANGE_AFTER_SAVE: deliberate fault after the arrange save.");
+    }
     private static void Fault(ref int setters, string? faultAfter)
     {
         setters++;

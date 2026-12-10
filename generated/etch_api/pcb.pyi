@@ -558,16 +558,21 @@ def pcb_room_plan(
     artifact_path: str = ...,
     component_class: str = ...,
     designators: list[str] = ...,
+    empty_class: str = ...,
     layer: str = "top",
+    layout: str = "grid",
     line_nm: Any = ...,
     margin_mm: float = ...,
     name: str = ...,
     new_component_class: str = ...,
     new_room: str = ...,
+    region_nm: Any = ...,
     room: str = ...,
+    rooms: list[str] = ...,
     shape: str = "rectangle",
+    spacing_mm: float = 1.0,
 ) -> dict[str, Any]:
-    """Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull) and slice a..."""
+    """Room edits (Design > Rooms): wrap/fit a room to its component class or new members (rectangle or hull), slice a room..."""
 
 
 # pcb.room.verify  effect=read
