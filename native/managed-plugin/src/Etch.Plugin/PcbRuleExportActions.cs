@@ -35,7 +35,7 @@ internal static class PcbRuleExportActions
         var overwrite = JsonFields.Bool(parameters, "overwrite", false);
         if (File.Exists(rulesFile) && !overwrite) throw new ApiException(409, "RULES_FILE_EXISTS", rulesFile);
         var input = PcbRuleActions.Hash(path);
-        if (JsonFields.String(parameters, "expected_sha256") is { Length: > 0 } expected && !string.Equals(expected, input, StringComparison.OrdinalIgnoreCase))
+        if (JsonFields.String(parameters, "expected_sha256") is { Length: > 0 } expected && !Etch.ProviderData.FileSha256.Matches(expected, input))
             throw new ApiException(409, "NATIVE_STATE_STALE", path, new { expected, actual = input });
         var existing = IClientHelper.GetDocumentByPath(client, path);
         if (existing is not null && existing.GetModified()) throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", path);
