@@ -124,6 +124,11 @@ which always share one version number.
 
 ### Fixed
 
+- Action dialog policy: a floating dock frame (`TClientBarControl`) that is owned by Altium but sampled while its
+  owner is disabled for a moment (Altium closing a document) is re-sampled at most twice, 250 ms apart, before it
+  fails closed as `ACTION_DIALOG_UNKNOWN`; unowned frames and denied titles still fail closed at once. Seen at the
+  close phase of `pcb.constraints.schematic_probe.apply`.
+
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes

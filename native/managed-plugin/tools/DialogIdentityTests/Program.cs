@@ -35,6 +35,20 @@ Check("unowned_dock_fails_closed", !DialogStructuralIdentity.NonModalDockFrame("
 Check("unknown_form_not_exempt", !DialogStructuralIdentity.NonModalDockFrame("UnknownForm", "", true, true));
 foreach (var denied in new[] { "License", "Sign in", "Account", "Altium 365" })
     Check("dock_deny_wins_" + denied, !DialogStructuralIdentity.NonModalDockFrame("TClientBarControl", denied, true, true));
+{
+    // CSTRSCH9: an owned dock frame sampled while its owner is disabled for a moment (Altium closing a document)
+    // is re-sampled at most twice, 250 ms apart, before it fails closed; unowned or denied frames are never re-sampled.
+    var sleeps = new List<int>();
+    var owner = new Queue<bool>(new[] { false, true });
+    Check("transient_disabled_owner_dock_is_not_modal", DialogStructuralIdentity.NonModalDockFrameSettled("TClientBarControl", "", true, () => owner.Dequeue(), ms => sleeps.Add(ms)) && sleeps.SequenceEqual(new[] { 250 }));
+    sleeps.Clear();
+    Check("still_disabled_owner_dock_fails_closed", !DialogStructuralIdentity.NonModalDockFrameSettled("TClientBarControl", "", true, () => false, ms => sleeps.Add(ms)) && sleeps.SequenceEqual(new[] { 250, 250 }));
+    sleeps.Clear();
+    Check("unowned_dock_not_resampled", !DialogStructuralIdentity.NonModalDockFrameSettled("TClientBarControl", "", false, () => true, ms => sleeps.Add(ms)) && sleeps.Count == 0);
+    Check("denied_dock_not_resampled", !DialogStructuralIdentity.NonModalDockFrameSettled("TClientBarControl", "Sign in", true, () => true, ms => sleeps.Add(ms)) && sleeps.Count == 0);
+    Check("other_class_not_resampled", !DialogStructuralIdentity.NonModalDockFrameSettled("UnknownForm", "", true, () => false, ms => sleeps.Add(ms)) && sleeps.Count == 0);
+    Check("enabled_owner_dock_no_sleep", DialogStructuralIdentity.NonModalDockFrameSettled("TClientBarControl", "", true, () => true, ms => sleeps.Add(ms)) && sleeps.Count == 0);
+}
 JsonElement Content(string title, string edit, string item, bool disabled = false, bool extra = false, bool reverse = false, string kind = "TForm_DesignRules")
 {
     var controls = new List<object> {
