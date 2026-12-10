@@ -3344,7 +3344,13 @@ output-owned state.
 `pcb.via_types.inspect/plan/apply` manages via types: `create` `{start_layer,
 stop_layer, kind}` (kind regular, microvia or backdrill), `from_used` (one type per
 used via span without a type) and `assign` (`net` or `at_mm`, plus `start_layer` and
-`stop_layer`). `pcb.holes.inspect` reads per-hole back drilling, pad and via
+`stop_layer`). Test-only `fault_after: "save"` on `pcb.via_types.apply` forces a fault
+after the native save/reopen (`PCB_VIA_TYPES_ROLLED_BACK`, native code
+`VIA_TYPES_FORCED_FAULT`); the 422 carries `rollback` `{expected_sha256,
+restored_sha256, byte_exact}`, and a restore that does not hash to `expected_sha256`
+is `500 ROLLBACK_FAILED`. Example params: `{"path": "<board>.PcbDoc",
+"expected_sha256": "<sha256>", "create": [{"start_layer": "TopLayer", "stop_layer":
+"BottomLayer"}], "fault_after": "save"}`. `pcb.holes.inspect` reads per-hole back drilling, pad and via
 counterholes and the back-drilling rules. Per-via back-drill state is read-only;
 back drilling is set by a via type of kind backdrill plus a `pcb.rules.apply` rule of
 kind `back-drilling` (`stub_nm`, optional `oversize_plus_nm`/`oversize_minus_nm`).

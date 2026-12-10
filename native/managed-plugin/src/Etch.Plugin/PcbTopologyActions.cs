@@ -1577,20 +1577,28 @@ internal static class PcbTopologyActions
     /// <summary>DRC rows a repoured baseline has beyond the board before (per rule growth, summed).</summary>
     static int StaleRows(PcbTuningActions.DrcSummary before, PcbTuningActions.DrcSummary baseline) => PcbTuningActions.DrcDelta(before, baseline).Added.Values.Sum();
 
-    internal static void Rollback(IClient client, string path, string backup, Exception error, string code)
+    /// <summary>Restores the backup after a failed mutation. With expectedSha256 (the hash-bound input) the restored
+    /// file must hash to it (byte-exact) and the 422 carries the receipt; a mismatch is ROLLBACK_FAILED.</summary>
+    internal static void Rollback(IClient client, string path, string backup, Exception error, string code, string? expectedSha256 = null)
     {
+        string restored;
         try
         {
             Close(client, path);
             File.Copy(backup, path, true);
+            restored = Hash(path);
         }
         catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = rollback.ToString(), backup }); }
+        var byteExact = expectedSha256 is null ? (bool?)null : restored == expectedSha256;
+        if (byteExact == false)
+            throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, byte_exact = byteExact }, backup });
         throw new ApiException(422, code, "Native PCB topology mutation failed; original restored.", new
         {
             error = error.ToString(),
             native_code = (error as ApiException)?.Code,
             native_details = (error as ApiException)?.Details,
-            backup
+            backup,
+            rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, byte_exact = byteExact }
         });
     }
 }

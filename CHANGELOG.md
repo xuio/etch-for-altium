@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- `pcb.via_types.apply` takes the test-only `fault_after: "save"` (VIA-TYPES-FAULT): after the native save/reopen it
+  raises `VIA_TYPES_FORCED_FAULT` and rolls back to the backup, answering `422 PCB_VIA_TYPES_ROLLED_BACK` with a
+  `rollback` receipt (`expected_sha256`, `restored_sha256`, `byte_exact`). Any other value is `400
+  INVALID_FIELD_VALUE`. Every hash-bound PCB hole/via apply (via types, counterholes) now checks that the restored
+  file hashes to `expected_sha256`; a mismatch is `500 ROLLBACK_FAILED` instead of a clean rollback.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

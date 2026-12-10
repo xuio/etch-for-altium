@@ -4246,6 +4246,7 @@
         "assign": "value",
         "create": "value",
         "expected_sha256": "handle",
+        "fault_after": "test-only",
         "from_used": "value",
         "from_used_kind": "value",
         "path": "design-doc"
