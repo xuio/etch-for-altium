@@ -307,10 +307,14 @@ def test_unsaved_open_documents_are_refused_and_open_ones_recorded(tmp_path: Pat
 
 
 def test_stale_plan_hash_is_refused_with_both_hashes(tmp_path: Path) -> None:
-    same = {"step": "plan-hash", "expected": "ABC1", "actual": "abc1", "code": "ANNOTATE_PLAN_STALE"}
+    # Plan hashes are content_hash values ("sha256:" + hex); any printed form of the same hash is the same plan.
+    plan, other = "sha256:" + "ab" * 32, "sha256:" + "cd" * 32
+    same = {"step": "plan-hash", "expected": "AB" * 32, "actual": plan, "code": "ANNOTATE_PLAN_STALE"}
     assert step(tmp_path, same) == {"allowed": True}
-    refused = step(tmp_path, {**same, "actual": "abc2", "code": "REANNOTATE_PLAN_STALE"})
-    assert (refused["refusal"], refused["status"], refused["details"]) == ("REANNOTATE_PLAN_STALE", 409, {"expected": "ABC1", "actual": "abc2"})
+    refused = step(tmp_path, {**same, "actual": other, "code": "REANNOTATE_PLAN_STALE"})
+    assert (refused["refusal"], refused["status"], refused["details"]) == ("REANNOTATE_PLAN_STALE", 409, {"expected": "AB" * 32, "actual": other})
+    malformed = step(tmp_path, {**same, "expected": "ABC1"})
+    assert (malformed["refusal"], malformed["status"]) == ("ANNOTATE_PLAN_STALE", 409)
 
 
 def test_close_warnings_are_deduplicated_and_kept_on_errors(tmp_path: Path) -> None:

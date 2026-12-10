@@ -135,6 +135,12 @@ which always share one version number.
 - `pcb.rules.import` no longer refuses an unchanged board with `NATIVE_STATE_STALE` when `expected_sha256` or
   `expected_rules_file_sha256` is upper case or `sha256:`-prefixed (RULES-STALE1): both checks, and the
   `pcb.rules.export` check, now use the one hash normalization (`FileSha256.Matches`) like every other hash-bound check.
+- Every action that checks a caller-supplied expected hash (`expected_sha256`, `expected_*_sha256`, `if_hash`,
+  `expected_plan_hash` and plan `content_hash` bindings, about 130 managed sites plus the Python CLI checks) now accepts
+  the hash upper case (as `Get-FileHash` prints it) or `sha256:`-prefixed, instead of refusing an unchanged file with
+  `NATIVE_STATE_STALE` / `*_PLAN_STALE` (HASH-CASE-SWEEP; seen in `pcb.grids.apply`, JRNROLL-LIVE2). All of them use
+  `FileSha256.Matches` (Python: `artifacts.sha256_matches`). Absent or empty values behave as before; a value that is
+  not a SHA-256 is refused with the site's existing error code.
 - `etch dev install` / `etch dev reload` no longer fail with `JSONDECODEERROR 'Extra data: line 4 column 20'` and drop
   the install summary (INSTALL-CLIENT-MULTIJSON): the client parsed the host script's stdout from its last `{`, which
   is the nested `host_build.instance_pins` object of the pretty-printed summary as soon as any instance has a host pin.

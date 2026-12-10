@@ -85,3 +85,44 @@ def test_sha256_matches_accepts_any_printed_form_and_refuses_other_hashes(expect
     assert sha256_matches(expected, HASH) is ok
     assert sha256_matches(expected, "sha256:" + HASH) is ok
     assert sha256_bare("Sha256:" + HASH.upper()) == HASH
+
+
+# HASH-CASE2: the managed helpers themselves (ProviderDataCli), one case per helper kind. The ruling (main 01:22):
+# absent/empty keeps refusing where it refused before, a malformed non-empty value is refused with the site's code,
+# only upper case and the "sha256:" prefix become accepted.
+def _cli(tmp_path: Path, command: str, payload: dict) -> dict:
+    import json
+    import subprocess
+
+    from providerdata_cli import ensure_cli
+
+    cli = ensure_cli()
+    path = tmp_path / f"{command}.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    result = subprocess.run(["dotnet", str(cli), command, "--input", str(path)], text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr[-400:]
+    return json.loads(result.stdout)
+
+
+MANAGED_CASES = [
+    (HASH.upper(), True), ("sha256:" + HASH, True), ("SHA256:" + HASH.upper(), True), (HASH, True),
+    (OTHER.upper(), False), ("sha256:" + OTHER, False), ("", False), ("ABC1", False),
+]
+MANAGED_IDS = ["upper", "prefixed", "upper-prefixed", "lower", "other-upper", "other-prefixed", "empty", "malformed"]
+
+
+@pytest.mark.parametrize(("expected", "ok"), MANAGED_CASES + [(None, False)], ids=MANAGED_IDS + ["none"])
+def test_managed_file_sha256_matches(tmp_path: Path, expected: str | None, ok: bool) -> None:
+    payload = {"op": "sha256-matches", "actual": HASH} | ({} if expected is None else {"expected": expected})
+    assert _cli(tmp_path, "plugin-reliability", payload) == {"matches": ok}
+
+
+@pytest.mark.parametrize(("expected", "ok"), MANAGED_CASES, ids=MANAGED_IDS)
+def test_managed_annotate_plan_hash_gate(tmp_path: Path, expected: str, ok: bool) -> None:
+    # pcb.reannotate / schematic.annotate: the plan's content_hash is "sha256:" + lower hex.
+    payload = {"step": "plan-hash", "expected": expected, "actual": "sha256:" + HASH, "code": "ANNOTATE_PLAN_STALE"}
+    result = _cli(tmp_path, "annotate-apply-step", payload)
+    if ok:
+        assert result == {"allowed": True}
+    else:
+        assert (result["refusal"], result["status"]) == ("ANNOTATE_PLAN_STALE", 409)
