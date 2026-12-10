@@ -8,11 +8,19 @@ The plan is the three-way plan from :mod:`copper_ir`. This module is the host-si
 4. the native action deletes the covered primitives and creates the added ones in one transaction, saves,
    reopens and returns the touched nets' copper rows (it rolls back on its own failures);
 5. the touched nets' normalized hashes must equal desired, else the native backup is restored byte-exactly;
-6. only then the last-applied state and the receipt are written. ``adopt`` resolutions are IR-only.
+6. DRC (H172): ``drc_mode="report"`` (default) keeps the verified write and lists the new DRC rows per rule, mapped
+   to IR members where the descriptor names their geometry; ``drc_mode="gate"`` restores the backup when a new row
+   is not covered by the IR's ``accepted_drc`` list (or exceeds ``drc_allowed_new``). Integrity failures (verify,
+   stale input, native error) roll back in both modes;
+7. only then the last-applied state and the receipt are written; the receipt names the one-command restore
+   (:func:`restore`). ``adopt`` resolutions are IR-only.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
+import shlex
 import ntpath
 import os
 from pathlib import Path
@@ -31,6 +39,12 @@ DIFF_LIMIT = 10
 # AD26 coords are 2.54 nm and the native write refuses a round trip off by more than 2 nm, so a grid-rounded
 # length reads back to itself only when grid/2 > 2 nm: a finer grid cannot verify exactly and is refused (B23).
 MIN_APPLY_GRID_NM = 5
+DRC_MODES = ("report", "gate")
+DRC_ROWS_PER_RULE = 3
+# A DRC descriptor prints coordinates to ~1 um (mm, 3 decimals); a member maps when every printed point is this close.
+DRC_MAP_TOLERANCE_NM = 1000
+_DRC_OBJECT = re.compile(r"\b(Track|Arc|Via)\s*((?:\(\s*-?[\d.]+\s*(?:mm|mil)?\s*,\s*-?[\d.]+\s*(?:mm|mil)?\s*\)\s*){1,2})", re.I)
+_DRC_POINT = re.compile(r"\(\s*(-?[\d.]+)\s*(mm|mil)?\s*,\s*(-?[\d.]+)\s*(mm|mil)?\s*\)", re.I)
 
 
 class CopperApplyError(copper_ir.CopperInputError):
@@ -135,6 +149,111 @@ def verify_readback(desired: dict[str, dict[str, Any]], rows: list[dict[str, Any
     return after, mismatches, artifact
 
 
+def member_id(address: str, member: dict[str, Any]) -> str:
+    """Stable id of one canonical IR member: ``<net address>/<kind>:<12 hex of its canonical form>``."""
+    digest = hashlib.sha256(copper_ir._sort_key(member).encode("utf-8")).hexdigest()[:12]
+    return f"{address}/{member['kind']}:{digest}"
+
+
+def accepted_list(desired: Any) -> list[dict[str, Any]]:
+    """The IR's accepted-violations list (``accepted_drc`` beside ``resources`` in the desired bundle). Each entry:
+    ``rule`` + ``reason`` + one of ``address`` (net address or member id) / ``object`` (descriptor substring, or
+    ``"*"`` for every row of the rule)."""
+    rows = desired.get("accepted_drc", []) if isinstance(desired, dict) else []
+    if not isinstance(rows, list):
+        raise CopperApplyError("COPPER_ACCEPTED_INVALID", "accepted_drc must be a list")
+    for index, row in enumerate(rows):
+        ok = (isinstance(row, dict) and isinstance(row.get("rule"), str) and row["rule"].strip()
+              and isinstance(row.get("reason"), str) and row["reason"].strip()
+              and any(isinstance(row.get(k), str) and row[k].strip() for k in ("address", "object"))
+              and set(row) <= {"rule", "reason", "address", "object"})
+        if not ok:
+            raise CopperApplyError("COPPER_ACCEPTED_INVALID", f"accepted_drc[{index}] needs rule, reason and address or object",
+                                   {"index": index, "entry": row})
+    return rows
+
+
+def _nm(value: str, unit: str | None) -> int:
+    return round(float(value) * (25_400 if (unit or "mm").lower() == "mil" else 1_000_000))
+
+
+def drc_objects(descriptor: str | None) -> list[dict[str, Any]]:
+    """Track/arc/via geometry a DRC descriptor prints (points in nm); other objects are not mapped."""
+    out = []
+    for match in _DRC_OBJECT.finditer(descriptor or ""):
+        points = [[_nm(x, ux or uy), _nm(y, uy or ux)] for x, ux, y, uy in _DRC_POINT.findall(match.group(2))]
+        out.append({"kind": match.group(1).lower(), "points_nm": points})
+    return out
+
+
+def _member_points(member: dict[str, Any]) -> list[list[int]]:
+    if member["kind"] == "track":
+        return [member["start_nm"], member["end_nm"]]
+    return [member["center_nm"] if member["kind"] == "arc" else member["at_nm"]]
+
+
+def _near(p: list[int], q: list[int]) -> bool:
+    return abs(p[0] - q[0]) <= DRC_MAP_TOLERANCE_NM and abs(p[1] - q[1]) <= DRC_MAP_TOLERANCE_NM
+
+
+def map_drc_row(row: dict[str, Any], written: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
+    """IR members (address + member id) whose geometry the row's descriptor prints, from the written add members."""
+    hits = []
+    for obj in drc_objects(row.get("descriptor")):
+        for address, member in written:
+            points = _member_points(member)
+            if member["kind"] == obj["kind"] and all(any(_near(p, q) for q in points) for p in obj["points_nm"]):
+                hits.append({"object": obj["kind"], "address": address, "member_id": member_id(address, member)}); break
+    return hits
+
+
+def _accepts(entry: dict[str, Any], row: dict[str, Any]) -> bool:
+    if str(row.get("rule") or "").casefold() != entry["rule"].casefold():
+        return False
+    if entry.get("object") == "*" or (entry.get("object") and entry["object"] in str(row.get("descriptor") or "")):
+        return True
+    return bool(entry.get("address")) and any(entry["address"] in (hit["address"], hit["member_id"]) for hit in row["members"])
+
+
+def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], accepted: list[dict[str, Any]],
+               mode: str) -> dict[str, Any] | None:
+    """The new DRC rows grouped per rule (complete counts from the native added_by_rule, first rows with their IR
+    members), the accepted-list matches and whether ``gate`` refuses. Offline: no bridge."""
+    if native_drc is None:
+        return None
+    written = [(row["address"], m) for row in nets for m in row["add_members"]]
+    rows = [{"rule": r.get("rule"), "descriptor": r.get("descriptor")} for r in native_drc.get("added") or []]
+    for row in rows:
+        row["members"] = map_drc_row(row, written)
+    matched = [0] * len(accepted); unaccepted = []
+    for row in rows:
+        hits = [i for i, entry in enumerate(accepted) if _accepts(entry, row)]
+        for i in hits:
+            matched[i] += 1
+        row["accepted"] = bool(hits)
+        if not hits:
+            unaccepted.append(row)
+    # Complete per-rule counts come from the native added_by_rule; the rows list may be capped.
+    counts = dict(native_drc.get("added_by_rule") or Counter(str(r["rule"]) for r in rows))
+    by_rule = [{"rule": rule, "count": count,
+                "accepted": sum(1 for r in rows if str(r["rule"]) == rule and r["accepted"]),
+                "rows": [r for r in rows if str(r["rule"]) == rule][:DRC_ROWS_PER_RULE]}
+               for rule, count in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+    added = int(native_drc.get("added_count", len(rows)))
+    complete = not native_drc.get("capped") and len(rows) >= added
+    return {"mode": mode, "before": native_drc.get("before"), "after": native_drc.get("after"), "added_count": added,
+            "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)), "complete": complete,
+            "capped": bool(native_drc.get("capped")),
+            "accepted": [{**entry, "matched": n} for entry, n in zip(accepted, matched)],
+            "accepted_unmatched": [entry for entry, n in zip(accepted, matched) if n == 0],
+            "status": "clean" if added == 0 else "new_violations"}
+
+
+def _rollback(bridge: Bridge, path: str, native: dict[str, Any]) -> Any:
+    return bridge.call(NATIVE_ACTION, {"path": path, "rollback_backup": native["backup"],
+                                       "expected_sha256": native["output_sha256"], "restore_sha256": native["input_sha256"]})
+
+
 def _write_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
@@ -144,8 +263,17 @@ def _write_json(path: Path, value: Any) -> None:
 
 def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desired: Any, *,
           last_applied: Any = None, state_path: str | None = None, work_dir: str,
-          drc: bool = True, drc_allowed_new: int = 0) -> dict[str, Any]:
-    """Apply ``plan`` to the PcbDoc at ``path`` (host path). Returns the receipt; raises CopperApplyError."""
+          drc: bool = True, drc_mode: str = "report", drc_allowed_new: int | None = None) -> dict[str, Any]:
+    """Apply ``plan`` to the PcbDoc at ``path`` (host path). Returns the receipt; raises CopperApplyError.
+    ``drc_allowed_new`` is the gate-mode count of uncovered new rows still accepted (legacy alias; prefer the
+    IR's ``accepted_drc``); report mode refuses it (COPPER_DRC_MODE_CONFLICT)."""
+    if drc_mode not in DRC_MODES:
+        raise CopperApplyError("COPPER_DRC_MODE_INVALID", f"drc_mode must be one of {', '.join(DRC_MODES)}")
+    if drc_mode == "report" and drc_allowed_new is not None:
+        raise CopperApplyError("COPPER_DRC_MODE_CONFLICT", "drc_allowed_new applies to drc_mode gate only")
+    if drc_allowed_new is not None and drc_allowed_new < 0:
+        raise CopperApplyError("COPPER_DRC_ALLOWED_INVALID", "drc_allowed_new must be >= 0")
+    accepted = accepted_list(desired)
     verify_plan(plan, plan_hash)
     d, last = copper_ir._index(desired), copper_ir._index(last_applied)
     if _inputs_hash(d) != plan["inputs"]["desired"]:
@@ -159,7 +287,6 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
     if nets and grid < MIN_APPLY_GRID_NM:
         raise CopperApplyError("GRID_TOO_FINE", f"grid_nm {grid} cannot verify a native write exactly; use >= {MIN_APPLY_GRID_NM}",
                                {"grid_nm": grid, "minimum_grid_nm": MIN_APPLY_GRID_NM})
-    work = Path(work_dir)
     # The pull bundle is written by the host, so it is a host path beside the PcbDoc; ``work`` is local (receipt only).
     bundle = ntpath.join(ntpath.dirname(path), ".etch-copper-apply", "pull-" + plan_hash.removeprefix("sha256:")[:16])
     if scope or nets:
@@ -177,20 +304,38 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
             raise CopperApplyError("PULL_HASH_MISSING", "the scoped pull returned no native_sha256")
         native = bridge.call(NATIVE_ACTION, {
             "path": path, "expected_sha256": sha, "plan_hash": plan_hash, "grid_nm": grid, "drc": drc,
-            "drc_allowed_new": drc_allowed_new,
+            # The native write never refuses on DRC here: the host judges the rows (report or gate + accepted list).
+            **({"drc_mode": "report"} if drc else {}),
             "nets": [{k: row[k] for k in ("net", "remove_members", "add_members")} for row in nets]})
         touched = [row["address"] for row in nets]
         after, mismatches, artifact = verify_readback(d, native.get("nets") or [], touched, grid)
         if mismatches:
-            rollback = bridge.call(NATIVE_ACTION, {
-                "path": path, "rollback_backup": native["backup"], "expected_sha256": native["output_sha256"],
-                "restore_sha256": native["input_sha256"]})
+            rollback = _rollback(bridge, path, native)
             # The full desired + readback member lists go to a file in the work dir (next to the plan by default).
-            verify_path = work / f"verify-{plan_hash.removeprefix('sha256:')[:16]}.json"
+            verify_path = Path(work_dir) / f"verify-{plan_hash.removeprefix('sha256:')[:16]}.json"
             _write_json(verify_path, {**artifact, "plan_hash": plan_hash, "path": path})
             raise CopperApplyError("COPPER_APPLY_VERIFY_FAILED",
                                    "re-pulled copper does not equal desired; the original file was restored",
                                    {"mismatches": mismatches, "rollback": rollback, "verify_path": str(verify_path)})
+    report = drc_report(native.get("drc"), nets, accepted, drc_mode) if nets else None
+    if report is not None and drc_mode == "gate":
+        report["allowed_new"] = drc_allowed_new or 0
+        if not report["complete"] or report["unaccepted_count"] > (drc_allowed_new or 0):
+            rollback = _rollback(bridge, path, native)
+            raise CopperApplyError("COPPER_DRC_REGRESSION",
+                                   f"gate: {report['unaccepted_count']} new DRC row(s) not in accepted_drc"
+                                   f"{'' if report['complete'] else ' (incomplete DRC delta)'}; the original file was restored",
+                                   {"drc": report, "rollback": rollback})
+    work = Path(work_dir); stem = plan_hash.removeprefix("sha256:")[:16]
+    restore_info = None
+    if nets:
+        restore_info = {"backup": native.get("backup"), "restore_sha256": native.get("input_sha256"),
+                        "expected_sha256": native.get("output_sha256"), "state_path": state_path, "state_prior_path": None}
+        if state_path and Path(state_path).exists():
+            prior_copy = work / f"state-prior-{stem}.json"
+            prior_copy.parent.mkdir(parents=True, exist_ok=True)
+            prior_copy.write_bytes(Path(state_path).read_bytes())
+            restore_info["state_prior_path"] = str(prior_copy)
     state = dict(last)
     for row in nets:
         if row["address"] in d:
@@ -212,25 +357,71 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
                   "after": after[row["address"]], "removed": len(row["remove_members"]), "added": len(row["add_members"])}
                  for row in nets],
         "adopted": adopted, "desired_updates": [{"address": r["address"], "members_hash": r["members_hash"]} for r in adopted],
-        "drc": native.get("drc"), "native_changes": native.get("changes"),
+        "drc_mode": drc_mode if nets and drc else None, "drc": report, "native_changes": native.get("changes"),
         "unchanged_nets": sorted(set(fresh) - written - {r["address"] for r in adopted}),
     }
     if state_path:
         _write_json(Path(state_path), {"schema": STATE_SCHEMA, "version": copper_ir.VERSION, "scope": copper_ir.SCOPE,
                                        "plan_hash": plan_hash, "resources": [state[k] for k in sorted(state)]})
         receipt["state_path"] = state_path
-    receipt_path = work / f"receipt-{plan_hash.removeprefix('sha256:')[:16]}.json"
+    receipt_path = work / f"receipt-{stem}.json"
+    if restore_info:
+        receipt["restore"] = {**restore_info, "command": f"etch restore-copper --receipt {shlex.quote(str(receipt_path))}"}
     _write_json(receipt_path, receipt)
     return {**receipt, "receipt_path": str(receipt_path)}
 
 
+def _error_code(exc: BaseException) -> str | None:
+    """Error code of a refused bridge call (ManagedBridgeError payload or an exception with ``code``)."""
+    payload = getattr(exc, "payload", None)
+    if isinstance(payload, dict):
+        error = payload.get("error", payload)
+        if isinstance(error, dict) and isinstance(error.get("code"), str):
+            return error["code"]
+    code = getattr(exc, "code", None)
+    return code if isinstance(code, str) else None
+
+
+def restore(bridge: Bridge, receipt_file: str) -> dict[str, Any]:
+    """Undo one apply from its receipt: the native action restores the sidecar backup only when the board still has
+    the written bytes and the backup hashes to the pre-write bytes (both checked natively); then the last-applied
+    state file goes back to its prior content (or is removed when the apply created it)."""
+    try:
+        receipt = json.loads(Path(receipt_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise CopperApplyError("COPPER_RESTORE_RECEIPT_INVALID", f"cannot read receipt {receipt_file}: {exc}") from exc
+    info = receipt.get("restore") if isinstance(receipt, dict) else None
+    if receipt.get("schema") != RECEIPT_SCHEMA or not isinstance(info, dict) or not info.get("backup"):
+        raise CopperApplyError("COPPER_RESTORE_RECEIPT_INVALID", "the receipt names no backup (ir-only apply or older receipt)")
+    try:
+        rollback = bridge.call(NATIVE_ACTION, {"path": receipt["path"], "rollback_backup": info["backup"],
+                                               "expected_sha256": info["expected_sha256"], "restore_sha256": info["restore_sha256"]})
+    except Exception as exc:
+        if _error_code(exc) != "NATIVE_STATE_STALE":
+            raise
+        # The board no longer has the bytes this apply wrote (hand edit, later apply or an earlier restore): copying
+        # the backup over it would discard that work, so the restore is refused and the board stays as it is.
+        raise CopperApplyError("COPPER_RESTORE_BOARD_CHANGED", "the board changed since this apply; pull + plan-copper "
+                               "instead, or restore the later receipt first",
+                               {"expected_sha256": info["expected_sha256"], "backup": info["backup"]}) from exc
+    state = None
+    if info.get("state_path"):
+        target = Path(info["state_path"])
+        if info.get("state_prior_path"):
+            target.write_bytes(Path(info["state_prior_path"]).read_bytes()); state = "restored"
+        elif target.exists():
+            target.unlink(); state = "removed"
+    return {"status": "restored", "path": receipt["path"], "plan_hash": receipt.get("plan_hash"),
+            "backup": info["backup"], "rollback": rollback, "state": state}
+
+
 def apply_files(bridge: Bridge, path: str, plan_file: str, plan_hash: str, desired: str, *,
                 state: str | None = None, work_dir: str | None = None, drc: bool = True,
-                drc_allowed_new: int = 0) -> dict[str, Any]:
+                drc_mode: str = "report", drc_allowed_new: int | None = None) -> dict[str, Any]:
     """One route for `etch apply-copper` and the etch_apply_copper MCP tool. ``state`` is the last-applied file:
     read when it exists, written after a verified apply. ``work_dir`` defaults to ``<plan dir>/copper-apply``."""
     load = lambda name: json.loads(Path(name).read_text(encoding="utf-8"))
     prior = load(state) if state and Path(state).exists() else None
     work = work_dir or str(Path(plan_file).resolve().parent / "copper-apply")
     return apply(bridge, path, load(plan_file), plan_hash, load(desired), last_applied=prior, state_path=state,
-                 work_dir=work, drc=drc, drc_allowed_new=drc_allowed_new)
+                 work_dir=work, drc=drc, drc_mode=drc_mode, drc_allowed_new=drc_allowed_new)

@@ -72,7 +72,8 @@ class FakeBridge:
                 raise RefusedError(403, "COPPER_APPLY_CANDIDATE_ONLY")
             return {"status": "preflight_ok", "path": params["path"], "candidate_target": True}
         if "rollback_backup" in params:
-            assert params["expected_sha256"] == self.sha()
+            if params["expected_sha256"] != self.sha():          # PcbTopologyActions.GuardHash
+                raise RefusedError(409, "NATIVE_STATE_STALE")
             self.board = self.backups.pop(params["rollback_backup"])
             assert self.sha() == params["restore_sha256"]
             return {"status": "rolled_back", "restored_sha256": self.sha()}

@@ -42,6 +42,14 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Iterative copper apply (H172, [docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md)): `etch apply-copper` /
+  `etch_apply_copper` take `--drc-mode report|gate` (default `report`: a new DRC row keeps the write and the reply
+  lists the new rows per rule with object, net address and member id; `gate` rolls back on rows outside the IR's
+  `accepted_drc` list, `drc_allowed_new` is its gate-only alias). Integrity failures (verify, stale input, native
+  error) roll back in both modes. New `etch restore-copper --receipt` / `etch_restore_copper` undoes one apply from
+  its receipt (hash-checked; a board changed since the apply is refused with `COPPER_RESTORE_BOARD_CHANGED`). New
+  codes `COPPER_DRC_MODE_INVALID`, `COPPER_DRC_MODE_CONFLICT`, `COPPER_DRC_ALLOWED_INVALID`,
+  `COPPER_ACCEPTED_INVALID`, `COPPER_RESTORE_RECEIPT_INVALID`, `COPPER_RESTORE_BOARD_CHANGED`.
 - `etch_for_altium.design.schematic` (1.9.0, SCH-TOOLS2, H168 item 1): offline schematic helpers on bound SchLib
   symbols. `pins()` (Q1) gives sheet-absolute pin ends, names, body box and text anchors (mirror = X flip, then
   CCW rotation); `Sheet.wire()` (G2) refuses off-grid, diagonal, zero, through-contact, overlapping and

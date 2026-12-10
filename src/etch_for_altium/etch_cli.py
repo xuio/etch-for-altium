@@ -2192,7 +2192,11 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     copper_a.add_argument("--state", help="Last-applied copper state: read if present, written after a verified apply")
     copper_a.add_argument("--work-dir", help="Local receipt directory (default <plan dir>/copper-apply); the re-pull bundle goes beside the PcbDoc on the host (.etch-copper-apply)")
     copper_a.add_argument("--no-drc", action="store_true", help="Skip the before/after DRC delta")
-    copper_a.add_argument("--drc-allowed-new", type=int, default=0)
+    copper_a.add_argument("--drc-mode", choices=("report", "gate"), default="report", help="report keeps the write and lists new DRC rows; gate restores on rows outside accepted_drc")
+    copper_a.add_argument("--drc-allowed-new", type=int, default=None, help="gate only: uncovered new rows still accepted")
+
+    copper_r = sub.add_parser("restore-copper", help="Undo one apply-copper from its receipt (hash-checked backup restore + state reset)")
+    copper_r.add_argument("--receipt", required=True, help="Receipt file of the apply (reply receipt_path)")
 
     review_q = sub.add_parser("review-queue", help="Build a hash-bound agent review queue from native design diagnostics and captures")
     review_q.add_argument("--report", required=True)
@@ -2986,7 +2990,16 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             try:
                 value = copper_apply.apply_files(bridge, args.path, args.plan, args.plan_hash, args.desired, state=args.state,
                                                  work_dir=args.work_dir, drc=not args.no_drc,
-                                                 drc_allowed_new=args.drc_allowed_new)
+                                                 drc_mode=args.drc_mode, drc_allowed_new=args.drc_allowed_new)
+            except copper_apply.CopperApplyError as exc:
+                ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
+                return 2
+            _print(value)
+            return 0
+        if args.command == "restore-copper":
+            from . import copper_apply
+            try:
+                value = copper_apply.restore(bridge, args.receipt)
             except copper_apply.CopperApplyError as exc:
                 ux.emit_error({"error": {"code": exc.code, "message": str(exc), "details": exc.details}})
                 return 2

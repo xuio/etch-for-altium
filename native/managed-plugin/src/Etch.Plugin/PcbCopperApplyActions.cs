@@ -15,10 +15,13 @@ namespace Etch.Plugin;
 /// Candidate (canary/daily work root) targets only.</summary>
 internal static class PcbCopperApplyActions
 {
+    /// <summary>Report mode returns at most this many new DRC rows; counts per rule stay complete.</summary>
+    internal const int ReportRowLimit = 2000;
+
     internal static object Apply(IClient client, JsonElement parameters)
     {
         // One param list for both modes: write (plan_hash, nets, ...) and rollback (rollback_backup, restore_sha256).
-        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "rollback_backup", "restore_sha256", "preflight");
+        JsonFields.Only(parameters, "design.pcb.copper.apply params", "path", "expected_sha256", "plan_hash", "grid_nm", "nets", "drc", "drc_allowed_new", "drc_mode", "rollback_backup", "restore_sha256", "preflight");
         if (JsonFields.Bool(parameters, "preflight", false))
         {
             // Allowed-path + candidate rule only: no document lookup or open, no hash, no write. The host runs this
@@ -44,6 +47,13 @@ internal static class PcbCopperApplyActions
         var allowedNew = checked((int)JsonFields.Long(parameters, "drc_allowed_new", 0));
         if (allowedNew < 0)
             throw new ApiException(400, "COPPER_DRC_ALLOWED_INVALID", allowedNew.ToString());
+        // H172: "gate" (default for direct callers) refuses and restores on new rows beyond drc_allowed_new; "report"
+        // keeps the verified write and returns the full new-row list (up to ReportRowLimit) for the host to judge.
+        var drcMode = JsonFields.String(parameters, "drc_mode") ?? "gate";
+        if (drcMode is not ("gate" or "report"))
+            throw new ApiException(400, "COPPER_DRC_MODE_INVALID", drcMode);
+        if (drcMode == "report" && parameters.TryGetProperty("drc_allowed_new", out _))
+            throw new ApiException(400, "COPPER_DRC_MODE_CONFLICT", "drc_allowed_new applies to drc_mode gate only");
         var specs = PcbTopologyActions.Array(parameters, "nets");
         if (specs.Length == 0)
             throw new ApiException(400, "COPPER_NETS_REQUIRED", "nets");
@@ -122,8 +132,9 @@ internal static class PcbCopperApplyActions
                 var drcAfter = PcbTopologyActions.DrcRows(client, context.Path, "copper-after");
                 var delta = RouteApplyGuard.Compare(drcBefore, drcAfter, plans.Select(row => (string?)row.Net));
                 var max = Math.Max(drcBefore.MaxViolations, drcAfter.MaxViolations);
-                drc = RouteApplyGuard.Receipt(delta, allowedNew, max);
-                if (RouteApplyGuard.Refuses(delta, allowedNew))
+                drc = RouteApplyGuard.Receipt(delta, allowedNew, max, drcMode == "report" ? ReportRowLimit : 50);
+                drc["mode"] = drcMode;
+                if (drcMode == "gate" && RouteApplyGuard.Refuses(delta, allowedNew))
                     throw new ApiException(422, "COPPER_DRC_REGRESSION", delta.Capped ? RouteApplyGuard.RefusalMessage(delta, allowedNew, "written copper", max)
                         : $"The written copper adds {delta.Added.Count} DRC violation(s) (allowed {allowedNew}); the original was restored.", new { drc });
             }
@@ -148,7 +159,7 @@ internal static class PcbCopperApplyActions
     /// still be the written one, the backup must be this file's sidecar backup and hash to the pre-write bytes.</summary>
     private static object RestoreBackup(IClient client, JsonElement parameters)
     {
-        foreach (var field in new[] { "plan_hash", "nets", "grid_nm", "drc", "drc_allowed_new" })
+        foreach (var field in new[] { "plan_hash", "nets", "grid_nm", "drc", "drc_allowed_new", "drc_mode" })
             if (parameters.TryGetProperty(field, out _))
                 throw new ApiException(400, "COPPER_ROLLBACK_PARAM_INVALID", field + " is a write parameter");
         var path = ServerConfig.Load().RequireAllowedPath(PcbTopologyActions.Required(parameters, "path"));
