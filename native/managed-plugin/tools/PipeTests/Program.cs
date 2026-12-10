@@ -20,6 +20,22 @@ var root = Path.Combine(Path.GetTempPath(), "etch-pipe-tests-" + Guid.NewGuid().
 Directory.CreateDirectory(root);
 try
 {
+    // ---------------------------------------------------------------- capture truncation vs the inline sample
+    {
+        var panel = new FakePanel(Panel(Enumerable.Range(0, 100).Select(index => "I" + index)), 0);
+        var before = MessageCaptureCore.ReadFull(panel);
+        panel.Append(Panel(Enumerable.Range(0, 67).Select(index => (index == 66 ? "E" : "W") + "fpc" + index)).Select(row => row!), 2);
+        var delta = MessageCaptureCore.Delta(before, MessageCaptureCore.ReadFull(panel)).Delta;
+        Case("messages: more than 64 added rows with every row captured are not a capture truncation",
+            delta.AddedTruncated && !MessageCaptureCore.CaptureIncomplete(delta) && delta.NewErrorCount == 1 && delta.NewErrors.Count == 1, Json(delta));
+    }
+    {
+        var panel = new FakePanel(Panel(Enumerable.Range(0, 10).Select(index => "I" + index)), 0);
+        var before = MessageCaptureCore.ReadFull(panel);
+        panel.Append(Panel(Enumerable.Range(0, 5100).Select(index => "Ewin" + index)).Select(row => row!), 2);
+        var delta = MessageCaptureCore.Delta(before, MessageCaptureCore.ReadFull(panel)).Delta;
+        Case("messages: added rows past the 5000-row window are a capture truncation", MessageCaptureCore.CaptureIncomplete(delta), Json(delta));
+    }
     // ---------------------------------------------------------------- incremental Messages capture
     {
         var panel = new FakePanel(Panel(Enumerable.Range(0, 3600).Select(index => "I" + index)), 0);

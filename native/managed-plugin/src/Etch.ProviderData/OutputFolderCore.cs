@@ -332,6 +332,17 @@ public static class OutputFolderCore
     private static ApprovalInputException Refuse(string code, string message, string requested) =>
         new(400, code, message) { Details = new JsonObject { ["field"] = "output_path", ["requested"] = requested } };
 
+    /// <summary>The value a container's OutputBasePath stores for a resolved folder: a folder under the project folder
+    /// relative to it (as Altium's own OutJobs store it, e.g. <c>Unit Output files</c>), any other folder, and the
+    /// project folder itself, as given.</summary>
+    public static string StoredBase(string projectFolder, string resolved)
+    {
+        var folder = NormalizeBase(projectFolder);
+        var full = NormalizeBase(resolved);
+        var prefix = folder.EndsWith('\\') ? folder : folder + "\\";
+        return folder.Length > 0 && full.Length > prefix.Length && full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? full[prefix.Length..] : resolved;
+    }
+
     /// <summary>An output folder for comparison: Windows separators, no trailing separator except a drive root
     /// (<c>C:\</c>).</summary>
     public static string NormalizeBase(string? value)
