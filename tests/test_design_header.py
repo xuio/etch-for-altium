@@ -8,6 +8,7 @@ import pytest
 
 from etch_for_altium.design import (Copper, DesignError, Dielectric, DiffPair, Hole, NetClass, Outline, Rule,
                                     Stackup, canonical_bytes, compare_applied, compile_file)
+from etch_for_altium.design import header
 from etch_for_altium.design.header import compile_header
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,11 +54,16 @@ def test_lengths_need_units_and_no_floats():
         "BARE_LENGTH"
 
 
-def test_gap_kinds_compile_and_are_listed_up_front():
+def test_gap_kinds_compile_and_are_listed_up_front(monkeypatch):
+    # B14 closed: board-outline-clearance is writable (no gap); the gap mechanism stays for future kinds.
+    ir = _header(unit="mil", rules=[Rule("BOC", "board-outline-clearance", gap="10mil")])
+    assert ir["gaps"] == []
+    assert ir["rules"][0]["altium_kind"] == "eRule_BoardOutlineClearance"
+    assert ir["rules"][0]["constraints"] == {"gap_nm": 254000}
+    monkeypatch.setitem(header.RULE_KINDS_NO_WRITE, "board-outline-clearance", ("B14", "eRule_BoardOutlineClearance"))
     ir = _header(unit="mil", rules=[Rule("BOC", "board-outline-clearance", gap="10mil")])
     assert ir["gaps"] == [{"address": "header.rules.BOC", "kind": "board-outline-clearance", "reason":
                            "no pcb.rules.apply write path (RULE_KIND_UNSUPPORTED)", "register": "B14"}]
-    assert ir["rules"][0]["constraints"] == {"gap_nm": 254000}
 
 
 def test_canonical_form_is_stable_and_sorted():
