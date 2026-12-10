@@ -6,6 +6,11 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `library.cmplib.inspect` (gap LB2, component libraries): reads a local .CmpLib through the public SDK on a detached
+  component set (`IComponentSet.LoadFromFile`, no document, no UI): groups, component definitions with parameters,
+  model choices/links and local part choices, required parameters/models; `if_hash`, `max_components`; lower-case
+  SHA-256 before and after (`LIBRARY_CMPLIB_MUTATED_FILE`); Workspace/vault refused (`LIBRARY_CMPLIB_VAULT_REFUSED`).
+  Not yet proven live on a par instance; CmpLib writes are design-only.
 
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the

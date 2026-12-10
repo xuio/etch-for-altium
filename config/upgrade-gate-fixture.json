@@ -86,6 +86,7 @@
     "ipc_footprint.single_probe",
     "ipc_footprint.status",
     "library.apply",
+    "library.cmplib.inspect",
     "library.converge",
     "library.generator.capture",
     "library.import",

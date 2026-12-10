@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **418**.
+Total actions: **419**.
 
 ## connectivity
 
@@ -105,6 +105,7 @@ Total actions: **418**.
 | `ipc_footprint.single_probe` | `available` | yes | yes | Launch and inventory the SDK IPC single-footprint wizard contract. |
 | `ipc_footprint.status` | `available` | no | yes | Read an asynchronous IPC batch dialog session result. |
 | `library.apply` | `available` | yes | yes | Backup-first managed PcbLib/SchLib create/update/delete with exact primitive-property guards, safe-save, close/reopen read-back and rollback. |
+| `library.cmplib.inspect` | `available` | no | yes | Read a local component library (.CmpLib) through the public SDK on a detached component set: groups, component definitions with parameters, model links and local part choices, required parameters/models; hash-checked, no save; Workspace/vault refused. |
 | `library.component_rule_check` | `canary-required` | no | yes | Run Altium's native file-library Component Rule Check; on a saved candidate SchLib/PcbLib, require the documented fresh .ERR artifact, and prove byte-exact source nonmutation. |
 | `library.initialize` | `available` | yes | yes | Create a clean SchLib (Altium OpenNewDocument, or a template) or PcbLib (from an allowlisted native template) with typed empty-library readback. |
 | `library.inspect` | `available` | no | yes | Extract promoted SchLib/PcbLib object summaries through managed typed APIs. |
