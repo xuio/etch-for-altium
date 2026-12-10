@@ -104,7 +104,14 @@ internal static partial class AnnotationSwapActions
             project_path = projectPath,
             pcb_path = pcbPath
         }, JsonOptions.Default), true);
+        var memorySteps = new JsonArray();
         var preApplySheets = initial.PreCompileSheets;
+        // PS-MEM-PEAK4: weak probes on every context etch drops; "alive" after a later gen2 collection means held.
+        var heldProbes = new Dictionary<string, WeakReference>(StringComparer.Ordinal) { { "initial_context", new WeakReference(initial) }, { "initial_flattened_rcw", new WeakReference(initial.Flattened) } };
+        JsonObject Held() => HeldMemory(preApplySheets, heldProbes);
+        // PS-MEM-PEAK9: the project is open and compiled, nothing mutated yet: the host samples the open baseline B here.
+        AutomationModule.LeaseDocumentPaths([projectPath]);
+        RecordMemoryStep(memorySteps, "after-initial-compile", Held());
         var compileEffect = initial.CompileEffect;
         var fresh = BuildPlan(client, initial, operations, expectedDelta, updateMethod, syncPreflight);
         if (!FileSha256.Matches(expected, fresh["content_hash"]?.GetValue<string>()) || !JsonNode.DeepEquals(saved, fresh))
@@ -185,6 +192,7 @@ internal static partial class AnnotationSwapActions
         }, JsonOptions.Default)), JsonOptions.Default) as JsonObject ?? throw new ApiException(500, "DRC_RECEIPT_INVALID", "Native preflight DRC returned an invalid receipt.");
         var nativeSyncActionCount = 0;
         var journal = new JsonObject { { "schema", "org.etch.annotation-swap-transaction-journal" }, { "version", Version }, { "status", "prepared" }, { "plan_hash", expected }, { "execution_route", executionRoute.Route }, { "execution_command", executionRoute.Command }, { "preflight_sync_summary", new JsonObject { { "direction", pcbOriginRoute ? "update-schematic" : "update-pcb" }, { "difference_count", preflightDifferences }, { "total_native_difference_count", preflightSummary.Total }, { "source_actionable_difference_count", preflightSummary.SourceActionable }, { "target_only_difference_count", preflightSummary.TargetOnly }, { "sync_preflight", syncPreflight }, { "kept_difference_ids", new JsonArray(keptDifferenceIds.Order(StringComparer.Ordinal).Select(value => (JsonNode?)value).ToArray()) }, { "artifact_path", preflightArtifact } } }, { "resources", new JsonArray(backups.Select(entry => (JsonNode?)new JsonObject { { "path", entry.Path }, { "existed", entry.Existed }, { "backup", entry.BackupPath }, { "sha256", entry.Sha256 is null ? null : "sha256:" + entry.Sha256 } }).ToArray()) }, { "started_unix_ms", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() } };
+        journal["memory_steps"] = memorySteps;
         if (attribution?.TestOnly == true)
         {
             journal["test_only"] = true;
@@ -198,12 +206,15 @@ internal static partial class AnnotationSwapActions
             var metadataChanges = ConfigurePcbSwapMetadata(client, initial, operations, saved);
             if (metadataChanges.Count > 0)
             {
+                RecordMemoryStep(memorySteps, "before-metadata-reopen", Held());
                 Reopen(client, resources);
                 initial = Context(client, JsonSerializer.SerializeToElement(new
                 {
                     project_path = projectPath,
                     pcb_path = pcbPath
                 }, JsonOptions.Default), true);
+                heldProbes["metadata_context"] = new WeakReference(initial);
+                RecordMemoryStep(memorySteps, "after-metadata-compile", Held());
             }
             fixtureHealth = SwapFixtureHealth(initial, operations, updateMethod, saved);
             journal["pcb_swap_metadata_changes"] = metadataChanges;
@@ -303,6 +314,9 @@ internal static partial class AnnotationSwapActions
             }
             fixtureHealth["execution_route"] = executionRoute.Route;
             fixtureHealth["execution_evidence"] = routeEvidence.DeepClone();
+            // PS-MEM-PEAK10 (c): native-pass boundaries; a live sample over the hard cap K aborts here (507) and the
+            // catch below restores every candidate resource byte-exact.
+            AutomationModule.MemoryBoundary();
             phase = "save";
             if (saveRoute == "native-save-prompt")
             {
@@ -318,6 +332,10 @@ internal static partial class AnnotationSwapActions
             }
             else
                 SaveModified(client, initial.Project, resources, physicalRequested || updateMethod is not null);
+            // PS-MEM-PEAK2: drop the pre-apply context (flattened netlist, PCB document wrappers) before the
+            // reopen + recompile so its runtime-callable wrappers can be finalized; nothing below reads it.
+            initial = null!;
+            RecordMemoryStep(memorySteps, "before-reopen", Held());
             phase = "reopen";
             Reopen(client, resources);
             phase = "compile";
@@ -326,18 +344,28 @@ internal static partial class AnnotationSwapActions
                 project_path = projectPath,
                 pcb_path = pcbPath
             }, JsonOptions.Default), true);
+            heldProbes["reopen_context"] = new WeakReference(afterContext);
+            heldProbes["reopen_flattened_rcw"] = new WeakReference(afterContext.Flattened);
+            RecordMemoryStep(memorySteps, "after-reopen-compile", Held());
+            AutomationModule.MemoryBoundary();
             Fault(fault, "compiled");
             if (updateMethod is not null && (afterContext.Mirror["project_swap_settings"]!["by_netlabel"]!.GetValue<bool>() != true || afterContext.Mirror["project_swap_settings"]!["by_pin"]!.GetValue<bool>() != false))
                 throw new ApiException(422, "SCHEMATIC_UPDATE_METHOD_READBACK_MISMATCH", updateMethod);
             phase = pcbOriginRoute ? "native-schematic-sync" : "native-pcb-sync";
             var syncApply = pcbOriginRoute ? NormalizingSchematicSync(afterContext.Project, () => PcbEcoActions.ApplyCompiledAllToSchematic(client, afterContext.Project, projectPath, pcbPath, keptDifferenceIds, preexistingTargetOnlyIds, normalizePinSwaps: true)) : PcbEcoActions.ApplyCompiledAll(client, afterContext.Project, projectPath, pcbPath);
             nativeSyncActionCount = syncApply.ActionCount;
+            afterContext = null!;
+            RecordMemoryStep(memorySteps, "after-native-sync", Held());
+            AutomationModule.MemoryBoundary();
             phase = "final-compile";
             afterContext = Context(client, JsonSerializer.SerializeToElement(new
             {
                 project_path = projectPath,
                 pcb_path = pcbPath
             }, JsonOptions.Default), true);
+            heldProbes["final_context"] = new WeakReference(afterContext);
+            RecordMemoryStep(memorySteps, "after-final-compile", Held());
+            AutomationModule.MemoryBoundary();
             phase = "netlist-delta";
             var actualDelta = Delta(beforeNet, NetState(afterContext.Flattened));
             var expectedCanonical = CanonicalDelta(expectedDelta);
@@ -354,6 +382,7 @@ internal static partial class AnnotationSwapActions
             VerifyLinks(beforeLinks, LinkState(afterContext), operations);
             phase = "swap-pad-readback";
             var swapDelta = VerifySwapPadNetGuard(beforePadState, PcbPadStateMap(pcbPath), saved);
+            AutomationModule.MemoryBoundary();
             phase = "sync";
             _ = PcbEcoActions.SyncCheckCompiled(client, afterContext.Project, JsonSerializer.SerializeToElement(new
             {
@@ -392,6 +421,7 @@ internal static partial class AnnotationSwapActions
             // empty, checked first), reopen the sheets from disk and compare them with the pre-apply readback.
             phase = "sheet-readback";
             RequireCompileUnchanged(afterContext, "final-compile");
+            RecordMemoryStep(memorySteps, "before-sheet-readback", Held());
             foreach (var path in preApplySheets.Keys)
             {
                 if (IClientHelper.GetDocumentByPath(client, path) is { } open && open.GetModified())
@@ -471,13 +501,24 @@ internal static partial class AnnotationSwapActions
             catch (Exception rollback) { throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Native annotation/swap apply and rollback both failed.", new { phase, failure = "rollback-exception", apply_code = (error as ApiException)?.Code, apply_details = (error as ApiException)?.Details, apply_error = error.ToString(), rollback_error = rollback.ToString(), journal_path = journalPath }); }
             if (journal["status"]?.GetValue<string>() != "rolled-back")
                 throw new ApiException(500, "ANNOTATION_SWAP_ROLLBACK_FAILED", "Apply failed and the bytes were restored, but Altium still holds the executed change in memory.", new { phase, failure = "in-memory-oracle", apply_error = error.Message, apply_code = (error as ApiException)?.Code, in_memory_oracle = oracle, journal_path = journalPath });
-            if (error is ApiException api && api.Code == "NETLIST_MISMATCH")
-                throw new ApiException(422, "NETLIST_MISMATCH", "Compiled netlist delta mismatched the declared contract; the complete candidate transaction was rolled back.", new
-                {
-                    phase,
-                    details = api.Details,
-                    journal_path = journalPath
-                });
+            if (error is ApiException api)
+            {
+                if (api.Code == "NETLIST_MISMATCH")
+                    throw new ApiException(422, "NETLIST_MISMATCH", "Compiled netlist delta mismatched the declared contract; the complete candidate transaction was rolled back.", new
+                    {
+                        phase,
+                        details = api.Details,
+                        journal_path = journalPath
+                    });
+                // PS-MEM-PEAK10 (c): the hard-cap abort keeps its 507 after the byte-exact rollback; restart Altium.
+                if (api.Code == "MEMORY_BUDGET_EXCEEDED_DURING_APPLY")
+                    throw new ApiException(507, "MEMORY_BUDGET_EXCEEDED_DURING_APPLY", "Private memory passed the lifecycle hard cap during apply; the complete candidate transaction was rolled back.", new
+                    {
+                        phase,
+                        details = api.Details,
+                        journal_path = journalPath
+                    });
+            }
             throw new ApiException(422, "ANNOTATION_SWAP_APPLY_ROLLED_BACK", "Native annotation/swap apply failed; every candidate resource was restored.", new
             {
                 phase,
@@ -755,8 +796,10 @@ internal static partial class AnnotationSwapActions
                 // Record etch's own compile effect at once, also when the compile failed, so a later run never
                 // mistakes a sheet this compile left modified for the user's unsaved work.
                 var projectDocuments = new[] { projectPath, pcbPath, annotationPath }.Concat(preSheets.Keys).ToArray();
-                (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets);
-                compileEffect["transient_cleanup"] = JsonNode.Parse(guarded.GetProperty("candidate_compile_transient_cleanup").GetRawText());
+                var transientCleanup = JsonNode.Parse(guarded.GetProperty("candidate_compile_transient_cleanup").GetRawText());
+                // SWAP-COMPILE-FALSE-CHANGE: a clock the census permitted may move only its bounds (text width); not a real change.
+                (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets, transientCleanup);
+                compileEffect["transient_cleanup"] = transientCleanup;
                 if (!compiled)
                     throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project did not compile before annotation/swap inspection.", new
                     {
@@ -2577,6 +2620,29 @@ internal static partial class AnnotationSwapActions
     /// <summary>Closes every design document and reopens only the PcbDocs. Sheets stay closed: opening a sheet in the
     /// job marks it modified and the guarded compile that follows refuses an already-open modified sheet; it loads
     /// closed sheets itself under its primitive-census guard. A sheet that is still modified is never discarded.</summary>
+    /// <summary>PS-MEM-PEAK3: records private and managed MB at one native phase of the pin-swap apply into
+    /// journal.memory_steps. Diagnostic only: it never forces a collection (PS-MEM-PEAK2 showed a forced full GC frees
+    /// only 12-210 MB because the managed set is still reachable).</summary>
+    private static void RecordMemoryStep(JsonArray steps, string step, JsonObject held)
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        // Numbers of the most recent GC (no collection is forced here): per-generation size and fragmentation after it.
+        var info = GC.GetGCMemoryInfo(GCKind.Any);
+        string[] names = ["gen0", "gen1", "gen2", "loh", "poh"];
+        var generations = new JsonObject();
+        for (var i = 0; i < names.Length && i < info.GenerationInfo.Length; i++)
+            generations[names[i]] = new JsonObject { { "size_after_mb", info.GenerationInfo[i].SizeAfterBytes / 1048576 }, { "fragmentation_after_mb", info.GenerationInfo[i].FragmentationAfterBytes / 1048576 } };
+        steps.Add(new JsonObject { { "step", step }, { "utc", DateTimeOffset.UtcNow.ToString("O") }, { "private_mb", process.PrivateMemorySize64 / 1048576 }, { "managed_mb", GC.GetTotalMemory(false) / 1048576 }, { "gc_index", info.Index }, { "gc_generation", info.Generation }, { "gen2_collections", GC.CollectionCount(2) }, { "heap_size_mb", info.HeapSizeBytes / 1048576 }, { "committed_mb", info.TotalCommittedBytes / 1048576 }, { "fragmented_mb", info.FragmentedBytes / 1048576 }, { "pinned_objects", info.PinnedObjectsCount }, { "generations", generations }, { "held", held } });
+    }
+    /// <summary>PS-MEM-PEAK4: size of the apply's own long-lived structures and whether each dropped context is still
+    /// reachable (weak probe), so the holder of the managed set can be named without a heap dump.</summary>
+    private static JsonObject HeldMemory(Dictionary<string, SheetState> sheets, Dictionary<string, WeakReference> probes)
+    {
+        var held = new JsonObject { { "pre_apply_sheets", sheets.Count }, { "pre_apply_sheet_objects", sheets.Values.Sum(sheet => sheet.Objects.Count) }, { "pre_apply_sheet_chars", sheets.Values.Sum(sheet => sheet.Objects.Values.Sum(value => (long)value.Fingerprint.Length + (value.Text?.Length ?? 0) + (value.UniqueId?.Length ?? 0))) }, { "etch_compile_dirty_sheets", EtchCompileDirty.Count }, { "etch_compile_dirty_changes", EtchCompileDirty.Values.Sum(value => value.Changes.Count) } };
+        foreach (var (name, probe) in probes)
+            held[name + "_alive"] = probe.IsAlive;
+        return held;
+    }
     private static void Reopen(IClient client, string[] resources)
     {
         foreach (var path in resources.Where(IsDesignDocument))

@@ -193,6 +193,7 @@ internal static class JobJournal
             startedUtc = Optional("started_utc"),
             completedUtc = Optional("completed_utc"),
             error = Optional("error"),
+            lifecycleReport = Optional("lifecycle_report"),
             recoveryReason = Optional("recovery_reason"),
             // JOB-RB-VIEW1: the restart-rollback outcome of an interrupted job ({status, reason, restored_paths}), as /v1/recovery lists it.
             restart_rollback = root.TryGetProperty("restart_rollback", out var rollback) && rollback.ValueKind == JsonValueKind.Object

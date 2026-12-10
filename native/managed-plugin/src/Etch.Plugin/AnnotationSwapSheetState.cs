@@ -17,7 +17,11 @@ namespace Etch.Plugin;
 /// fingerprint (kind, text, location, bounds, owner, pin/parameter detail), keyed by unique id.</summary>
 internal static partial class AnnotationSwapActions
 {
-    internal sealed record SheetObject(string Kind, string? UniqueId, string Fingerprint, string? Text, PinSwapSheetCheck.PinFacts? Pin = null);
+    /// <summary>StableFingerprint: for parameters and text strings only, the fingerprint without the bounding rectangle
+    /// (which follows the evaluated text, e.g. a ticking clock special string); null for every other kind.</summary>
+    /// <summary>OwnerUid and StableNoOwner (parameters only: the stable fingerprint without owner) feed the
+    /// SWAP-TEMPLATE-REIDENTIFIED rule.</summary>
+    internal sealed record SheetObject(string Kind, string? UniqueId, string Fingerprint, string? Text, PinSwapSheetCheck.PinFacts? Pin = null, string? StableFingerprint = null, string? OwnerUid = null, string? StableNoOwner = null);
     internal sealed record SheetState(string Path, bool Loaded, bool Modified, string Hash, IReadOnlyDictionary<string, SheetObject> Objects);
 
     /// <summary>Sheets left modified by etch's own compile: path -> (object-state hash after that compile, real object changes it made).</summary>
@@ -76,10 +80,30 @@ internal static partial class AnnotationSwapActions
             var key = record.unique_id ?? "fp:" + record.locator.fingerprint_sha256;
             for (var n = 2; objects.ContainsKey(key); n++)
                 key = (record.unique_id ?? "fp:" + record.locator.fingerprint_sha256) + "#" + n;
-            objects[key] = new SheetObject(record.kind, record.unique_id, record.locator.fingerprint_sha256, value.GetState_Text(), PinFactsOf(value));
+            objects[key] = new SheetObject(record.kind, record.unique_id, record.locator.fingerprint_sha256, value.GetState_Text(), PinFactsOf(value), StableFingerprintOf(record, value), record.owner?.unique_id, StableNoOwnerOf(record, value));
         }
         var hash = CanonicalJson.Hash(objects.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => new[] { pair.Key, pair.Value.Fingerprint }).ToArray());
         return new SheetState(path, true, IClientHelper.GetDocumentByPath(client, path)?.GetModified() == true, hash, objects);
+    }
+
+    /// <summary>ObjectRecords fingerprint fields of a parameter or text string except the bounds (SWAP-COMPILE-FALSE-CHANGE);
+    /// null for every other kind.</summary>
+    private static string? StableFingerprintOf(ObjectRecords.Record record, SCH.ISch_GraphicalObject value)
+    {
+        if (!CompileTransientRules.ClockTextKinds.Contains(record.kind))
+            return null;
+        var at = SCH.ISch_GraphicalObjectHelper.GetState_Location(value);
+        var name = record.kind == "parameter" ? ((SCH.ISch_Parameter)value).GetState_Name() : null;
+        return CanonicalJson.Hash(new { record.kind, record.unique_id, owner = record.owner?.unique_id, at = new[] { at.X, at.Y }, text = value.GetState_Text(), owner_part_id = value.GetState_OwnerPartId(), owner_display_mode = value.GetState_OwnerPartDisplayMode(), name });
+    }
+
+    /// <summary>Parameters only: StableFingerprintOf without the owner (SWAP-TEMPLATE-REIDENTIFIED); null otherwise.</summary>
+    private static string? StableNoOwnerOf(ObjectRecords.Record record, SCH.ISch_GraphicalObject value)
+    {
+        if (record.kind != "parameter")
+            return null;
+        var at = SCH.ISch_GraphicalObjectHelper.GetState_Location(value);
+        return CanonicalJson.Hash(new { record.kind, record.unique_id, at = new[] { at.X, at.Y }, text = value.GetState_Text(), owner_part_id = value.GetState_OwnerPartId(), owner_display_mode = value.GetState_OwnerPartDisplayMode(), name = ((SCH.ISch_Parameter)value).GetState_Name() });
     }
 
     /// <summary>Pin identity (number, name, electrical type) and position (location, orientation, length, owner,
@@ -110,14 +134,17 @@ internal static partial class AnnotationSwapActions
         return result;
     }
 
-    /// <summary>Object-level difference of one sheet (added / removed / changed, by unique id or fingerprint).</summary>
-    private static JsonArray SheetDiff(SheetState before, SheetState after)
+    /// <summary>Object-level difference of one sheet (added / removed / changed, by unique id or fingerprint).
+    /// clockIds: unique ids the guarded compile permitted as clock-text changes on this sheet; a changed row that is
+    /// only that clock's bounds goes to clockTicks instead of the changes (SWAP-COMPILE-FALSE-CHANGE).</summary>
+    private static JsonArray SheetDiff(SheetState before, SheetState after, IReadOnlySet<string>? clockIds = null, JsonArray? clockTicks = null, JsonArray? benign = null)
     {
         var changes = new JsonArray();
         // A sheet template Altium re-instantiates on save/reopen comes back under a new unique id with the same
         // fingerprint (kind, text = template path, location, bounds, owner): one "reidentified" row, not a loss.
         // Only the template kind (no cross-document link); every other kind keeps its unique-id identity.
         var paired = new HashSet<string>(StringComparer.Ordinal);
+        var reidentified = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, old) in before.Objects.Where(pair => ReidentifiableSheetKinds.Contains(pair.Value.Kind) && !after.Objects.ContainsKey(pair.Key)).OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var match = after.Objects.Where(pair => !before.Objects.ContainsKey(pair.Key) && !paired.Contains(pair.Key) && pair.Value.Kind == old.Kind && pair.Value.Fingerprint == old.Fingerprint && pair.Value.Text == old.Text).OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key).FirstOrDefault();
@@ -125,6 +152,9 @@ internal static partial class AnnotationSwapActions
                 continue;
             paired.Add(key);
             paired.Add(match);
+            if (old.UniqueId is not null && after.Objects[match].UniqueId is { } renewed)
+                reidentified[old.UniqueId] = renewed;
+            benign?.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "kind", old.Kind }, { "unique_id", after.Objects[match].UniqueId }, { "unique_id_before", old.UniqueId }, { "note", "template re-instantiated by Altium on save/reopen; same path and fingerprint" } });
             changes.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", "reidentified" }, { "kind", old.Kind }, { "unique_id", after.Objects[match].UniqueId }, { "unique_id_before", old.UniqueId }, { "text_before", old.Text }, { "text_after", after.Objects[match].Text } });
         }
         foreach (var key in before.Objects.Keys.Union(after.Objects.Keys).Order(StringComparer.Ordinal))
@@ -135,6 +165,16 @@ internal static partial class AnnotationSwapActions
             var has = after.Objects.TryGetValue(key, out var now);
             if (had && has && old!.Fingerprint == now!.Fingerprint)
                 continue;
+            if (had && has && benign is not null && CompileTransientRules.TemplateParameterBenign(old!.Kind, now!.Kind, old.UniqueId, now.UniqueId, old.Text, now.Text, old.OwnerUid, now.OwnerUid, old.StableNoOwner, now.StableNoOwner, reidentified))
+            {
+                benign.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "kind", old.Kind }, { "unique_id", old.UniqueId }, { "owner_before", old.OwnerUid }, { "owner_after", now.OwnerUid }, { "text", old.Text }, { "note", "byte-identical parameter on a sheet whose template Altium re-instantiated" } });
+                continue;
+            }
+            if (had && has && clockTicks is not null && CompileTransientRules.ClockBoundsOnly(old!.Kind, old.UniqueId, old.StableFingerprint, now!.StableFingerprint, clockIds) && old.Kind == now.Kind && old.UniqueId == now.UniqueId)
+            {
+                clockTicks.Add(new JsonObject { { "document", Path.GetFileName(before.Path) }, { "kind", old.Kind }, { "unique_id", old.UniqueId }, { "note", "bounds only; clock text change permitted by the guarded compile" } });
+                continue;
+            }
             var item = (now ?? old)!;
             var row = new JsonObject { { "document", Path.GetFileName(before.Path) }, { "change", !had ? "added" : !has ? "removed" : "changed" }, { "kind", item.Kind }, { "unique_id", item.UniqueId }, { "text_before", old?.Text }, { "text_after", now?.Text } };
             if (item.Pin is not null)
@@ -149,8 +189,9 @@ internal static partial class AnnotationSwapActions
 
     /// <summary>Compile effect of one Context: per sheet the modified flag before/after etch's compile and the
     /// object-level changes the compile made (also those an earlier etch compile made and left unsaved).</summary>
-    private static (string[] UserModified, JsonObject Effect) CompileEffect(HashSet<string> modifiedBefore, string[] projectDocuments, Dictionary<string, SheetState> pre, Dictionary<string, SheetState> post)
+    private static (string[] UserModified, JsonObject Effect) CompileEffect(HashSet<string> modifiedBefore, string[] projectDocuments, Dictionary<string, SheetState> pre, Dictionary<string, SheetState> post, JsonNode? transientCleanup = null)
     {
+        var clockIds = CompileTransientRules.PermittedClockIds(transientCleanup);
         var user = new List<string>();
         foreach (var path in projectDocuments.Where(modifiedBefore.Contains))
         {
@@ -164,7 +205,8 @@ internal static partial class AnnotationSwapActions
         {
             var after = post[path];
             // Not loaded before the compile: no unsaved state existed; the guarded compile's census compared it.
-            var changes = before.Loaded ? SheetDiff(before, after) : new JsonArray();
+            var clockTicks = new JsonArray();
+            var changes = before.Loaded ? SheetDiff(before, after, clockIds.GetValueOrDefault(path), clockTicks) : new JsonArray();
             if (modifiedBefore.Contains(path) && !user.Contains(path, StringComparer.OrdinalIgnoreCase) && EtchCompileDirty.TryGetValue(path, out var earlier))
                 foreach (var change in earlier.Changes)
                     changes.Add(change!.DeepClone());
@@ -173,7 +215,7 @@ internal static partial class AnnotationSwapActions
                 EtchCompileDirty[path] = (after.Hash, (JsonArray)changes.DeepClone());
             else if (!after.Modified)
                 EtchCompileDirty.TryRemove(path, out _);
-            sheets.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "loaded_before_compile", before.Loaded }, { "modified_before_etch", modifiedBefore.Contains(path) }, { "modified_by", user.Contains(path, StringComparer.OrdinalIgnoreCase) ? "user" : modifiedBefore.Contains(path) ? "earlier-etch-compile" : after.Modified ? "this-compile" : "none" }, { "modified_after_compile", after.Modified }, { "object_count", after.Objects.Count }, { "compared_by", before.Loaded ? "object-records" : "guarded-compile-census" }, { "object_state_unchanged", before.Hash == after.Hash }, { "changes", changes } });
+            sheets.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "loaded_before_compile", before.Loaded }, { "modified_before_etch", modifiedBefore.Contains(path) }, { "modified_by", user.Contains(path, StringComparer.OrdinalIgnoreCase) ? "user" : modifiedBefore.Contains(path) ? "earlier-etch-compile" : after.Modified ? "this-compile" : "none" }, { "modified_after_compile", after.Modified }, { "object_count", after.Objects.Count }, { "compared_by", before.Loaded ? "object-records" : "guarded-compile-census" }, { "object_state_unchanged", before.Hash == after.Hash }, { "changes", changes }, { "clock_bounds_only", clockTicks } });
         }
         return (user.ToArray(), new JsonObject { { "comparison", "ObjectRecords fingerprint per schematic object, before vs after etch's compile" }, { "real_object_change_count", real }, { "sheets", sheets } });
     }
@@ -223,6 +265,7 @@ internal static partial class AnnotationSwapActions
     {
         var allowed = swapOnly ? SwapSheetKinds : AnnotationSheetKinds;
         var changes = new JsonArray();
+        var benign = new JsonArray();
         foreach (var (path, old) in before.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (!after.TryGetValue(path, out var now))
@@ -230,7 +273,7 @@ internal static partial class AnnotationSwapActions
                 changes.Add(new JsonObject { { "document", Path.GetFileName(path) }, { "change", "sheet-missing" }, { "kind", "sheet" } });
                 continue;
             }
-            foreach (var change in SheetDiff(old, now))
+            foreach (var change in SheetDiff(old, now, benign: benign))
                 changes.Add(change!.DeepClone());
         }
         // "pin" update method: pin rows pass only when they are exactly a declared swap of this plan (per sheet).
@@ -253,7 +296,7 @@ internal static partial class AnnotationSwapActions
             }
         bool DeclaredSwapPin(JsonObject change) => change["kind"]?.GetValue<string>() == "pin" && change["change"]?.GetValue<string>() == "changed" && swapPins.Contains(change["document"]?.GetValue<string>() + "|" + change["unique_id"]?.GetValue<string>());
         var unintended = new JsonArray(changes.OfType<JsonObject>().Where(change => change["change"]?.GetValue<string>() != "reidentified" && !allowed.Contains(change["kind"]?.GetValue<string>() ?? "") && !DeclaredSwapPin(change)).Select(change => (JsonNode?)change.DeepClone()).ToArray());
-        var result = new JsonObject { { "comparison", "reopened sheets vs pre-apply pre-compile readback (ObjectRecords fingerprints)" }, { "allowed_kinds", new JsonArray(allowed.Select(kind => (JsonNode?)kind).ToArray()) }, { "compared_object_count", before.Values.Sum(sheet => sheet.Objects.Count) }, { "pin_swap_check", pinSwapPairs is { Count: > 0 } ? pinCheck : null }, { "changes", changes }, { "unintended", unintended } };
+        var result = new JsonObject { { "comparison", "reopened sheets vs pre-apply pre-compile readback (ObjectRecords fingerprints)" }, { "allowed_kinds", new JsonArray(allowed.Select(kind => (JsonNode?)kind).ToArray()) }, { "compared_object_count", before.Values.Sum(sheet => sheet.Objects.Count) }, { "pin_swap_check", pinSwapPairs is { Count: > 0 } ? pinCheck : null }, { "changes", changes }, { "benign_reidentified", benign }, { "unintended", unintended } };
         if (unintended.Count > 0)
             throw new ApiException(422, "ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE", "Reopened schematic differs from the pre-apply readback beyond the declared transaction.", result);
         return result;

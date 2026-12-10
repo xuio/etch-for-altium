@@ -74,6 +74,13 @@ internal static class AutomationModule
         JobProgress.FromActivity(phase, message, completed, total);
     }
     internal static void LeaseDocumentPaths(string[] paths) => (_documentLeaseRegistrar ?? throw new InvalidOperationException("Native document lease registrar is unavailable."))(paths);
+    /// <summary>PS-MEM-PEAK10 (c): native-pass boundary through the existing lease delegate (an empty lease; no new
+    /// host/worker bridge). The host throws a BCL InsufficientMemoryException over the hard cap K; here it becomes 507.</summary>
+    internal static void MemoryBoundary()
+    {
+        try { LeaseDocumentPaths([]); }
+        catch (InsufficientMemoryException error) { throw new ApiException(507, Etch.ProviderData.DocumentLifecycleCore.HardCapAbortCode, error.Message, new { actual = error.Data["actual"], maximum = error.Data["maximum"] }, error); }
+    }
     internal static void RetainNativeDependencyPaths(string[] paths) => (_nativeDependencyRetentionRegistrar ?? throw new InvalidOperationException("Native dependency retention registrar is unavailable."))(paths);
     internal static WorkerActivityState ActivityStatus() => Volatile.Read(ref _activity);
     internal static T InvokeOnMainThread<T>(Func<T> operation)

@@ -18,6 +18,10 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
     // server.json "governedCandidateRoots": root segment names under the automation root (C:\Etch\<name>\...)
     // where governed candidate-only interactions may run; null = DefaultGovernedCandidateRoots.
     string[]? GovernedCandidateRoots = null,
+    // server.json "lifecycleMemoryHardCapBytes" (PS-MEM-PEAK9): absolute cap K on the baseline-relative lifecycle ceiling
+    // C = min(K, max(LifecycleMemoryCeilingBytes, open baseline + action headroom)); 512 MiB..64 GiB and K >= cfg;
+    // null = max(LifecycleMemoryCeilingBytes, 18 GiB) (DocumentLifecycle.HardCap).
+    long? LifecycleMemoryHardCapBytes = null,
     // server.json "protectedPathFragments": path fragments (e.g. "\\projects\\mine") that candidate-only
     // actions always refuse, even under a candidate root; null/empty = none.
     string[]? ProtectedPathFragments = null,
@@ -113,6 +117,8 @@ internal sealed record ServerConfig(string[] Prefixes, string BearerToken, int M
             throw new InvalidDataException(ownerProblem);
         if (config.LifecycleMemoryCeilingBytes is < 536_870_912L or > 68_719_476_736L)
             throw new InvalidDataException("LifecycleMemoryCeilingBytes must be between 512 MiB and 64 GiB.");
+        if (config.LifecycleMemoryHardCapBytes is { } hardCap && (hardCap is < 536_870_912L or > 68_719_476_736L || hardCap < config.LifecycleMemoryCeilingBytes))
+            throw new InvalidDataException("LifecycleMemoryHardCapBytes must be between 512 MiB and 64 GiB and not below LifecycleMemoryCeilingBytes.");
         if (config.LifecycleMaximumOpenDocuments is < 1 or > 1024)
             throw new InvalidDataException("LifecycleMaximumOpenDocuments must be 1..1024.");
         if ((config.GovernedCandidateRoots ?? []).Any(value => string.IsNullOrWhiteSpace(value) || value.IndexOfAny(['\\', '/', ':']) >= 0 || value.Trim('.').Length == 0))

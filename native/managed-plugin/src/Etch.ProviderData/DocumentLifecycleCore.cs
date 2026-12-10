@@ -6,12 +6,19 @@ namespace Etch.ProviderData;
 public static class DocumentLifecycleCore
 {
     public const string Schema = "org.etch.document-lifecycle-report";
-    public const string Version = "1.1.0";
+    public const string Version = "1.2.0";
+    private const string DialogsVersion = "1.1.0";
     private const string LegacyVersion = "1.0.0";
     public static readonly string ProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject
     {
         ["provider"] = "org.etch.document-lifecycle-core",
         ["version"] = Version,
+        ["contract"] = "preflight-budget,native-document-ownership,deterministic-close,retained-operator-document,postflight-actuals,governed-dialogs-observed,blocking-dialogs-fail-closed,baseline-relative-memory-ceiling,portable-primary-hash"
+    });
+    private static readonly string DialogsProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject
+    {
+        ["provider"] = "org.etch.document-lifecycle-core",
+        ["version"] = DialogsVersion,
         ["contract"] = "preflight-budget,native-document-ownership,deterministic-close,retained-operator-document,postflight-actuals,governed-dialogs-observed,blocking-dialogs-fail-closed,portable-primary-hash"
     });
     private static readonly string LegacyProviderFingerprint = ProviderDocuments.QualifiedHash(new JsonObject
@@ -33,9 +40,9 @@ public static class DocumentLifecycleCore
     public static JsonObject Verify(JsonObject report)
     {
         var version = Required(report, "version");
-        if (Required(report, "schema") != Schema || version is not (Version or LegacyVersion))
+        if (Required(report, "schema") != Schema || version is not (Version or DialogsVersion or LegacyVersion))
             throw new InvalidDataException("unsupported document-lifecycle report schema/version");
-        var expectedProvider = version == Version ? ProviderFingerprint : LegacyProviderFingerprint;
+        var expectedProvider = version switch { Version => ProviderFingerprint, DialogsVersion => DialogsProviderFingerprint, _ => LegacyProviderFingerprint };
         if (Required(report, "provider_fingerprint") != expectedProvider)
             throw new InvalidDataException("document-lifecycle provider fingerprint mismatch");
         var status = Required(report, "status");
@@ -58,6 +65,8 @@ public static class DocumentLifecycleCore
         Nonnegative(actual, "retained_document_count");
         Nonnegative(actual, "unexpected_document_count");
         Nonnegative(actual, "modified_job_owned_count");
+        if (version == Version)
+            VerifyMemoryCeiling(report, budget, actual);
         Nonnegative(actual, "modal_incident_count");
         if (actual["blocking_modal_incident_count"] is not null)
             Nonnegative(actual, "blocking_modal_incident_count");
@@ -88,6 +97,73 @@ public static class DocumentLifecycleCore
         if (supplied != actualHash)
             throw new InvalidDataException($"document-lifecycle content hash mismatch: supplied={supplied} actual={actualHash}");
         return report;
+    }
+
+    /// <summary>PS-MEM-PEAK9: the one memory rule of writer and validator. C = min(K, max(cfg, B + H)); without a sampled
+    /// open baseline B or with H = 0 (no measured headroom for the action) C = min(K, cfg) = cfg. K below cfg is rejected.</summary>
+    public static long EffectiveMemoryCeiling(long configured, long? openBaseline, long headroom, long hardCap)
+    {
+        if (configured <= 0 || headroom < 0 || hardCap < configured || openBaseline < 0)
+            throw new ArgumentOutOfRangeException(nameof(hardCap), "memory ceiling inputs must satisfy cfg > 0, H >= 0, B >= 0 and K >= cfg");
+        var ceiling = openBaseline is long baseline && headroom > 0 ? Math.Max(configured, checked(baseline + headroom)) : configured;
+        return Math.Min(ceiling, hardCap);
+    }
+
+    /// <summary>Over the effective ceiling C the lifecycle report is "failed" (MEMORY_BUDGET_EXCEEDED); at or under C it is not.</summary>
+    public static bool MemoryBudgetExceeded(long peakPrivateMemory, long ceiling) => peakPrivateMemory > ceiling;
+
+    /// <summary>PS-MEM-PEAK10 (c): code of the live abort. A private-memory sample over the hard cap K before the final
+    /// save aborts the mutating action at its next native-pass boundary (507, byte-exact rollback).</summary>
+    public const string HardCapAbortCode = "MEMORY_BUDGET_EXCEEDED_DURING_APPLY";
+
+    /// <summary>PS-MEM-PEAK10 (c): a live sample over K (not over C: C governs the report, K the live abort).</summary>
+    public static bool HardCapExceeded(long privateMemorySample, long hardCap) => privateMemorySample > hardCap;
+
+    /// <summary>PS-MEM-PEAK11 (e): private memory at job end over the configured ceiling cfg is reported as an advisory
+    /// (restart_policy.memory_restart_required); it does not force a restart and does not refuse the next job.</summary>
+    public static bool MemoryRestartRequired(long endPrivateMemory, long configured) => endPrivateMemory > configured;
+
+    /// <summary>PS-MEM-PEAK11 (e): private memory after the closes over the hard cap K arms the sticky refusal: the next
+    /// lifecycle preflight refuses (MEMORY_RESTART_REQUIRED) until Altium is restarted, and restart_required is true.</summary>
+    public static bool MemoryRestartArmed(long endPrivateMemory, long hardCap) => endPrivateMemory > hardCap;
+
+    private static void VerifyMemoryCeiling(JsonObject report, JsonObject budget, JsonObject actual)
+    {
+        Positive(budget, "config_ceiling_bytes");
+        Nonnegative(budget, "headroom_bytes");
+        Positive(budget, "hard_cap_bytes");
+        if (!budget.ContainsKey("open_baseline_bytes"))
+            throw new InvalidDataException("open_baseline_bytes is required (null when not sampled)");
+        var baseline = budget["open_baseline_bytes"] is null ? (long?)null : Long(budget, "open_baseline_bytes");
+        long expected;
+        try { expected = EffectiveMemoryCeiling(Long(budget, "config_ceiling_bytes"), baseline, Long(budget, "headroom_bytes"), Long(budget, "hard_cap_bytes")); }
+        catch (ArgumentOutOfRangeException error) { throw new InvalidDataException("lifecycle memory budget: " + error.Message); }
+        if (Long(budget, "memory_ceiling_bytes") != expected)
+            throw new InvalidDataException($"memory_ceiling_bytes {Long(budget, "memory_ceiling_bytes")} does not follow from cfg/B/H/K ({expected})");
+        var exceeded = MemoryBudgetExceeded(Long(actual, "peak_private_memory_bytes"), expected);
+        var finding = (report["findings"] as JsonArray ?? throw new InvalidDataException("findings array is required"))
+            .OfType<JsonObject>().Any(value => value["code"]?.GetValue<string>() == "MEMORY_BUDGET_EXCEEDED");
+        if (finding != exceeded)
+            throw new InvalidDataException($"MEMORY_BUDGET_EXCEEDED finding ({finding}) contradicts peak vs memory ceiling ({exceeded})");
+        var hardCap = Long(budget, "hard_cap_bytes");
+        foreach (var abort in ((JsonArray)report["findings"]!).OfType<JsonObject>().Where(value => value["code"]?.GetValue<string>() == HardCapAbortCode))
+        {
+            var sample = Long(abort, "actual");
+            if (Long(abort, "maximum") != hardCap || !HardCapExceeded(sample, hardCap) || sample > Long(actual, "peak_private_memory_bytes")
+                || report["status"]?.GetValue<string>() != "failed")
+                throw new InvalidDataException($"{HardCapAbortCode} finding needs maximum = hard_cap_bytes, actual over it and at most the peak, and status failed");
+        }
+        var restart = report["restart_policy"] as JsonObject ?? throw new InvalidDataException("restart_policy object is required");
+        if (restart["memory_restart_required"] is not JsonValue flag || !flag.TryGetValue<bool>(out var memoryRestart))
+            throw new InvalidDataException("restart_policy.memory_restart_required (bool) is required");
+        if (memoryRestart != MemoryRestartRequired(Long(restart, "end_private_memory_bytes"), Long(budget, "config_ceiling_bytes")))
+            throw new InvalidDataException("restart_policy.memory_restart_required contradicts end_private_memory_bytes vs config_ceiling_bytes");
+        if (restart["memory_restart_armed"] is not JsonValue armedFlag || !armedFlag.TryGetValue<bool>(out var armed))
+            throw new InvalidDataException("restart_policy.memory_restart_armed (bool) is required");
+        if (armed != MemoryRestartArmed(Long(restart, "end_private_memory_bytes"), hardCap))
+            throw new InvalidDataException("restart_policy.memory_restart_armed contradicts end_private_memory_bytes vs hard_cap_bytes");
+        if (armed && restart["restart_required"]?.GetValue<bool>() != true)
+            throw new InvalidDataException("restart_policy.restart_required must be true when memory_restart_armed is");
     }
 
     /// <summary>Lease ownership of a job document that was modified only by opening and was closed without saving.</summary>

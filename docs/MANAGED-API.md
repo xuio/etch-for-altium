@@ -98,6 +98,14 @@ Commands written `ProviderDataCli <verb>` below belong to the standalone .NET to
   Actions report through `JobProgress.Report(done, total, label)` / `JobProgress.Phase(label)` (and every worker
   activity report); a report never throws into the action. `bulk.execute` and `change_set.apply` count their own
   steps and show the nested action's progress as the label's detail.
+- Lifecycle memory: the report's ceiling is C = min(K, max(cfg, open baseline + action headroom)) with cfg
+  `lifecycleMemoryCeilingBytes` and the hard cap K `lifecycleMemoryHardCapBytes`. A live private-memory sample over
+  K during `design.annotation_swap.apply` aborts the apply at its next native-pass boundary with 507
+  `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` after a byte-exact rollback (the report gets that finding, status
+  `failed`). At job end `restart_policy` carries `end_private_memory_bytes` (private memory after the closes),
+  `memory_restart_required` (advisory: end over cfg; no forced restart) and `memory_restart_armed` (end over K):
+  only an armed job sets `restart_required`, and every later lifecycle preflight in that Altium process refuses
+  with `MEMORY_RESTART_REQUIRED` until the instance is restarted.
 - A post-job check failure never hides what a writing action did. The document lifecycle reconciliation
   (`DOCUMENT_LIFECYCLE_RECONCILIATION_FAILED`, e.g. `BLOCKING_MODAL_INCIDENT_DURING_JOB`) and the native Messages
   check (`NATIVE_MESSAGES_ERROR`) run after the action has returned, so they cannot undo its write. When one of them

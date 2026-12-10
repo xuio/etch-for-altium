@@ -1689,6 +1689,24 @@ static int Run(string[] args)
                 if(artifactSet is not null){response["artifact_set_content_hash"]=artifactSet["content_hash"]?.DeepClone();response["artifact_count"]=artifactSet["artifact_count"]?.DeepClone();}
                 Console.WriteLine(response.ToJsonString()); return 0;
             }
+            case "lifecycle-memory-ceiling":
+            {
+                // PS-MEM-PEAK9: effective lifecycle memory ceiling C = min(K, max(cfg, B + H)) and the status it implies for a peak.
+                var raw=ProviderDocuments.Read(Required(options,"input"));
+                long Num(string name)=>raw[name]?.GetValue<long>()??throw new ArgumentException(name+" required");
+                var ceiling=DocumentLifecycleCore.EffectiveMemoryCeiling(Num("configured"),raw["open_baseline"]?.GetValue<long>(),Num("headroom"),Num("hard_cap"));
+                var exceeded=DocumentLifecycleCore.MemoryBudgetExceeded(Num("peak"),ceiling);
+                var output=new JsonObject{{"ceiling_bytes",ceiling},{"exceeded",exceeded},{"status",exceeded?"failed":"passed"},{"hard_cap_abort",DocumentLifecycleCore.HardCapExceeded(Num("peak"),Num("hard_cap"))}};
+                // PS-MEM-PEAK11: restart rules only when the job-end private memory is given: over cfg advisory, over K sticky.
+                if(raw["end_private"] is not null)
+                {
+                    var armed=DocumentLifecycleCore.MemoryRestartArmed(Num("end_private"),Num("hard_cap"));
+                    output["memory_restart_required"]=DocumentLifecycleCore.MemoryRestartRequired(Num("end_private"),Num("configured"));
+                    output["memory_restart_armed"]=armed;
+                    output["restart_required"]=armed;
+                }
+                Console.WriteLine(output.ToJsonString());return 0;
+            }
             case "verify-document-lifecycle":
             {
                 var result=DocumentLifecycleCore.Verify(ProviderDocuments.Read(Required(options,"input")));

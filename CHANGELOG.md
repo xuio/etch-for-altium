@@ -53,6 +53,16 @@ which always share one version number.
   par8 (file required, hash mismatch, load failed without dialog, vault path); the success path is not proven yet (no
   native .CmpLib fixture).
 
+- Lifecycle hard cap K at run time: a private-memory sample over K during `design.annotation_swap.apply` aborts the
+  apply at the next native-pass boundary with 507 `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` after a byte-exact rollback.
+  The lifecycle report's `restart_policy` adds `end_private_memory_bytes`, `memory_restart_required` (advisory: end
+  over cfg) and `memory_restart_armed` (end over K); only an armed job sets `restart_required` and makes the next
+  lifecycle preflight refuse with `MEMORY_RESTART_REQUIRED` until Altium is restarted.
+- `design.annotation_swap.apply`: the journal now records `memory_steps` at the 8 native phases of the apply (private
+  and managed MB, the last GC's per-generation sizes and fragmentation for gen0/gen1/gen2/LOH/POH, gen2 count, the size
+  of the apply's own long-lived sheet readback and whether each context the apply dropped is still alive). No
+  collection is forced. A lifecycle report that fails verification (for example over the memory ceiling) now stays
+  on the job and shows in the compact `etch job` view once the job ends and in the archived job view.
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without
@@ -391,6 +401,22 @@ which always share one version number.
   anything else is still refused with `PVLIB_EXPORT_SOURCE_HASH_MISMATCH`. A refusal after the source was opened
   (`PVLIB_EXPORT_NO_TEMPLATES` and every other failure) now closes the source board again when the call opened it.
 - `design.pcb.apply` converges when it creates a via profile (or another resource whose ownership Altium cannot store): the re-export reads it back as observed, and that ownership-only difference no longer rolls the apply back with `DESIGN_CONVERGENCE_FAILED`. Any other difference still fails.
+
+- Lifecycle memory ceiling is baseline-relative: C = min(K, max(cfg, open baseline + action headroom)) (headroom 13,504 MiB for `design.annotation_swap.apply`, 0 otherwise; `lifecycleMemoryHardCapBytes` K, default max(cfg, 18 GiB)). Writer and validator now apply one rule: over C the report is "failed", under C it is not rejected (the writer used to mark the overrun advisory while the validator rejected it). Report 1.2.0 records the cfg, baseline, headroom and cap; new `lifecycle-memory-ceiling` CLI command.
+
+- `design.annotation_swap.apply` no longer rolls back a large swap as `ANNOTATION_SWAP_COMPILE_CHANGED_OBJECTS`
+  when the final compile runs across a clock change that alters the width of the time text
+  (SWAP-COMPILE-FALSE-CHANGE): a changed object whose only difference is its bounds is reported under
+  `sheets[].clock_bounds_only` and not counted, only when it is a parameter or text string, the guarded compile
+  permitted that unique id on that sheet as a clock-text change, and its fingerprint without bounds is equal.
+
+- `design.annotation_swap.apply` no longer rolls back as `ANNOTATION_SWAP_UNINTENDED_SHEET_CHANGE` when Altium
+  re-instantiates a sheet template on the apply's save/reopen and a parameter with byte-identical raw text comes back
+  with another fingerprint (SWAP-TEMPLATE-REIDENTIFIED). The row is benign only on a sheet with a reidentified template,
+  for the same parameter unique id, equal fingerprint without owner and bounds, and an owner that is unchanged or is
+  that template's old -> new unique id; such rows and the template rows are listed in the receipt's
+  `sheet_readback.benign_reidentified`. Every other difference still rolls back.
+
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
