@@ -1050,11 +1050,15 @@ widen what a request may do.
   `op` `wrap` or `slice`. `wrap`: `room` (an existing room refits to its component-class members) or `component_class`
   (a new room for an existing class; with `designators` a new class is planned from those parts), optional `name`,
   `layer` (`top`/`bottom`), `shape` `rectangle` (default) or `hull`, `margin_mm` (default 0.5). `slice`: `room`,
-  `line_nm` (two points), `new_room`, `new_component_class`: the members right of the line move into a new class
-  and room, the old room keeps the left part. Vertices are snapped to Altium's coordinate lattice; an existing room
+  `line_nm` (two points), `new_room`, `new_component_class`, `empty_class` (`remove` default, or `keep`): the members
+  right of the line leave the old class (`update` with `add`/`remove` deltas) for the new class and room, the old room
+  keeps the left part. An old class left empty is removed with its room (`remove`; a class still bound to a room
+  cannot be deleted) or kept empty (`keep`); `emptied_component_class` reports it. A re-plan of an applied slice (new
+  room bound to the new class, old room left of the line or removed) is `no-change` (`already_sliced`) or only the
+  class edits still missing. Vertices are snapped to Altium's coordinate lattice; an existing room
   that already fits gives `status: "no-change"`. Output (`org.etch.pcb-room-plan`): `status`, `rooms` (`action`
   `create`/`update`, `boundary_nm`, `shape_kind`, `rectangle_nm`, layer, `confinement_style`, `lock_components`,
-  `enabled`), `component_classes` (`create` with `members`), `members_not_on_board` (stale class members, skipped;
+  `enabled`; slice `remove`), `component_classes` (`create`/`update`/`remove` with `members`), `members_not_on_board` (stale class members, skipped;
   `ROOM_COMPONENT_CLASS_NO_BOARD_MEMBERS` when none is on the board) and `next`. Apply: write the plan into a
   `design.pcb.pull` bundle with `etch_for_altium.room_edits.apply_room_plan`, then `design.pcb.plan`/`design.pcb.apply`.
   A new room gets priority 1 and every existing room moves down one place, which is how Altium numbers a newly added
@@ -1062,6 +1066,7 @@ widen what a request may do.
   A replan after the apply is `no-change` and a fresh `design.pcb.plan` is empty. Errors: `ROOM_PLAN_OP_INVALID`,
   `ROOM_WRAP_TARGET_REQUIRED`, `ROOM_NOT_FOUND`, `ROOM_AMBIGUOUS`, `ROOM_NAME_TAKEN`, `ROOM_NAME_BOUND_TO_OTHER_CLASS`,
   `ROOM_COMPONENT_CLASS_NOT_FOUND`, `ROOM_COMPONENT_CLASS_AMBIGUOUS`, `ROOM_COMPONENT_CLASS_MEMBERS_DIFFER`,
+  `ROOM_EMPTY_CLASS_INVALID`, `ROOM_SLICE_SAME_CLASS`,
   `ROOM_SCOPE_NOT_COMPONENT_CLASS`, `ROOM_SLICE_ARC_UNSUPPORTED`, `ROOM_LAYER_INVALID`.
 - `pcb.placement.plan`: read-only, deterministic placement proposal. Region: `room` (name; its component-class
   members are the default selection; the room layer picks the side) or `rectangle_nm` `[x1, y1, x2, y2]`; optional

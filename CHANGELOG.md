@@ -7,6 +7,15 @@ which always share one version number.
 
 ### Added
 
+- `pcb.room.plan` `op: "slice"` now moves membership: the members right of the line leave the sliced room's
+  component class (`update` with `add`/`remove` designator deltas) and join the new class (`create`, or `update` when
+  it exists). An old class left empty is removed together with its room by default (a class still bound to a room
+  cannot be deleted); `empty_class: "keep"` keeps it empty. Output adds `emptied_component_class`, `empty_class` and
+  `already_sliced`. Re-planning an applied slice is `no-change` instead of `ROOM_NAME_TAKEN`, and repairs a slice
+  that left members in the old class. `room_edits.apply_room_plan` applies class `update`/`remove` and room `remove`
+  (rooms below move up one priority place) and refuses removing a class a room is still bound to. New errors:
+  `ROOM_EMPTY_CLASS_INVALID`, `ROOM_SLICE_SAME_CLASS`.
+
 - `etch upgrade qualify --manual --revoke` can remove single records (QUALIFY-REVOKE-NO-SELECT): the dry run lists a
   stable `id` per record (the record's own `id`, else `<recorded-at>-<8 hex>` over kind, by, families and reason), and
   `--record <id>` (repeatable; a recorded-at value naming exactly one record also works; usable with or without

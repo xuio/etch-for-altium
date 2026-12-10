@@ -37,7 +37,71 @@ public static class RoomPlanCore
             var (left, right) = Slice(boundary, line);
             return new JsonObject { ["schema"] = Schema, ["op"] = op, ["left"] = Shape(left), ["right"] = Shape(right) };
         }
+        if (op == "slice-classes")
+        {
+            static string[] Names(JsonNode? node) => (node as JsonArray ?? []).Select(value => value!.GetValue<string>()).ToArray();
+            var result = SliceClasses(data["old_class"]?.GetValue<string>() ?? "", Names(data["old_members"]), data["new_class"]?.GetValue<string>() ?? "",
+                data["new_members"] is null ? null : Names(data["new_members"]), Names(data["right_members"]), data["empty_class"]?.GetValue<string>());
+            result["schema"] = Schema;
+            return result;
+        }
+        if (op == "slice-check")
+            return new JsonObject { ["schema"] = Schema, ["already_sliced"] = AlreadySliced(Points(data["boundary_nm"]), Points(data["line_nm"])) };
         throw new PlanException("ROOM_PLAN_OP_INVALID", "op is wrap or slice.");
+    }
+
+    /// <summary>The component-class edits of a slice. The members right of the line leave the old class and join the
+    /// new one (created when <paramref name="newMembers"/> is null, else updated when it lacks some). An old class that
+    /// ends up empty is removed when <paramref name="emptyClass"/> is "remove" (default; the caller removes its room
+    /// too, since a class still bound to a room cannot be deleted) or kept empty with "keep". Update and remove edits
+    /// carry the full resulting member list plus the add/remove deltas. Converged classes give no edit, so re-planning
+    /// an applied slice is empty and a slice applied without the membership move is repaired.</summary>
+    public static JsonObject SliceClasses(string oldClass, IReadOnlyList<string> oldMembers, string newClass,
+        IReadOnlyList<string>? newMembers, IReadOnlyList<string> rightMembers, string? emptyClass)
+    {
+        emptyClass ??= "remove";
+        if (emptyClass is not ("remove" or "keep"))
+            throw new PlanException("ROOM_EMPTY_CLASS_INVALID", "empty_class is remove (default) or keep.");
+        if (string.Equals(oldClass, newClass, StringComparison.OrdinalIgnoreCase))
+            throw new PlanException("ROOM_SLICE_SAME_CLASS", $"new_component_class {newClass} is the sliced room's own class; name another class.");
+        var move = rightMembers.Distinct(StringComparer.Ordinal).ToArray();
+        var edits = new JsonArray();
+        if (newMembers is null)
+            edits.Add(new JsonObject { ["name"] = newClass, ["action"] = "create", ["members"] = Names(move) });
+        else
+        {
+            var add = move.Except(newMembers, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+            if (add.Length > 0)
+                edits.Add(ClassEdit(newClass, "update", newMembers.Union(add, StringComparer.Ordinal), add, []));
+        }
+        var leaving = oldMembers.Intersect(move, StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var staying = oldMembers.Except(move, StringComparer.Ordinal).ToArray();
+        var emptied = leaving.Length > 0 && staying.Length == 0;
+        if (leaving.Length > 0)
+            edits.Add(ClassEdit(oldClass, emptied && emptyClass == "remove" ? "remove" : "update", staying, [], leaving));
+        return new JsonObject
+        {
+            ["component_classes"] = edits,
+            ["emptied_component_class"] = emptied ? oldClass : null,
+            ["empty_class"] = emptyClass
+        };
+
+        static JsonArray Names(IEnumerable<string> values) => new(values.Select(value => (JsonNode?)value).ToArray());
+        static JsonObject ClassEdit(string name, string action, IEnumerable<string> members, string[] add, string[] remove) => new()
+        {
+            ["name"] = name, ["action"] = action, ["members"] = Names(members.Order(StringComparer.Ordinal)),
+            ["add"] = Names(add), ["remove"] = Names(remove)
+        };
+    }
+
+    /// <summary>True when the room already lies left of (or on) the slice line with some area left of it: the old room
+    /// of an applied slice, so a re-plan of the same slice changes no geometry.</summary>
+    public static bool AlreadySliced(Point[] boundary, Point[] line)
+    {
+        if (line.Length != 2 || line[0] == line[1])
+            throw new PlanException("ROOM_SLICE_LINE_INVALID", "line_nm is two distinct points.");
+        var sides = boundary.Select(p => Side(line, p)).ToArray();
+        return sides.Contains(1) && !sides.Contains(-1);
     }
 
     public static Point[] Points(JsonNode? node) => (node as JsonArray ?? throw new PlanException("ROOM_POINTS_INVALID", "Point list required."))

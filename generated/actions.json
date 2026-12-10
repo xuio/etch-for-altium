@@ -3619,6 +3619,7 @@
         "artifact_path": "output-path",
         "component_class": "value",
         "designators": "value",
+        "empty_class": "value",
         "layer": "value",
         "line_nm": "value",
         "margin_mm": "value",

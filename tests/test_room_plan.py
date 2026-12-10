@@ -155,3 +155,92 @@ def test_create_shifts_untouched_existing_rooms():
 def test_apply_room_plan_refusals(plan, message):
     with pytest.raises(ValueError, match=message):
         apply_room_plan(bundle(), plan)
+
+
+# Slice membership (ROOMS4): the members right of the line leave the old component class, an emptied old class is
+# removed with its room (default) or kept, and a re-plan of an applied slice is empty.
+def classes(tmp_path, old, new, right, **extra):
+    data = {"op": "slice-classes", "old_class": "PWR", "old_members": old, "new_class": "AUX", "new_members": new,
+            "right_members": right, **extra}
+    return core(data, tmp_path)
+
+
+def test_slice_moves_right_members_out_of_the_old_class(tmp_path):
+    out = classes(tmp_path, ["U1", "C1", "C2"], None, ["C2"])
+    assert out["component_classes"] == [
+        {"name": "AUX", "action": "create", "members": ["C2"]},
+        {"name": "PWR", "action": "update", "members": ["C1", "U1"], "add": [], "remove": ["C2"]}]
+    assert out["emptied_component_class"] is None
+
+
+def test_slice_emptied_old_class_is_removed_by_default_and_reported(tmp_path):
+    out = classes(tmp_path, ["U1", "C1"], None, ["C1", "U1"])
+    assert out["component_classes"][1] == {"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["C1", "U1"]}
+    assert out["emptied_component_class"] == "PWR" and out["empty_class"] == "remove"
+
+
+def test_slice_emptied_old_class_is_kept_on_request(tmp_path):
+    out = classes(tmp_path, ["U1"], None, ["U1"], empty_class="keep")
+    assert out["component_classes"][1] == {"name": "PWR", "action": "update", "members": [], "add": [], "remove": ["U1"]}
+    assert out["emptied_component_class"] == "PWR" and out["empty_class"] == "keep"
+
+
+def test_slice_replan_after_apply_has_no_class_edits(tmp_path):
+    assert classes(tmp_path, ["U1"], ["C2"], [])["component_classes"] == []
+
+
+def test_slice_replan_repairs_members_left_in_the_old_class(tmp_path):
+    out = classes(tmp_path, ["U1", "C2"], ["C2"], ["C2"])
+    assert out["component_classes"] == [{"name": "PWR", "action": "update", "members": ["U1"], "add": [], "remove": ["C2"]}]
+
+
+def test_slice_existing_new_class_gains_the_moved_members(tmp_path):
+    out = classes(tmp_path, ["U1", "C1"], ["C9"], ["C1"])
+    assert out["component_classes"][0] == {"name": "AUX", "action": "update", "members": ["C1", "C9"], "add": ["C1"], "remove": []}
+
+
+@pytest.mark.parametrize("extra,code", [({"empty_class": "drop"}, "ROOM_EMPTY_CLASS_INVALID"),
+                                        ({"new_class": "pwr"}, "ROOM_SLICE_SAME_CLASS")])
+def test_slice_class_refusals(tmp_path, extra, code):
+    assert classes(tmp_path, ["U1"], None, ["U1"], **extra)["error"].startswith(code)
+
+
+@pytest.mark.parametrize("boundary,expected", [
+    ([[0, 0], [4 * MM, 0], [4 * MM, 10 * MM], [0, 10 * MM]], True),   # the left piece of an applied vertical slice at x=4
+    (SQUARE, False),                                                   # the line still cuts the room
+])
+def test_slice_already_applied_detection(tmp_path, boundary, expected):
+    # line x=4 upwards: left of the direction is x < 4
+    out = core({"op": "slice-check", "boundary_nm": boundary, "line_nm": [[4 * MM, -MM], [4 * MM, 11 * MM]]}, tmp_path)
+    assert out["already_sliced"] is expected
+
+
+def test_apply_room_plan_moves_members_between_classes():
+    data = bundle()
+    data["classes"][0]["spec"]["member_addresses"] = ["pcb/component/c1", "pcb/component/u1"]
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "rooms": [edit("PWR", "update", "PWR", (0, 0, 5, 9)), edit("AUX", "create", "AUX", (5, 0, 9, 9))],
+            "component_classes": [{"name": "AUX", "action": "create", "members": ["C1"]},
+                                  {"name": "PWR", "action": "update", "members": ["U1"], "add": [], "remove": ["C1"]}]}
+    touched = apply_room_plan(data, plan)
+    assert data["classes"][0]["spec"]["member_addresses"] == ["pcb/component/u1"] and data["classes"][0]["ownership"] == "managed"
+    assert "pcb/class/a" in touched["classes"]
+
+
+def test_apply_room_plan_removes_emptied_room_and_class():
+    data = bundle()
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "rooms": [{"name": "PWR", "action": "remove", "component_class": "PWR"}, edit("AUX", "create", "AUX", (5, 0, 9, 9))],
+            "component_classes": [{"name": "AUX", "action": "create", "members": ["U1"]},
+                                  {"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["U1"]}]}
+    touched = apply_room_plan(data, plan)
+    assert [row["spec"]["name"] for row in data["rooms"]] == ["AUX"] and data["rooms"][0]["spec"]["priority"] == 1
+    assert [row["spec"]["name"] for row in data["classes"]] == ["AUX"]
+    assert "pcb/room/r" in touched["rooms"] and "pcb/class/a" in touched["classes"]
+
+
+def test_apply_room_plan_refuses_removing_a_class_a_room_still_uses():
+    plan = {"schema": "org.etch.pcb-room-plan", "status": "planned",
+            "component_classes": [{"name": "PWR", "action": "remove", "members": [], "add": [], "remove": ["U1"]}]}
+    with pytest.raises(ValueError, match="still bound"):
+        apply_room_plan(bundle(), plan)

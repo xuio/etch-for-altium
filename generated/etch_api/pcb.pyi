@@ -525,6 +525,7 @@ def pcb_room_plan(
     artifact_path: str = ...,
     component_class: str = ...,
     designators: list[str] = ...,
+    empty_class: str = ...,
     layer: str = "top",
     line_nm: Any = ...,
     margin_mm: float = ...,
