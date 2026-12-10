@@ -902,6 +902,10 @@ internal static class DialogPolicyMonitor
         return new("fallback-close", "WM_CLOSE", control.Path, control.ControlId, control.Text, clickDelivered, true, expected.TimeoutMs);
     }
 
+    /// <summary>Hard-stop for a worker action that left the Altium instance unsafe (no dialog involved): the instance
+    /// must be restarted (or the operator clears the latch once no blocking window remains).</summary>
+    internal static void BlockInstanceUnsafe(string code, string reason) => Block(code, null, null, reason);
+
     private static void Block(string code, DialogIncidentSummary? receipt, DialogWindowFingerprint? fingerprint, string reason)
     {
         Interlocked.Increment(ref _blockingIncidentSequence);

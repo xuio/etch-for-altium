@@ -12,6 +12,10 @@ which always share one version number.
   kind, locked or empty groups are refused (`CONVERT_SOURCE_KIND`, `CONVERT_SOURCE_LOCKED`, `CONVERT_GROUP_EMPTY`). The
   emptied group is removed only if `FreePrimitives` left it on the board; a failed apply rolls back at file level
   (close unsaved, restore the backup, hash-check, reopen; no PostProcess after a failed explode; `phase` names the step).
+- `pcb.convert.apply` explode floor: an Altium exception inside an explode makes no further Altium call on the board
+  (no save, close or reopen) and returns 500 `PCB_EXPLODE_INSTANCE_UNSAFE` with the backup path and the input, backup
+  and file hashes; the host latches the hard-stop on any `*_INSTANCE_UNSAFE` worker error (health 503 until
+  restart). Internal probe option `explode_route` (`free-primitives`, `free-primitives-unwrapped`, `typed-copy`).
 - `dblib.inspect` (gap LB1, database libraries): reads a local .DbLib through the public SDK (integrated library
   manager route first, client document fallback closed again): redacted connection string, tables with enabled flag,
   key, symbol/footprint/model fields and the field->parameter mapping, component count per table; SHA-256 before and

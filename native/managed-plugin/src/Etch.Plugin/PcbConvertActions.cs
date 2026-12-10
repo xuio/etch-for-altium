@@ -54,7 +54,8 @@ internal static class PcbConvertActions
 
     internal static object Apply(IClient client, JsonElement parameters)
     {
-        JsonFields.Only(parameters, "pcb.convert.apply params", "path", "expected_sha256", "expected_plan_hash", "operations");
+        JsonFields.Only(parameters, "pcb.convert.apply params", "path", "expected_sha256", "expected_plan_hash", "operations", "explode_route");
+        var route = ExplodeRoute(parameters);
         var planned = JsonSerializer.SerializeToElement(Plan(client, JsonSerializer.SerializeToElement(new
         {
             path = ConnectivityActions.RequiredString(parameters, "path"),
@@ -87,18 +88,19 @@ internal static class PcbConvertActions
             var freedKeys = effects.SelectMany(e => e.TryGetProperty("freed", out var f) ? f.EnumerateArray().Select(v => v.GetProperty("geometry_key").GetString()!) : Enumerable.Empty<string>()).ToArray();
             var freeBefore = FreeKeyCounts(ConnectivityActions.Objects(board), freedKeys);
             var preprocessed = false;
+            // Route probe (C06): free-primitives-unwrapped runs the explode outside PreProcess/PostProcess.
+            var wrap = route != "free-primitives-unwrapped";
             try
             {
-                server.PreProcess();
-                preprocessed = true;
+                if (wrap) { server.PreProcess(); preprocessed = true; }
                 for (var i = 0; i < operations.Length; i++)
                 {
                     phase = ConnectivityActions.RequiredString(operations[i], "kind");
-                    Execute(server, board, operations[i], effects[i], touchedNets, ref phase);
+                    Execute(server, board, operations[i], effects[i], touchedNets, route, ref phase);
                 }
                 phase = "connectivity";
                 PcbConnectionLines.ValidateNetsForSave(board, touchedNets);
-                server.PostProcess();
+                if (wrap) server.PostProcess();
                 preprocessed = false;
             }
             // After a failed explode the live board is not touched again (no PostProcess connectivity rebuild): the
@@ -165,6 +167,17 @@ internal static class PcbConvertActions
         }
         catch (Exception error)
         {
+            // Rollback floor (C06 ruling 10:44): after an Altium exception inside an explode the board may be poisoned (a
+            // rollback close/reopen hit an access violation twice). No further Altium call on it: no save, no close, no
+            // reopen. Nothing was saved, so the file on disk is unchanged; the host latches the hard-stop on the
+            // *_INSTANCE_UNSAFE code (ReloadableWorkerHost.Decode) so the instance is restarted before the next job.
+            if (phase.StartsWith("explode", StringComparison.Ordinal) && error is not ApiException)
+                throw new ApiException(500, "PCB_EXPLODE_INSTANCE_UNSAFE", "Altium failed inside the explode; the board is not touched again and the instance needs a restart.", new
+                {
+                    phase, route, error = error.Message, error_type = error.GetType().Name, path, backup,
+                    input_sha256 = inputHash, backup_sha256 = ConnectivityActions.HashFile(backup), file_sha256 = ConnectivityActions.HashFile(path),
+                    saved = false, instance_restart_required = true
+                });
             string reopened;
             try { reopened = RollbackFromBackup(client, path, backup, inputHash); }
             catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", "Convert apply failed and rollback verification failed.", new { phase, apply_error = error.Message, error_type = error.GetType().Name, rollback_error = rollback.Message, rollback_error_type = rollback.GetType().Name, backup }); }
@@ -295,7 +308,19 @@ internal static class PcbConvertActions
         }
     }
 
-    private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets, ref string phase)
+    internal static readonly string[] ExplodeRoutes = ["free-primitives", "free-primitives-unwrapped", "typed-copy"];
+
+    /// <summary>Internal probe switch for the explode route (C06 route probe); default IPCB_Group.FreePrimitives inside PreProcess.</summary>
+    private static string ExplodeRoute(JsonElement parameters)
+    {
+        if (!parameters.TryGetProperty("explode_route", out var value))
+            return ExplodeRoutes[0];
+        var route = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        return route is not null && ExplodeRoutes.Contains(route, StringComparer.Ordinal) ? route
+            : throw new ApiException(422, "CONVERT_EXPLODE_ROUTE_INVALID", "explode_route must be one of " + string.Join(", ", ExplodeRoutes) + ".");
+    }
+
+    private static void Execute(PCB.IPCB_ServerInterface server, PCB.IPCB_Board board, JsonElement op, JsonElement effect, HashSet<string> touchedNets, string route, ref string phase)
     {
         var objects = ConnectivityActions.Objects(board);
         if (effect.TryGetProperty("already_applied", out _))
@@ -310,8 +335,21 @@ internal static class PcbConvertActions
             foreach (var f in freedList.EnumerateArray())
                 if (f.TryGetProperty("net", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
                     touchedNets.Add(n.GetString()!);
+            if (route == "typed-copy")
+            {
+                // Typed copy route: a free replica of every child primitive, then the component/polygon (with its
+                // children) is removed, all inside the one PreProcess/PostProcess block.
+                phase = kind + ":typed-copy";
+                foreach (var child in GroupChildren(group))
+                    board.AddPCBObject((PCB.IPCB_Primitive)child.Internal_Replicate());
+                phase = kind + ":typed-copy-remove";
+                board.RemovePCBObject(source);
+                phase = kind;
+                return;
+            }
             phase = kind + ":free-primitives";
             group.FreePrimitives();
+            phase = kind + ":free-primitives-check";
             if (GroupChildren(group).Length > 0)
                 throw new ApiException(422, "CONVERT_EXPLODE_INCOMPLETE", "IPCB_Group.FreePrimitives left child primitives in the group.");
             // The emptied group goes only if FreePrimitives left it on the board; the reopen readback (removed key) proves it.

@@ -354,6 +354,8 @@ def test_convert_explode_removes_the_group_only_if_free_primitives_left_it() -> 
     execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
     explode = execute[execute.index('effect.TryGetProperty("freed"'):execute.index("var net = source.Internal_GetState_Net()")]
     assert explode.index("var sourceUid = source.GetState_UniqueId();") < explode.index(".FreePrimitives()")
+    # the default route only (the typed-copy block above it removes the source on its own route)
+    explode = explode[explode.index('phase = kind + ":free-primitives";'):]
     assert 'phase = kind + ":free-primitives";' in explode and 'phase = kind + ":remove-group";' in explode
     assert explode.index("if (StillOnBoard(board, sourceUid, sourceKind))") < explode.index("board.RemovePCBObject(source);")
     assert "catch (COMException)" not in explode  # a failed removal is an apply failure (rollback), never swallowed
@@ -374,3 +376,48 @@ def test_convert_apply_rollback_reopens_from_the_backup_without_touching_live_ob
     positions = [rollback.index(s) for s in steps]
     assert positions == sorted(positions)
     assert "RemovePCBObject" not in rollback and "PostProcess" not in rollback and "AddPCBObject" not in rollback
+
+
+def test_convert_explode_altium_exception_makes_no_further_altium_call_and_reports_instance_unsafe() -> None:
+    # C06 ruling 10:44: after an Altium exception inside an explode (live par2 jobs 49aad1a4, 857f6c76: "Dead primitive",
+    # then an access violation in the rollback) the board gets no save, no close, no reopen.
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    handler = apply[apply.index("catch (Exception error)"):]
+    floor = handler[:handler.index("string reopened;")]
+    assert 'phase.StartsWith("explode", StringComparison.Ordinal) && error is not ApiException' in floor
+    assert 'new ApiException(500, "PCB_EXPLODE_INSTANCE_UNSAFE"' in floor
+    for field in ("backup,", "input_sha256 = inputHash", "backup_sha256 = ConnectivityActions.HashFile(backup)",
+                  "file_sha256 = ConnectivityActions.HashFile(path)", "instance_restart_required = true", "saved = false", "route"):
+        assert field in floor, field
+    for call in ("RollbackFromBackup", "Close(", "OpenDocument", "DoSafeFileSave", "SetModified", "PostProcess", "GetDocumentByPath"):
+        assert call not in floor, call
+    assert handler.index("PCB_EXPLODE_INSTANCE_UNSAFE") < handler.index("RollbackFromBackup(client, path, backup, inputHash)")
+
+
+def test_instance_unsafe_worker_error_latches_the_host_hard_stop() -> None:
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    host = (plugin / "ReloadableWorkerHost.cs").read_text(encoding="utf-8")
+    decode = host[host.index("private static object Decode("):]
+    decode = decode[:decode.index("\n    }\n")]
+    assert 'code.EndsWith("_INSTANCE_UNSAFE", StringComparison.Ordinal)' in decode
+    assert decode.index("DialogPolicyMonitor.BlockInstanceUnsafe(code,") < decode.index("throw new ApiException(status, code, message, details);")
+    monitor = (plugin / "DialogPolicyMonitor.cs").read_text(encoding="utf-8")
+    assert "internal static void BlockInstanceUnsafe(string code, string reason) => Block(code, null, null, reason);" in monitor
+    block = monitor[monitor.index("private static void Block(string code,"):]
+    assert "Volatile.Write(ref _hardStop, 1);" in block[:block.index("\n    }\n")]
+    # the health gate reads the same latch (503 while latched)
+    assert "!DialogPolicyMonitor.HardStop" in (plugin / "ManagedHttpHost.cs").read_text(encoding="utf-8")
+
+
+def test_convert_explode_route_switch_is_one_internal_option() -> None:
+    apply = CONVERT[CONVERT.index("internal static object Apply("):CONVERT.index("private sealed record Created(")]
+    assert '"operations", "explode_route");' in apply and "var route = ExplodeRoute(parameters);" in apply
+    assert 'var wrap = route != "free-primitives-unwrapped";' in apply
+    assert "if (wrap) { server.PreProcess(); preprocessed = true; }" in apply and "if (wrap) server.PostProcess();" in apply
+    assert 'ExplodeRoutes = ["free-primitives", "free-primitives-unwrapped", "typed-copy"]' in CONVERT
+    assert '"CONVERT_EXPLODE_ROUTE_INVALID"' in CONVERT
+    execute = CONVERT[CONVERT.index("private static void Execute("):CONVERT.index("private static (PCB.IPCB_Primitive? Source")]
+    copy = execute[execute.index('if (route == "typed-copy")'):execute.index('phase = kind + ":free-primitives";')]
+    assert copy.index("board.AddPCBObject((PCB.IPCB_Primitive)child.Internal_Replicate());") < copy.index("board.RemovePCBObject(source);")
+    assert "FreePrimitives" not in copy
+    assert 'phase = kind + ":free-primitives-check";' in execute
