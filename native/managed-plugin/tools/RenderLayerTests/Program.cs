@@ -411,6 +411,22 @@ Check("stack_kind_by_layer_id", Kind(Top) == "signal" && Kind(Bottom) == "signal
     var swapped = RouteApplyGuard.Compare(b5, [.. b5.Skip(1), R("Clearance", "B")]);
     Check("guard_drc_swap_counts_as_new", swapped.Added.Count == 1 && swapped.RemovedCount == 1 && RouteApplyGuard.Refuses(swapped, 0));
     Check("guard_drc_key_drops_unrouted_endpoints", RouteApplyGuard.Key(R("U", "Un-Routed Net Constraint: Net N$1 Between Pad A And Pad B")) == "U|unrouted|N$1");
+    // B15: a run at its violation limit is a window; the delta must never pass as clean.
+    RouteApplyGuard.DrcRow U(string net) => R("UnRouted", $"Un-Routed Net Constraint: Net {net} Between Pad X-1 And Pad Y-2");
+    var b5plus = b5.Append(R("Clearance", "NEW")).ToArray();
+    var below = RouteApplyGuard.Compare(new RouteApplyGuard.DrcRun(b5, 100000, false), new RouteApplyGuard.DrcRun(b5plus, 100000, false), new[] { "GND" });
+    var plain = RouteApplyGuard.Compare(b5, b5plus);
+    Check("guard_drc_below_limit_is_plain_delta", !below.Capped && below.ExcludedCount == 0 && below.Added.Count == 1 && plain.Added.Count == 1
+        && below.Before == plain.Before && below.After == plain.After && RouteApplyGuard.Refuses(below, 0) && !RouteApplyGuard.Refuses(below, 1));
+    var winBefore = new[] { U("N1"), U("N2"), R("Clearance", "A") };
+    var winAfter = new[] { U("N3"), U("N4"), R("Clearance", "A") };
+    var churn = RouteApplyGuard.Compare(new RouteApplyGuard.DrcRun(winBefore, 3, true), new RouteApplyGuard.DrcRun(winAfter, 3, true), new[] { "GND" });
+    Check("guard_drc_at_limit_window_churn_excluded", churn.Capped && churn.Added.Count == 0 && churn.ExcludedCount == 2 && churn.Before == 3 && churn.After == 3);
+    Check("guard_drc_at_limit_always_refused", RouteApplyGuard.Refuses(churn, 0) && RouteApplyGuard.Refuses(churn, 100));
+    var planNet = RouteApplyGuard.Compare(new RouteApplyGuard.DrcRun(winBefore, 3, false), new RouteApplyGuard.DrcRun(new[] { U("GND"), U("N4"), R("Clearance", "A") }, 3, true), new[] { "gnd" });
+    Check("guard_drc_at_limit_plan_net_unrouted_kept", planNet.Capped && planNet.Added.Count == 1 && planNet.Added[0].Text!.Contains("Net GND") && planNet.ExcludedCount == 1);
+    var allNets = RouteApplyGuard.Compare(new RouteApplyGuard.DrcRun(winBefore, 3, true), new RouteApplyGuard.DrcRun(winAfter, 3, true), null);
+    Check("guard_drc_at_limit_no_plan_nets_keeps_all", allNets.Capped && allNets.Added.Count == 2 && allNets.ExcludedCount == 0);
 
     var pours = new RouteApplyGuard.Pour[]
     {

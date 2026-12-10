@@ -5287,11 +5287,18 @@ main pass then runs unchanged on the board's own options. Its markers are the on
 left for `design.show`. The result adds `options_census` (batch/online rule kinds,
 limit, report/objects/health/netlist/plane-warning flags), `main_pass`
 (`checked_kinds`, `component_clearance_in_batch`, `truncated` = at the native limit,
-`native_pass_result`) and `collision` (`kind_checked`, `rules` with gap/horizontal/vertical
+`native_pass_result`, `max_violations` = the limit the pass ran with,
+`board_max_violations` = the board's own limit) and `collision` (`kind_checked`, `rules` with gap/horizontal/vertical
 gap, mode, boundary and missing-body flags, `warnings`, `violations` with
 `first`/`second` object records, rule and descriptor, `truncated`, `report_*`).
 `drc_passed` is false if either pass fails. Top-level `violations`/`violation_count`
 stay main-pass only.
+
+The DRC delta of a route or copper write (B15) runs its passes with the violation limit raised to
+100000 for that pass only, then restores the board's limit and reads it back
+(`DRC_MAX_VIOLATIONS_NOT_ADOPTED` / `DRC_MAX_VIOLATIONS_NOT_RESTORED`). If a pass still hits the limit, the
+delta compares every non-unrouted row plus the unrouted rows on the plan's nets, the receipt reports
+`max_violations`, `capped: true` and `excluded_count`, and the write is always refused and rolled back.
 
 When the main pass already checks the authored kind-24 rules (`collision_rule_policy`
 `as-authored`, kind 24 in the board's batch rule set, violation objects on, at least

@@ -496,6 +496,11 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- Route/copper write DRC delta (B15): the before/after passes run with the violation limit raised to 100000
+  (restored and read back); a pass still at the limit gives a `capped` delta (non-unrouted rows + unrouted rows on
+  the plan's nets, `excluded_count`) that is always refused, never accepted as clean. `plan-copper` with an empty
+  actual writes the added nets into `actual_scope` and `apply-copper` re-pulls every written net (B16: no
+  `PULL_HASH_MISSING`).
 - `schematic.sheet_book.apply` with `allowed_compile_warnings` (CLI `etch sheets apply --allow-warning`) no longer
   fails `400 UNKNOWN_FIELD` at its internal re-plan: apply now removes the apply-only field before it calls the plan,
   as it already did for `expected_plan_hash`, `receipt_path` and `fault_after_page`. The plan request from the CLI

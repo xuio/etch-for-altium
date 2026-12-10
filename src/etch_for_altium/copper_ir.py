@@ -350,9 +350,11 @@ def plan(desired: Any, actual: Any, last_applied: Any = None,
     body = {"schema": PLAN_SCHEMA, "version": VERSION, "inputs": inputs, "ops": ops,
             "counts": dict(sorted(counts.items())), "applicable": counts["unresolved"] == 0,
             "writes": "none (preview: plan output only)",
-            # The actual addresses the plan saw: design.pcb.copper.apply re-pulls exactly these and requires the same
-            # inputs.actual hash (outside plan_hash on purpose: a changed list cannot reproduce the hash anyway).
-            "actual_scope": sorted(a)}
+            # The actual addresses the plan saw plus the ones it adds (no copper yet): design.pcb.copper.apply re-pulls
+            # exactly these and requires the same inputs.actual hash, so an added net that got copper since planning is
+            # stale, and an empty actual still has a scope (B16: [] skipped the re-pull -> PULL_HASH_MISSING). Outside
+            # plan_hash on purpose: a changed list cannot reproduce the hash anyway.
+            "actual_scope": sorted(set(a) | {op["address"] for op in ops if op["op"] == "add"})}
     body["plan_hash"] = qualified_hash({k: body[k] for k in ("inputs", "ops")})
     return body
 
