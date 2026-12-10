@@ -13,8 +13,9 @@ internal static class HarnessTypeLabelPlan
 {
     internal const int MilInternal = 10_000;
 
-    /// <summary>Gap between the connector's top edge and the label anchor (bottom-left text): 10 mil.</summary>
-    internal const int DefaultGapInternal = 10 * MilInternal;
+    /// <summary>Gap between the connector's top edge and the label anchor (bottom-left text): 100 mil, the
+    /// offset native AD26 example sheets use (HARNESS-GAP1, measured by HARNESS-TYPE-LIVE1).</summary>
+    internal const int DefaultGapInternal = 100 * MilInternal;
 
     /// <summary>The label and connector locations read from the placed connector before an update.</summary>
     internal readonly record struct Kept(int ConnectorX, int ConnectorY, int LabelX, int LabelY, bool Autoposition);

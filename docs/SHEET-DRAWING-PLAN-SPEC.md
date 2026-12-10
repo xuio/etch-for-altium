@@ -117,6 +117,15 @@ Origin bottom-left, **Y-up**, integer tcoord. Rotation counter-clockwise in
 a mirrored rot 90 part equals flip-then-rotate by 270). Attached-text offsets
 are in the symbol's unrotated frame and follow the same order.
 
+### Offline compile check (naming)
+
+`validate-sheet-plan` also applies Altium's net-naming rules per sheet (Automatic scope = Hierarchical in a book
+with sheet symbols). A sheet net is named by every net label, power port, port and sheet entry on it; a wire on a
+harness connector entry is a member net named `<carrier>.<entry>` by the harness port or harness sheet entry of
+that harness type on the sheet. Two names on one net = `NET_MULTIPLE_NAMES` (object_id = the disagreeing label).
+A harness definition file must be `<sheet>.Harness` for a sheet holding a connector of that type
+(`HARNESS_FILE_NOT_SHEET_NAMED`). Not modelled: Flat/Global scope, project name-priority options, pin geometry.
+
 ### e. Failure model
 Atomicity unit = **one sheet = one plan = one transaction** with byte-exact
 backup/rollback; no partial persistence ever. Error taxonomy (stable):
