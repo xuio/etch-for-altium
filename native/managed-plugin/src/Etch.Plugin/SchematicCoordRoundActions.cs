@@ -149,7 +149,7 @@ internal static class SchematicCoordRoundActions
                 throw new ApiException(422, "ROUND_FAULT_INJECTED", "Deliberate fault after the reopen readback.", new { fault_after = fault, saved_sha256 = Hash(path) });
             var output = Hash(path);
             var moves = new JsonArray(plan["points"]!.AsArray().Select(n => n!.DeepClone()).Concat(plan["wire_vertices"]!.AsArray().Select(n => n!.DeepClone())).ToArray());
-            var receipt = new JsonObject { ["action"] = "schematic.coords.round.apply", ["path"] = path, ["grid"] = grid, ["input_sha256"] = input, ["output_sha256"] = output, ["backup"] = backup, ["moved"] = moves };
+            var receipt = new JsonObject { ["action"] = "schematic.coords.round.apply", ["path"] = path, ["grid"] = grid, ["input_sha256"] = input, ["output_sha256"] = output, ["output_content_sha256"] = SchDocContentHash.TrySha256(path), ["backup"] = backup, ["moved"] = moves };
             string? receiptPath = null;
             if (outDir is not null)
             {

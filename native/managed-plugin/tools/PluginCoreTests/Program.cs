@@ -515,6 +515,114 @@ Case("schematic_apply_if_hash_refuses_missing_and_stale", () =>
         && state == SchematicConstraintPlan.StateHash("ab12", null) && state != SchematicConstraintPlan.StateHash("ab12", "cd");
 });
 
+// --- Schematic content hash (SAVE-HASH): two saves of the same op differ only in volatile ids; the content hash
+// masks exactly those (CFB container CLSID, document UniqueID, PinUniqueId parameter UniqueIDs) and nothing else ---
+byte[] SchRecord(string text)
+{
+    var body = System.Text.Encoding.ASCII.GetBytes(text + "\0");
+    return new byte[] { (byte)body.Length, (byte)(body.Length >> 8), (byte)(body.Length >> 16), 0 }.Concat(body).ToArray();
+}
+byte[] SchFileHeader(string docUid, string pinUid, string commentUid, string text)
+{
+    var records = new List<byte[]>
+    {
+        SchRecord("|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0|Weight=4|MinorVersion=13|UniqueID=" + docUid),
+        SchRecord("|RECORD=1|LibReference=R|UniqueID=KEEPKEEP"),
+        SchRecord("|RECORD=2|OwnerIndex=1|Name=1|UniqueID=PINPINPN"),
+        SchRecord("|RECORD=41|OwnerIndex=2|Text=MPJHJMOA|Name=PinUniqueId|UniqueID=" + pinUid),
+        SchRecord("|RECORD=41|OwnerIndex=1|Text=" + text + "|Name=Comment|UniqueID=" + commentUid),
+    };
+    for (var i = 0; records.Sum(r => r.Length) < 5000; i++) records.Add(SchRecord("|RECORD=4|Text=filler" + i + "|Location.X=" + i));
+    return records.SelectMany(r => r).ToArray();
+}
+// Minimal CFB v3 writer: one FAT sector, a root with streams sorted as a right-sibling chain, small streams in the mini stream.
+byte[] Cfb(byte[] clsid, params (string Name, byte[] Data)[] streams)
+{
+    const int S = 512, M = 64; const uint End = 0xFFFFFFFE, Free = 0xFFFFFFFF, FatSect = 0xFFFFFFFD;
+    int Secs(int n, int size) => (n + size - 1) / size;
+    var small = streams.Where(s => s.Data.Length < 4096).ToArray();
+    var miniData = small.SelectMany(s => s.Data.Concat(new byte[Secs(s.Data.Length, M) * M - s.Data.Length])).ToArray();
+    var miniFat = new List<uint>(); var miniStart = new Dictionary<string, int>();
+    foreach (var s in small) { var n = Secs(s.Data.Length, M); miniStart[s.Name] = miniFat.Count; for (var i = 0; i < n; i++) miniFat.Add(i == n - 1 ? End : (uint)(miniFat.Count + 1)); }
+    var dirSecs = Secs((streams.Length + 1) * 128, S); var miniFatSecs = Secs(miniFat.Count * 4, S); var miniSecs = Secs(miniData.Length, S);
+    var fat = new List<uint> { FatSect }; var sectors = new List<byte[]> { new byte[S] };
+    int Chain(byte[] data, int count)
+    {
+        if (count == 0) return unchecked((int)End);
+        var first = fat.Count;
+        for (var i = 0; i < count; i++)
+        {
+            fat.Add(i == count - 1 ? End : (uint)(fat.Count + 1));
+            var sector = new byte[S]; Array.Copy(data, i * S, sector, 0, Math.Min(S, data.Length - i * S)); sectors.Add(sector);
+        }
+        return first;
+    }
+    var dirFirst = fat.Count; for (var i = 0; i < dirSecs; i++) { fat.Add(i == dirSecs - 1 ? End : (uint)(fat.Count + 1)); sectors.Add(new byte[S]); }
+    var miniFatBytes = miniFat.SelectMany(BitConverter.GetBytes).ToArray();
+    var miniFatFirst = Chain(miniFatBytes, miniFatSecs); var miniFirst = Chain(miniData, miniSecs);
+    var bigStart = streams.Where(s => s.Data.Length >= 4096).ToDictionary(s => s.Name, s => Chain(s.Data, Secs(s.Data.Length, S)));
+    var dir = new byte[dirSecs * S];
+    for (var i = 0; i < dirSecs * S / 128; i++) { BitConverter.GetBytes(Free).CopyTo(dir, i * 128 + 0x44); BitConverter.GetBytes(Free).CopyTo(dir, i * 128 + 0x48); BitConverter.GetBytes(Free).CopyTo(dir, i * 128 + 0x4C); }
+    void Entry(int index, string name, byte type, uint right, uint child, byte[]? id, int start, int size)
+    {
+        var o = index * 128; var n = System.Text.Encoding.Unicode.GetBytes(name + "\0"); n.CopyTo(dir, o);
+        BitConverter.GetBytes((ushort)n.Length).CopyTo(dir, o + 0x40); dir[o + 0x42] = type; dir[o + 0x43] = 1;
+        BitConverter.GetBytes(right).CopyTo(dir, o + 0x48); BitConverter.GetBytes(child).CopyTo(dir, o + 0x4C);
+        id?.CopyTo(dir, o + 0x50); BitConverter.GetBytes(start).CopyTo(dir, o + 0x74); BitConverter.GetBytes(size).CopyTo(dir, o + 0x78);
+    }
+    Entry(0, "Root Entry", 5, Free, streams.Length > 0 ? 1u : Free, clsid, miniFirst, miniData.Length);
+    for (var i = 0; i < streams.Length; i++)
+    {
+        var s = streams[i];
+        Entry(i + 1, s.Name, 2, i + 1 < streams.Length ? (uint)(i + 2) : Free, Free, null,
+            s.Data.Length < 4096 ? miniStart[s.Name] : bigStart[s.Name], s.Data.Length);
+    }
+    for (var i = 0; i < dirSecs; i++) Array.Copy(dir, i * S, sectors[dirFirst + i], 0, S);
+    if (fat.Count > S / 4) throw new InvalidOperationException("test CFB writer: one FAT sector only");
+    var fatSector = Enumerable.Range(0, S / 4).SelectMany(i => BitConverter.GetBytes(i < fat.Count ? fat[i] : Free)).ToArray(); sectors[0] = fatSector;
+    var header = new byte[S];
+    new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }.CopyTo(header, 0);
+    BitConverter.GetBytes((ushort)0x3E).CopyTo(header, 0x18); BitConverter.GetBytes((ushort)3).CopyTo(header, 0x1A);
+    BitConverter.GetBytes((ushort)0xFFFE).CopyTo(header, 0x1C); BitConverter.GetBytes((ushort)9).CopyTo(header, 0x1E); BitConverter.GetBytes((ushort)6).CopyTo(header, 0x20);
+    BitConverter.GetBytes(1).CopyTo(header, 0x2C); BitConverter.GetBytes(dirFirst).CopyTo(header, 0x30); BitConverter.GetBytes(4096).CopyTo(header, 0x38);
+    BitConverter.GetBytes(miniFatFirst).CopyTo(header, 0x3C); BitConverter.GetBytes(miniFatSecs).CopyTo(header, 0x40);
+    BitConverter.GetBytes(End).CopyTo(header, 0x44); BitConverter.GetBytes(0).CopyTo(header, 0x48);
+    for (var i = 0; i < 109; i++) BitConverter.GetBytes(i == 0 ? 0u : Free).CopyTo(header, 0x4C + i * 4);
+    return header.Concat(sectors.SelectMany(s => s)).ToArray();
+}
+string SchDoc(string dir, string name, byte clsidByte, string docUid, string pinUid, string commentUid = "CMTCMTCM", string text = "10k", byte storage = 1)
+{
+    var path = Path.Combine(dir, name);
+    File.WriteAllBytes(path, Cfb(Enumerable.Repeat(clsidByte, 16).ToArray(),
+        ("Additional", SchRecord("|HEADER=Protel for Windows - Schematic Capture Binary File Version 5.0|Weight=0")),
+        ("FileHeader", SchFileHeader(docUid, pinUid, commentUid, text)), ("Storage", new byte[] { storage, 2, 3 })));
+    return path;
+}
+Case("schdoc_content_hash_equal_across_volatile_ids", () =>
+{
+    var dir = Fresh("content-hash");
+    var a = SchDoc(dir, "A.SchDoc", 0x11, "IXPFNXAT", "PQIHLMNH");
+    var b = SchDoc(dir, "B.SchDoc", 0x22, "QWERTYUI", "ZXCVBNMA");
+    return BomFileHash.Sha256(a) != BomFileHash.Sha256(b)
+        && SchDocContentHash.Sha256(a) == SchDocContentHash.Sha256(b)
+        && SchDocContentHash.Sha256(a).Length == 64 && SchDocContentHash.Sha256(a) == SchDocContentHash.Sha256(a).ToLowerInvariant();
+});
+Case("schdoc_content_hash_sees_real_changes", () =>
+{
+    var dir = Fresh("content-hash");
+    var a = SchDocContentHash.Sha256(SchDoc(dir, "A.SchDoc", 0x11, "IXPFNXAT", "PQIHLMNH"));
+    var text = SchDocContentHash.Sha256(SchDoc(dir, "T.SchDoc", 0x11, "IXPFNXAT", "PQIHLMNH", text: "22k"));
+    var otherUid = SchDocContentHash.Sha256(SchDoc(dir, "U.SchDoc", 0x11, "IXPFNXAT", "PQIHLMNH", commentUid: "OTHEROTH"));
+    var mini = SchDocContentHash.Sha256(SchDoc(dir, "M.SchDoc", 0x11, "IXPFNXAT", "PQIHLMNH", storage: 9));
+    return new[] { a, text, otherUid, mini }.Distinct().Count() == 4;
+});
+Case("schdoc_content_hash_not_cfb_is_null", () =>
+{
+    var path = Path.Combine(Fresh("content-hash"), "x.SchDoc");
+    File.WriteAllText(path, "not a compound file");
+    return SchDocContentHash.TrySha256(path) is null && SchDocContentHash.TrySha256(path + ".missing") is null;
+});
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, skipped }));
 return failed.Count == 0 ? 0 : 1;
 

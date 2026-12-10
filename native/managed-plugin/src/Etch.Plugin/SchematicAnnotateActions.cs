@@ -114,7 +114,7 @@ internal static class SchematicAnnotateActions
             if (second["changes"]!.AsArray().Count != 0)
                 throw new ApiException(422, "ANNOTATE_READBACK_MISMATCH", "A second plan on the reopened sheets is not empty.", new { remaining = second["changes"]!.DeepClone() });
             AnnotateTransaction.Fault(fault, "readback");
-            var outputs = written.Select(sheet => new { path = sheet, input_sha256 = hashes[sheet], output_sha256 = Hash(sheet), backup = backups[sheet] }).ToArray();
+            var outputs = written.Select(sheet => new { path = sheet, input_sha256 = hashes[sheet], output_sha256 = Hash(sheet), output_content_sha256 = SchDocContentHash.TrySha256(sheet), backup = backups[sheet] }).ToArray();
             // Sheets this job opened are closed now, before Altium can raise a deferred modified flag on the reopened copy.
             // The files are written and verified at this point, so a close failure is a warning, not an error.
             AnnotateTransaction.CloseJobOpened(client, written, openBefore, warnings);

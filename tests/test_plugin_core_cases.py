@@ -53,6 +53,8 @@ def core_cases():
     "reopen_keeps_operator_project_documents_in_order", "reopen_leaves_job_opened_documents_closed",
     "reopen_skips_foreign_and_excluded_documents", "reopen_lists_documents_still_closed",
     "reopen_never_lists_the_project_file",
+    "schdoc_content_hash_equal_across_volatile_ids", "schdoc_content_hash_sees_real_changes",
+    "schdoc_content_hash_not_cfb_is_null",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases

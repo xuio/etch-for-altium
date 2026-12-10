@@ -75,6 +75,7 @@ internal static partial class ReusableBlockActions
                 path,
                 input_sha256 = inputHash,
                 output_sha256 = HashFile(path),
+                output_content_sha256 = SchDocContentHash.TrySha256(path),
                 applied = states.Select(value => new { value.stable_id, mode = "unchanged" }).ToArray(),
                 authority = "AD26 typed sheet-symbol readback equals the spec; nothing saved"
             };
@@ -152,6 +153,7 @@ internal static partial class ReusableBlockActions
                 backup,
                 input_sha256 = inputHash,
                 output_sha256 = HashFile(path),
+                output_content_sha256 = SchDocContentHash.TrySha256(path),
                 applied,
                 readback,
                 authority = "AD26 typed reusable/sheet-symbol factory, child containers, safe-save, close/reopen and exact readback"

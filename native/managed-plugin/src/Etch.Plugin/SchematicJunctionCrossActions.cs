@@ -155,7 +155,7 @@ internal static class SchematicJunctionCrossActions
             var output = Round.Hash(path);
             var receipt = new JsonObject
             {
-                ["action"] = "schematic.junctions.cross.apply", ["path"] = path, ["mode"] = mode, ["grid"] = grid, ["input_sha256"] = input, ["output_sha256"] = output, ["backup"] = backup,
+                ["action"] = "schematic.junctions.cross.apply", ["path"] = path, ["mode"] = mode, ["grid"] = grid, ["input_sha256"] = input, ["output_sha256"] = output, ["output_content_sha256"] = SchDocContentHash.TrySha256(path), ["backup"] = backup,
                 ["targets"] = decision["targets"]!.DeepClone(), ["add_junctions"] = decision["add_junctions"]!.DeepClone(), ["remove_junctions"] = decision["remove_junctions"]!.DeepClone(), ["splits"] = decision["splits"]!.DeepClone(),
                 ["new_wires"] = verify["new_wires"]!.DeepClone(),
             };
