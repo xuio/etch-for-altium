@@ -114,6 +114,7 @@ def _canonical(member: dict[str, Any], grid: int) -> dict[str, Any] | None:
     # Every length is grid-rounded, sizes too (B23): AD26 stores coords of 2.54 nm, so a written 400000 nm width
     # reads back as 399999 nm; a raw size made every native readback differ from its desired member.
     kind = member.get("kind")
+    _refuse_foreign_tent(member)
     if kind == "track":
         a, b = sorted((_point(member["start_nm"], grid), _point(member["end_nm"], grid)))
         return {"kind": "track", "layer": member["layer"], "width_nm": _round(member["width_nm"], grid),
@@ -125,10 +126,31 @@ def _canonical(member: dict[str, Any], grid: int) -> dict[str, Any] | None:
                 "center_nm": list(_point(member["center_nm"], grid)), "radius_nm": _round(member["radius_nm"], grid),
                 "start_angle_udeg": 0 if full else start, "end_angle_udeg": FULL_TURN_UDEG if full else end}
     if kind == "via":
-        return {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": _round(member["diameter_nm"], grid),
-                "hole_diameter_nm": _round(member["hole_diameter_nm"], grid),
-                "start_layer": member.get("start_layer"), "stop_layer": member.get("stop_layer")}
+        out = {"kind": "via", "at_nm": list(_point(member["at_nm"], grid)), "diameter_nm": _round(member["diameter_nm"], grid),
+               "hole_diameter_nm": _round(member["hole_diameter_nm"], grid),
+               "start_layer": member.get("start_layer"), "stop_layer": member.get("stop_layer")}
+        # TENT-1: solder-mask tenting per side. False (Altium's default, untented) is not written, so an IR without
+        # the fields and a pull of untented vias hash exactly as before; true is part of the member and its hash.
+        for side in TENT_FIELDS:
+            if _tent(member, side):
+                out[side] = True
+        return out
     return None
+
+
+TENT_FIELDS = ("tent_top", "tent_bottom")
+
+
+def _tent(member: dict[str, Any], side: str) -> bool:
+    value = member.get(side, False)
+    if not isinstance(value, bool):
+        raise CopperInputError("COPPER_VIA_TENT_INVALID", f"via {side} must be true or false, got {value!r}")
+    return value
+
+
+def _refuse_foreign_tent(member: dict[str, Any]) -> None:
+    if member.get("kind") != "via" and any(side in member for side in TENT_FIELDS):
+        raise CopperInputError("COPPER_VIA_TENT_INVALID", f"{member.get('kind')}: tent_top/tent_bottom apply to vias only")
 
 
 def _sweep(arc: dict[str, Any]) -> int:
@@ -290,6 +312,10 @@ def _renormalize(resource: dict[str, Any]) -> dict[str, Any]:
                                    f"{resource.get('address')}: member kind must be track, arc or via")
     try:
         normalized, owned = normalize(members, grid)
+    except CopperInputError as error:
+        if error.code == "COPPER_VIA_TENT_INVALID":
+            raise  # TENT-1: the named member error keeps its code
+        raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: bad member field {error}") from error
     except (KeyError, TypeError, ValueError) as error:
         raise CopperInputError("COPPER_RESOURCE_INVALID", f"{resource.get('address')}: bad member field {error}") from error
     if owned:

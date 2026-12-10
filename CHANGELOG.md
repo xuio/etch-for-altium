@@ -50,6 +50,9 @@ which always share one version number.
   in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
 
 ### Added
+- Copper IR vias carry optional `tent_top` / `tent_bottom` (solder-mask tenting, default false = untented,
+  absent = byte-identical old IR): plan shows a tent change as an `update` op, `design.pcb.copper.apply` sets the
+  native via tenting and the pull reads it back; bad values fail with `COPPER_VIA_TENT_INVALID` (TENT-1).
 - Iterative copper apply (H172, [docs/COPPER-WORKFLOW.md](docs/COPPER-WORKFLOW.md)): `etch apply-copper` /
   `etch_apply_copper` take `--drc-mode report|gate` (default `report`: a new DRC row keeps the write and the reply
   lists the new rows per rule with object, net address and member id; `gate` rolls back on rows outside the IR's
