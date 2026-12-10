@@ -1140,14 +1140,16 @@ static int Run(string[] args)
                     foreach(var step in steps.OfType<JsonObject>())
                     {
                         var target=step["path"]!.GetValue<string>();
-                        if(step["op"]!.GetValue<string>()=="delete") File.Delete(target); else File.WriteAllText(target,step["text"]!.GetValue<string>());
+                        if(step["op"]!.GetValue<string>()=="delete") File.Delete(target); else { Directory.CreateDirectory(Path.GetDirectoryName(target)!); File.WriteAllText(target,step["text"]!.GetValue<string>()); }
                     }
                     var restore=ProjectFolderSnapshot.Restore(pre,project,ignore);
                     var post=ProjectFolderSnapshot.Capture(project,ignore);
                     JsonObject Json(IEnumerable<KeyValuePair<string,string>> pairs){var value=new JsonObject();foreach(var (path,hash) in pairs.OrderBy(pair=>pair.Key,StringComparer.Ordinal)) value[path]=hash;return value;}
                     var report=restore.ToJson();
                     report["pre"]=Json(pre);report["post"]=Json(post);
-                    report["equal"]=pre.Count==post.Count&&pre.All(pair=>post.TryGetValue(pair.Key,out var hash)&&hash==pair.Value);
+                    JsonArray Dirs(ProjectFolderSnapshot.Snapshot value)=>new(value.Directories.Order(StringComparer.Ordinal).Select(name=>(JsonNode?)name).ToArray());
+                    report["pre_directories"]=Dirs(pre);report["post_directories"]=Dirs(post);
+                    report["equal"]=pre.Count==post.Count&&pre.All(pair=>post.TryGetValue(pair.Key,out var hash)&&hash==pair.Value)&&pre.Directories.SetEquals(post.Directories);
                     report["outcome"]=new JsonObject{["changed"]=new JsonArray(restore.Outcome.Changed.Select(value=>(JsonNode?)value).ToArray()),["created"]=new JsonArray(restore.Outcome.Created.Select(value=>(JsonNode?)value).ToArray()),["removed"]=new JsonArray(restore.Outcome.Removed.Select(value=>(JsonNode?)value).ToArray())};
                     Console.WriteLine(report.ToJsonString());return 0;
                 }

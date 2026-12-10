@@ -17,19 +17,22 @@ public static class ProjectFolderSnapshot
 
     public sealed record Entry(string Path, string Sha256, string Rule, string Change);
 
-    /// <summary>Relative path to <c>sha256:&lt;hex&gt;</c>, plus the kept bytes of allowed native-save files that existed before.</summary>
+    /// <summary>Relative path to <c>sha256:&lt;hex&gt;</c>, plus the kept bytes of allowed native-save files that existed before
+    /// and the folder's top-level directory names (a rollback removes the empty ones the operation created, e.g. History).</summary>
     public sealed class Snapshot : Dictionary<string, string>
     {
         public Snapshot() : base(StringComparer.OrdinalIgnoreCase) { }
         public Dictionary<string, byte[]> Kept { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Directories { get; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
-    public sealed record RestoreResult(IReadOnlyList<string> Restored, IReadOnlyList<string> Deleted, Outcome Outcome)
+    public sealed record RestoreResult(IReadOnlyList<string> Restored, IReadOnlyList<string> Deleted, IReadOnlyList<string> RemovedDirectories, Outcome Outcome)
     {
         public JsonObject ToJson() => new()
         {
             ["restored"] = new JsonArray(Restored.Select(value => (JsonNode?)value).ToArray()),
             ["deleted"] = new JsonArray(Deleted.Select(value => (JsonNode?)value).ToArray()),
+            ["removed_directories"] = new JsonArray(RemovedDirectories.Select(value => (JsonNode?)value).ToArray()),
             ["unrelated_clean"] = Outcome.Clean
         };
     }
@@ -57,6 +60,8 @@ public static class ProjectFolderSnapshot
         if (history is not null)
             files = files.Concat(Directory.GetFiles(history).Where(IsZip));
         var snapshot = new Snapshot();
+        foreach (var directory in Directory.GetDirectories(folder))
+            snapshot.Directories.Add(Path.GetFileName(directory));
         foreach (var file in files.Where(file => !skip.Contains(Path.GetFullPath(file))))
         {
             var relative = Relative(folder, file);
@@ -71,7 +76,9 @@ public static class ProjectFolderSnapshot
 
     /// <summary>
     /// Rollback: return every allowed native-save file to <paramref name="before"/> (restore a changed structure file from
-    /// the kept bytes, delete created ones). Unrelated changes are never touched; they stay in <see cref="RestoreResult.Outcome"/>.
+    /// the kept bytes, delete created ones), then remove top-level directories the operation created that are empty now
+    /// (VARIANT-DELETE-HISTORY-DIR: a faulted save leaves an empty History). Unrelated changes and non-empty or pre-existing
+    /// directories are never touched; unrelated changes stay in <see cref="RestoreResult.Outcome"/>.
     /// Throws when an allowed native-save file is still not back to the pre snapshot.
     /// </summary>
     public static RestoreResult Restore(Snapshot before, string projectPath, IEnumerable<string>? ignore = null)
@@ -94,10 +101,19 @@ public static class ProjectFolderSnapshot
                 restored.Add(entry.Path);
             }
         }
+        var removedDirectories = new List<string>();
+        foreach (var directory in Directory.GetDirectories(folder).OrderBy(Path.GetFileName, StringComparer.Ordinal))
+        {
+            var name = Path.GetFileName(directory);
+            if (before.Directories.Contains(name) || Directory.EnumerateFileSystemEntries(directory).Any())
+                continue;
+            Directory.Delete(directory);
+            removedDirectories.Add(name);
+        }
         var after = Compare(before, projectPath, ignored);
         if (after.Declared.Count != 0)
             throw new IOException("Native-save rollback incomplete: " + string.Join(",", after.Declared.Select(entry => entry.Path)));
-        return new RestoreResult(restored, deleted, after);
+        return new RestoreResult(restored, deleted, removedDirectories, after);
     }
 
     /// <summary>Compare the folder now with <paramref name="before"/>; allowed native-save files are declared, the rest reported.</summary>

@@ -167,3 +167,40 @@ def test_variant_delete_rollback_restores_the_native_save_folder_before_the_sibl
     body = DELETE[DELETE.index("private static object Rollback("):DELETE.index("private static ProjectFolderSnapshot.Outcome RequireSiblingsUnchanged(")]
     assert body.index("ProjectFolderSnapshot.Restore(folderBefore, path)") < body.index("var changed = siblings")
     assert "native_save_rollback" in body
+
+
+# VARIANT-DELETE-HISTORY-DIR (main ruling 04:15): a rollback leaves the folder tree as before too. A directory the
+# native save created (History) is removed when it is empty at rollback; pre-existing or non-empty ones are kept.
+
+
+def bare_folder(tmp_path: Path) -> Path:
+    root = tmp_path / "bare"
+    root.mkdir()
+    (root / "Board.PrjPcb").write_text("project v1")
+    (root / "Keep").mkdir()
+    return root / "Board.PrjPcb"
+
+
+def test_rollback_removes_an_empty_history_dir_the_save_created(tmp_path):
+    project = bare_folder(tmp_path)
+    history = project.parent / "History"
+    result = rollback(tmp_path, project, [{"op": "write", "path": str(history / "Board.~(1).PrjPcb.Zip"), "text": "zip"}])
+    assert not history.exists()
+    assert result["deleted"] == ["History/Board.~(1).PrjPcb.Zip"] and result["removed_directories"] == ["History"]
+    assert result["post_directories"] == result["pre_directories"] == ["Keep"] and result["equal"] is True
+
+
+def test_rollback_keeps_pre_existing_and_non_empty_created_dirs(tmp_path):
+    project = bare_folder(tmp_path)
+    other = project.parent / "Other"
+    result = rollback(tmp_path, project, [{"op": "write", "path": str(other / "note.txt"), "text": "unrelated"}])
+    assert (project.parent / "Keep").is_dir() and (other / "note.txt").exists()
+    assert result["removed_directories"] == [] and result["equal"] is False
+
+
+def test_variant_apply_fault_after_save_follows_the_native_save():
+    body = APPLY[APPLY.index("internal static object Apply("):APPLY.index('"VARIANT_ROLLBACK_FAILED"')]
+    save = body.index("RestartRollbackCore.SealSaved(); }")
+    fault = body.index('SaveFault(faultAfter)')
+    assert save < fault < body.index("CloseProject(input.ProjectPath);", save)
+    assert body.index('"FAULT_AFTER_INVALID"') < body.index("ProjectFolderSnapshot.Capture(")

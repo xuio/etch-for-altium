@@ -7,6 +7,11 @@ which always share one version number.
 
 ### Added
 
+- Variant apply fault point after the native save (VARIANT-APPLY-SAVE-FAULT): `design.variant.apply` accepts the
+  test-only `fault_after: "save"` (after `DoSafeFileSave` + seal, before close/reopen) and rolls back byte-exact;
+  any other `fault_after` than a positive setter count or `"save"` is `400 FAULT_AFTER_INVALID`. Native-save rollback
+  (apply and delete) also removes top-level directories the operation created that are empty at rollback, such as
+  an empty `History` folder (VARIANT-DELETE-HISTORY-DIR); the journal lists them in `removed_directories`.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

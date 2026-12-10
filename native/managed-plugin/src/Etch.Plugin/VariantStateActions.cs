@@ -47,6 +47,10 @@ internal static class VariantStateActions
     internal static object Apply(IClient client, JsonElement parameters)
     {
         JsonFields.Only(parameters, "design.variant.apply params", "project_path", "desired_bundle_path", "observed_bundle_path", "plan_path", "approval_request_path", "approval_ledger_path", "approval_path", "attribution_ledger_path", "expected_plan_hash", "journal_path", "receipt_path", "fault_after", "artifact_path");
+        // Test-only fault point: a positive setter count, or "save" (after the native save, before close/reopen).
+        var faultAfter = JsonFields.String(parameters, "fault_after");
+        if (faultAfter is not null && faultAfter != "save" && !(int.TryParse(faultAfter, out var faultCount) && faultCount > 0))
+            throw new ApiException(400, "FAULT_AFTER_INVALID", "fault_after must be a positive setter count or \"save\".");
         var input = Inputs(parameters);
         var config = ServerConfig.Load();
         var expected = Required(parameters, "expected_plan_hash");
@@ -121,7 +125,6 @@ internal static class VariantStateActions
         };
         Stamp(journalPath, journal);
         var setters = 0;
-        var faultAfter = JsonFields.String(parameters, "fault_after");
         try
         {
             journal["status"] = "mutating";
@@ -129,6 +132,7 @@ internal static class VariantStateActions
             var currentBefore = ApplyResources(project, desired, operations, () => Fault(ref setters, faultAfter)).UniqueId;
             projectDocument.SetModified(true);
             { projectDocument.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+            SaveFault(faultAfter);
             CloseProject(input.ProjectPath);
             project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new
             {
@@ -547,6 +551,14 @@ internal static class VariantStateActions
             throw new ApiException(422, "VARIANT_FORCED_FAULT", "Deliberate variant setter fault.", new
             {
                 setters
+            });
+    }
+    private static void SaveFault(string? faultAfter)
+    {
+        if (faultAfter == "save")
+            throw new ApiException(422, "VARIANT_FORCED_FAULT", "Deliberate variant fault after the native save.", new
+            {
+                fault_after = "save"
             });
     }
     private static void Stamp(string path, JsonObject value)
