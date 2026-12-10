@@ -80,6 +80,7 @@ public static partial class DeclaredPathKeys
         "observed_bundle_path",
         "observed_catalog_path",
         "observed_path",
+        "out_dir",
         "outjob_path",
         "output_directory",
         "output_path",

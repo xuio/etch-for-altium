@@ -64,6 +64,68 @@ public static class SchCoordRoundCore
         };
     }
 
+    /// <summary>Apply gate, in order: the live SchDoc hash must equal <c>if_hash</c> (409 SHA256_MISMATCH), the plan
+    /// must have no conflicts (422 ROUND_CONFLICTS), and an empty plan is a noop (no save). Input
+    /// <c>{ if_hash, actual_sha256, plan }</c>; output <c>{ decision: refuse|noop|apply, http?, code? }</c>.</summary>
+    public static JsonObject Decide(JsonObject input)
+    {
+        var expected = (input["if_hash"]?.GetValue<string>() ?? "").Replace("sha256:", "", StringComparison.OrdinalIgnoreCase).Trim().ToLowerInvariant();
+        var actual = (input["actual_sha256"]?.GetValue<string>() ?? "").ToLowerInvariant();
+        var plan = input["plan"]?.AsObject() ?? throw new InvalidDataException("plan is required.");
+        if (expected.Length != 64 || !expected.Equals(actual, StringComparison.Ordinal))
+            return new JsonObject { ["decision"] = "refuse", ["http"] = 409, ["code"] = "SHA256_MISMATCH", ["expected"] = expected, ["actual"] = actual };
+        if ((plan["conflict_count"]?.GetValue<int>() ?? 0) > 0)
+            return new JsonObject { ["decision"] = "refuse", ["http"] = 422, ["code"] = "ROUND_CONFLICTS", ["conflicts"] = plan["conflicts"]?.DeepClone() };
+        return new JsonObject { ["decision"] = (plan["off_grid_count"]?.GetValue<int>() ?? 0) == 0 ? "noop" : "apply" };
+    }
+
+    /// <summary>Reopen readback check. Input <c>{ plan, readback }</c> where <c>readback</c> is a Plan input read from
+    /// the reopened SchDoc with the same grid. Every planned point and wire vertex must sit at its target and the
+    /// readback must have no off-grid coordinate left. Output <c>{ mismatch_count, mismatches }</c>.</summary>
+    public static JsonObject Verify(JsonObject input)
+    {
+        var plan = input["plan"]?.AsObject() ?? throw new InvalidDataException("plan is required.");
+        var readback = input["readback"]?.AsObject() ?? throw new InvalidDataException("readback is required.");
+        var mismatches = new JsonArray();
+        var points = (readback["points"]?.AsArray() ?? []).Select(n => n!.AsObject()).GroupBy(p => p["id"]?.GetValue<string>() ?? "").ToDictionary(g => g.Key, g => g.ToArray());
+        foreach (var moved in (plan["points"]?.AsArray() ?? []).Select(n => n!.AsObject()))
+        {
+            var id = moved["id"]?.GetValue<string>() ?? "";
+            var to = (moved["to"]![0]!.GetValue<long>(), moved["to"]![1]!.GetValue<long>());
+            var actual = points.TryGetValue(id, out var found) && found.Length == 1 ? ((long X, long Y)?)(found[0]["x"]!.GetValue<long>(), found[0]["y"]!.GetValue<long>()) : null;
+            if (actual != to)
+                mismatches.Add(new JsonObject { ["id"] = id, ["expected"] = Pair(to.Item1, to.Item2), ["actual"] = actual is { } a ? Pair(a.X, a.Y) : null });
+        }
+        var wires = (readback["wires"]?.AsArray() ?? []).Select(n => n!.AsObject()).GroupBy(w => w["id"]?.GetValue<string>() ?? "").ToDictionary(g => g.Key, g => g.ToArray());
+        foreach (var moved in (plan["wire_vertices"]?.AsArray() ?? []).Select(n => n!.AsObject()))
+        {
+            var id = moved["id"]?.GetValue<string>() ?? "";
+            var index = moved["index"]!.GetValue<int>();
+            var to = (moved["to"]![0]!.GetValue<long>(), moved["to"]![1]!.GetValue<long>());
+            var vertices = wires.TryGetValue(id, out var found) && found.Length == 1 ? found[0]["vertices"]!.AsArray() : null;
+            var actual = vertices is not null && index >= 1 && index <= vertices.Count ? ((long X, long Y)?)(vertices[index - 1]![0]!.GetValue<long>(), vertices[index - 1]![1]!.GetValue<long>()) : null;
+            if (actual != to)
+                mismatches.Add(new JsonObject { ["id"] = id, ["index"] = index, ["expected"] = Pair(to.Item1, to.Item2), ["actual"] = actual is { } a ? Pair(a.X, a.Y) : null });
+        }
+        var again = Plan(new JsonObject { ["grid"] = plan["grid"]!.GetValue<long>(), ["points"] = readback["points"]?.DeepClone() ?? new JsonArray(), ["wires"] = readback["wires"]?.DeepClone() ?? new JsonArray() });
+        if (again["off_grid_count"]!.GetValue<int>() > 0)
+            mismatches.Add(new JsonObject { ["code"] = "OFF_GRID_REMAINS", ["off_grid_count"] = again["off_grid_count"]!.GetValue<int>() });
+        return new JsonObject { ["mismatch_count"] = mismatches.Count, ["mismatches"] = mismatches };
+    }
+
+    /// <summary>Byte-exact rollback: copy <paramref name="backup"/> over <paramref name="path"/> and prove the restored
+    /// SHA-256 equals <paramref name="expectedSha256"/>; throws <see cref="IOException"/> otherwise.</summary>
+    public static string Restore(string path, string backup, string expectedSha256)
+    {
+        File.Copy(backup, path, true);
+        string actual;
+        using (var stream = File.OpenRead(path))
+            actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
+        if (!actual.Equals(expectedSha256.ToLowerInvariant(), StringComparison.Ordinal))
+            throw new IOException($"restored hash {actual} != {expectedSha256.ToLowerInvariant()}");
+        return actual;
+    }
+
     /// <summary>Nearest grid multiple, halves away from zero (Altium's round-to-grid behaviour is not documented).</summary>
     public static long Snap(long value, long grid)
     {
