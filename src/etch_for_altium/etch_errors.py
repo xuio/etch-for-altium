@@ -48,6 +48,24 @@ CODES: dict[str, Entry] = {
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
     "DESIGN_IR_STALE": (False, None, "the IR file differs from the compiled source; rerun etch design compile without --check"),
+    # etch_for_altium.design.schematic (SCH-TOOLS2: Q1 pins, G2 wire, G3 attach), offline helpers
+    "BARE_LENGTH": (False, None, "a coordinate or length has no unit; give a Length or a string such as '100mil'"),
+    "SCH_UNIT_UNREPRESENTABLE": (False, None, "the length is not a whole number of schematic tcoord; use mil steps"),
+    "SCH_ROTATION": (False, None, "rotation/orientation must be 0, 90, 180 or 270 and mirror a bool"),
+    "SCH_PIN_UNKNOWN": (False, None, "the symbol has no such pin (or a pin designator twice); check the SchLib"),
+    "SCH_NO_SYMBOL": (False, None, "the part has no bound Symbol; bind one (IR-2B) before asking for geometry"),
+    "SCH_PRIMITIVE_UNKNOWN": (False, None, "a symbol primitive has no exact geometry in the helper; report it"),
+    "SCH_PLACE_TWICE": (False, None, "the part is already placed on this sheet; place each part once"),
+    "SCH_OFF_GRID": (False, None, "a symbol origin, pin end or wire vertex is off the sheet grid; move it"),
+    "SCH_NOT_PLACED": (False, None, "the pin's part is not placed on this sheet; place it first"),
+    "SCH_WIRE_REFUSED": (False, None, "the wire breaks a drawing rule; fix the path per the findings"),
+    "SCH_WIRE_ZERO_SEGMENT": (False, None, "two consecutive wire vertices are equal; drop one"),
+    "SCH_WIRE_NOT_ORTHOGONAL": (False, None, "a wire segment is diagonal; add a corner vertex"),
+    "SCH_WIRE_THROUGH_POINT": (False, None, "the wire passes through a contact without ending there; reroute"),
+    "SCH_WIRE_OVERLAP": (False, None, "the wire overlaps an existing wire segment; reroute or end on it"),
+    "SCH_VERTEX_ON_WIRE": (False, None, "a wire corner touches another wire; end the wire there instead"),
+    "SCH_X_JOIN": (False, None, "four or more wire arms would meet; draw two offset T joins"),
+    "SCH_ATTACH": (False, None, "the attach request is invalid (kind, net, side, stub); fix the arguments"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),

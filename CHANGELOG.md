@@ -6,6 +6,12 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `etch_for_altium.design.schematic` (1.9.0, SCH-TOOLS2, H168 item 1): offline schematic helpers on bound SchLib
+  symbols. `pins()` (Q1) gives sheet-absolute pin ends, names, body box and text anchors (mirror = X flip, then
+  CCW rotation); `Sheet.wire()` (G2) refuses off-grid, diagonal, zero, through-contact, overlapping and
+  corner-on-wire paths, inserts T vertices, adds a junction only at 3 arms and refuses 4 (SCH_X_JOIN) with
+  rollback; `Sheet.attach()` (G3) adds label/power/port/no_erc with stub. Typed `Length` only (BARE_LENGTH).
+  17 new codes in the error registry; BENCH1 sheet-geometry.json fixture (150/150 pin ends on contacts).
 - `etch_for_altium.design` (1.9.0, IR-1): typed Python design source (Part, Module, Net, Interface, Board,
   quantity helpers; floats rejected) and `compile_design`/`compile_file` to canonical IR (parts, netlist in the book
   `expected_netlist` row format, hierarchy, content hash, address -> file:line source map). Offline checks: pin

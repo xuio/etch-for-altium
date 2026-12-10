@@ -28,6 +28,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BARE_LENGTH` | no | none: a coordinate or length has no unit; give a Length or a string such as '100mil' |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
 | `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
 | `CAVITY_OUTLINE_INVALID` | no | none: points_mm needs at least 3 [x, y] points with non-zero area and no self-crossing |
@@ -162,8 +163,24 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
+| `SCH_ATTACH` | no | none: the attach request is invalid (kind, net, side, stub); fix the arguments |
+| `SCH_NOT_PLACED` | no | none: the pin's part is not placed on this sheet; place it first |
+| `SCH_NO_SYMBOL` | no | none: the part has no bound Symbol; bind one (IR-2B) before asking for geometry |
+| `SCH_OFF_GRID` | no | none: a symbol origin, pin end or wire vertex is off the sheet grid; move it |
+| `SCH_PIN_UNKNOWN` | no | none: the symbol has no such pin (or a pin designator twice); check the SchLib |
+| `SCH_PLACE_TWICE` | no | none: the part is already placed on this sheet; place each part once |
+| `SCH_PRIMITIVE_UNKNOWN` | no | none: a symbol primitive has no exact geometry in the helper; report it |
+| `SCH_ROTATION` | no | none: rotation/orientation must be 0, 90, 180 or 270 and mirror a bool |
 | `SCH_UNION_READBACK_MISMATCH` | no | none: the reopened SchDoc does not carry the planned union membership; the apply restores the backup (SCH_UNION_APPLY_ROLLED_BACK carries this code); read the details before retrying |
 | `SCH_UNION_WRITE_UNAVAILABLE` | no | none: this Altium build does not expose the typed schematic UnionIndex setter on the document's objects; nothing was changed; edit the union in Altium by hand |
+| `SCH_UNIT_UNREPRESENTABLE` | no | none: the length is not a whole number of schematic tcoord; use mil steps |
+| `SCH_VERTEX_ON_WIRE` | no | none: a wire corner touches another wire; end the wire there instead |
+| `SCH_WIRE_NOT_ORTHOGONAL` | no | none: a wire segment is diagonal; add a corner vertex |
+| `SCH_WIRE_OVERLAP` | no | none: the wire overlaps an existing wire segment; reroute or end on it |
+| `SCH_WIRE_REFUSED` | no | none: the wire breaks a drawing rule; fix the path per the findings |
+| `SCH_WIRE_THROUGH_POINT` | no | none: the wire passes through a contact without ending there; reroute |
+| `SCH_WIRE_ZERO_SEGMENT` | no | none: two consecutive wire vertices are equal; drop one |
+| `SCH_X_JOIN` | no | none: four or more wire arms would meet; draw two offset T joins |
 | `SCRIPT_RUNTIME_ERROR` | no | none: the script raised a run-time error after it started (Altium's Error message was acknowledged with OK); read details.receipt_path (documents = partial side effects), fix the script, then re-plan and re-approve |
 | `STALE_POUR_DRC_ROWS` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `SWAP_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
