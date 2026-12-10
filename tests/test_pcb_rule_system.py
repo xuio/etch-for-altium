@@ -294,6 +294,24 @@ def test_schematic_probe_apply_is_its_own_mutating_action():
     assert set(action["params"]) == {"path", "project", "mode", "expected_sha256"}
 
 
+def test_schematic_probe_apply_declares_constraints_xml_and_leaves_project_clean():
+    # CSTRSCH13 (CM-WRITE-UNDECLARED-XML): the write's first save creates <folder>\\Constraints.xml, which Altium opens
+    # as a project document and which dirties the PrjPCB. The apply must lease that path before the write (else
+    # reconciliation reports UNEXPECTED_DOCUMENT_OPENED) and save the project afterwards (else close refuses with
+    # UNSAVED_DOCUMENT_CHANGES), and report both.
+    assert 'internal const string SchematicConstraintsXml = "Constraints.xml";' in SOURCE
+    apply = _between(SOURCE, "internal static object SchematicProbeApply(", "internal static object Migrate(")
+    assert "var constraintsXml = Path.Combine(folder, SchematicConstraintsXml);" in apply
+    assert "AutomationModule.LeaseDocumentPaths([projectPath, path, constraintsXml, .. pcbs]);" in apply
+    assert apply.index("LeaseDocumentPaths([projectPath, path, constraintsXml") < apply.index("SchematicManagerOpen(client")
+    write = apply[apply.index("SchematicManagerOpen(client"):apply.index("catch (Exception error)")]
+    assert "projectModifiedAfterWrite = PcbBoardConstraintMigration.ProjectModified(project);" in write
+    assert "SaveProjectAfterWrite(project, projectPath);" in write
+    assert "project_sha256_after" in apply and "project_saved" in apply and "constraints_xml" in apply
+    save = _between(SOURCE, "internal static void SaveProjectAfterWrite(", "internal static object SchematicProbeApply(")
+    assert "DoSafeFileSave" in save and "SealSaved()" in save and "PROJECT_SAVE_FAILED" in save
+
+
 def test_manager_readback_lists_constraints_attached_to_nets_and_classes():
     # CSTRSCH11: the write probe adds its constraint to an ISchConstraintObject (a net, else the 'All Nets' class);
     # the readback must enumerate those per-object constraints, not only sets/creepage/z-axis/other.

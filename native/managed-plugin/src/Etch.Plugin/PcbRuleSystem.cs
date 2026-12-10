@@ -526,6 +526,8 @@ internal static class PcbRuleSystem
     };
 
     internal const string WriteProbeAdd = "add_width";
+    /// <summary>The file the schematic constraint manager saves into the project folder (document kind SchConstraintsData).</summary>
+    internal const string SchematicConstraintsXml = "Constraints.xml";
     internal const string WriteProbeRemove = "remove";
     internal static readonly string[] WriteProbeModes = ["add_width", "remove"];
     internal const string WriteProbeComment = "etch-cstrsch5-write-probe";
@@ -637,6 +639,17 @@ internal static class PcbRuleSystem
         };
     }
 
+    /// <summary>The write registers Constraints.xml with the project and marks the PrjPCB modified (CSTRSCH12): save the
+    /// project through its file-backed server document, as the migration does, so it closes without UNSAVED_DOCUMENT_CHANGES.</summary>
+    internal static void SaveProjectAfterWrite(IProject project, string projectPath)
+    {
+        if (IProjectHelper.DM_ServerDocument(project) is not { } document || !document.GetModified())
+            return;
+        { document.DoSafeFileSave(""); Etch.ProviderData.RestartRollbackCore.SealSaved(); }
+        if (document.GetModified())
+            throw new ApiException(422, "PROJECT_SAVE_FAILED", projectPath);
+    }
+
     /// <summary>pcb.constraints.schematic_probe.apply (mutating; scratch copies): runs the schematic constraint write
     /// probe (mode add_width or remove) on the flattened document of a Constraint Manager project. Needs a matching
     /// project expected_sha256; backs up the project folder first and restores it byte-exact on any failure. The
@@ -663,7 +676,11 @@ internal static class PcbRuleSystem
             throw new ApiException(409, "NATIVE_STATE_STALE", projectPath, new { expected, actual });
         var project = WorkspaceActions.ResolveProject(JsonSerializer.SerializeToElement(new { project_path = projectPath }, JsonOptions.Default));
         var pcbs = PcbPaths(project);
-        AutomationModule.LeaseDocumentPaths([projectPath, path, .. pcbs]);
+        var folder = Path.GetDirectoryName(projectPath)!;
+        // The write's first save creates <folder>\Constraints.xml, which Altium opens as a project document: declare it,
+        // or reconciliation fails a committed write with UNEXPECTED_DOCUMENT_OPENED (CSTRSCH12, live 26.12).
+        var constraintsXml = Path.Combine(folder, SchematicConstraintsXml);
+        AutomationModule.LeaseDocumentPaths([projectPath, path, constraintsXml, .. pcbs]);
         foreach (var pcb in pcbs)
             if (IClientHelper.GetDocumentByPath(client, pcb) is { } open && open.GetModified())
                 throw new ApiException(409, "UNSAVED_DOCUMENT_CHANGES", pcb);
@@ -671,16 +688,18 @@ internal static class PcbRuleSystem
             throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
         var board = PCB.IPCB_ServerInterfaceHelper.GetPCBBoardByPath(PCB.GlobalVars.PCBServer!, path)
             ?? throw new ApiException(422, "PCBDOC_NATIVE_UNAVAILABLE", path);
-        var folder = Path.GetDirectoryName(projectPath)!;
         var filesBefore = Files(folder);
         var backup = Path.Combine(folder, EtchSidecars.Backups, "schematic-probe-" + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff"));
         Directory.CreateDirectory(backup);
         foreach (var file in filesBefore.Keys)
             File.Copy(Path.Combine(folder, file), Path.Combine(backup, file), false);
         object result;
+        bool projectModifiedAfterWrite;
         try
         {
             result = SchematicManagerOpen(client, project, projectPath, mode, board, SchematicProbeApplyAction);
+            projectModifiedAfterWrite = PcbBoardConstraintMigration.ProjectModified(project);
+            SaveProjectAfterWrite(project, projectPath);
         }
         catch (Exception error)
         {
@@ -699,6 +718,9 @@ internal static class PcbRuleSystem
             project_path = projectPath,
             project_sha256_before = actual,
             schematic_manager = result,
+            project_saved = projectModifiedAfterWrite,
+            project_sha256_after = Sha256(projectPath),
+            constraints_xml = new { path = constraintsXml, existed_before = filesBefore.ContainsKey(SchematicConstraintsXml), exists = File.Exists(constraintsXml) },
             files_changed = filesAfter.Where(pair => !filesBefore.TryGetValue(pair.Key, out var hash) || hash != pair.Value).Select(pair => pair.Key).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             files_removed = filesBefore.Keys.Where(key => !filesAfter.ContainsKey(key)).OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray(),
             backup,

@@ -133,6 +133,11 @@ which always share one version number.
   `object_constraints`: constraints attached to nets, net classes, differential pair classes, xNet and xSignal
   classes, where `pcb.constraints.schematic_probe.apply` mode `add_width` writes; before, such constraints were
   invisible to the readback (CSTRSCH11).
+- `pcb.constraints.schematic_probe.apply` declares the project folder's `Constraints.xml` (created by the first
+  save of the schematic constraint manager and opened by Altium as a project document) before the write, so a
+  committed write no longer fails reconciliation with `UNEXPECTED_DOCUMENT_OPENED`, and saves the PrjPcb the write
+  marks modified, so the project closes without `UNSAVED_DOCUMENT_CHANGES`. The result reports `project_saved`,
+  `project_sha256_after` and `constraints_xml` (CSTRSCH13).
 - Action dialog policy: a floating dock frame (`TClientBarControl`) that is owned by Altium but sampled while its
   owner is disabled for a moment (Altium closing a document) is re-sampled at most twice, 250 ms apart, before it
   fails closed as `ACTION_DIALOG_UNKNOWN`; unowned frames and denied titles still fail closed at once. Seen at the
