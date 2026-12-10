@@ -5,8 +5,9 @@ A sheet holding a signal harness made `sheets apply` roll back at phase inspect-
 every other kind's graphical reads sit in a catch. Each signal-harness getter now runs through
 SignalHarnessRead, which records "<getter>: <error>" in read_errors and leaves the field empty, so one
 failing getter is named instead of aborting the census, the state encoder or the script receipt. Live on par4
-(B2e) the failing getter was ISchSignalHarness.GetState_HarnessType; the SDK IHarnessTypeHolder getter is the
-second route, and a type neither route reads is reported absent with the reason."""
+(B2e) the failing getter was ISchSignalHarness.GetState_HarnessType; the SDK IHarnessTypeHolder getter failed live
+too (COMException 0x00000000) and is not tried (a C# type test on a COM object always succeeds, SCH-HARNESS-READ3),
+so a type the getter does not read is reported absent with a reason naming both failed routes."""
 import re
 from pathlib import Path
 
@@ -60,16 +61,18 @@ def test_census_detail_reads_every_signal_harness_getter_through_the_helper():
         assert f'SignalHarnessRead(readErrors, "{getter}"' in primitive, getter
 
 
-def test_harness_type_has_a_second_native_route_and_an_absent_reason():
+def test_harness_type_reads_one_native_route_and_names_both_failed_routes_when_absent():
     body = _body(SCHEMATIC, "internal static (string? Type, string? Source, string? Absent) SignalHarnessType(")
     first = body.index('SignalHarnessRead(errors, "ISchSignalHarness.GetState_HarnessType", () => (Ok: true, Value: signal.GetState_HarnessType()))')
-    second = body.index('SignalHarnessRead(errors, "IHarnessTypeHolder.GetState_HarnessType", () => (Ok: true, Value: holder.GetState_HarnessType()))')
-    assert first < second
+    # The IHarnessTypeHolder route failed live and a COM type test cannot select it: no type test, no call.
+    assert "IHarnessTypeHolder" not in body.replace("HarnessTypeHolderLiveFailure", "")
+    assert first < body.index("errors.Add(HarnessTypeHolderLiveFailure);")
     assert 'return (null, null, string.Join("; ", errors));' in body
+    assert 'HarnessTypeHolderLiveFailure = "IHarnessTypeHolder.GetState_HarnessType: failed live (COMException 0x00000000' in SCHEMATIC
     detail = _body(SCHEMATIC, "private static object SignalHarnessDetail(")
     assert "harness_type_source = harnessType.Source" in detail and "harness_type_absent = harnessType.Absent" in detail
     encoder = _body(STATE, "private static JsonObject? EncodeDocumentKind(")
-    assert "SchematicActions.SignalHarnessType(value, signal)" in encoder
+    assert "SchematicActions.SignalHarnessType(signal)" in encoder
     assert 'if (harnessType.Absent is not null)' in encoder
 
 

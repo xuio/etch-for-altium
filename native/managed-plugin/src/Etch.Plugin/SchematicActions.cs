@@ -1054,7 +1054,7 @@ internal static class SchematicActions
             throw new ApiException(409, "SIGNAL_HARNESS_INTERFACE_UNAVAILABLE", "Native signal harness does not implement the typed SCHInterfaces interface.");
         var vertices = SignalHarnessVertices(signal, readErrors).Select(vertex => new { X = vertex.X, Y = vertex.Y }).ToArray();
         var lineWidth = SignalHarnessRead(readErrors, "GetState_LineWidth", () => (int?)signal.GetState_LineWidth());
-        var harnessType = SignalHarnessType(value, signal);
+        var harnessType = SignalHarnessType(signal);
         return new
         {
             kind = "signal-harness",
@@ -1068,23 +1068,19 @@ internal static class SchematicActions
     }
 
     // Harness type of a signal harness. SCHInterfaces.ISchSignalHarness.GetState_HarnessType threw 0x8000FFFF
-    // E_UNEXPECTED on a freshly applied sheet (SCH-HARNESS-READ1, par4 B2e); the SDK IHarnessTypeHolder getter
-    // is the second native route. When neither answers, the type is absent with both errors as the reason
-    // (AD infers a signal harness's type from its connector on compile; the create path sets none).
-    internal static (string? Type, string? Source, string? Absent) SignalHarnessType(SCH.ISch_BasicContainer value, SCHInterfaces.ISchSignalHarness signal)
+    // E_UNEXPECTED on a freshly applied sheet (SCH-HARNESS-READ1, par4 B2e). The SDK IHarnessTypeHolder getter
+    // failed live there too (COMException 0x00000000) and is not tried: a C# type test on a COM object always
+    // succeeds, so it cannot pick the route. When the getter fails, the type is absent and the reason names both
+    // failed routes (AD infers a signal harness's type from its connector on compile; the create path sets none).
+    internal const string HarnessTypeHolderLiveFailure = "IHarnessTypeHolder.GetState_HarnessType: failed live (COMException 0x00000000, SCH-HARNESS-READ1), not tried";
+
+    internal static (string? Type, string? Source, string? Absent) SignalHarnessType(SCHInterfaces.ISchSignalHarness signal)
     {
         var errors = new List<string>();
         var typed = SignalHarnessRead(errors, "ISchSignalHarness.GetState_HarnessType", () => (Ok: true, Value: signal.GetState_HarnessType()));
         if (typed.Ok)
             return (typed.Value, "ISchSignalHarness.GetState_HarnessType", null);
-        if (value is SCH.IHarnessTypeHolder holder)
-        {
-            var held = SignalHarnessRead(errors, "IHarnessTypeHolder.GetState_HarnessType", () => (Ok: true, Value: holder.GetState_HarnessType()));
-            if (held.Ok)
-                return (held.Value, "IHarnessTypeHolder.GetState_HarnessType", null);
-        }
-        else
-            errors.Add("IHarnessTypeHolder: interface unavailable");
+        errors.Add(HarnessTypeHolderLiveFailure);
         return (null, null, string.Join("; ", errors));
     }
 
