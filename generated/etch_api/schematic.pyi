@@ -1,4 +1,4 @@
-"""etch API stubs, family schematic (51 actions). Generated from the action catalogue; do not edit.
+"""etch API stubs, family schematic (52 actions). Generated from the action catalogue; do not edit.
 Preview: params come from handler-derived hints, results are dict until actions carry result schemas."""
 from __future__ import annotations
 
@@ -542,6 +542,11 @@ def schematic_topology_inspect(
     project_path: str = ...,
 ) -> dict[str, Any]:
     """Inspect native bus, bus-entry, signal-harness, connector-entry and compiled harness-definition topology."""
+
+
+# schematic.unions.inspect  effect=read
+def schematic_unions_inspect(*, artifact_path: str = ..., path: str = ...) -> dict[str, Any]:
+    """Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public..."""
 
 
 # symbol.placement.apply  effect=write-design

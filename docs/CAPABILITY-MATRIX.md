@@ -13,7 +13,7 @@ actions marked **release only** in the *Source build* column return 501 `OPTIONA
 and actions marked *reduced* run with the stated loss. Example: the release plugin applies ECOs
 (`pcb.eco_from_schematic`); a source build shows and plans them (`pcb.eco.describe`, `etch eco`).
 
-Total actions: **419**.
+Total actions: **420**.
 
 ## connectivity
 
@@ -431,6 +431,7 @@ Total actions: **419**.
 | `schematic.sheets.apply` | `available` | yes | yes | Number the project's sheets by an order rule (project, name or explicit; SheetNumber/SheetTotal and an optional DocumentNumber pattern), set shared title-block parameters and a local .SchDot sheet template (template_mode=reference: file reference only; redraw: Altium redraws/replaces the template via Sch:ChangeCurrentTemplate, removal through the object API) through the schematic API; hash-bound to the sheet set, saves only changed sheets, reopens and re-plans, rolls back on mismatch. |
 | `schematic.sheets.inspect` | `available` | no | yes | Read every project sheet's document parameters (SheetNumber, SheetTotal, DocumentNumber, title-block fields), local template file and template objects plus the sheet-set hash; with order/parameters/template_path it also returns the per-sheet re-plan and converged. |
 | `schematic.topology.inspect` | `available` | no | yes | Inspect native bus, bus-entry, signal-harness, connector-entry and compiled harness-definition topology. |
+| `schematic.unions.inspect` | `available` | no | yes | Read-only census of SchDoc unions (UnionIndex groups with member records) through ISch ExportToParameters; no public union write route exists. |
 | `symbol.placement.apply` | `available` | yes | yes | Instantiate missing components from a hash-bound SchLib; existing symbols are never moved. |
 | `symbol.placement.plan` | `available` | no | yes | Host-side hash-bound plan of managed symbol instances bound to SchLib addresses; XY is derived and never a plan key. |
 

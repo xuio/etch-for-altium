@@ -46,6 +46,10 @@ which always share one version number.
 - Lifecycle receipts no longer name documents outside the work roots (RECEIPT-OUTSIDE-PATHS): `advisory.leases[].path`
   keeps paths inside the work roots and writes `outside:<hash>` (HMAC-SHA256 under a per-process random salt) for any
   other document.
+
+- Schematic unions (S14): read-only `schematic.unions.inspect` lists each SchDoc `UnionIndex` group with its
+  member records (read through the public `ExportToParameters` record). Create/break is not offered: the public
+  schematic object API has no union write route.
 - Governed dialogs record the pressed control (DIALOG-NAME-RECORD): the action driver's handled dialog event carries
   `invoked_control` {`name`, `automation_id`, `control_type`, `control_class`, `matched_by`, `activation`} (the
   control's own declared label only); `delegated-active-action` incidents carry the declared control the driver owns

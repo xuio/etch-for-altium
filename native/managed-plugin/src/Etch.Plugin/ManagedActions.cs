@@ -260,6 +260,7 @@ internal static class ManagedActions
         "schematic.state.plan" => SchematicStateActions.Plan(parameters),
         "schematic.check" => SchematicStateActions.Check(client, parameters),
         "schematic.inspect" => SchematicActions.Inspect(client, parameters),
+        "schematic.unions.inspect" => SchematicUnionActions.Inspect(client, parameters),
         "schematic.plan" => SchematicActions.Plan(client, parameters),
         "schematic.apply" => SchematicActions.Apply(client, parameters),
         "schematic.sheet_plan.validate" => SheetDrawingPlanActions.Validate(parameters),

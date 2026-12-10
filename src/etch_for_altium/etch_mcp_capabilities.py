@@ -1104,6 +1104,7 @@ ACTIONS: dict[str, dict] = {
         "instances": "value", "path": "design-doc",
     }),
     'schematic.block.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
+    'schematic.unions.inspect': _d('read', {"artifact_path": "output-path", "path": "design-doc"}),
     'schematic.block.plan': _d('read', {"allow_update": "value", "delete_stable_ids": "value", "instances": "value",
                                         "path": "design-doc"}),
     'schematic.block.from_sheet': _d('read', {"at_nm": "value", "child_path": "design-doc", "mode": "value", "name": "value",

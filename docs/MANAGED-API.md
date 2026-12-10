@@ -5766,6 +5766,17 @@ Every mutating family must pass on an isolated copy:
   reference (`result_spilled: true`, `artifact` with path, bytes and sha256);
   the client downloads it. Retained job results are bounded by both 512 jobs
   and a 64 MiB aggregate budget.
+## Schematic unions
+
+`schematic.unions.inspect` (`path`, optional `artifact_path`) is read-only: it iterates the SchDoc
+through the typed ISch container, reads each primitive's `UnionIndex` record field from
+`ExportToParameters()`, and returns `union_count` and `unions[]` {`union_index`, `member_count`,
+`members[]` {`object_id`, `object_kind`, `identifier`, `description`, `unique_id`}} with the file
+`sha256`. Hash and modified flag are checked before and after (`READ_ONLY_INSPECTION_MUTATED_FILE`).
+Gap S14: there is no public schematic union write route (the ISch object API has no UnionIndex
+setter and no union manager; union create/break exists only as UI commands), so etch has no
+create/break action.
+
 ## Reusable block actions
 
 The released managed surface includes `schematic.block.inspect`,
@@ -5880,7 +5891,7 @@ instead of passing silently. This fail-closed behaviour is intentional.
 | --- | --- |
 | `pcb.copper.inspect` | `READ_ONLY_COPPER_INSPECTION_MUTATED_FILE` |
 | `pcb.components.inspect`, `pcb.component_primitives.inspect` | `READ_ONLY_COMPONENT_INSPECTION_MUTATED_DOCUMENT` |
-| `pcb.inspect`, `pcb.room.inspect`, `pcb.room.verify`, `pcb.rooms.inspect`, `pcb.connectivity.inspect`, `pcb.component_links.inspect`, `schematic.inspect`, `schematic.block.inspect`, `schematic.component_links.inspect` | `READ_ONLY_INSPECTION_MUTATED_FILE` |
+| `pcb.inspect`, `pcb.room.inspect`, `pcb.room.verify`, `pcb.rooms.inspect`, `pcb.connectivity.inspect`, `pcb.component_links.inspect`, `schematic.inspect`, `schematic.unions.inspect`, `schematic.block.inspect`, `schematic.component_links.inspect` | `READ_ONLY_INSPECTION_MUTATED_FILE` |
 | `pcb.connectivity.plan`, `pcb.component_links.plan` | `READ_ONLY_INSPECTION_MUTATED_FILE` (target validation only; the hash-bound plan output has no `read_only_unchanged` field) |
 | `library.inspect` (SchLib) | `READ_ONLY_INSPECTION_MUTATED_FILE` |
 | `render.document` with `highlight` / `pcb_region_nm` / `camera` / `sch_region_mils` | `RENDER_MUTATED_FILE` (verified after the native selection is restored) |
