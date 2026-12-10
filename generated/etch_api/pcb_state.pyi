@@ -96,6 +96,7 @@ def design_pcb_copper_apply(
     expected_sha256: str,
     path: str,
     drc: bool = True,
+    drc_accepted: list[Any] = ...,
     drc_allowed_new: int = 0,
     drc_mode: str = ...,
     grid_nm: int = 10,

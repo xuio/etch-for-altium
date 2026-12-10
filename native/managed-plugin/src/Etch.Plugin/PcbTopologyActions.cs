@@ -1533,7 +1533,15 @@ internal static class PcbTopologyActions
             {
                 string? Text(JsonElement owner, string name) => owner.ValueKind == JsonValueKind.Object && owner.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
                 var rule = violation.TryGetProperty("rule", out var ruleValue) ? (ruleValue.ValueKind == JsonValueKind.String ? ruleValue.GetString() : Text(ruleValue, "name")) : null;
-                rows.Add(new(rule, Text(violation, "short_descriptor") ?? Text(violation, "description")));
+                var objects = new List<RouteApplyGuard.DrcObject>();
+                foreach (var name in new[] { "primitive1", "primitive2" })
+                    if (violation.TryGetProperty(name, out var primitive) && primitive.ValueKind == JsonValueKind.Object && Text(primitive, "family") != "eRuleObject")
+                    {
+                        double[]? bounds = primitive.TryGetProperty("bounds_mm", out var box) && box.ValueKind == JsonValueKind.Array && box.GetArrayLength() == 4
+                            ? box.EnumerateArray().Select(v => v.GetDouble()).ToArray() : null;
+                        objects.Add(new(DrcObjectKind(Text(primitive, "family"), Text(primitive, "object_kind")), Text(primitive, "net"), bounds));
+                    }
+                rows.Add(new(rule, Text(violation, "short_descriptor") ?? Text(violation, "description"), objects));
             }
         var main = result.TryGetProperty("main_pass", out var mainPass) && mainPass.ValueKind == JsonValueKind.Object ? mainPass : default;
         var max = main.ValueKind == JsonValueKind.Object && main.TryGetProperty("max_violations", out var maxValue) && maxValue.TryGetInt32(out var maxNumber) ? maxNumber : 0;
@@ -1541,6 +1549,13 @@ internal static class PcbTopologyActions
         var capped = main.ValueKind != JsonValueKind.Object || !main.TryGetProperty("truncated", out var truncated) || truncated.ValueKind != JsonValueKind.False;
         return new(rows, max, capped);
     }
+
+    /// <summary>Host kind of a DRC row object: track/arc/via/pad from the native object family, else its object kind.</summary>
+    internal static string? DrcObjectKind(string? family, string? objectKind) => family switch
+    {
+        "eTrackObject" => "track", "eArcObject" => "arc", "eViaObject" => "via", "ePadObject" => "pad",
+        _ => objectKind ?? family
+    };
 
     internal static string Backup(string path)
     {

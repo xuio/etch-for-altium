@@ -716,6 +716,7 @@
       "mutating": true,
       "params": {
         "drc": "value",
+        "drc_accepted": "value",
         "drc_allowed_new": "value",
         "drc_mode": "value",
         "expected_sha256": "handle",

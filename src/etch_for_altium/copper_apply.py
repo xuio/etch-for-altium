@@ -43,7 +43,7 @@ DRC_MODES = ("report", "gate")
 DRC_ROWS_PER_RULE = 3
 # A DRC descriptor prints coordinates to ~1 um (mm, 3 decimals); a member maps when every printed point is this close.
 DRC_MAP_TOLERANCE_NM = 1000
-_DRC_OBJECT = re.compile(r"\b(Track|Arc|Via)\s*((?:\(\s*-?[\d.]+\s*(?:mm|mil)?\s*,\s*-?[\d.]+\s*(?:mm|mil)?\s*\)\s*){1,2})", re.I)
+_DRC_OBJECT = re.compile(r"\b(Track|Arc|Via)\s*(?:on\s+layer\s+\S+\s*)?((?:\(\s*-?[\d.]+\s*(?:mm|mil)?\s*,\s*-?[\d.]+\s*(?:mm|mil)?\s*\)\s*){1,2})", re.I)
 _DRC_POINT = re.compile(r"\(\s*(-?[\d.]+)\s*(mm|mil)?\s*,\s*(-?[\d.]+)\s*(mm|mil)?\s*\)", re.I)
 
 
@@ -196,15 +196,59 @@ def _near(p: list[int], q: list[int]) -> bool:
     return abs(p[0] - q[0]) <= DRC_MAP_TOLERANCE_NM and abs(p[1] - q[1]) <= DRC_MAP_TOLERANCE_NM
 
 
-def map_drc_row(row: dict[str, Any], written: list[tuple[str, dict[str, Any]]]) -> list[dict[str, Any]]:
-    """IR members (address + member id) whose geometry the row's descriptor prints, from the written add members."""
-    hits = []
-    for obj in drc_objects(row.get("descriptor")):
-        for address, member in written:
-            points = _member_points(member)
-            if member["kind"] == obj["kind"] and all(any(_near(p, q) for q in points) for p in obj["points_nm"]):
-                hits.append({"object": obj["kind"], "address": address, "member_id": member_id(address, member)}); break
-    return hits
+def _member_box(member: dict[str, Any]) -> tuple[list[int], list[int]]:
+    """Outer copper box of a member (nm): track = segment +- half width, arc = full circle (a superset), via = pad."""
+    if member["kind"] == "track":
+        half = member["width_nm"] // 2; xs = [member["start_nm"][0], member["end_nm"][0]]; ys = [member["start_nm"][1], member["end_nm"][1]]
+        return [min(xs) - half, min(ys) - half], [max(xs) + half, max(ys) + half]
+    if member["kind"] == "arc":
+        reach = member["radius_nm"] + member["width_nm"] // 2; c = member["center_nm"]
+        return [c[0] - reach, c[1] - reach], [c[0] + reach, c[1] + reach]
+    half = member["diameter_nm"] // 2; c = member["at_nm"]
+    return [c[0] - half, c[1] - half], [c[0] + half, c[1] + half]
+
+
+def _primitive_fits(prim: dict[str, Any], net: str | None, member: dict[str, Any]) -> bool:
+    """A native row object (kind, net, bounds_mm) is this member: same kind and net, the member's points lie in the
+    object's bounds and the bounds lie in the member's outer box (both within DRC_MAP_TOLERANCE_NM)."""
+    bounds = prim.get("bounds_mm")
+    if str(prim.get("kind") or "").lower() != member["kind"] or not (isinstance(bounds, list) and len(bounds) == 4):
+        return False
+    if prim.get("net") and net and str(prim["net"]) != net:
+        return False
+    t = DRC_MAP_TOLERANCE_NM; lo = [round(min(bounds[0], bounds[2]) * 1e6), round(min(bounds[1], bounds[3]) * 1e6)]
+    hi = [round(max(bounds[0], bounds[2]) * 1e6), round(max(bounds[1], bounds[3]) * 1e6)]
+    box_lo, box_hi = _member_box(member)
+    inside = all(lo[i] - t <= p[i] <= hi[i] + t for p in _member_points(member) for i in (0, 1))
+    return inside and all(box_lo[i] - t <= lo[i] and hi[i] <= box_hi[i] + t for i in (0, 1))
+
+
+def map_drc_row(row: dict[str, Any], written: list[tuple[str, dict[str, Any], str | None]]) -> tuple[list[dict[str, Any]], str | None]:
+    """IR members (address + member id) a new DRC row names, from the written add members, plus the reason when
+    none: the native row objects (violation primitive1/2: kind, net, bounds) first, else the geometry the
+    descriptor prints. Reasons: ``no_object_geometry`` (no objects, no coordinates), ``objects_not_written``."""
+    prims = [p for p in row.get("primitives") or [] if isinstance(p, dict)]
+    objects = drc_objects(row.get("descriptor"))
+    hits: list[dict[str, Any]] = []
+
+    def add(kind: str, addr: str, member: dict[str, Any]) -> None:
+        hit = {"object": kind, "address": addr, "member_id": member_id(addr, member)}
+        if hit not in hits:
+            hits.append(hit)
+
+    for prim in prims:
+        for addr, member, net in written:
+            if _primitive_fits(prim, net, member):
+                add(member["kind"], addr, member); break
+    if not prims:
+        for obj in objects:
+            for addr, member, _net in written:
+                points = _member_points(member)
+                if member["kind"] == obj["kind"] and all(any(_near(p, q) for q in points) for p in obj["points_nm"]):
+                    add(obj["kind"], addr, member); break
+    if hits:
+        return hits, None
+    return [], ("objects_not_written" if prims or objects else "no_object_geometry")
 
 
 def _accepts(entry: dict[str, Any], row: dict[str, Any]) -> bool:
@@ -215,16 +259,41 @@ def _accepts(entry: dict[str, Any], row: dict[str, Any]) -> bool:
     return bool(entry.get("address")) and any(entry["address"] in (hit["address"], hit["member_id"]) for hit in row["members"])
 
 
+def accepted_wire(accepted: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The object entries sent to the native write (``drc_accepted``): it counts the rows of the after-write DRC each
+    matches (rule, descriptor substring or ``*``), so an entry for a row the board already had is not reported stale.
+    Address entries name IR members and match new rows only."""
+    return [{"rule": e["rule"], "object": e["object"]} for e in accepted if e.get("object")]
+
+
+def accepted_present(native_drc: dict[str, Any], accepted: list[dict[str, Any]]) -> list[int | None]:
+    """Per accepted entry: rows of the after-write DRC it matches (native ``accepted_present``), None when unknown
+    (address entry, or a native build that does not count)."""
+    counts = native_drc.get("accepted_present")
+    counts = list(counts) if isinstance(counts, list) and len(counts) == len(accepted_wire(accepted)) else None
+    out: list[int | None] = []; k = 0
+    for entry in accepted:
+        if entry.get("object"):
+            out.append(int(counts[k]) if counts is not None else None); k += 1
+        else:
+            out.append(None)
+    return out
+
+
 def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], accepted: list[dict[str, Any]],
                mode: str) -> dict[str, Any] | None:
     """The new DRC rows grouped per rule (complete counts from the native added_by_rule, first rows with their IR
     members), the accepted-list matches and whether ``gate`` refuses. Offline: no bridge."""
     if native_drc is None:
         return None
-    written = [(row["address"], m) for row in nets for m in row["add_members"]]
-    rows = [{"rule": r.get("rule"), "descriptor": r.get("descriptor")} for r in native_drc.get("added") or []]
-    for row in rows:
-        row["members"] = map_drc_row(row, written)
+    written = [(row["address"], m, row.get("net")) for row in nets for m in row["add_members"]]
+    rows = []
+    for native_row in native_drc.get("added") or []:
+        row = {"rule": native_row.get("rule"), "descriptor": native_row.get("descriptor")}
+        row["members"], reason = map_drc_row(native_row, written)
+        if reason:
+            row["unmapped"] = reason
+        rows.append(row)
     matched = [0] * len(accepted); unaccepted = []
     for row in rows:
         hits = [i for i, entry in enumerate(accepted) if _accepts(entry, row)]
@@ -233,6 +302,7 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
         row["accepted"] = bool(hits)
         if not hits:
             unaccepted.append(row)
+    present = accepted_present(native_drc, accepted)
     # Complete per-rule counts come from the native added_by_rule; the rows list may be capped.
     counts = dict(native_drc.get("added_by_rule") or Counter(str(r["rule"]) for r in rows))
     by_rule = [{"rule": rule, "count": count,
@@ -244,8 +314,8 @@ def drc_report(native_drc: dict[str, Any] | None, nets: list[dict[str, Any]], ac
     return {"mode": mode, "before": native_drc.get("before"), "after": native_drc.get("after"), "added_count": added,
             "by_rule": by_rule, "unaccepted_count": len(unaccepted) + (added - len(rows)), "complete": complete,
             "capped": bool(native_drc.get("capped")),
-            "accepted": [{**entry, "matched": n} for entry, n in zip(accepted, matched)],
-            "accepted_unmatched": [entry for entry, n in zip(accepted, matched) if n == 0],
+            "accepted": [{**entry, "matched": n, "present": p} for entry, n, p in zip(accepted, matched, present)],
+            "accepted_unmatched": [entry for entry, n, p in zip(accepted, matched, present) if n == 0 and not p],
             "status": "clean" if added == 0 else "new_violations"}
 
 
@@ -306,6 +376,7 @@ def apply(bridge: Bridge, path: str, plan: dict[str, Any], plan_hash: str, desir
             "path": path, "expected_sha256": sha, "plan_hash": plan_hash, "grid_nm": grid, "drc": drc,
             # The native write never refuses on DRC here: the host judges the rows (report or gate + accepted list).
             **({"drc_mode": "report"} if drc else {}),
+            **({"drc_accepted": accepted_wire(accepted)} if drc and accepted_wire(accepted) else {}),
             "nets": [{k: row[k] for k in ("net", "remove_members", "add_members")} for row in nets]})
         touched = [row["address"] for row in nets]
         after, mismatches, artifact = verify_readback(d, native.get("nets") or [], touched, grid)
