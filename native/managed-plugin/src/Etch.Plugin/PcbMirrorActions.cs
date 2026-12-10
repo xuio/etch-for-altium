@@ -625,6 +625,12 @@ internal static class PcbMirrorActions
                 common["hole_diameter_nm"] = NativeUnits.CoordToNanometers(via.GetState_HoleSize());
                 common["start_layer"] = LayerName(board, PCB.IPCB_ViaHelper.GetState_LowLayer(via));
                 common["stop_layer"] = LayerName(board, PCB.IPCB_ViaHelper.GetState_HighLayer(via));
+                // TENT-1: native solder-mask tenting per side; only a tented side is written, so untented vias keep
+                // their record (and every copper hash built from it) byte-identical.
+                if (via.GetState_IsTenting_Top())
+                    common["tent_top"] = true;
+                if (via.GetState_IsTenting_Bottom())
+                    common["tent_bottom"] = true;
                 break;
         }
         // A footprint's own copper (e.g. a net-tie joint) moves with its component: tag it so a placement apply can

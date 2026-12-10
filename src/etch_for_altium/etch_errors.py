@@ -56,6 +56,8 @@ CODES: dict[str, Entry] = {
     "COPPER_DRC_ACCEPTED_INVALID": (False, None, "drc_accepted is a list of {rule, object} strings; fix the entries"),
     "COPPER_PULL_SUMMARY_ONLY": (False, None, "the actual copper is a summaries-only pull; pull again with --members "
                                  "and re-run plan-copper"),
+    # TENT-1: copper IR via tenting
+    "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
     # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
     "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
                                "directory); pass an absolute path"),

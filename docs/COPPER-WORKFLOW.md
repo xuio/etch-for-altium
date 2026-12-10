@@ -47,8 +47,8 @@ Reply shape (`report`, one new row):
                      "rows": [{"descriptor": "Clearance Constraint: ... Track (10 mm,5 mm) ...",
                                "members": [{"object": "track", "address": "pcb.copper.net[\"GND\"]",
                                             "member_id": "pcb.copper.net[\"GND\"]/track:0123456789ab"}],
-                               "accepted": false}]}],
-        "unaccepted_count": 1, "complete": true, "capped": false, "accepted": [], "accepted_unmatched": []}
+                               "class": "rule", "blocks": true, "accepted": false}]}],
+        "unaccepted_count": 1, "blocking_count": 1, "complete": true, "capped": false, "accepted": [], "accepted_unmatched": []}
 ```
 
 Row members: each new row names the IR members it hits among the members this apply added. The native row carries
@@ -58,12 +58,29 @@ used (both ends of a `Track (x,y)(x,y)`, or the one end of an un-routed `Track o
 maps to nothing has `members: []` plus `unmapped`: `no_object_geometry` (neither objects nor coordinates) or
 `objects_not_written` (it names objects this apply did not add, for example a pad or older copper).
 
-In `gate` mode the same block also carries `allowed_new`, and a refusal is `COPPER_DRC_REGRESSION` with
+In `gate` mode the same block also carries `allowed_new`; it refuses when `blocking_count` exceeds it (or the DRC delta
+is incomplete), and a refusal is `COPPER_DRC_REGRESSION` with
 `details: {"drc": {...}, "rollback": {"status": "rolled_back", ...}}`.
+
+Row classes (H173 as amended by H177): every row carries `class` and `blocks`. The class comes from the rule name,
+else from Altium's descriptor text (a renamed rule keeps it):
+
+| class | rows | blocks in `gate` |
+|---|---|---|
+| `silk` | silk-to-silk, silk-to-solder-mask | no |
+| `mask_cross_net` | minimum solder mask sliver between a via, track or arc and a pad of another net (an unnetted pad counts as another net) | yes |
+| `mask_other` | any other mask sliver pair (same net, pad-pad, via-via) | no |
+| `mask_unclassified` | a mask sliver row without both objects | yes (fail closed) |
+| `rule` | every other rule (clearance, width, ...) | yes |
+
+`blocking_count` counts the unaccepted rows that block plus rows past the native cap; `unaccepted_count` counts every
+unaccepted row. An `accepted_drc` entry also accepts a blocking row. `report` mode keeps the write in every case and
+lists each row with its class.
 
 ## Accepted violations
 
-Rows that are known and fine (for example silkscreen/soldermask classes on a bench board) go into the desired bundle:
+Rows that are known and fine go into the desired bundle (silk and same-net / pad-pad mask rows never block, see the
+row classes above; a cross-net mask sliver row does until accepted):
 
 ```json
 "accepted_drc": [
