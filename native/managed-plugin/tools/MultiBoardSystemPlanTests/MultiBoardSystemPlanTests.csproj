@@ -12,6 +12,7 @@
     <!-- The exact Altium-free multi-board system plan core the Worker compiles (same pattern as RenderLayerTests). -->
     <Compile Include="..\..\src\Etch.Plugin\MultiBoardSystemPlan.cs" Link="MultiBoardSystemPlan.cs" />
     <Compile Include="..\..\src\Etch.Plugin\JsonFields.cs" Link="JsonFields.cs" />
+    <Compile Include="..\..\src\Etch.ProviderData\LengthCore.cs" Link="LengthCore.cs" />
     <Compile Include="..\..\src\Etch.Plugin\CanonicalJson.cs" Link="CanonicalJson.cs" />
   </ItemGroup>
 </Project>
