@@ -477,8 +477,36 @@ internal static class PcbRuleSystem
             differential_pair_count = manager.GetConstraintDifferentialPairCount(),
             creepage = Rows(manager.GetCreepageConstraintCount(), manager.GetCreepageConstraint),
             z_axis_clearance = Rows(manager.GetZAxisClearanceConstraintCount(), manager.GetZAxisClearanceConstraint),
-            other = Rows(manager.GetOtherConstraintCount(), manager.GetOtherConstraint)
+            other = Rows(manager.GetOtherConstraintCount(), manager.GetOtherConstraint),
+            object_constraints = ObjectConstraints(manager),
         };
+    }
+
+    /// <summary>Constraints attached to a constraint object (net, net class, differential pair class, xNet class,
+    /// xSignal class): where pcb.constraints.schematic_probe.apply's add_width writes (a net, else the 'All Nets'
+    /// class). Only objects with at least one constraint are listed. Read-only.</summary>
+    private static object[] ObjectConstraints(RT_SchConstraintsManager.ISchConstraintsManager manager)
+    {
+        var rows = new List<object>();
+        void Add(string kind, int count, Func<int, object?> read)
+        {
+            for (var index = 0; index < count; index++)
+            {
+                if (read(index) as RT_SchConstraintsManager.ISchConstraintObject is not { } owner || owner.GetConstraintCount() <= 0)
+                    continue;
+                var constraints = new List<object>();
+                for (var c = 0; c < owner.GetConstraintCount(); c++)
+                    if (owner.GetConstraint(c) is { } constraint)
+                        constraints.Add(Constraint(constraint));
+                rows.Add(new { owner_kind = kind, owner = owner.GetName(), constraints });
+            }
+        }
+        Add("net", manager.GetConstraintNetCount(), i => manager.GetConstraintNet(i));
+        Add("net_class", manager.GetConstraintNetClassCount(), i => manager.GetConstraintNetClass(i));
+        Add("differential_pair_class", manager.GetConstraintDifferentialPairClassCount(), i => manager.GetConstraintDifferentialPairClass(i));
+        Add("xnet_class", manager.GetConstraintxNetClassCount(), i => manager.GetConstraintxNetClass(i));
+        Add("xsignal_class", manager.GetConstraintxSignalClassCount(), i => manager.GetConstraintxSignalClass(i));
+        return rows.ToArray();
     }
 
     private static string[] Names(int count, Func<int, string?> name) =>

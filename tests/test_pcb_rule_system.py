@@ -292,3 +292,18 @@ def test_schematic_probe_apply_is_its_own_mutating_action():
     action = ACTIONS["pcb.constraints.schematic_probe.apply"]
     assert action["effect"] == "write-design"
     assert set(action["params"]) == {"path", "project", "mode", "expected_sha256"}
+
+
+def test_manager_readback_lists_constraints_attached_to_nets_and_classes():
+    # CSTRSCH11: the write probe adds its constraint to an ISchConstraintObject (a net, else the 'All Nets' class);
+    # the readback must enumerate those per-object constraints, not only sets/creepage/z-axis/other.
+    manager = _between(SOURCE, "private static object Manager(", "private static string[] Names(")
+    assert "object_constraints = ObjectConstraints(manager)," in manager
+    objects = _between(SOURCE, "private static object[] ObjectConstraints(", "private static string[] Names(")
+    for getter in ("GetConstraintNet(", "GetConstraintNetClass(", "GetConstraintDifferentialPairClass(",
+                   "GetConstraintxNetClass(", "GetConstraintxSignalClass("):
+        assert getter in objects, getter
+    assert "as RT_SchConstraintsManager.ISchConstraintObject" in objects
+    assert "GetConstraintCount()" in objects and "GetConstraint(" in objects
+    for forbidden in ("AddOrUpdate", "RemoveConstraint", "SaveConstraintsXml", "StartTransaction", "SetModified"):
+        assert forbidden not in objects, forbidden

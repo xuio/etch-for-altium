@@ -129,6 +129,10 @@ which always share one version number.
 
 ### Fixed
 
+- Schematic constraint manager readback (`pcb.constraints.inspect`, flattened and per-document schematic managers) now lists
+  `object_constraints`: constraints attached to nets, net classes, differential pair classes, xNet and xSignal
+  classes, where `pcb.constraints.schematic_probe.apply` mode `add_width` writes; before, such constraints were
+  invisible to the readback (CSTRSCH11).
 - Action dialog policy: a floating dock frame (`TClientBarControl`) that is owned by Altium but sampled while its
   owner is disabled for a moment (Altium closing a document) is re-sampled at most twice, 250 ms apart, before it
   fails closed as `ACTION_DIALOG_UNKNOWN`; unowned frames and denied titles still fail closed at once. Seen at the
