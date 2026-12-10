@@ -6,6 +6,10 @@ which always share one version number.
 ## Unreleased
 
 ### Added
+- `validate-sheet-plan` runs an offline schematic compile check (SCH-CHECK1): `NET_MULTIPLE_NAMES` when net
+  labels, power ports, ports, sheet entries or harness members (carrier.entry) give one sheet net several names
+  (Altium's eError_MultipleNamesForNet, BENCH1 B5/B6), and `HARNESS_FILE_NOT_SHEET_NAMED` when a harness
+  definition file is not named after a sheet that holds its connector (B3). Findings name the sheet and object.
 - `pcb.rules.apply` writes Board Outline Clearance rules (B14): kind `board-outline-clearance`
   (`eRule_BoardOutlineClearance`) with `gap_nm`, read back after close/reopen and pulled in the apply shape, so a
   board-setup round trip keeps it; it was `RULE_KIND_UNSUPPORTED` before. The design header compiles the kind
@@ -71,7 +75,7 @@ which always share one version number.
 - `schematic.apply` harness connectors now place their type label (the harness type text) instead of
   leaving it at the sheet origin (0,0): an explicit `type_label_at_internal` wins; an `update` keeps the
   placed label's offset from the connector (and the connector location when it names none); otherwise the
-  label sits 10 mil above the connector's top-left corner with native autoposition on. A label stranded at
+  label sits 100 mil above the connector's top-left corner with native autoposition on. A label stranded at
   the origin by older applies is re-placed by the next update. The readback reports
   `type_label: {location, autoposition}`.
 - `pcb.routing.context` pad rows report slot and square holes again (PADHOLE-FIX2): `hole_shape` came from

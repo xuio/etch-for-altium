@@ -55,6 +55,9 @@ def core_cases():
     "reopen_never_lists_the_project_file",
     "schdoc_content_hash_equal_across_volatile_ids", "schdoc_content_hash_sees_real_changes",
     "schdoc_content_hash_not_cfb_is_null",
+    "harness_type_label_default_sits_above_top_left_with_autoposition", "harness_type_label_default_gap_is_100_mil",
+    "harness_type_label_explicit_ir_location_wins", "harness_type_label_update_keeps_offset_and_autoposition",
+    "harness_type_label_update_repairs_factory_origin_label",
 ])
 def test_plugin_core_case_passed(core_cases, case):
     passed, skipped = core_cases
