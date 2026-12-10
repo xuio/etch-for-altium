@@ -181,10 +181,16 @@ the via-sites reply for vias). Rows carry native DRC kind names so they compare 
 | `Clearance` | track/arc/via/pad of different nets closer than the rule (per-net context rule, else 0.254 mm) | yes |
 | `ViasUnderSMD` | via inside an SMD pad; pads named by `--via-in-pad-ok` (EP via arrays) are listed under `non_blocking` | yes, unless allowed |
 | `HoleToHoleClearance` | drilled holes closer than `--hole-gap` (default 0.254 mm) | yes |
-| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver`; tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | yes |
-| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected | yes |
+| `MinimumSolderMaskSliver` | mask web between openings under `--mask-sliver` (via/via, via/pad and pad/pad, as the native rule); tented vias (`--tented`, per-via `tent_top`/`tent_bottom`) open nothing | via vs pad of another net; pad/pad and same-net rows are `non_blocking` |
+| `UnRoutedNet` | net whose pads are not joined by its copper; `--plane-net` nets count drilled objects as connected. A context net with pads but no copper gets one row per context `connections` row (the native ratsnest), else one per pad island beyond the first | yes |
 | `DanglingVia` | via touching no copper of its net | yes |
 | `DiffPairsRouting` | `--pair P,N`: uncoupled length of the through-path pad to pad over `--pair-max-uncoupled` | yes |
+
+`--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
+obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
+footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
+`X1.NP#1`/`X1.NP#2`. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
+class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
 Every length needs a unit (`0.15mm`); a bare number is refused with `BARE_LENGTH`. Diff pairs measure the through-path
 (pads join at track ends inside their copper; ends from `--pair-end NET=PAD_A,PAD_B`, else the farthest pad pair);
@@ -195,4 +201,7 @@ CLI, `COPPER_CHECK_INPUT_NOT_FOUND` on MCP).
 
 Parity: on the Bench1 r3b board the pair lengths, coupled/uncoupled lengths and skew match the `signal.py` reference to
 0.001 mm, and mask, hole-to-hole, unrouted and clearance counts agree. `signal.py` skips power nets, so a power-net via
-in an SMD pad shows up only here. A native DRC export of the same board is the reference for the remaining classes.
+in an SMD pad shows up only here. Against a native DRC of BENCH1 (pcb.drc, 444 rows; CHECK-2, offline over the saved
+rows): `MinimumSolderMaskSliver` 109/109 and `UnRoutedNet` 28/28 match row for row (no native-only, no etch-only),
+Clearance/HoleToHole 0/0; the native run reports no `ViasUnderSMD` rows, so etch's 10 via-in-pad rows (9 EP
+array U1.49, 1 C6.2) match only with `rule_enabled` off. Silk and room rows are not copper and not checked.

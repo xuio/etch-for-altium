@@ -15,6 +15,11 @@ which always share one version number.
 
 ### Fixed
 - Symbol arcs: the IR uses `start_angle_deg`/`end_angle_deg` (lint L-FIELD flags `start_deg`/`end_deg`), SchLib arcs default `area_color` 12632256, sheet geometry bounds arcs exactly; BENCH1 S1 is a real push-button symbol.
+- `etch copper check` / `etch_copper_check` match a native DRC of BENCH1 for mask slivers (109/109) and unrouted
+  nets (28/28), 0 native-only rows (CHECK-2): nets with context pads but no copper are checked (UnRoutedNet per
+  context connection), pad/pad mask slivers are checked by default (`--pad-pairs` now only adds pad/pad clearance),
+  obstacle-only pads keep their shape (row shape, same-size sibling pad, round NPTH) and same-named obstacles
+  (`X1.NP`, two NPTHs) are both kept; a context `rule_enabled` map drops disabled classes (`disabled_classes`).
 - Sparse component patch: only the position lock (`locked`) refuses a move with `PATCH_COMPONENT_LOCKED`; Altium's
   "Lock Primitives" (`primitive_lock`, on by default) no longer blocks moving a placed component (BUILD5D).
 - Copper apply via tenting persists (TENT-FIX1B/1C): Altium takes via tenting from the Solder Mask Expansion rule
