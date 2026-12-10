@@ -776,8 +776,10 @@ internal static partial class AnnotationSwapActions
                 // Record etch's own compile effect at once, also when the compile failed, so a later run never
                 // mistakes a sheet this compile left modified for the user's unsaved work.
                 var projectDocuments = new[] { projectPath, pcbPath, annotationPath }.Concat(preSheets.Keys).ToArray();
-                (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets);
-                compileEffect["transient_cleanup"] = JsonNode.Parse(guarded.GetProperty("candidate_compile_transient_cleanup").GetRawText());
+                var transientCleanup = JsonNode.Parse(guarded.GetProperty("candidate_compile_transient_cleanup").GetRawText());
+                // SWAP-COMPILE-FALSE-CHANGE: a clock the census permitted may move only its bounds (text width); not a real change.
+                (userModified, compileEffect) = CompileEffect(modifiedBefore, projectDocuments, preSheets, postSheets, transientCleanup);
+                compileEffect["transient_cleanup"] = transientCleanup;
                 if (!compiled)
                     throw new ApiException(422, "PROJECT_COMPILE_FAILED", "Project did not compile before annotation/swap inspection.", new
                     {

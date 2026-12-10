@@ -98,6 +98,21 @@ Case("compile: raw text change refused even with clock-like evaluated text",
     !Permitted(RawPrim(22, "3:48:44 PM", "Text String 3:48:44 PM", "=Time"), RawPrim(22, "3:48:45 PM", "Text String 3:48:45 PM", "=Date")));
 Case("compile: raw text equal but moved refused", !Permitted(RawPrim(22, "1", "Text String 1", "=Time"), RawPrim(22, "1", "Text String 1", "=Time", "OTHERID1")));
 
+// SWAP-COMPILE-FALSE-CHANGE: m3 final compile ran across 1:00 AM; "12:59:55 AM" -> "1:00:55 AM" narrowed the CurrentTime
+// parameter's bounds on 46 sheets (raw text "*" unchanged) and annotation_swap.apply rolled back on a clock tick.
+var cleanup = JsonNode.Parse("""[{"path":"C:\\w\\mb\\A.SchDoc","permitted_generated_parameter_changes":[{"unique_id":"GRVUSNHK","before":"12:59:55 AM","after":"1:00:55 AM"}]},{"path":"C:\\w\\mb\\B.SchDoc"}]""");
+var clockIds = CompileTransientRules.PermittedClockIds(cleanup);
+var sheetA = clockIds.GetValueOrDefault("c:\\w\\mb\\a.schdoc");
+Case("swap diff: census clock ids read per sheet (path case-insensitive)", sheetA is not null && sheetA.SetEquals(["GRVUSNHK"]) && clockIds["C:\\w\\mb\\B.SchDoc"].Count == 0);
+Case("swap diff: permitted clock parameter with bounds-only change is a clock tick", CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", "s1", "s1", sheetA));
+Case("swap diff: permitted clock text string with bounds-only change is a clock tick", CompileTransientRules.ClockBoundsOnly("label", "GRVUSNHK", "s1", "s1", sheetA));
+Case("swap diff: clock id not permitted by the census stays a change", !CompileTransientRules.ClockBoundsOnly("parameter", "OTHERID1", "s1", "s1", sheetA));
+Case("swap diff: clock id permitted on another sheet stays a change", !CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", "s1", "s1", clockIds["C:\\w\\mb\\B.SchDoc"]));
+Case("swap diff: permitted clock that also moved or changed raw text stays a change", !CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", "s1", "s2", sheetA));
+Case("swap diff: non-text kind stays a change", !CompileTransientRules.ClockBoundsOnly("component", "GRVUSNHK", "s1", "s1", sheetA));
+Case("swap diff: missing stable fingerprint stays a change", !CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", null, null, sheetA) && !CompileTransientRules.ClockBoundsOnly("parameter", "GRVUSNHK", "s1", "s1", null));
+Case("swap diff: no cleanup rows -> no permitted clocks", CompileTransientRules.PermittedClockIds(null).Count == 0 && CompileTransientRules.PermittedClockIds(JsonNode.Parse("{}")).Count == 0);
+
 // SCH IR spec: two refreshes of an unchanged sheet (CurrentTime evaluated differently) -> same spec and address.
 JsonObject ParamSpec(string evaluated) => Obj($$"""{"kind":"parameter","name":"CurrentTime","value":"*","object_id":41,"object_kind":"parameter","identifier":"{{evaluated}}","description":"Parameter {{evaluated}}","unique_id":"ABCDEFGH","x_internal":100,"y_internal":200}""");
 var specA = SchTextIdentity.Stabilize(ParamSpec("9:31:58 AM"), "*");
