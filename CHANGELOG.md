@@ -144,6 +144,12 @@ which always share one version number.
 
 ### Fixed
 
+- Native document create (HARNESS-CLOSE): when Altium rejects the save of a new document
+  (`NATIVE_DOCUMENT_SAVE_REJECTED`) or the save leaves no file (`NATIVE_DOCUMENT_SAVE_MISSING`), etch now closes the
+  new document without saving instead of leaving it open; the error details add `new_document_closed` and
+  `close_note` (why it stayed open, e.g. a modified flag that does not clear). The Draftsman apply rollback closes
+  the drawing without saving (no save prompt) before it restores or deletes the file, and closes it again right
+  before it deletes a drawing it created.
 - Native document create (HARNESS-RECREATE): Altium keeps the key of a harness document (`.WirDoc`, `.LdrDoc`) it
   created, so creating the same path again in that Altium process fails "same key" and blocks every later create
   until a restart. etch now records each harness path it creates (per instance, keyed by the Altium process id and

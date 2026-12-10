@@ -34,12 +34,34 @@ internal static class ProjectScaffoldActions
         var created = opened ?? throw new ApiException(422, "NATIVE_DOCUMENT_CREATE_FAILED", path, new { kind });
         created.SetModified(true);
         if (!created.DoSafeChangeFileNameAndSave(path, ""))
-            throw new ApiException(422, "NATIVE_DOCUMENT_SAVE_REJECTED", path, new { kind, native_filename = created.GetFileName() });
+            throw SaveFailed(client, created, "NATIVE_DOCUMENT_SAVE_REJECTED", kind, path);
         if (!File.Exists(path) || new FileInfo(path).Length == 0)
-            throw new ApiException(422, "NATIVE_DOCUMENT_SAVE_MISSING", path, new { kind, native_filename = created.GetFileName() });
+            throw SaveFailed(client, created, "NATIVE_DOCUMENT_SAVE_MISSING", kind, path);
         var open = IClientHelper.GetDocumentByPath(client, path);
         if (open is not null)
             IClientHelper.CloseDocument(client, open);
+    }
+
+    /// <summary>The save of a new native document failed: close the new document without saving (it is not left open
+    /// in the session) and return the save error, with whether the close happened and why not.</summary>
+    private static ApiException SaveFailed(IClient client, IServerDocument created, string code, string kind, string path)
+    {
+        var nativeFilename = created.GetFileName();
+        string? closeNote;
+        try { closeNote = CloseDiscarding(client, created); }
+        catch (Exception error) { closeNote = "close failed: " + error.GetBaseException().Message; }
+        return new ApiException(422, code, path, new { kind, native_filename = nativeFilename, new_document_closed = closeNote is null, close_note = closeNote });
+    }
+
+    /// <summary>Closes a document without saving it: clears the modified flag first so Altium raises no save prompt, and
+    /// leaves the document open when the flag does not clear (a close would prompt). Null when closed, else why it stayed open.</summary>
+    internal static string? CloseDiscarding(IClient client, IServerDocument document)
+    {
+        document.SetModified(false);
+        if (document.GetModified())
+            return "modified flag did not clear; a close would prompt to save, so the document stays open";
+        IClientHelper.CloseDocument(client, document);
+        return null;
     }
 
     /// <summary>File names of every document in Altium's server-module document lists (read-only walk, no native create).</summary>
