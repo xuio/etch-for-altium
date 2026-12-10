@@ -388,7 +388,30 @@ internal static class ReloadableWorkerHost
         var code = error.TryGetProperty("code", out var codeValue) ? codeValue.GetString() ?? "ALTIUM_OPERATION_FAILED" : "ALTIUM_OPERATION_FAILED";
         var message = error.TryGetProperty("message", out var messageValue) ? messageValue.GetString() ?? code : code;
         object? details = error.TryGetProperty("details", out var detailsValue) ? detailsValue.Clone() : null;
+        if (error.TryGetProperty("exception_type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String)
+            details = WithExceptionType(details, typeValue.GetString()!);
         throw new ApiException(status, code, message, details);
+    }
+
+    /// <summary>A foreign (native or runtime) exception is diagnosable only by its type, so the Worker's
+    /// <c>exception_type</c> goes into the error details; etch's own <see cref="ApiException"/> is typed by its code.
+    /// Object or missing details get the field; other details stay as they are.</summary>
+    private static object? WithExceptionType(object? details, string exceptionType)
+    {
+        if (exceptionType == "Etch.Plugin.ApiException")
+            return details;
+        var merged = new Dictionary<string, object?>(StringComparer.Ordinal);
+        if (details is JsonElement element)
+        {
+            if (element.ValueKind != JsonValueKind.Object)
+                return details;
+            foreach (var property in element.EnumerateObject())
+                merged[property.Name] = property.Value.Clone();
+        }
+        else if (details is not null)
+            return details;
+        merged.TryAdd("exception_type", exceptionType);
+        return merged;
     }
 
     private static ActionCapability[] ParseCapabilities(string json)

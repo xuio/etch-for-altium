@@ -135,6 +135,10 @@ CODES: dict[str, Entry] = {
     # design.annotation_swap.apply, schematic_update_method "pin": the sheet check compares swaps within one part only
     "SCHEMATIC_PIN_SWAP_CROSS_PART": (False, None, "the pin update method checks pin swaps within one part; plan a "
                                       "swap whose two pins are on the same part, or use the default update method"),
+    # native document create: Altium's own open-document list holds a stale entry ("An item with the same key has
+    # already been added" from OpenNewDocument, HARNESS-DUPKEY); a retry repeats it, only an instance restart clears it
+    "ALTIUM_DOCUMENT_LIST_STALE": (False, None, "Altium's open-document list holds a stale entry; restart the Altium "
+                                   "instance (etch --instance-ctl stop, then start) and run the call again"),
     # host start: an interrupted job's restart rollback left files it could not restore safely (JOURNAL-NO-RESTART-ROLLBACK)
     "JOB_RESTART_ROLLBACK_NEEDS_ATTENTION": (False, None, "the host restarted during a writing job and a file it wrote "
                                              "was changed since or lost its backup, so it was left as found; compare "

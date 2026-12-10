@@ -119,6 +119,13 @@ which always share one version number.
 
 ### Fixed
 
+- Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
+  `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
+  session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
+  action that creates a native document (scaffold, PCB, harness, Draftsman, reusable blocks) now refuses with 409
+  `ALTIUM_DOCUMENT_LIST_STALE` before any write; details carry `native_message`, `exception_type` and a restart hint
+  (only an instance restart clears the list). Errors from the reloadable Worker now keep the Worker's
+  `exception_type` in `details` for exceptions that are not etch's own (before, the host dropped it).
 - `draftsman.drawing.apply`: a failed apply that created the drawing now also undoes its registration in the project.
   The rollback no longer skipped the native removal when the project was loaded hidden, restores the `.PrjPcb` byte-exact
   from a backup if the native save differs, and sets `rollback_verified` only when the drawing, project and board hashes
