@@ -24,6 +24,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 
 | Code | Retryable | Next |
 |---|---|---|
+| `ADD_TWICE` | no | none: a Part or Module object was added twice; create a new instance per address |
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
@@ -93,6 +94,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
+| `FLOAT_QUANTITY` | no | none: a design source used a float; give quantities as strings or integers |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
@@ -117,6 +119,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `MBA_EXPORT_FORMAT_DIALOG_BOUND` | no | none: Altium writes this format only through its save dialog; use format step or parasolid |
 | `MEMORY_BUDGET_EXCEEDED_DURING_APPLY` | no | none: Altium's private memory passed the lifecycle hard cap during the apply and every candidate file was restored (details.journal_path); restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `MEMORY_RESTART_REQUIRED` | no | none: Altium's private memory stayed over the lifecycle hard cap after the previous job; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
+| `MODULE_BUILT_TWICE` | no | none: an internal or integrity fault; report it with the job id |
 | `PAD_OFFSET_ONE_PER_PAD` | no | none: a pad has one offset from the hole for all layers in every pad mode: drop mid_offset_*/bottom_offset_* and stack_layers row offsets, or make them equal to offset_x_internal/offset_y_internal |
 | `PAD_STACK_MID_LAYER1_IS_SUMMARY` | no | none: in a full stack MidLayer1 is the mid summary: set mid_x_size_internal/mid_y_size_internal/mid_shape instead of a different MidLayer1 row |
 | `PCBDOC_CHANGED_BY_EXPORT` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
@@ -141,6 +144,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
 | `PCB_QUERY_ALTIUM_ERROR` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
+| `QUANTITY_PRECISION` | no | none: the quantity is not a whole number of base units (nm, udeg); round it |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
 | `REPORTED_OUTPUT_MISSING` | no | none: Altium reported a generated file it did not write (details.missing_files); check the OutJob output in Altium; a rerun repeats it |

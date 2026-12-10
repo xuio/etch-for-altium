@@ -40,6 +40,11 @@ Entry = tuple[bool, "str | None", str]
 
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
+    # etch_for_altium.design (IR-1): design source errors, raised offline before any Altium call
+    "FLOAT_QUANTITY": (False, None, "a design source used a float; give quantities as strings or integers"),
+    "QUANTITY_PRECISION": (False, None, "the quantity is not a whole number of base units (nm, udeg); round it"),
+    "ADD_TWICE": (False, None, "a Part or Module object was added twice; create a new instance per address"),
+    "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),
