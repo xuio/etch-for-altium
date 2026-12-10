@@ -439,6 +439,23 @@ Check("winforms_settle_after_two_equal_captures", SettleKiCad([partial, full, fu
     Check("dialog_denied_plain_title_passes", !DialogStructuralIdentity.Denied("TFanoutOptionsForm", "Fanout Options"));
     Check("dialog_sign_in_still_denied", DialogStructuralIdentity.SignIn("TForm", "Sign in to Altium 365"));
 }
+{
+    // DIALOG-NAME-RECORD: the invoked control is recorded by its own declared label only.
+    var uia = DialogInvokedControl.Uia("OK", "TXPBitBtn", "ControlType.Button", "", "OK", "TXPBitBtn", "UiaInvoke");
+    Check("invoked_control_uia_records_label", uia is { Name: "OK", MatchedBy: "uia-name", ControlType: "ControlType.Button", AutomationId: null, Activation: "UiaInvoke" });
+    Check("invoked_control_uia_mismatch_is_null", DialogInvokedControl.Uia("Cancel", "TXPBitBtn", "ControlType.Button", "7", "OK", "TXPBitBtn", "UiaInvoke") is null);
+    var win32 = DialogInvokedControl.Win32("&Yes", "TButton", 6, "&Yes", "TButton", "ButtonMessage");
+    Check("invoked_control_win32_records_label_and_id", win32 is { Name: "&Yes", MatchedBy: "window-text", AutomationId: "6", ControlType: null });
+    Check("invoked_control_win32_mismatch_is_null", DialogInvokedControl.Win32("Secret row text", "TButton", 6, "&Yes", "TButton", "ButtonMessage") is null);
+    var json = uia!.ToJson().ToJsonString();
+    Check("invoked_control_json_snake_case", json.Contains("\"automation_id\":null") && json.Contains("\"matched_by\":\"uia-name\"") && json.Contains("\"control_class\":\"TXPBitBtn\""));
+    Check("invoked_control_serializer_snake_case", JsonSerializer.Serialize(uia, new JsonSerializerOptions(JsonSerializerDefaults.Web)).Contains("\"control_type\":\"ControlType.Button\""));
+    var one = new { allowed_controls = new[] { new { control_class = "TXPBitBtn", control_text = "OK" } } };
+    Check("invoked_control_delegation_single", DialogInvokedControl.FromDelegationEvidence(one) is { Name: "OK", ControlClass: "TXPBitBtn", MatchedBy: "declared-allow-list", Activation: null });
+    var two = new { allowed_controls = new[] { new { control_class = "TXPBitBtn", control_text = "OK" }, new { control_class = "TXPBitBtn", control_text = "Cancel" } } };
+    Check("invoked_control_delegation_ambiguous_is_null", DialogInvokedControl.FromDelegationEvidence(two) is null);
+    Check("invoked_control_delegation_missing_is_null", DialogInvokedControl.FromDelegationEvidence(null) is null && DialogInvokedControl.FromDelegationEvidence(new { other = 1 }) is null);
+}
 Console.WriteLine(JsonSerializer.Serialize(new { passed = passed.Count, failed = 0, cases = passed }));
 
 sealed record Box(JsonElement Content);

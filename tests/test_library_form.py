@@ -167,6 +167,27 @@ def test_default_values_are_left_out_and_read_back():
     assert short["solder_mask_expansion"] == "0.1mm" and short["locked"] is True
 
 
+def test_pad_stack_offsets_and_bottom_solder_mask_take_short_length_names():
+    # F05-PADS: plan accepted "solder_mask_bottom_expansion": "0.12mm" but the converge rolled back with
+    # UNKNOWN_FIELD, because these pad lengths had no short (suffix-free) form.
+    full = _full("relay.observed.json")
+    short = library_form.compact(full)
+    pad = _pad(short, "1")
+    pad.update(pad_mode=1, solder_mask_expansion_mode="manual", solder_mask_bottom_expansion="0.12mm",
+               offset_x="0.5mm", offset_y="-0.25mm", mid_offset_x="0.1mm", mid_offset_y="0mm",
+               bottom_offset_x="-0.5mm", bottom_offset_y="0.25mm")
+    expanded = _pad(library_form.expand(short), "1")
+    assert expanded["solder_mask_bottom_expansion_internal"] == 47244
+    assert (expanded["offset_x_internal"], expanded["offset_y_internal"]) == (196850, -98425)
+    assert (expanded["mid_offset_x_internal"], expanded["mid_offset_y_internal"]) == (39370, 0)
+    assert (expanded["bottom_offset_x_internal"], expanded["bottom_offset_y_internal"]) == (-196850, 98425)
+    for name in ("solder_mask_bottom_expansion", "offset_x", "offset_y", "mid_offset_x", "bottom_offset_x"):
+        assert name not in expanded
+    back = _pad(library_form.compact(library_form.expand(short)), "1")
+    assert back["solder_mask_bottom_expansion"] == "0.12mm" and back["bottom_offset_y"] == "0.25mm"
+    assert "offset_x_internal" not in back
+
+
 def test_lengths_take_mm_mil_in_and_old_integers_and_write_the_shortest_exact_mm():
     rng = random.Random(23)
     values = [0, 1, -1, 2, 314961, 846457, 19685, 2147483647, -2147483648, 393701, 10000] + \
