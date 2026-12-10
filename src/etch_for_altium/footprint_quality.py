@@ -620,7 +620,7 @@ def pin1_marker_findings(name: str, primitives: list[dict], profile=None) -> lis
 
 
 def pad_shape_findings(name: str, primitives: list[dict], profile=None) -> list[dict]:
-    """footprint.pad_shape: rounded lands on leaded and QFN/DFN signal pins, rectangular exposed pad."""
+    """footprint.pad_shape: rounded lands on leaded and QFN/DFN signal pins, rectangular on small SOT/SC70/SOD and the exposed pad."""
     from .pad_convention import pad_shape_findings as findings
     return findings(name, primitives, profile)
 

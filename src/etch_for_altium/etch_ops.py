@@ -1776,7 +1776,7 @@ def ipc(bridge: ManagedBridge, stager: etch_daily.Stager, inputs: list[str], *, 
     """Run Altium's IPC footprint batch generator on the host and download the new PcbLibs.
 
     ``pad_shape="profile"`` (the default) then gives the generated footprints the drawing profile's pad shape
-    (``footprint.pad_shape``: rounded lands on leaded and QFN/DFN signal pins, the exposed pad rectangular).
+    (``footprint.pad_shape``: rounded lands on leaded and QFN/DFN signal pins, rectangular on small SOT/SC70/SOD, the exposed pad rectangular).
     Altium's batch generator has no pad-shape input, so etch pulls each library, rewrites the governed pads and
     applies the result natively; ``pad_shape="wizard"`` keeps the generator's lands.
     """
