@@ -1573,6 +1573,14 @@ VERBS: dict[str, dict] = {
         "input": "input-path", "layer": "value", "net": "value", "pad": "value", "project": "input-path",
     }),
     'pcb geometry': _d('read', {"no_cache": "value", "source": "input-path"}),
+    'copper digest': _d('read', {
+        "context": "input-path", "copper": "input-path", "layer": "value", "limit": "value",
+        "max_bytes": "value", "nets": "value", "out": "output-path", "parts": "value", "region_nm": "value",
+    }),
+    'copper freemap': _d('read', {
+        "clearance_nm": "value", "context": "input-path", "copper": "input-path", "layer": "value",
+        "net": "value", "out": "output-path", "region_nm": "value", "step_nm": "value", "width_nm": "value",
+    }),
     'pcb under': _d('read', {
         "layer": "value", "margin_nm": "value", "no_cache": "value", "part": "value", "source": "input-path",
     }),
