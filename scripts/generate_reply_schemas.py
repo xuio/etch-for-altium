@@ -43,6 +43,7 @@ OUT_DIR = ROOT / "fixtures" / "action-schemas" / "returns"
 BUNDLE = ROOT / "generated" / "reply-schemas.json"
 REPO_REPLIES = ROOT / "fixtures" / "action-schemas" / "replies"
 ACTION_REPLIES = ROOT / "fixtures" / "action-replies"
+DEFAULT_ROOTS = (("repo", REPO_REPLIES), ("fixtures", ACTION_REPLIES))
 SCHEMA = "org.etch.reply-schemas"
 VERSION = "1.0.0"
 GENERATOR = "scripts/generate_reply_schemas.py"
@@ -279,9 +280,22 @@ def bundle_of(docs: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def _actions() -> set[str]:
-    sys.path.insert(0, str(ROOT / "src"))
-    from etch_for_altium import etch_actions
-    return {str(row["action"]) for row in etch_actions.catalogue()}
+    """Catalogue action names, read from CapabilityCatalog.cs with generate_api_surface's reader (never from
+    generated/actions.json, which that script writes), so the generators run in any order (GEN-ORDER2)."""
+    from generate_api_surface import actions as catalogue_rows
+    try:
+        rows = catalogue_rows(ROOT / "native/managed-plugin/src/Etch.Plugin/CapabilityCatalog.cs")
+    except ValueError as error:
+        raise SystemExit(f"generate_reply_schemas: {error}") from None
+    return {str(row["action"]) for row in rows}
+
+
+def results(actions: set[str] | None = None) -> dict[str, dict[str, Any]]:
+    """action -> result schema from the recorded replies of the default roots, the same documents a plain run
+    writes; generate_action_schemas takes its results from here, never from generated/reply-schemas.json."""
+    docs = render(collect(list(DEFAULT_ROOTS), _actions() if actions is None else actions))
+    bundle = json.loads(_dump(bundle_of(docs)))    # the bundle text a run writes, read back (canonical key order)
+    return {action: entry["result"] for action, entry in sorted(bundle["results"].items())}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -301,7 +315,7 @@ def main(argv: list[str] | None = None) -> int:
             bad.append(args.bundle.name)
         print("reply-schemas: " + ("stale: " + ", ".join(bad) if bad else f"ok ({len(docs)} actions)"))
         return 1 if bad else 0
-    roots = [("repo", REPO_REPLIES), ("fixtures", ACTION_REPLIES)]
+    roots = list(DEFAULT_ROOTS)
     for spec in args.root:
         label, _, path = spec.partition("=")
         if not label or not path or label in ("repo", "fixtures"):

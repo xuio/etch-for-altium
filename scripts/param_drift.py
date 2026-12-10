@@ -2,7 +2,8 @@
 """Report (never fix) drift between the action catalogue and the managed plugin's handlers.
 
 Catalogue side: ``etch_for_altium.etch_mcp_capabilities.ACTIONS[action]["params"]`` (the
-hand-kept parameter list clients see) plus the required marks in generated/action-params.json.
+hand-kept parameter list clients see) plus the required marks of the action-params document
+(built from the handler source in this run, the same document generated/action-params.json holds).
 Handler side: a static scan of the C# handler named by action-params' ``derived`` field
 (``File.cs:Method``): the fields it reads (action-params' params, which follow ``JsonFields.Only``)
 and the fields it refuses by name with a ``*_REQUIRED`` ApiException.
@@ -32,7 +33,8 @@ DEFAULT_OUTPUT = ROOT / "docs/param-drift.txt"
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from action_params import PLAN_HANDLE_APPLIES, PLAN_HANDLE_LIFECYCLE, PLAN_HANDLE_PLANS, _body  # noqa: E402
+from action_params import PLAN_HANDLE_APPLIES, PLAN_HANDLE_LIFECYCLE, PLAN_HANDLE_PLANS, _body, params_manifest  # noqa: E402
+from generate_api_surface import actions as catalogue_rows  # noqa: E402
 from etch_for_altium.etch_mcp_capabilities import ACTIONS  # noqa: E402
 
 REQUIRED_THROW = re.compile(r'throw\s+new\s+ApiException\(\s*400\s*,\s*"([A-Z_]*REQUIRED)"\s*,\s*"([a-z0-9_]+)"\s*[,)]')
@@ -84,8 +86,14 @@ def handler_body(derived: str) -> str | None:
     return text[start:end]
 
 
+def source_params() -> dict:
+    """The action-params document generate_api_surface writes, built from the handler source in this run (never
+    from generated/action-params.json, so param_drift runs in any order relative to api_surface: GEN-ORDER3)."""
+    return json.loads(params_manifest(PLUGIN, catalogue_rows(PLUGIN / "CapabilityCatalog.cs")))
+
+
 def rows() -> list[tuple[str, str, str]]:
-    params = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))["actions"]
+    params = source_params()["actions"]
     out: list[tuple[str, str, str]] = []
     for action in sorted(ACTIONS):
         catalogue = set(ACTIONS[action].get("params") or {})

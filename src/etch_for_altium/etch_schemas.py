@@ -238,9 +238,12 @@ def verb_schema(rows: list[dict[str, Any]], aliases: dict[str, str] | None = Non
 
 
 def build(action_params: dict[str, Any], shared_keys: Any,
-          verbs: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
-    """The generated/action-schemas.json document (sorted, deterministic)."""
+          verbs: dict[str, dict[str, Any]] | None = None,
+          results: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The generated/action-schemas.json document (sorted, deterministic). ``results`` defaults to
+    :data:`RESULTS`; the generator passes the ones it builds from the recorded replies in the same run."""
     actions = action_params["actions"]
+    results = RESULTS if results is None else results
     params = {name: param_schema(name, actions[name], shared_keys(name)) for name in sorted(actions)}
     return {"schema": SCHEMA, "version": VERSION, "dialect": DIALECT,
             "note": "params generated from generated/action-params.json (handler-source reading); verbs from the "
@@ -248,10 +251,10 @@ def build(action_params: dict[str, Any], shared_keys: Any,
                     "replies (etch_schemas.RESULTS). A null param schema = not derivable from the source.",
             "counts": {"params": sum(1 for value in params.values() if value is not None),
                        "params_missing": sorted(name for name, value in params.items() if value is None),
-                       "verbs": len(verbs or {}), "results": len(RESULTS),
-                       "results_need_capture": sorted(set(NEEDS_CAPTURE) - set(RESULTS))},
+                       "verbs": len(verbs or {}), "results": len(results),
+                       "results_need_capture": sorted(set(NEEDS_CAPTURE) - set(results))},
             "params": params, "verbs": {name: (verbs or {})[name] for name in sorted(verbs or {})},
-            "results": {name: RESULTS[name] for name in sorted(RESULTS)}}
+            "results": {name: results[name] for name in sorted(results)}}
 
 
 @functools.lru_cache(maxsize=1)
