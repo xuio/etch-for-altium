@@ -139,6 +139,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_PAD_SWAP_PAD_AMBIGUOUS` | no | none: several pads of the component share that name; nothing was written (details.pad_matches) |
 | `PCB_PAD_SWAP_PAD_NOT_FOUND` | no | none: the named pad does not exist on exactly one PCB component; nothing was written (details.designator, details.pad); check the footprint pad names |
 | `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
+| `PCB_QUERY_ALTIUM_ERROR` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |

@@ -1,10 +1,12 @@
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Altium.Sch.DataModel.Eco;
 using DXP;
+using Etch.ProviderData;
 
 namespace Etch.Plugin;
 
@@ -26,6 +28,9 @@ internal static class QueryActions
     /// <summary>Content-hash alias of the reviewed schematic parser prompt (captured from a live Cancel:
     /// <c>#32770</c> "X2", OK/Cancel plus icon and message statics; structure
     /// <c>sha256:c1aba2eb7cff45473b5c1d554677a99ab3d0b13f4a0c936860ccd96a2ff6f953</c>).</summary>
+    /// <summary>AD26's OK-only 'Error' TMessageForm (audited profile in config/dialog-structural-identities.json),
+    /// raised by HighlightByExpression on some expressions; declared for pcb.query under H88 (job fbc6aaeb).</summary>
+    internal const string PcbErrorBoxAlias = "sha256:f54db8d227ee6ba57473318125200bcc7029bfd5f59762def3d1d6013c90d31c";
     internal const string ParserPromptAlias = "sha256:ab8f16759af342d8ff87f27b245ab9cd503d90f738db583b3f17f70548f37be9";
 
     // ---------------------------------------------------------------- pcb.query
@@ -33,6 +38,11 @@ internal static class QueryActions
     internal static object Pcb(IClient client, JsonElement parameters)
     {
         var (path, expression, limit) = Request(parameters, "pcb.query", ".PcbDoc");
+        // Lexical pre-check before any Altium call: a provably malformed expression never reaches AD26.
+        var failure = PcbQueryPrecheckCore.Check(expression);
+        if (failure is not null)
+            throw new ApiException(422, "PCB_QUERY_EXPRESSION_INVALID", failure.Message,
+                new { expression, reason = failure.Reason, position = failure.Position, token = failure.Token, suggestion = failure.Suggestion });
         AutomationModule.LeaseDocumentPaths([path]);
         var document = IClientHelper.GetDocumentByPath(client, path) ?? IClientHelper.OpenDocument(client, "PCB", path)
             ?? throw new ApiException(422, "PCBDOC_OPEN_FAILED", path);
@@ -45,10 +55,6 @@ internal static class QueryActions
             var raw = (RT_PCB.IPCB_Board)(object)board;
             var manager = ((RT_PCB.IPCB_BoardEx)(object)board).GetExpressionManager()
                 ?? throw new ApiException(422, "PCB_EXPRESSION_MANAGER_UNAVAILABLE", path);
-            // Non-modal native validator: an invalid expression never reaches the evaluator.
-            if (!manager.IsExpressionValid(expression, raw, out var line, out var character, out var message))
-                throw new ApiException(400, "PCB_QUERY_INVALID", string.IsNullOrWhiteSpace(message) ? "Invalid PCB query expression." : message,
-                    new { expression, line, @char = character, message });
             // The native match channel is the selection flag (eHighlight_Select): snapshot every
             // flag, clear, evaluate, read the selected set, and restore the exact snapshot.
             var objects = ObjectRecords.PcbObjects(board);
@@ -59,7 +65,44 @@ internal static class QueryActions
                 foreach (var value in objects)
                     value.SetState_Selected(false);
                 var methods = new RT_Workspace.THighlightMethodSet(new[] { AltiumEnum.Value<RT_Workspace.THighlightMethod>("eHighlight_Select") });
-                if (!manager.HighlightByExpression(expression, raw, methods))
+                ActionDialogPolicy.Event[] events;
+                object? invalid = null;
+                string? invalidMessage = null;
+                var highlighted = false;
+                ExceptionDispatchInfo? nativeFailure = null;
+                // AD26 can raise its modal 'Error' TMessageForm from the evaluator on expressions the validator
+                // accepted (job fbc6aaeb, H88): the only declared answer is that box's OK; anything else fails closed.
+                using (var policy = ActionDialogPolicy.Start("pcb.query",
+                    [new ActionDialogPolicy.Allow(PcbErrorBoxAlias, "TMessageForm", "Error", "TXPBitBtn", "OK")], TimeSpan.FromSeconds(60)))
+                {
+                    try
+                    {
+                        // Non-modal native validator: an invalid expression never reaches the evaluator.
+                        if (!manager.IsExpressionValid(expression, raw, out var line, out var character, out var message))
+                        {
+                            invalidMessage = message;
+                            invalid = new { expression, line, @char = character, message };
+                        }
+                        else
+                            highlighted = manager.HighlightByExpression(expression, raw, methods);
+                    }
+                    catch (Exception error) { nativeFailure = ExceptionDispatchInfo.Capture(error); }
+                    // Throws the session failure first (unknown dialog closed, delegation missing).
+                    events = policy.Complete(TimeSpan.FromMilliseconds(300));
+                }
+                var box = events.FirstOrDefault(value => value.Status == "handled" && value.DeclaredIdentityAlias == PcbErrorBoxAlias);
+                if (box is not null)
+                    throw new ApiException(422, "PCB_QUERY_ALTIUM_ERROR", "AD26 rejected the PCB query with its modal Error box; etch closed it with OK.", new
+                    {
+                        expression,
+                        dialog_class = box.DialogClass,
+                        dialog_title = box.DialogTitle,
+                        dialog = new { fingerprint_sha256 = box.FingerprintSha256, structural_identity_sha256 = box.StructuralIdentitySha256, control = box.ControlText, action = box.Action }
+                    });
+                nativeFailure?.Throw();
+                if (invalid is not null)
+                    throw new ApiException(400, "PCB_QUERY_INVALID", string.IsNullOrWhiteSpace(invalidMessage) ? "Invalid PCB query expression." : invalidMessage, invalid);
+                if (!highlighted)
                     throw new ApiException(422, "PCB_QUERY_EVALUATION_FAILED", "AD26 HighlightByExpression returned false.", new { expression });
                 matches = objects.Where(value => value.GetState_Selected()).ToArray();
             }

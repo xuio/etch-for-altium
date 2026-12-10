@@ -615,6 +615,13 @@ which always share one version number.
 - `cam.verify.inspect` and `cam.verify.capture` work on Altium 26.12.2.9 (O05-ABI-2612): the CAM viewer binding is
   now pinned per build (26.10.1.5 and 26.12.2.9); other builds still answer `CAM_NATIVE_ABI_UNVERIFIED` (412), whose
   detail now lists the bound builds.
+
+- `pcb.query` error box (PCBQUERY-ERRBOX): an invalid expression no longer leaves Altium's modal "Error" box on the
+  desktop. A lexical pre-check (empty, unbalanced quote/parenthesis, empty group, missing operand, schematic-only
+  identifiers) refuses before any document is leased with 422 `PCB_QUERY_EXPRESSION_INVALID` (position, token,
+  suggestion); other unknown keywords stay with the native check (400 `PCB_QUERY_INVALID`). The native validation and
+  highlight run under an `ActionDialogPolicy` that allows only the OK button of that box and report 422
+  `PCB_QUERY_ALTIUM_ERROR` with the dialog class and title.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

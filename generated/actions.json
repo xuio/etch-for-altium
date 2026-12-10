@@ -3778,7 +3778,7 @@
     },
     {
       "action": "pcb.query",
-      "description": "Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char), HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
+      "description": "Run Altium's PCB query language on a PcbDoc: lexical pre-check (PCB_QUERY_EXPRESSION_INVALID), non-modal native validation (PCB_QUERY_INVALID with line/char), Error box closed as PCB_QUERY_ALTIUM_ERROR, HighlightByExpression select channel with exact selection restore; matches as shared object records plus lengths/widths/net lengths; source hash unchanged.",
       "effect": "read",
       "family": "pcb",
       "maturity": "available",

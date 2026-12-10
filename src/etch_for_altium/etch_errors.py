@@ -40,6 +40,9 @@ Entry = tuple[bool, "str | None", str]
 
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
+    # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
+    "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
+                               "expression"),
     # dblib.inspect (gap LB1): local .DbLib files only, read-only
     "DBLIB_VAULT_REFUSED": (False, None, "Workspace/vault database libraries need a sign-in; etch reads local .DbLib "
                             "files only"),

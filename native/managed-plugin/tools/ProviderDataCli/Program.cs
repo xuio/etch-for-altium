@@ -207,6 +207,23 @@ static int Run(string[] args)
                 }
                 return 0;
             }
+            case "pcb-query-precheck":
+            {
+                // PcbQueryPrecheckCore.Check for every string of spec {"expressions": [...]}; null = passes.
+                var spec = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsObject();
+                var results = new JsonArray();
+                foreach (var item in spec["expressions"]!.AsArray())
+                {
+                    var failure = PcbQueryPrecheckCore.Check(item?.GetValue<string>());
+                    results.Add(failure is null ? null : new JsonObject
+                    {
+                        ["reason"] = failure.Reason, ["position"] = failure.Position, ["token"] = failure.Token,
+                        ["message"] = failure.Message, ["suggestion"] = failure.Suggestion,
+                    });
+                }
+                Console.WriteLine(new JsonObject { ["results"] = results }.ToJsonString());
+                return 0;
+            }
             case "close-decision":
             {
                 // LifecycleRecovery.CloseDecision for --modified, --stale, --force (true/false).
