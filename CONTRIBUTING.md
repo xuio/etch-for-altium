@@ -55,8 +55,9 @@ the pull request which Altium version you tested against and what you ran (suppo
   (`python scripts/generate_api_surface.py`, `python scripts/generate_capability_docs.py` and
   `PYTHONPATH=src python scripts/generate_action_schemas.py`; all take `--check`). The action schemas read the
   params from the handler source and the results from the recorded replies (`scripts/generate_reply_schemas.py`'s
-  reader), not from `generated/action-params.json` or `generated/reply-schemas.json`, so one run of each is final in
-  any order.
+  reader), not from `generated/action-params.json` or `generated/reply-schemas.json`; `scripts/param_drift.py`,
+  the capability matrix and the upgrade-gate fixture read the sources too. No generator reads another one's
+  output, so one run of each is final in any order.
 - Update the docs that describe the behaviour you changed, and add a line to [CHANGELOG.md](CHANGELOG.md).
 - Test fixtures must be synthetic or tiny extracts you have the right to publish. Never commit customer
   designs, vendor libraries under restrictive licences, or Altium's own files.

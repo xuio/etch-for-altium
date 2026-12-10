@@ -152,7 +152,13 @@ which always share one version number.
   `generated/reply-schemas.json` (written by `scripts/generate_reply_schemas.py`, which took its action names from
   `generated/actions.json`), so a changed recorded reply needed the reply generator first. Both now read their
   sources directly: the results come from the recorded replies through the reply generator's own reader, the action
-  names from `CapabilityCatalog.cs`, so every generator runs in any order and one run of each is final.
+  names from `CapabilityCatalog.cs`, so the two run in either order relative to each other and to
+  `scripts/generate_api_surface.py`.
+- Generators (GEN-ORDER3): `scripts/param_drift.py` read `generated/action-params.json` (written by
+  `scripts/generate_api_surface.py`), so a run before it wrote a stale `docs/param-drift.txt`. It now builds the
+  params from the handler source with the same reader. `scripts/generate_capability_docs.py` and
+  `scripts/generate_upgrade_gate_fixture.py` already read `CapabilityCatalog.cs` only and are now guarded by a
+  test, so every generator reads sources, never another generator's output: one run of each, in any order, is final.
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every
