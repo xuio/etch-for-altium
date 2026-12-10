@@ -3327,7 +3327,11 @@ regions (`unique_id` null, `ownership_index` 0) with their nets and outlines.
 `pcb.teardrops.inspect/apply` manages reviewed explicit contours as native,
 net-bound copper `IPCB_Region` objects. Altium's registered teardrop command and
 primitive TearDrop bit did not expose durable typed save/reopen state, so they
-are rejected rather than reported as supported. `pcb.testpoints.inspect`,
+are rejected rather than reported as supported. Two counts differ: apply's
+readback `native_count` is the owned regions found after the reopen, while
+inspect's `native_teardrop_count` is the primitives carrying Altium's TearDrop
+flag that etch does not manage, so etch teardrops count in `teardrop_count`.
+`pcb.testpoints.inspect`,
 `allocate` and `validate` use native fabrication/assembly pad/via flags,
 physical side accessibility, style/usage rules and optional native DRC.
 An `allocate` or `teardrops.apply` whose items are all already in place returns

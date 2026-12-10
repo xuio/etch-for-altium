@@ -172,6 +172,8 @@ which always share one version number.
   39981 -> 31645 bytes (418 actions), so ~100 more actions fit under the unchanged 40_000 budget. `--json` rows and
   catalogue text are unchanged.
 
+- docs/MANAGED-API.md: the teardrop section tells apart apply's `native_count` (owned regions read back after
+  the reopen) and inspect's `native_teardrop_count` (Altium TearDrop-flag primitives etch does not manage).
 - `pcb.constraints.inspect` with `open_schematic_manager` also returns `manager_probe` (CSTRSCH2 diagnostic, read-only):
   a 10 s poll of `IDocument.DM_GetSchConstraintsManager` on every logical document while the CstrSCH view is open
   (`polled_ms`, `first_non_null_ms`), and for each opened view the manager lookup through its server document, its
