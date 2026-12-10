@@ -65,6 +65,7 @@ def design_pcb_apply(
     attribution_ledger_path: str = ...,
     desired_bundle_path: str = ...,
     expected_plan_hash: str = ...,
+    import_state: bool = False,
     journal_path: str = ...,
     migration_registry_fingerprint: str = ...,
     observed_bundle_path: str = ...,
@@ -72,6 +73,7 @@ def design_pcb_apply(
     plan_id: str = ...,
     plan_path: str = ...,
     receipt_path: str = ...,
+    state_path: str = ...,
     strict: bool = False,
 ) -> dict[str, Any]:
     """Apply an exact approved board-state plan: stackup, rules, classes, endpoint-identified From-To/xSignal intent..."""
@@ -115,7 +117,9 @@ def design_pcb_plan(
     approval_ledger_path: str = ...,
     approval_request_path: str = ...,
     artifact_path: str = ...,
+    import_state: bool = False,
     plan_path: str = ...,
+    state_path: str = ...,
     strict: bool = False,
 ) -> dict[str, Any]:
     """Build a loss-gated IR-v2 PcbDoc plan; exact approval tuples for promoted stackup, plane assignment, durable typed..."""

@@ -24,7 +24,9 @@ public static class DesignPlanCore
         string observedManifestPath,
         string observedRoot,
         string migrationRegistryFingerprint,
-        JsonArray? grantedApprovals = null)
+        JsonArray? grantedApprovals = null,
+        JsonObject? state = null,
+        bool importState = false)
     {
         var desiredManifest = ReadManifest(desiredManifestPath, desiredRoot, "desired");
         var observedManifest = ReadManifest(observedManifestPath, observedRoot, "observed");
@@ -44,6 +46,12 @@ public static class DesignPlanCore
 
         var desired = Index(DesignMerkle.ReadCollections(desiredManifestPath, desiredRoot));
         var observed = Index(DesignMerkle.ReadCollections(observedManifestPath, observedRoot));
+        // OWN-1: ownership of state-backed kinds comes from the state rows; an adopt of such a kind is a state-only write.
+        var imported = new List<string>();
+        if (state is not null)
+            (observed, imported) = ProjectStateCore.Overlay(observed, ProjectStateCore.Validate(state));
+        bool Declared(string type) => DeclaredOwnership(type) && !(state is not null && ProjectStateCore.IsStateBacked(type));
+        bool CanAdopt(string type) => Adoptable(type) || (state is not null && ProjectStateCore.IsStateBacked(type));
         var granted = ApprovalKeys(grantedApprovals ?? []);
         var operations = new JsonArray();
         var blockers = new JsonArray();
@@ -61,7 +69,7 @@ public static class DesignPlanCore
             // ownership, never a silent 0-op. A family whose ownership the writer cannot store is refused below.
             // A declared-ownership family (component, polygon, polygon-manager, layer-stack) is never an adopt: its "managed" only authorizes this plan's writes.
             var adopt = changes.Count == 0 && before is not null && before["ownership"]?.GetValue<string>() != "managed"
-                && !DeclaredOwnership(after["resource_type"]?.GetValue<string>() ?? "");
+                && !Declared(after["resource_type"]?.GetValue<string>() ?? "");
             if (changes.Count == 0 && !adopt)
                 continue;
             if (adopt)
@@ -87,7 +95,7 @@ public static class DesignPlanCore
             if (approved)
                 approvals.Add(tuple.DeepClone());
             var unwritable = UnwritableChange(resourceType, changes);
-            if (adopt && !Adoptable(resourceType))
+            if (adopt && !CanAdopt(resourceType))
                 unwritable = $"ADOPT_NOT_STORABLE: ownership of resource_type={resourceType} cannot be stored by the writer: the family has no native per-object field for the etch ownership key (only text, fill, region, keepout and dimension do); change the resource or leave it observe";
             string? code = null;
             if (unwritable is null && SetsUnreadableActiveLayer(after))
@@ -174,6 +182,8 @@ public static class DesignPlanCore
             ["approvals"] = approvals,
             ["summary"] = summary
         };
+        if (state is not null)
+            plan["state"] = ProjectStateCore.PlanSection(state, imported, importState);
         plan["content_hash"] = DesignMerkle.QualifiedHash(plan);
         return plan;
     }
@@ -306,6 +316,13 @@ public static class DesignPlanCore
         var loss = DesignMerkle.ReadRootDocument(manifestPath, root, "loss");
         if (loss["complete"]?.GetValue<bool>() != true || (loss["blockers"]?.AsArray().Count ?? 0) != 0)
             throw new InvalidDataException($"The {label} PcbDoc bundle has a nonempty loss report and is observe-only.");
+    }
+
+    /// <summary>Address index of a verified bundle (the read-back resources that ProjectStateCore.AfterApply takes).</summary>
+    public static Dictionary<string, JsonObject> ReadIndex(string manifestPath, string root)
+    {
+        _ = ReadManifest(manifestPath, root, "observed");
+        return Index(DesignMerkle.ReadCollections(manifestPath, root));
     }
 
     private static Dictionary<string, JsonObject> Index(JsonObject collections)

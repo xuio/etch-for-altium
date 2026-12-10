@@ -431,6 +431,12 @@ which always share one version number.
   etch cache, shared by `etch` processes, cleared by any `etch` client's non-read job), `--info`, `--reset`.
 
 ### Changed
+- `design.pcb.plan`/`design.pcb.apply` keep layer-stack and room ownership in the project state file
+  `<project dir>/.etch/state.json` (new optional params `state_path`, `import_state`) instead of `etch:` UniqueIDs
+  (OWN-1). An adopt of these kinds is a state-only write (`status: "state-only"`, PcbDoc untouched); a create or
+  update writes the state rows after readback and restores the previous bytes on rollback; a board with markers
+  and no state rows refuses with 409 `STATE_IMPORT_REQUIRED` until `import_state: true`. Rooms no longer get an
+  `etch:` marker. Docs: DESIRED-STATE.md "Project state file".
 - `library.cmplib.create.apply` refuses before any native save (CMPLIB-CODEONLY, main 06:40): 422
   `LIBRARY_CMPLIB_SAVE_UNAVAILABLE`. No CmpLib save route works without the Workspace connection: detached `SaveToFile`
   returned false, the manager-made document save raised an access violation, and a client-registered CmpLib document
@@ -504,6 +510,9 @@ which always share one version number.
   and a move clears and restores both locks. An IR written before the field existed omits `primitive_lock`: the plan
   ignores it and apply keeps the board's value; an old `locked: true` that meant the primitive lock shows as a plain
   `/spec/locked` change.
+- A managed room created by `design.pcb.apply` no longer rolls back at convergence (BUILD5B2/B10): its ownership
+  now lives in the project state file, so the re-exported room is managed and the second plan is empty instead of
+  an `ADOPT_NOT_STORABLE` adopt. The same holds for a managed 2->4 layer stack (OWN-1).
 - `schematic.sheet_book.apply` with `allowed_compile_warnings` (CLI `etch sheets apply --allow-warning`) no longer
   fails `400 UNKNOWN_FIELD` at its internal re-plan: apply now removes the apply-only field before it calls the plan,
   as it already did for `expected_plan_hash`, `receipt_path` and `fault_after_page`. The plan request from the CLI
