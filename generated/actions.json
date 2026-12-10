@@ -245,6 +245,7 @@
       "maturity": "available-diagnostic",
       "mutating": false,
       "params": {
+        "command": "value",
         "expected_sha256": "handle",
         "path": "design-doc",
         "timeout_ms": "value"
