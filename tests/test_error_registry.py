@@ -207,3 +207,18 @@ def test_download_all_stops_after_the_first_failure():
     else:
         raise AssertionError("download_all swallowed the failure")
     assert len(calls) <= etch_daily.DOWNLOAD_WORKERS, len(calls)  # only requests already in flight
+
+
+def test_field_errors_name_the_current_param_not_the_wire_name() -> None:
+    """The plugin checks wire param names; a FIELD_REQUIRED for outjob.run names out_dir (the current param), never the
+    wire name output_directory, in the message, details and hint (OUTJOB-FIX1)."""
+    value = etch_errors.annotate({"action": "outjob.run", "id": "j1", "error": {
+        "code": "FIELD_REQUIRED", "message": "output_directory", "details": {"missing_fields": ["output_directory"]}}})
+    assert value["error"]["message"] == "out_dir"
+    assert value["error"]["details"]["missing_fields"] == ["out_dir"]
+    assert "params.out_dir is required" in value["hint"]
+    several = etch_errors.annotate({"action": "outjob.run", "error": {"code": "FIELD_REQUIRED",
+                                                                      "message": "project_path, output_directory"}})
+    assert several["error"]["message"] == "project, out_dir"
+    other = {"action": "outjob.run", "error": {"code": "FIELD_REQUIRED", "message": "path"}}
+    assert etch_errors.annotate(other)["error"]["message"] == "path"
