@@ -1,6 +1,7 @@
-"""Write generated/action-schemas.json: a JSON Schema of every native action's params (from
-generated/action-params.json) and the result schemas of etch_schemas.RESULTS. ``--check`` fails when it is stale.
-Run after scripts/generate_api_surface.py (it reads that script's action-params.json)."""
+"""Write generated/action-schemas.json: a JSON Schema of every native action's params and the result schemas
+of etch_schemas.RESULTS. ``--check`` fails when it is stale. The params come from the handler source through the
+same reader scripts/generate_api_surface.py uses for generated/action-params.json (never from that file), so the
+two scripts can run in either order and one run is final (GEN-REGEN-3PASS)."""
 from __future__ import annotations
 
 import argparse
@@ -14,13 +15,25 @@ try:
 except ImportError:  # loaded by path from the tests
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from generated_io import write_if_changed
+from action_params import params_manifest
+from generate_api_surface import actions as catalogue_rows
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "generated/action-schemas.json"
 
 
+def source_params() -> dict:
+    """The action-params document generate_api_surface writes, read from the handler source in this run."""
+    plugin = ROOT / "native/managed-plugin/src/Etch.Plugin"
+    try:
+        rows = catalogue_rows(plugin / "CapabilityCatalog.cs")
+    except ValueError as error:
+        raise SystemExit(f"generate_action_schemas: {error}") from None
+    return json.loads(params_manifest(plugin, rows))
+
+
 def render() -> str:
-    params = json.loads((ROOT / "generated/action-params.json").read_text(encoding="utf-8"))
+    params = source_params()
     verbs = {name: etch_schemas.verb_schema(*etch_mcp_catalog.verb_schema_rows(name)) for name in etch_mcp_catalog.VERBS}
     document = etch_schemas.build(params, etch_paging.shared_keys, verbs)
     compact = {"separators": (",", ":"), "ensure_ascii": False}

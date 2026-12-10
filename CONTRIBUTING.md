@@ -52,8 +52,9 @@ the pull request which Altium version you tested against and what you ran (suppo
 - One logical change per pull request, with tests. Python tests live in `tests/`; contract tests for the
   .NET pieces in `native/managed-plugin/tests/`.
 - If you add or change an action, regenerate `generated/` and the capability matrix
-  (`python scripts/generate_api_surface.py`, `python scripts/generate_capability_docs.py`, then
-  `PYTHONPATH=src python scripts/generate_action_schemas.py`; all take `--check`).
+  (`python scripts/generate_api_surface.py`, `python scripts/generate_capability_docs.py` and
+  `PYTHONPATH=src python scripts/generate_action_schemas.py`; all take `--check`). The action schemas read the
+  params from the handler source, not from `generated/action-params.json`, so one run of each is final in any order.
 - Update the docs that describe the behaviour you changed, and add a line to [CHANGELOG.md](CHANGELOG.md).
 - Test fixtures must be synthetic or tiny extracts you have the right to publish. Never commit customer
   designs, vendor libraries under restrictive licences, or Altium's own files.

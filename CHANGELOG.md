@@ -144,6 +144,10 @@ which always share one version number.
 
 ### Fixed
 
+- Generators (GEN-REGEN-3PASS): `scripts/generate_action_schemas.py` read `generated/action-params.json`, which
+  `scripts/generate_api_surface.py` writes, so running it first left `generated/action-schemas.json` stale until a
+  further pass. It now reads the params from the handler source through the same reader, so the two scripts run in
+  either order and one run is final (`tests/test_action_schemas.py` fails if it reads the generated file again).
 - Native document create (HARNESS-DUPKEY): when Altium's own open-document list holds a stale entry,
   `IClient.OpenNewDocument` throws "An item with the same key has already been added" for every new document in that
   session (seen at `harness.document.create`); etch reported it as a bare 500 `ALTIUM_OPERATION_FAILED`. Every

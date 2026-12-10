@@ -376,7 +376,8 @@ new key is not a break. Client verbs (`pull`, `status`, ...) get param schemas u
 same argparse rows `etch describe` lists: closed (unknown keys fail like `etch_exec`), long-flag spellings as aliases,
 required mutually exclusive options as `oneOf`. `counts.results_need_capture` lists read-set names whose reply has
 no recorded public sample yet (their result schema waits for a VM capture). `scripts/generate_action_schemas.py`
-writes the file (`--check` in CI);
+writes the file (`--check` in CI), reading the params from the handler source with the same reader that writes
+`generated/action-params.json` (never from that file, so generator order does not matter);
 `fixtures/action-schemas/` holds one example params object per action and a recorded reply per result schema,
 validated by `tests/test_action_schemas.py`. Read one name with `etch describe <name> --schema` or MCP
 `etch_describe {"name": ..., "sections": ["schema"]}`.

@@ -2,6 +2,7 @@
 between the CLI and MCP, and the contract test (one example per schema'd name, validated through both shapes)."""
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import subprocess
@@ -274,3 +275,21 @@ def test_verb_param_schema_matches_what_verb_argv_accepts(name: str) -> None:
 
 def test_every_verb_has_a_param_schema() -> None:
     assert set(DOCUMENT["verbs"]) == set(etch_mcp_catalog.VERBS) and DOCUMENT["counts"]["verbs"] == len(DOCUMENT["verbs"])
+
+
+def test_action_schemas_take_params_from_the_handler_source_not_the_generated_file(monkeypatch) -> None:
+    """GEN-REGEN-3PASS: generate_action_schemas once read generated/action-params.json, which
+    generate_api_surface writes, so a run in the other order was stale until a further pass. The params
+    now come from the handler source, so one run in any order is final."""
+    spec = importlib.util.spec_from_file_location("_gen_action_schemas", ROOT / "scripts/generate_action_schemas.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    read_text = Path.read_text
+
+    def guarded(self: Path, *args, **kwargs) -> str:
+        if self.as_posix().endswith("generated/action-params.json"):
+            raise AssertionError(f"generate_action_schemas read {self}")
+        return read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", guarded)
+    assert module.render() == read_text(ROOT / "generated/action-schemas.json", encoding="utf-8")
