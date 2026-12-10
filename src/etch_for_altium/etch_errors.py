@@ -54,6 +54,9 @@ CODES: dict[str, Entry] = {
     "JOB_WAIT_TIMEOUT": (True, "job", ""),
     "RESULT_TOO_LARGE": (False, None, "the reply could not be spilled to disk; free space in the etch state folder"),
     "DRAFTSMAN_EXPORT_UNANCHORED_DIMENSION": (False, None, _STATE),
+    # pcb.drill_pairs.apply replace would drop pairs vias still use (AD26 re-creates them on save); details.pairs
+    "DRILL_PAIR_IN_USE": (False, None, "keep the listed pairs in pairs[] or move their vias to another span first "
+                          "(pcb.via_types.apply assign); details.pairs names each pair and its via_count"),
     "DRAFTSMAN_ANCHOR_NOT_FOUND": (False, None, "move start_mm/end_mm onto a board-view point (outline vertex, pad or "
                                    "hole centre) within 0.5 mm; details.nearest_mm is the closest one on the sheet"),
     "DRAFTSMAN_ANGULAR_LINES_PARALLEL": (False, None, "move line1_mm/line2_mm onto two board-view lines that meet "

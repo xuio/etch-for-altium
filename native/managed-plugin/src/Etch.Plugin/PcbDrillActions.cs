@@ -88,6 +88,19 @@ internal static class PcbDrillActions
                 throw new ApiException(400, "DUPLICATE_DRILL_PAIR", Key(spec));
         }
         var initialPlatformKeys = Pairs(context.Board).Where(pair => PlatformRequired(context.Board, pair)).Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (mode == "replace")
+        {
+            // AD26 re-creates the pair of every used via span on save: dropping one can never persist, so refuse before the backup.
+            var inUse = Etch.ProviderData.DrillPairRemovalCore.UsedRemovals(
+                Read(context.Board).Zip(Pairs(context.Board), (detail, pair) => new Etch.ProviderData.DrillPairRemovalCore.Pair(detail.StartLayer, detail.StopLayer, detail.Kind, PlatformRequired(context.Board, pair))),
+                specs.Select(spec => (RoomActions.StackLayerName(context.Board, Required(spec, "start_layer")), RoomActions.StackLayerName(context.Board, Required(spec, "stop_layer")), Required(spec, "kind"))),
+                PcbHoleActions.UsedSpanCounts(context.Board));
+            if (inUse.Length > 0)
+                throw new ApiException(409, "DRILL_PAIR_IN_USE", "replace would drop drill pairs that vias still use; AD26 re-creates them on save. Keep them in pairs or move the vias first (pcb.via_types.apply assign).", new
+                {
+                    pairs = inUse.Select(item => new { start_layer = item.StartLayer, stop_layer = item.StopLayer, kind = item.Kind, via_count = item.ViaCount }).ToArray()
+                });
+        }
         var backup = Backup(context.Path);
         var changes = new List<object>();
         try
