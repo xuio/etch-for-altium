@@ -70,7 +70,7 @@ of three or more characters (`AA1`, `A10`). Terminal count alone is not the gate
 
 `etch lint` takes a SchLib (it pulls Altium's native state first) or a library bundle JSON and reports each
 violation with a rule id (`L-GRID`, `L-LENGTH`, `L-SIDE`, `L-ANCHOR`, `L-COLOUR`, `L-STROKE`, `L-TEXT`,
-`L-NAME`, `L-PLACE`, `L-GROUP`, `L-BODY`, `L-DESIGNATOR`, `L-PARAMETER`, `L-NC`). On a PcbLib or PcbLib bundle
+`L-NAME`, `L-PLACE`, `L-GROUP`, `L-BODY`, `L-DESIGNATOR`, `L-PARAMETER`, `L-NC`, `L-FIELD`). On a PcbLib or PcbLib bundle
 it checks the footprint rules of the drawing profile (docs/DRAWING-PROFILE.md). Exit code 0 means clean, 4 means
 violations were found. `--drawing-profile NAME_OR_FILE` picks the rules; the report names the profile and its
 hash.

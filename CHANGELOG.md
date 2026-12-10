@@ -14,6 +14,7 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- Symbol arcs: the IR uses `start_angle_deg`/`end_angle_deg` (lint L-FIELD flags `start_deg`/`end_deg`), SchLib arcs default `area_color` 12632256, sheet geometry bounds arcs exactly; BENCH1 S1 is a real push-button symbol.
 - Copper apply gate rows by class (MASK-GATE1, H177 amending H173): every new DRC row in the apply reply has a `class`
   (`silk`, `mask_cross_net`, `mask_other`, `mask_unclassified`, `rule`) and `blocks`; `drc_mode gate` now refuses
   on `blocking_count` (unaccepted rows that block, plus rows past the native cap). Silk rows and same-net / pad-pad

@@ -56,7 +56,7 @@ A whole pad in the short form:
 |---|---|---|
 | Length | footprints: `"0.8mm"`, the shortest mm decimal that is exact; symbols: `"200mil"` (exact) | `"0.8mm"`, `"31.5mil"`, `"0.1in"` (also `nm`, `um`; case and spaces around the unit are ignored); whole nm or refused (`QUANTITY_PRECISION`); a bare number is refused (`BARE_LENGTH`, the message names the field path); under `*_internal` or `*_coord` an integer in Altium coordinates (1 mil = 10000), nothing else |
 | Point | `["1.27mm", "-2.54mm"]` (footprint), `["0mil", "-100mil"]` (symbol) | lists of lengths; `at`, `corner`, `model_origin`; `vertices` and `main_contour` are lists of points, `holes` a list of those |
-| Angle (`rotation_deg`, `hole_rotation_deg`, `start_deg`, `end_deg`, `model_planar_rotation`, `model_rotation`) | decimal string, `"90"` | a number, `90` |
+| Angle (`rotation_deg`, `hole_rotation_deg`, `start_deg`, `end_deg`, `start_angle_deg`, `end_angle_deg`, `model_planar_rotation`, `model_rotation`) | decimal string, `"90"` | a number, `90` |
 | Colour (`color`, `area_color`, `color_3d`) | `"#800000"` | `#RRGGBB` (any case) or Altium's colour integer (blue × 65536 + green × 256 + red) |
 | Pad shape (`shape`, `top_shape`, `mid_shape`, `bottom_shape`) | `rectangular`, `rounded`, `roundedrectangular`, `octagonal` | also `rect`, `round`, `roundrect`, `octagon`, Altium's `e…` names, any case, `_` or `-` |
 | Mask mode (`paste_mask_expansion_mode`, `solder_mask_expansion_mode`) | `rule`, `manual`, `none` | also `no-mask` |
@@ -190,7 +190,7 @@ Every symbol primitive has `kind`, `part` (1; 0 = all parts, the default for par
 | `rectangle` | `at`, `corner`, `line_width`, `color`, `area_color`, `solid`, `transparent` (false) |
 | `line` | `at`, `corner`, `line_width`, `line_style` (`Solid`), `color` |
 | `polyline`, `polygon` | `vertices`, `line_width`, `color`; `polygon` also `area_color`, `solid`, `transparent` (false) |
-| `arc`, `elliptical-arc`, `ellipse` | `at`, `radius`, `secondary_radius`, `start_deg`, `end_deg`, `line_width`, `color` |
+| `arc`, `elliptical-arc`, `ellipse` | `at`, `radius`, `secondary_radius`, `start_angle_deg`, `end_angle_deg`, `line_width`, `color` (symbol arcs use `start_angle_deg`/`end_angle_deg`, not the PcbLib `start_deg`/`end_deg`; the host refuses those and symbol lint flags them as `L-FIELD`) |
 | `ieee-symbol` | `at`, `symbol` (the IEEE glyph by its Altium name: `Dot`, `Clock`, `Schmitt`, `Open Collector`, `High Current`, ...; or Altium's number), `orientation` (`0 Degrees`), `mirrored` (false), `line_width`, `size` (required), `color`; glyph numbers 0..36 |
 
 `font_spec` is `{"name", "size" (points), "rotation", "underline", "italic", "bold", "strikeout"}`; the older `size_internal` is still read.

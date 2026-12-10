@@ -49,7 +49,7 @@ SORTED_COLLECTIONS = {
     "moved": "from",
 }
 ANGLE_FIELDS = {
-    "rotation_deg", "hole_rotation_deg", "start_deg", "end_deg",
+    "rotation_deg", "hole_rotation_deg", "start_deg", "end_deg", "start_angle_deg", "end_angle_deg",
     "model_planar_rotation", "model_rotation",
 }
 
