@@ -1589,7 +1589,7 @@ internal static class PcbTopologyActions
             restored = Hash(path);
         }
         catch (Exception rollback) { throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = rollback.ToString(), backup }); }
-        var byteExact = expectedSha256 is null ? (bool?)null : restored == expectedSha256;
+        var byteExact = expectedSha256 is null ? (bool?)null : Etch.ProviderData.FileSha256.Matches(expectedSha256, restored);
         if (byteExact == false)
             throw new ApiException(500, "ROLLBACK_FAILED", code, new { error = error.ToString(), rollback = new { expected_sha256 = expectedSha256, restored_sha256 = restored, byte_exact = byteExact }, backup });
         throw new ApiException(422, code, "Native PCB topology mutation failed; original restored.", new

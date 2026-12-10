@@ -121,7 +121,7 @@ public static class SchCoordRoundCore
         string actual;
         using (var stream = File.OpenRead(path))
             actual = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
-        if (!actual.Equals(expectedSha256.ToLowerInvariant(), StringComparison.Ordinal))
+        if (!FileSha256.Matches(expectedSha256, actual))
             throw new IOException($"restored hash {actual} != {expectedSha256.ToLowerInvariant()}");
         return actual;
     }
