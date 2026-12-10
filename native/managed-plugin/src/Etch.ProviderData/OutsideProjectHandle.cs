@@ -23,6 +23,12 @@ public static partial class OutsideProjectHandle
         return Convert.ToHexString(HMACSHA256.HashData(salt, payload)).ToLowerInvariant()[..16];
     }
 
+    /// <summary>RECEIPT-OUTSIDE-PATHS: the path a lifecycle receipt (advisory.leases) may name. A document inside the work
+    /// roots keeps its path; any other document (an owner file open next to the job, an unsaved or relative one) is
+    /// written as <c>outside:&lt;hash&gt;</c> under the caller's per-process salt, never by path or file name.</summary>
+    public static string ReceiptPath(string? path, IEnumerable<string>? roots, byte[] salt) =>
+        path is not null && EtchPaths.IsInWorkRoot(path, roots) ? path : Prefix + Hash(path ?? "", salt);
+
     /// <summary>The lifecycle's resource hash of a document (DocumentLifecycle.ResourceHash, which runs in the host): the
     /// file's content SHA-256 when it exists, else the transient-document hash of its kind. The worker reports the
     /// released members of an outside project this way (resource_actuals.released_resource_hashes), never by path.</summary>

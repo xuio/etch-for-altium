@@ -15,6 +15,8 @@ internal sealed record JobResourceBudget(int ExpectedDocumentCount, long MemoryC
 /// <summary>Owns one serial native job's complete editor-document and resource-budget lifecycle.</summary>
 internal sealed class DocumentLifecycleSession
 {
+    // RECEIPT-OUTSIDE-PATHS: per-process salt for receipt paths of documents outside the work roots.
+    private static readonly byte[] ReceiptSalt = RandomNumberGenerator.GetBytes(32);
     [ThreadStatic] private static DocumentLifecycleSession? _current;
     private readonly ManagedJob _job;
     private readonly IClient _client;
@@ -387,7 +389,7 @@ internal sealed class DocumentLifecycleSession
             ["leases"] = new JsonArray(leases.OrderBy(value => value.State.ResourceHash, StringComparer.Ordinal).ThenBy(value => value.Ownership, StringComparer.Ordinal).Select(value => (JsonNode?)new JsonObject { { "kind", value.State.Kind }, { "resource_hash", value.State.ResourceHash }, { "ownership", value.Ownership }, { "modified", value.State.Modified } }).ToArray()),
             ["findings"] = new JsonArray(findings.Select(value => (JsonNode?)value).ToArray()),
             ["restart_policy"] = new JsonObject { { "restart_required", ReloadableWorkerHost.RestartRequired }, { "retained_worker_generations", ReloadableWorkerHost.RetainedContexts }, { "reload_budget", ReloadableWorkerHost.ReloadBudget }, { "reload_enabled", ReloadableWorkerHost.ReloadEnabled }, { "reload_ceiling_disabled", ReloadableWorkerHost.ReloadCeilingDisabled }, { "memory_budget_exceeded", _peakPrivateMemory > _budget.MemoryCeilingBytes }, { "permitted_causes", new JsonArray("configured-memory-budget", "configured-reload-budget", "receipted-native-instability") }, { "watchdog_maximum_restarts", ServerConfig.Load().WatchdogMaximumRestarts }, { "watchdog_window_minutes", ServerConfig.Load().WatchdogRestartWindowMinutes } },
-            ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", value.State.Path }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
+            ["advisory"] = new JsonObject { { "job_id", _job.Id }, { "request_sha256", _job.RequestSha256 }, { "process_id", Environment.ProcessId }, { "started_utc", _job.StartedUtc?.ToString("O") }, { "completed_utc", DateTimeOffset.UtcNow.ToString("O") }, { "receipt_path", DocumentLifecycle.ReceiptPath(_job.Id) }, { "retained_document_path", _retainedPath }, { "opened_modified_refusals", openedModifiedRefusals }, { "leases", new JsonArray(leases.Select(value => (JsonNode?)new JsonObject { { "path", OutsideProjectHandle.ReceiptPath(value.State.Path, null, ReceiptSalt) }, { "server", value.State.Server }, { "ownership", value.Ownership } }).ToArray()) } }
         };
         if (memoryCensus is not null)
             report["advisory"]!.AsObject()["memory_census"] = memoryCensus;

@@ -96,3 +96,24 @@ def test_lifecycle_accepts_released_resource_hashes():
 def test_capability_declares_project_handle():
     caps = (ROOT / "src/etch_for_altium/etch_mcp_capabilities.py").read_text()
     assert """'workspace.close_project': _d('write-host', {"project_path": "design-doc", "project_handle": "handle"}),""" in caps
+
+
+@needs_cli
+def test_receipt_path_hides_documents_outside_the_work_roots():
+    # RECEIPT-OUTSIDE-PATHS: lifecycle receipts (advisory.leases) keep paths inside the work roots and write only a
+    # salted hash for anything else (owner files may be open next to the job).
+    root = r"C:\Etch\work"
+    inside = root + r"\proj\Board.PcbDoc"
+    got = _cli("outside-receipt-path", "--root", root, "--salt-hex", "00" * 32,
+               "--path", inside, "--path", PRIVATE, "--path", r"C:\Etch\workshop\X.SchDoc", "--path", "")["paths"]
+    assert got[inside] == inside
+    assert got[PRIVATE] == "outside:" + _handle(PRIVATE).split("-")[1]
+    for value in (got[PRIVATE], got[r"C:\Etch\workshop\X.SchDoc"], got[""]):
+        assert re.match(r"^outside:[0-9a-f]{16}$", value), value
+
+
+def test_receipt_advisory_leases_write_receipt_paths():
+    source = LIFECYCLE.read_text()
+    assert '{ "path", value.State.Path }' not in source
+    assert '{ "path", OutsideProjectHandle.ReceiptPath(value.State.Path, null, ReceiptSalt) }' in source
+    assert "RandomNumberGenerator.GetBytes(32)" in source

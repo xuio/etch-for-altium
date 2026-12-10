@@ -253,6 +253,16 @@ static int Run(string[] args)
                 Console.WriteLine(new JsonObject { ["handle"] = handle }.ToJsonString());
                 return 0;
             }
+            case "outside-receipt-path":
+            {
+                // OutsideProjectHandle.ReceiptPath: inside the --root(s) the path, else outside:<salted hash>.
+                var salt = Convert.FromHexString(options["salt-hex"][0]);
+                var paths = new JsonObject();
+                foreach (var path in options.TryGetValue("path", out var values) ? values : [])
+                    paths[path] = Etch.OutsideProjectHandle.ReceiptPath(path, options["root"], salt);
+                Console.WriteLine(new JsonObject { ["paths"] = paths }.ToJsonString());
+                return 0;
+            }
             case "outside-project-handle-parse":
             {
                 // OutsideProjectHandle.TryParse: the hash part of a well-formed handle, else null.
