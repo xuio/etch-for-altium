@@ -7,6 +7,13 @@ consumed by `etch sheets plan|apply`; any schematic layout generator can emit it
 Machine schema: [`sheet-drawing-plan.schema.json`](sheet-drawing-plan.schema.json)
 (`org.etch.sheet-drawing-plan` v0.1.1; 0.1.0 plans remain valid).
 
+Book versions: **0.3.0** is the 0.2.0 book schema unchanged plus one rule:
+a component (`symbol`) or `sheet_symbol` whose `id` equals its `designator`
+is refused with `BOOK_ID_IS_DESIGNATOR` (designators are never keys; use a
+stable id such as an instance path). 0.1.x and 0.2.0 plans keep working: the
+same check is a non-blocking warning (`warnings[]`, code
+`BOOK_ID_IS_DESIGNATOR`, count + first 5 ids), never a refusal.
+
 ## Binding-hash definition
 
 `bindings.schlib_content_hash` is the **canonical observed-bundle

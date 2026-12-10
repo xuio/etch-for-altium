@@ -117,15 +117,15 @@ internal static class PcbCopperApplyActions
             JsonObject? drc = null;
             if (drcBefore is not null)
             {
-                var delta = RouteApplyGuard.Compare(drcBefore, PcbTopologyActions.DrcRows(client, context.Path, "copper-after"));
-                drc = new JsonObject
-                {
-                    ["before"] = delta.Before, ["after"] = delta.After, ["added_count"] = delta.Added.Count, ["removed_count"] = delta.RemovedCount,
-                    ["allowed_new"] = allowedNew, ["added_by_rule"] = JsonSerializer.SerializeToNode(delta.AddedByRule),
-                    ["added"] = JsonSerializer.SerializeToNode(delta.Added.Take(50).Select(row => new { rule = row.Rule, descriptor = row.Text }))
-                };
+                // B15: both passes run above the board's 500 limit; a run that still hits its limit is a capped delta,
+                // compared on every non-unrouted row plus the plan's nets and never accepted as clean.
+                var drcAfter = PcbTopologyActions.DrcRows(client, context.Path, "copper-after");
+                var delta = RouteApplyGuard.Compare(drcBefore, drcAfter, plans.Select(row => (string?)row.Net));
+                var max = Math.Max(drcBefore.MaxViolations, drcAfter.MaxViolations);
+                drc = RouteApplyGuard.Receipt(delta, allowedNew, max);
                 if (RouteApplyGuard.Refuses(delta, allowedNew))
-                    throw new ApiException(422, "COPPER_DRC_REGRESSION", $"The written copper adds {delta.Added.Count} DRC violation(s) (allowed {allowedNew}); the original was restored.", new { drc });
+                    throw new ApiException(422, "COPPER_DRC_REGRESSION", delta.Capped ? RouteApplyGuard.RefusalMessage(delta, allowedNew, "written copper", max)
+                        : $"The written copper adds {delta.Added.Count} DRC violation(s) (allowed {allowedNew}); the original was restored.", new { drc });
             }
             return new
             {

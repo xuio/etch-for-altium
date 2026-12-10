@@ -41,15 +41,12 @@ Entry = tuple[bool, "str | None", str]
 #: Explicit codes (checked before the families).
 CODES: dict[str, Entry] = {
     # etch_for_altium.design (IR-1): design source errors, raised offline before any Altium call
-    "FLOAT_QUANTITY": (False, None, "a design source used a float; give quantities as strings or integers"),
-    "QUANTITY_PRECISION": (False, None, "the quantity is not a whole number of base units (nm, udeg); round it"),
     "ADD_TWICE": (False, None, "a Part or Module object was added twice; create a new instance per address"),
     "MODULE_BUILT_TWICE": (False, None, _INTERNAL),
     # etch design compile (IR-2A)
     "DESIGN_SOURCE_UNREADABLE": (False, None, "the design source could not be read or imported; fix the path or the Python"),
     "DESIGN_IR_STALE": (False, None, "the IR file differs from the compiled source; rerun etch design compile without --check"),
     # etch_for_altium.design.schematic (SCH-TOOLS2: Q1 pins, G2 wire, G3 attach), offline helpers
-    "BARE_LENGTH": (False, None, "a coordinate or length has no unit; give a Length or a string such as '100mil'"),
     "SCH_UNIT_UNREPRESENTABLE": (False, None, "the length is not a whole number of schematic tcoord; use mil steps"),
     "SCH_ROTATION": (False, None, "rotation/orientation must be 0, 90, 180 or 270 and mirror a bool"),
     "SCH_PIN_UNKNOWN": (False, None, "the symbol has no such pin (or a pin designator twice); check the SchLib"),
@@ -67,6 +64,13 @@ CODES: dict[str, Entry] = {
     "SCH_X_JOIN": (False, None, "four or more wire arms would meet; draw two offset T joins"),
     "SCH_ATTACH": (False, None, "the attach request is invalid (kind, net, side, stub); fix the arguments"),
     # pcb.query (PCBQUERY-ERRBOX1): AD26 answered the expression with its modal Error box (closed with OK)
+    # pcb.rules.apply / design.pcb.apply / mcad rule scopes (B17FIX, H169/H170): refused before any change
+    "RULE_SCOPE_INVALID": (False, "describe", "AD26 rejects the normalized rule scope (line/char given); fix the scope"),
+    "RULE_SCOPE_UNIT_REQUIRED": (False, "describe", "A region coordinate in a rule scope has no unit; give mm, mil, um or in"),
+    "RULE_SCOPE_LENGTH_SYNTAX": (False, "describe", "A scope length is finer than 1 nm; give at most nanometre precision"),
+    "RULE_SCOPE_UNIT_UNKNOWN": (False, "describe", "A scope length has an unknown unit suffix; use mm, mil, um or in"),
+    "RULE_SCOPE_BOARD_UNIT_UNKNOWN": (False, "describe", "The board display unit is neither mm nor mil; the scope cannot be "
+                                      "normalized"),
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),
     # dblib.inspect (gap LB1): local .DbLib files only, read-only
@@ -98,6 +102,10 @@ CODES: dict[str, Entry] = {
     "DEVICE_SHEET_AMBIGUOUS": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_IN_PROJECT": (False, None, _STATE),
     "DEVICE_SHEET_PLAN_SCHEMA": (False, None, _FIX_INPUT),
+    # OWN-2 (H165): designators are never keys
+    "BOOK_ID_IS_DESIGNATOR": (False, None, _FIX_INPUT),
+    "COMPONENT_SELECTOR_INVALID": (False, "describe", ""),
+    "SCHEMATIC_DESIGNATOR_AMBIGUOUS": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_PLAN_HASH_MISMATCH": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_RECEIPT_MISMATCH": (False, None, _FIX_INPUT),
     "DEVICE_SHEET_IF_HASH_MISMATCH": (False, "replan", ""),
@@ -317,6 +325,17 @@ CODES: dict[str, Entry] = {
     "MEMORY_RESTART_REQUIRED": (False, None, "Altium's private memory stayed over the lifecycle hard cap after the "
                                 "previous job; restart the Altium instance (etch --instance-ctl stop, then start) and "
                                 "run the call again"),
+    # lengths with units (H170, etch_lengths.py / LengthCore.cs): every length or coordinate input carries a unit
+    "BARE_LENGTH": (False, "describe", "a length needs a unit: give a string such as '0.25mm' or '10mil' (units nm, um, "
+                    "mm, mil, in) or use the field named for its unit (*_nm, *_mil)"),
+    "FLOAT_QUANTITY": (False, "describe", "a float is not an exact length; give a string with a unit such as '0.25mm'"),
+    "LENGTH_UNIT_UNKNOWN": (False, "describe", "the unit is not one of nm, um, mm, mil, in"),
+    "LENGTH_SYNTAX": (False, "describe", "a length is <number><unit> such as '0.25mm', '-10mil' or '1.5 mm' (no exponent)"),
+    "QUANTITY_PRECISION": (False, "describe", "the value is not a whole number of nm (or not exact in the asked unit); "
+                           "round it to the precision you mean"),
+    "LENGTH_OUT_OF_RANGE": (False, "describe", "the length is beyond 1 km or the Altium coordinate range"),
+    "COORD_UNREPRESENTABLE": (False, "describe", "Altium stores lengths in 2.54 nm steps (1 mil = 10000); give a "
+                              "multiple of 127 nm (any whole 0.001 mil or 0.000127 mm step)"),
 }
 
 #: Families: (regex on the code, retryable, next kind or None, reason). First match wins; order = most specific first.

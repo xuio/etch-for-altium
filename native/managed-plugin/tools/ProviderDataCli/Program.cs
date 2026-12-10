@@ -98,6 +98,38 @@ static int Run(string[] args)
                     results.Add((JsonNode?)SchematicUnionPlanCore.Run(item!.AsObject()));
                 Console.WriteLine(results.ToJsonString()); return 0;
             }
+            case "length-vectors":
+            {
+                // LengthCore (H170) over the shared vectors tests/data/length_vectors.json: {result} or {code} per case.
+                var results = new JsonArray();
+                foreach (var item in JsonNode.Parse(File.ReadAllText(Required(options, "vectors")))!["cases"]!.AsArray())
+                {
+                    var c = item!.AsObject();
+                    var value = c["value"];
+                    var strict = c["strict"]?.GetValue<bool>() ?? false;
+                    try
+                    {
+                        JsonNode? result = c["op"]!.GetValue<string>() switch
+                        {
+                            "parse" => LengthCore.ParseLength(value),
+                            "field" => LengthCore.ParseLengthField(c["field"]!.GetValue<string>(), value),
+                            "format" => LengthCore.FormatLength(value!.GetValue<long>(), c["unit"]!.GetValue<string>()),
+                            "altium" => LengthCore.FormatForAltium(value!.GetValue<long>(), c["unit"]!.GetValue<string>(), strict) is var a
+                                ? new JsonObject { ["text"] = a.Text, ["coord"] = a.Coord, ["rounding_nm"] = a.RoundingNm } : null,
+                            "readback" => LengthCore.ParseAltiumLength(value),
+                            "to_coord" => LengthCore.NmToCoord(value!.GetValue<long>(), strict),
+                            "from_coord" => LengthCore.CoordToNm(value!.GetValue<long>(), strict),
+                            var op => throw new InvalidDataException("unknown op " + op),
+                        };
+                        results.Add((JsonNode?)new JsonObject { ["result"] = result });
+                    }
+                    catch (LengthException e)
+                    {
+                        results.Add((JsonNode?)new JsonObject { ["code"] = e.Code });
+                    }
+                }
+                Console.WriteLine(results.ToJsonString()); return 0;
+            }
             case "diff-pairs-plan":
             {
                 // DiffPairCore.Compute (pcb.diff_pairs.plan) for a JSON array of requests; one plan object per request.
@@ -211,6 +243,36 @@ static int Run(string[] args)
                 {
                     Console.WriteLine(new JsonObject { ["error"] = "PATH_NOT_ALLOWED", ["path"] = refused.Message }.ToJsonString());
                 }
+                return 0;
+            }
+            case "pcb-rule-scope-normalize":
+            {
+                // PcbRuleScopeCore.Normalize for every row of spec [{"scope", "board_unit"}] -> [{stored, failure}].
+                var rows = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var results = new JsonArray();
+                foreach (var row in rows)
+                {
+                    var result = PcbRuleScopeCore.Normalize(row?["scope"]?.GetValue<string>(), row?["board_unit"]?.GetValue<string>());
+                    results.Add(new JsonObject
+                    {
+                        ["stored"] = result.Stored, ["rounding_nm"] = result.RoundingNm,
+                        ["failure"] = result.Failure is not { } failure ? null : new JsonObject
+                        {
+                            ["code"] = failure.Code, ["position"] = failure.Position, ["token"] = failure.Token, ["message"] = failure.Message,
+                        },
+                    });
+                }
+                Console.WriteLine(results.ToJsonString());
+                return 0;
+            }
+            case "pcb-rule-scope-same":
+            {
+                // DesignPlanCore.SameRuleScope for every row [{"path", "before", "after", "board_unit"}] -> [bool] (B17FIX2 drift).
+                var rows = JsonNode.Parse(File.ReadAllText(Required(options, "spec")))!.AsArray();
+                var results = new JsonArray();
+                foreach (var row in rows)
+                    results.Add(DesignPlanCore.SameRuleScope(row!["path"]!.GetValue<string>(), row["before"], row["after"], row["board_unit"]?.GetValue<string>()));
+                Console.WriteLine(results.ToJsonString());
                 return 0;
             }
             case "pcb-query-precheck":
@@ -1918,6 +1980,27 @@ static int Run(string[] args)
                 Console.WriteLine(result.ToJsonString());
                 return result["violation_count"]?.GetValue<int>() == 0 ? 0 : 3;
             }
+            case "resolve-component-selectors":
+            {
+                var components = JsonNode.Parse(File.ReadAllText(Required(options, "components")))!.AsArray()
+                    .Select(node => new ComponentSelectorCore.Candidate(node!["stable_id"]!.GetValue<string>(), node["designator"]!.GetValue<string>())).ToArray();
+                var operations = new JsonArray();
+                var resolved = new JsonArray();
+                foreach (var node in JsonNode.Parse(File.ReadAllText(Required(options, "operations")))!.AsArray())
+                {
+                    var resolution = ComponentSelectorCore.Resolve(node!.AsObject(), components);
+                    if (resolution.ErrorCode is not null)
+                    {
+                        Console.WriteLine(new JsonObject { ["error_code"] = resolution.ErrorCode, ["message"] = resolution.Message,
+                            ["candidates"] = new JsonArray(resolution.Candidates.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()) }.ToJsonString());
+                        return 3;
+                    }
+                    operations.Add(resolution.Operation!.DeepClone());
+                    resolved.Add(ComponentSelectorCore.Resolved(resolution));
+                }
+                Console.WriteLine(new JsonObject { ["operations"] = operations, ["resolved"] = resolved }.ToJsonString());
+                return 0;
+            }
             case "plan-sheet-book":
             {
                 var desired = ProviderDocuments.Read(Required(options, "desired"));
@@ -2867,6 +2950,7 @@ static int Usage(int code)
 {
     foreach (var line in OleStreamCommands.UsageLines) Console.Error.WriteLine(line);
     Console.Error.WriteLine("etch work-root-contains [--path PATH ...] [--root DIR ...]");
+    Console.Error.WriteLine("etch length-vectors --vectors JSON");
     Console.Error.WriteLine("etch work-roots-partition [--root DIR ...] [--allowed DIR ...]");
     Console.Error.WriteLine("etch library-output-rules-check --spec JSON");
     Console.Error.WriteLine("etch output-family-check --spec JSON");
@@ -2901,6 +2985,7 @@ static int Usage(int code)
     Console.Error.WriteLine("etch sync-document-contract [--path DOCUMENT] [--output JSON]");
     Console.Error.WriteLine("etch validate-sheet-plan --plan JSON [--library-hashes JSON --library-key KEY] [--schlib-bundle JSON] [--output JSON]");
     Console.Error.WriteLine("etch plan-sheet-book --desired JSON [--prior JSON] [--output JSON]");
+    Console.Error.WriteLine("etch resolve-component-selectors --components JSON --operations JSON");
     Console.Error.WriteLine("etch verify-sheet-book-netlist --plan JSON --compiled JSON [--output JSON]");
     Console.Error.WriteLine("etch publish-library-hash --output JSON --library-key KEY --bundle-content-hash HASH --native-sha256 HASH");
     Console.Error.WriteLine("etch bind-sheet-plan --plan JSON --output JSON --schlib-content-hash HASH [--prior-sheet-state new|HASH] [--replace-local-ports-with-labels true]");

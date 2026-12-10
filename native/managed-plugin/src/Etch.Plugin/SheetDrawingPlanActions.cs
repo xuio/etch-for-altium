@@ -87,7 +87,7 @@ internal static class SheetDrawingPlanActions
     {
         JsonFields.Only(parameters, "schematic.sheet_plan.apply params", "plan_path", "target_path", "project_path", "library_path", "template_path", "library_hashes_path", "library_key", "schlib_bundle_path", "state_path", "plan_artifact_path", "expected_plan_hash", "operator_approval", "approval_path", "attribution_ledger_path", "receipt_path", "netlist_path", "capture_directory", "artifact_path");
         var request = Request.Load(parameters, requireTarget: true);
-        if (request.Plan["version"] is JsonValue bookVersion && bookVersion.TryGetValue<string>(out var bookVersionText) && bookVersionText == "0.2.0")
+        if (request.Plan["version"] is JsonValue bookVersion && bookVersion.TryGetValue<string>(out var bookVersionText) && SheetDrawingPlanCore.IsBookVersion(bookVersionText))
             throw new ApiException(422, "SHEET_PLAN_V2_APPLY_NOT_PROMOTED", "0.2.0 book apply requires a project-wide transaction and native round-trip proof; no document was touched.");
         var expectedPlanHash = Required(parameters, "expected_plan_hash");
         var phaseTimes = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -391,7 +391,7 @@ internal static class SheetDrawingPlanActions
 
     private static JsonObject BuildPlan(Request request)
     {
-        if (request.Plan["version"]?.GetValue<string>() == "0.2.0")
+        if (SheetDrawingPlanCore.IsBookVersion(request.Plan["version"]?.GetValue<string>()))
             throw new ApiException(422, "SHEET_PLAN_V2_APPLY_NOT_PROMOTED", "0.2.0 validation is available, but project-level native plan/apply is not yet promoted; no document was touched.");
         var validation = ValidatePlan(request);
         if (validation["violation_count"]!.GetValue<int>() > 0)

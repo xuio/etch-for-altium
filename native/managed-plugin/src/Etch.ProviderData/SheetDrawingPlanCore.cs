@@ -26,7 +26,7 @@ public static class SheetDrawingPlanCore
 
     public static JsonObject Validate(JsonObject plan, JsonObject? publication = null, string? libraryPath = null, JsonObject? schlibBundle = null)
     {
-        if (plan["version"] is JsonValue versionNode && versionNode.TryGetValue<string>(out var versionText) && versionText == "0.2.0")
+        if (plan["version"] is JsonValue versionNode && versionNode.TryGetValue<string>(out var versionText) && IsBookVersion(versionText))
             return SheetDrawingPlanV2Core.Validate(plan, publication, libraryPath, schlibBundle);
         var violations = new JsonArray();
         void Add(string code, string message, string? id = null, int? index = null)
@@ -168,8 +168,57 @@ public static class SheetDrawingPlanCore
             ["same_sheet_named_connectivity"] = "net-label-only",
             ["authority"] = "shared Altium-free validator; native compiler remains the sole connectivity authority"
         };
+        // The warning is derived from the plan alone and stays outside content_hash, so plan hashes of
+        // pre-0.3.0 books are unchanged (ruling main 14:54: old books are not migrated).
         result["content_hash"] = ProviderDocuments.QualifiedHash(result);
+        if (DesignatorIdWarning(plan) is { } warning)
+            result["warnings"] = new JsonArray(warning);
         return result;
+    }
+
+    /// <summary>Book version whose symbols and sheet symbols must not use their designator as id (OWN-2, H165/H167).</summary>
+    public const string StrictBookVersion = "0.3.0";
+
+    /// <summary>Hierarchical book versions: 0.3.0 is the 0.2.0 schema plus the BOOK_ID_IS_DESIGNATOR refusal.</summary>
+    public static bool IsBookVersion(string? version) => version is "0.2.0" or StrictBookVersion;
+
+    /// <summary>Symbols and sheet symbols (top sheet, then children in order) whose id equals their designator:
+    /// designators are never keys (H165). Returns (page key or null for the top sheet, id).</summary>
+    public static List<(string? Sheet, string Id)> DesignatorIds(JsonObject plan)
+    {
+        var found = new List<(string? Sheet, string Id)>();
+        void Scan(JsonNode? objects, string? sheet)
+        {
+            if (objects is not JsonArray rows)
+                return;
+            foreach (var row in rows.OfType<JsonObject>())
+                if (Text(row, "kind") is "symbol" or "sheet_symbol" && Text(row, "id") is { Length: > 0 } id && id == Text(row, "designator"))
+                    found.Add((sheet, id));
+        }
+        Scan(plan["objects"], null);
+        if (plan["children"] is JsonArray children)
+            foreach (var child in children.OfType<JsonObject>())
+                Scan(child["objects"], Text(child, "page_key"));
+        return found;
+    }
+
+    /// <summary>Non-blocking BOOK_ID_IS_DESIGNATOR warning for books older than 0.3.0 (ruling main 14:54); null when
+    /// no id equals its designator or the book is 0.3.0 (where the same check is a refusal).</summary>
+    public static JsonObject? DesignatorIdWarning(JsonObject plan)
+    {
+        if (Text(plan, "version") == StrictBookVersion)
+            return null;
+        var ids = DesignatorIds(plan);
+        if (ids.Count == 0)
+            return null;
+        return new JsonObject
+        {
+            ["code"] = "BOOK_ID_IS_DESIGNATOR",
+            ["severity"] = "warning",
+            ["count"] = ids.Count,
+            ["ids"] = new JsonArray(ids.Take(5).Select(value => (JsonNode?)JsonValue.Create(value.Id)).ToArray()),
+            ["message"] = $"{ids.Count} symbol/sheet-symbol id(s) equal their designator; designators are not stable keys. Book version {StrictBookVersion} refuses this (use instance-path ids)."
+        };
     }
 
     private static void ValidateJunction(

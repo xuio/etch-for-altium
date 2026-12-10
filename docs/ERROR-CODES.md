@@ -28,7 +28,8 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `ADOPT_UNION_FOREIGN` | no | none: the keepout/dimension to adopt belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `ALTIUM_DOCUMENT_LIST_STALE` | no | none: Altium's open-document list holds a stale entry; restart the Altium instance (etch --instance-ctl stop, then start) and run the call again |
 | `ARC_ENDPOINT_OFF_CIRCLE` | no | `etch_describe name={name}` / `etch describe {name}` |
-| `BARE_LENGTH` | no | none: a coordinate or length has no unit; give a Length or a string such as '100mil' |
+| `BARE_LENGTH` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `BOOK_ID_IS_DESIGNATOR` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `CAVITY_CREATE_FAILED` | no | none: an internal or integrity fault; report it with the job id |
 | `CAVITY_HEIGHT_INVALID` | no | none: height_mm must be > 0 and at most the thickest dielectric next to the layer (details.max_height_nm) |
 | `CAVITY_OUTLINE_INVALID` | no | none: points_mm needs at least 3 [x, y] points with non-zero area and no self-crossing |
@@ -43,11 +44,13 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `CODE_SKILL_TOO_LARGE` | no | none: a skill holds at most 16 KB of code: split it or save a shorter one |
 | `CODE_SKILL_UNKNOWN` | no | none: no skill of that name: etch_api.skills.list() lists the saved ones |
 | `COMPONENT_ITERATOR_UNAVAILABLE` | no | none: Altium returned no group iterator for the component (details: designator); reopen the PcbDoc and retry |
+| `COMPONENT_SELECTOR_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `CONNECTIVITY_OPERATION_MUST_RUN_ALONE` | no | none: this operation runs alone: send it as the only operation of its own plan/apply (details.kind, details.operation_count) |
 | `CONSTRAINTS_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `CONSTRAINT_DELETE_CM_UNSUPPORTED` | no | none: the public API cannot remove a rule from a Constraint Manager board's constraint data; remove it in the Constraint Manager UI (classic boards: pcb.rules.apply) |
 | `CONSTRAINT_DELETE_VALUES_FORBIDDEN` | no | none: op delete removes the whole rule; send it without params.values (params.kind is optional and only checked) |
 | `CONSTRAINT_VALUES_ORDER` | no | none: minimum <= preferred <= maximum must hold after the write; read details.fields and details.nanometers and send values that keep the order |
+| `COORD_UNREPRESENTABLE` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `DBLIB_CONNECTION_FAILED` | no | none: Altium could not read the database behind the .DbLib; check the connection string and that the provider exists on the host |
 | `DBLIB_CREATE_EXISTS` | no | none: the .DbLib already exists; dblib.create only writes new files (choose another name or inspect the existing one with dblib.inspect) |
 | `DBLIB_CREATE_FAILED` | no | none: Altium refused a create/connect/export step; details.steps shows how far it got, the database was restored and the new .DbLib removed |
@@ -97,7 +100,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `FANOUT_APPLY_NO_COPPER` | no | none: fanout apply is refused for now (live runs created no copper); place fanout copper with pcb.routing.topology.apply |
 | `FANOUT_RULE_PERSISTED` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `FENCE_SITES_SKIPPED` | no | none: strict: some fence sites fail the clearance or outline check; read details.changes, or call without strict to place only the passing sites |
-| `FLOAT_QUANTITY` | no | none: a design source used a float; give quantities as strings or integers |
+| `FLOAT_QUANTITY` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `FREE_PRIMITIVE_UNION_FOREIGN` | no | none: the text/fill/region belongs to a union etch does not own (a user union or another etch feature); leave it observed, or remove it from that union in Altium first (details.address, details.union_index) |
 | `GROUPS_COMPONENT_LOCKED` | no | none: the part is locked in the design; unlock it first (design.pcb locked:false), then call again |
 | `HARNESS_WIRING_PROJECT_UNSUPPORTED` | no | none: Altium connects harness wires only in a wiring diagram of a .PrjHar or a free document; create the WirDoc without project_path (or remove it from details.project_path) and retry |
@@ -108,6 +111,9 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `JOB_RESTART_ROLLBACK_NEEDS_ATTENTION` | no | none: the host restarted during a writing job and a file it wrote was changed since or lost its backup, so it was left as found; compare details.files (path, backup, hashes) and restore or keep each file by hand |
 | `JOB_WAIT_TIMEOUT` | yes | `etch_job job_id={job}` / `etch job {job} --wait` |
 | `LAYER_STACK_UNAVAILABLE` | no | none: the board has no readable layer stack; reopen the PcbDoc and retry |
+| `LENGTH_OUT_OF_RANGE` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `LENGTH_SYNTAX` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `LENGTH_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `LIBRARY_CMPLIB_FILE_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `LIBRARY_CMPLIB_HASH_MISMATCH` | no | none: if_hash differs from the file's lower-case sha256; re-read the file and pass the current hash |
 | `LIBRARY_CMPLIB_LOAD_FAILED` | no | none: Altium could not load the .CmpLib into a component set; check that it opens in the Altium CmpLib editor |
@@ -147,7 +153,7 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `PCB_PAD_SWAP_READBACK_FAILED` | no | none: a pad did not keep its swap ids after save; inspect the candidate (details.pads) before retrying |
 | `PCB_QUERY_ALTIUM_ERROR` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `PORT_WIDTH_IGNORED_BY_AUTO_SIZE` | no | none: auto_size true lets Altium size the port and ignores width_internal; set auto_size false to keep the width, or drop width_internal |
-| `QUANTITY_PRECISION` | no | none: the quantity is not a whole number of base units (nm, udeg); round it |
+| `QUANTITY_PRECISION` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `READ_ONLY` | no | none: needs the user (approval, an interactive step or a setting); the reply names the step |
 | `REPLAY_CACHE_FULL` | yes | none: too many signed requests inside the host's replay window (default 60 s); retry after the window ends, wait-idle does not clear it |
 | `REPORTED_OUTPUT_MISSING` | no | none: Altium reported a generated file it did not write (details.missing_files); check the OutJob output in Altium; a rerun repeats it |
@@ -155,12 +161,18 @@ names `etch_plan` / `etch release plan`; a stale hash outside a plan/apply pair 
 | `REUSE_PCB_DESIGNATOR_MAP` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `ROUTER_CHANGED_OTHER_COPPER` | no | none: the operation ran and failed; read message/details (and the job diagnostics) before changing anything |
 | `ROUTER_NO_EFFECT` | no | none: the router command changed no copper (already glossed/retraced, or nothing routable); the board was rolled back unchanged, so do not repeat the same call |
+| `RULE_SCOPE_BOARD_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `RULE_SCOPE_INVALID` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `RULE_SCOPE_LENGTH_SYNTAX` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `RULE_SCOPE_UNIT_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `RULE_SCOPE_UNIT_UNKNOWN` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCAFFOLD_TEMPLATE_NOT_FOUND` | no | none: the resolved scaffold template (details.resolved) does not exist; put the template there or name an existing one and plan again |
 | `SCAFFOLD_TEMPLATE_OUTSIDE_ALLOWED_ROOTS` | no | none: a scaffold or sheet-book template must be a full path under an allowed root or a plain name under etch's template root (details.template_root); correct the template and plan again |
 | `SCHEMATIC_APPLY_READBACK_MISMATCH` | no | none: the written constraints do not re-plan empty; the project folder was restored; report it with the job id |
 | `SCHEMATIC_APPLY_ROLLED_BACK` | no | none: the apply failed and the project folder was restored byte-exact; read details.code |
 | `SCHEMATIC_CONSTRAINT_KIND_UNSUPPORTED` | no | `etch_describe name={name}` / `etch describe {name}` |
 | `SCHEMATIC_CONSTRAINT_NET_REQUIRED` | no | `etch_describe name={name}` / `etch describe {name}` |
+| `SCHEMATIC_DESIGNATOR_AMBIGUOUS` | no | none: the input names something that does not exist or cannot be used; correct the value |
 | `SCHEMATIC_PIN_SWAP_CROSS_PART` | no | none: the pin update method checks pin swaps within one part; plan a swap whose two pins are on the same part, or use the default update method |
 | `SCHEMATIC_PLAN_STALE` | no | `etch_exec name={plan}` / `etch call {plan}` |
 | `SCH_ATTACH` | no | none: the attach request is invalid (kind, net, side, stub); fix the arguments |

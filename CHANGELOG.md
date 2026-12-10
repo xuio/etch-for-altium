@@ -5,6 +5,18 @@ which always share one version number.
 
 ## Unreleased
 
+### Fixed
+- Plan twins (B17FIX2): the Python `design_plan` now compares rule `scope1`/`scope2` in normalized form with
+  the observed board unit like the C# `DesignPlanCore.SameRuleScope`, so a unit-suffixed desired scope against the
+  bare board-unit text Altium stores is no change, and both twins agree.
+- Rule scopes (B17, B18 input side; H169/H170): `pcb.rules.apply`, `design.pcb.apply` and the MCAD height-zone
+  rule never store an invalid scope again. Unit-suffixed lengths (mm, mil, um, in) are parsed to whole nm and
+  written as bare numbers in the board unit (exact in mm; on a mil board rounded to Altium's 0.0001 mil, never
+  refused); the reply echoes `scope1`/`scope2` `{input, stored, rounding_nm}` and `board_unit`. A bare region
+  length is refused (`RULE_SCOPE_UNIT_REQUIRED`), as are unknown units, sub-nm lengths and scopes AD26 rejects
+  (`RULE_SCOPE_INVALID` with line/char), all before any backup or change. `design.pcb.plan` compares rule scopes
+  in normalized form, so a suffixed desired scope against Altium's bare stored text is no change.
+
 ### Added
 - `etch_for_altium.design.schematic` (1.9.0, SCH-TOOLS2, H168 item 1): offline schematic helpers on bound SchLib
   symbols. `pins()` (Q1) gives sheet-absolute pin ends, names, body box and text anchors (mirror = X flip, then
@@ -30,6 +42,22 @@ which always share one version number.
   SYMBOL_PINS_MISMATCH, FOOTPRINT_MODEL_UNBOUND, PAD_MAP_INCOMPLETE, LIBRARY_BINDING_INCOMPLETE,
   LIBRARY_RESOURCE_CONFLICT. Sibling imports of a design source are linted transitively. BENCH1 parts now bind
   `bench1_library.py`; the emitted bundles equal the BENCH1 library IR (`library-ir/`).
+- Lengths with units, core (H170 U1): `etch_lengths.py` (Python) and `LengthCore.cs` (Etch.ProviderData) parse
+  `<number><unit>` (nm, um, mm, mil, in) to exact integer nm, format nm back to the shortest exact decimal with
+  its unit; bare numbers, floats, unknown units and inexact user text are refused with `BARE_LENGTH`,
+  `FLOAT_QUANTITY`, `LENGTH_UNIT_UNKNOWN`, `LENGTH_SYNTAX`, `QUANTITY_PRECISION`, `LENGTH_OUT_OF_RANGE`. At the
+  Altium boundary nm and Altium coordinates convert by rounding to nearest, ties away from zero (U1B):
+  `format_for_altium` returns the rule text in the board unit, the stored coordinate and `rounding_nm`, and
+  `parse_altium_length` reads Altium text back with rounding; strict variants refuse inexact values
+  (`COORD_UNREPRESENTABLE`). Both twins pass the same 175 vectors (`tests/fixtures/length_vectors.json`). No call
+  site uses them yet.
+- Component key hygiene (OWN-2, H165): sheet book version 0.3.0 (the 0.2.0 schema plus the refusal
+  `BOOK_ID_IS_DESIGNATOR` for symbol and sheet_symbol ids equal to their designator); 0.1.x/0.2.0 books plan
+  with a non-blocking warning (count + first 5 ids). `schematic.component_links` plan accepts a `designator`
+  selector (exactly one of `stable_id`/`designator`; must resolve to one uid; reply shows uid + designator; the
+  plan keeps uids only; `COMPONENT_SELECTOR_INVALID`, `SCHEMATIC_DESIGNATOR_AMBIGUOUS`,
+  `SCHEMATIC_COMPONENT_NOT_FOUND`). PCB mirror: a designator-only component key is reviewed
+  (`COMPONENT_KEY_DESIGNATOR_ONLY`), not an identity; key, address and B11 lock rows unchanged.
 - `dblib.create.apply` (gap LB1): creates a NEW local .DbLib through the public SDK (IClient.OpenNewDocument ->
   IDatabaseLibDocument.SetConnectionString with ACE OLEDB 16.0 on an existing Access file guarded by `if_hash`; mode
   `export_from_intlib` adds records through the IntLib export calls), saves, closes and reads it back through
@@ -526,6 +554,10 @@ which always share one version number.
   rule, allowed_new; the same fields as `pcb.routing.topology.apply`), and `drc: true` now refuses a regression.
 
 ### Fixed
+- design.pcb plan/apply on a project without `.etch/state.json` (the first write) no longer fails with
+  `PROJECT_STATE_INVALID` (B12): the C# empty state carried an in-memory int serial that the long-typed check
+  refused. The serial is now read as any non-negative JSON integer (validate, after-apply, plan state section,
+  apply reply); the Python twin also refuses a boolean serial, as JSON and C# do.
 - Component `locked` is now the position lock (Altium "Locked", `IPCB_Primitive` Moveable) instead of the group's
   primitive lock; the primitive lock is a separate optional `primitive_lock` field (pull, plan, apply, schema). A part
   whose primitives are locked but whose position is free is now moved by the placement planner,
@@ -537,6 +569,11 @@ which always share one version number.
 - A managed room created by `design.pcb.apply` no longer rolls back at convergence (BUILD5B2/B10): its ownership
   now lives in the project state file, so the re-exported room is managed and the second plan is empty instead of
   an `ADOPT_NOT_STORABLE` adopt. The same holds for a managed 2->4 layer stack (OWN-1).
+- Route/copper write DRC delta (B15): the before/after passes run with the violation limit raised to 100000
+  (restored and read back); a pass still at the limit gives a `capped` delta (non-unrouted rows + unrouted rows on
+  the plan's nets, `excluded_count`) that is always refused, never accepted as clean. `plan-copper` with an empty
+  actual writes the added nets into `actual_scope` and `apply-copper` re-pulls every written net (B16: no
+  `PULL_HASH_MISSING`).
 - `schematic.sheet_book.apply` with `allowed_compile_warnings` (CLI `etch sheets apply --allow-warning`) no longer
   fails `400 UNKNOWN_FIELD` at its internal re-plan: apply now removes the apply-only field before it calls the plan,
   as it already did for `expected_plan_hash`, `receipt_path` and `fault_after_page`. The plan request from the CLI

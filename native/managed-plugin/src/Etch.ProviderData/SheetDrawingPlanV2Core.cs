@@ -36,8 +36,11 @@ public static class SheetDrawingPlanV2Core
         }
 
         Closed(plan, ["schema", "version", "project", "sheet", "objects", "children", "apply_order", "harness_definitions", "provisional", "expected_netlist", "bindings"], "plan", Add);
-        if (Text(plan, "schema") != SheetDrawingPlanCore.Schema || Text(plan, "version") != "0.2.0")
-            Add("SCHEMA", "Expected org.etch.sheet-drawing-plan version 0.2.0.");
+        if (Text(plan, "schema") != SheetDrawingPlanCore.Schema || !SheetDrawingPlanCore.IsBookVersion(Text(plan, "version")))
+            Add("SCHEMA", "Expected org.etch.sheet-drawing-plan version 0.2.0 or 0.3.0.");
+        if (Text(plan, "version") == SheetDrawingPlanCore.StrictBookVersion)
+            foreach (var (sheet, id) in SheetDrawingPlanCore.DesignatorIds(plan))
+                Add("BOOK_ID_IS_DESIGNATOR", $"Book {SheetDrawingPlanCore.StrictBookVersion}: id {id} equals its designator; use an instance-path id (designators are never keys).", sheet, id);
         if (plan["project"] is not JsonObject project || plan["sheet"] is not JsonObject topOptions || plan["objects"] is not JsonArray topObjects)
         {
             Add("SCHEMA", "project, sheet and objects are required with object, object and array types.");
@@ -524,7 +527,10 @@ public static class SheetDrawingPlanV2Core
             ["native_apply_promoted"] = false,
             ["authority"] = "shared Altium-free 0.2.0 hierarchy/bus/harness validator; native compiler remains the sole connectivity authority"
         };
+        // Warning outside content_hash: pre-0.3.0 plan hashes stay unchanged (ruling main 14:54).
         result["content_hash"] = ProviderDocuments.QualifiedHash(result);
+        if (SheetDrawingPlanCore.DesignatorIdWarning(plan) is { } warning)
+            result["warnings"] = new JsonArray(warning);
         return result;
     }
 

@@ -37,7 +37,15 @@ internal static class PcbActions
         System.Windows.Forms.Application.DoEvents();
     }
 
-    internal static object RunDrc(IClient client, JsonElement parameters)
+    /// <summary>Violation limit of the main pass for a DRC delta (B15): the board's own limit (default 500) truncates the
+    /// list, and at the limit rows outside the window show up as "new". A guarded write runs its before/after passes at
+    /// this limit; the board option is set for the pass only and restored (read back) afterwards.</summary>
+    internal const int DeltaMaxViolations = 100_000;
+
+    // mainMaxViolations: when set above the board's limit, the main pass runs with this violation limit (typed
+    // IPCB_DesignRuleCheckerOptions.SetState_MaxViolationCount, read back) and the board limit is restored afterwards.
+    // One method with an optional limit (no overload), so the generated param/error derivation sees the full body.
+    internal static object RunDrc(IClient client, JsonElement parameters, int? mainMaxViolations = null)
     {
         using var profSpan = Prof.Span("pcb.drc");
         JobProgress.Phase("Running design rule check");
@@ -98,6 +106,8 @@ internal static class PcbActions
         // and clears its own markers, so the main pass below runs on the board's own options and
         // its transient violations are the ones left for design.show.
         var census = PcbCollisionActions.Census(PcbCollisionActions.Options(board));
+        var liftedMax = mainMaxViolations is { } wantedMax && wantedMax > census.max_violations ? wantedMax : (int?)null;
+        var effectiveMax = liftedMax ?? census.max_violations;
         var format = Path.GetExtension(report).Equals(".txt", StringComparison.OrdinalIgnoreCase) ? AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_Text") : AltiumEnum.Value<PCB.TDRCReportFileFormat>("eDRC_HTML");
         // The main pass already checks the authored kind-24 rules when they are in its rule set: then the collision
         // block comes from it (DrcCollisionCore) and no separate pass runs. On any doubt afterwards the separate pass
@@ -159,9 +169,10 @@ internal static class PcbActions
             {
                 checked_kinds = census.batch_rule_kinds,
                 component_clearance_in_batch = census.batch_rule_kinds.Contains((int)AltiumEnum.Value<PCB.TRuleKind>("eRule_ComponentClearance")),
-                max_violations = census.max_violations,
+                max_violations = effectiveMax,
+                board_max_violations = census.max_violations,
                 // At the native limit: further violations may exist (a lower bound, not a total).
-                truncated = violations.Length >= census.max_violations,
+                truncated = violations.Length >= effectiveMax,
                 native_pass_result = passed
             },
             options_census = census,
@@ -196,8 +207,25 @@ internal static class PcbActions
         (bool Passed, PCB.IPCB_Primitive[] Violations) RunMainPass()
         {
             bool mainPassed;
-            using (Prof.Span("drc.main"))
-                mainPassed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, format, false, false);
+            var options = liftedMax is null ? null : PcbCollisionActions.Options(board);
+            try
+            {
+                if (options is not null)
+                    SetMaxViolations(options, liftedMax!.Value, "DRC_MAX_VIOLATIONS_NOT_ADOPTED");
+                using (Prof.Span("drc.main"))
+                    mainPassed = PCB.IPCB_BoardHelper.RunBatchDesignRuleCheck(board, report, format, false, false);
+            }
+            catch
+            {
+                if (options is not null)
+                    try { SetMaxViolations(options, census.max_violations, null); } catch (ApiException) { }
+                if (!initiallyModified)
+                    document.SetModified(false);
+                throw;
+            }
+            // The board keeps its own limit: restored and read back before anything else reads the board.
+            if (options is not null)
+                SetMaxViolations(options, census.max_violations, "DRC_MAX_VIOLATIONS_NOT_RESTORED");
             if (!File.Exists(report))
                 throw new ApiException(422, "DRC_EXECUTION_FAILED", "Native batch DRC did not produce its report.", new
                 {
@@ -208,6 +236,19 @@ internal static class PcbActions
             using (Prof.Span("drc.readback"))
                 return (mainPassed, DrcCollisionCore.Ordered(PcbRuleActions.ObjectsOfKind(board, AltiumEnum.Value<PCB.TObjectId>("eViolationObject")), ViolationOrderKey));
         }
+    }
+
+    /// <summary>Sets the board's DRC violation limit (typed option inside PreProcess/PostProcess) and reads it back;
+    /// a readback other than <paramref name="count"/> throws <paramref name="code"/> (null: best effort, no throw).</summary>
+    private static void SetMaxViolations(RT_PCB.IPCB_DesignRuleCheckerOptions options, int count, string? code)
+    {
+        var server = PCB.GlobalVars.PCBServer ?? throw new ApiException(503, "PCB_SERVER_UNAVAILABLE", "PCB server is unavailable.");
+        server.PreProcess();
+        try { options.SetState_MaxViolationCount(count); }
+        finally { server.PostProcess(); }
+        var adopted = options.GetState_MaxViolationCount();
+        if (adopted != count && code is not null)
+            throw new ApiException(422, code, "The DRC violation limit did not read back as set.", new { requested = count, adopted });
     }
 
     private static object ViolationDetails(PCB.IPCB_Primitive violation)

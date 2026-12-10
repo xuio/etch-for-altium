@@ -589,8 +589,9 @@ internal static class PcbMirrorActions
             return "source-uid:" + uid;
         if (hierarchy.Length > 0 && source.Length > 0)
             return "hierarchy:" + hierarchy + "|designator:" + source;
+        // Designator-only link: keyed for this pull, but the codec reports it as reviewed, not identity (OWN-2, H165).
         if (source.Length > 0)
-            return "designator:" + source;
+            return PcbMirrorCodec.DesignatorOnlyKeyPrefix + source;
         // No schematic link at all (logo, fiducial, mounting hole): the codec's board-only key, so every row this
         // component owns (keepouts, dimensions, pads, footprint copper) and placement apply use the same key (SL1KEY2).
         return hierarchy.Length > 0 ? "" : PcbMirrorCodec.BoardOnlyKey(
