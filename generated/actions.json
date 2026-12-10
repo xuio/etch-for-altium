@@ -3306,6 +3306,9 @@
       "mutating": true,
       "params": {
         "expected_sha256": "handle",
+        "id": "value",
+        "managed_prefix": "value",
+        "nets": "value",
         "operation": "value",
         "path": "design-doc",
         "selected_unique_ids": "handle"

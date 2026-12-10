@@ -166,6 +166,13 @@ which always share one version number.
 
 ### Changed
 
+- `pcb.routing.process.apply` gloss/retrace on etch-owned copper (R10): a retrace that only removes owned copper on
+  the selected nets (the sliver a gloss left) is applied with `removed_only: true` instead of rolling back with
+  `ROUTER_CREATED_NO_COPPER`; a command that changes nothing fails with the new `ROUTER_NO_EFFECT` (422); other
+  removals without new copper are still refused. The result gains `split_indices` (ownership index -> piece count
+  after reopen; pieces are reported, not merged).
+- `pcb.maintenance.run gloss-selected` takes `managed_prefix` + `nets` + `id` for etch-owned copper (runs the governed
+  process gloss); an id-less selection is refused with a `hint` naming that route and `pcb.routing.process.apply`.
 - Leaner `etch actions` text listing (LISTING-BUDGET): rows are unindented `name [flags] summary`, the summary drops
   words the row already shows (a leading `Read-only` on `[r]` rows; a leading verb that is a segment of the action
   name, with its article) and is capped at `LISTING_SUMMARY_CHARS` (58) in the format code. Full catalogue

@@ -394,6 +394,9 @@ def pcb_maintenance_run(
     expected_sha256: str,
     operation: Literal["repour-all", "reanalyze-nets", "reset-error-markers", "gloss-selected"],
     path: str,
+    id: str = ...,
+    managed_prefix: str = ...,
+    nets: Any = ...,
     selected_unique_ids: list[str] = ...,
 ) -> dict[str, Any]:
     """Run native all-polygon repour or exact-selection gloss/teardrop maintenance with backup and close/reopen verification."""

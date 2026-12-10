@@ -89,6 +89,8 @@ CODES: dict[str, Entry] = {
                                               "operation of its own plan/apply (details.kind, details.operation_count)"),
     "PCBDOC_CHANGED_BY_EXPORT": (False, None, _INSPECT),
     "ROUTER_CHANGED_OTHER_COPPER": (False, None, _INSPECT),
+    "ROUTER_NO_EFFECT": (False, None, "the router command changed no copper (already glossed/retraced, or nothing "
+                         "routable); the board was rolled back unchanged, so do not repeat the same call"),
     "PCB_PAD_SWAP_IDS_INVALID": (False, None, "send pad_swap_ids as [{designator, pad, swap_id_pad?, swap_id_part?}], "
                                  "each pad once and with at least one swap id"),
     "PCB_PAD_SWAP_PAD_NOT_FOUND": (False, None, "the named pad does not exist on exactly one PCB component; nothing was "

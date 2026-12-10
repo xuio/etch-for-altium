@@ -341,7 +341,12 @@ internal static class PcbInteractiveRouteActions
                 owned_items_still_present = keptOwned,
                 created_already_owned = created.Count(c => c.Union != 0 && (c.Union & unchecked((int)0x7FFF0000)) == PcbTopologyActions.OwnershipNamespace(prefix))
             };
-            if (created.Count == 0)
+            if (created.Count == 0 && removed.Count == 0)
+                throw new ApiException(422, "ROUTER_NO_EFFECT", "The router command changed no copper (already glossed/retraced, or nothing routable).", new { dispatch, change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
+            // A gloss/retrace may only remove copper (a retrace drops a sliver an earlier gloss left): applied when every
+            // removed item is copper of this prefix on the requested nets; any other removal keeps the refusal below.
+            var removedOnly = operation is "gloss" or "retrace" && created.Count == 0 && removed.All(r => routedNets.Contains(r.Net ?? "") && r.Union != 0 && (r.Union & unchecked((int)0x7FFF0000)) == PcbTopologyActions.OwnershipNamespace(prefix));
+            if (created.Count == 0 && !removedOnly)
                 throw new ApiException(422, "ROUTER_CREATED_NO_COPPER", "The router command finished without new copper.", new { dispatch, change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
             if ((foreignCreated.Count > 0 || foreignRemoved.Count > 0) && !JsonFields.Bool(parameters, "allow_other_copper_changes", false))
                 throw new ApiException(409, "ROUTER_CHANGED_OTHER_COPPER", "The router changed copper outside the selection's nets or owned copper of another prefix.", new { change, fanout_dialog = fanoutDialog, fanout_filter = fanoutFilter });
@@ -383,6 +388,9 @@ internal static class PcbInteractiveRouteActions
                 .Select(pair => (object)new { ownership_index = pair.Key, expected_stable_id = pair.Value }).ToList();
             if (differences.Count > 0)
                 throw new ApiException(422, "ROUTING_READBACK_MISMATCH", "Adopted router copper did not survive save/close/reopen.", new { differences, readback = readback.Values.Where(r => routedNets.Contains(r.Net ?? "")).Select(r => new { r.Key, r.Union }).Take(40).ToArray() });
+            // Gloss/retrace split an owned item into several pieces under one ownership index (pieces are reported,
+            // never merged): index -> piece count after save/reopen, for every earlier-owned index now in > 1 piece.
+            var splitIndices = readback.Values.Where(r => previouslyOwned.Contains(r.Union)).GroupBy(r => r.Union).Where(g => g.Count() > 1).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), g => g.Count());
             var drcAfter = Drc(client, context.Path);
             var delta = DrcDelta(drcBefore, drcAfter);
             if (delta.Added.Count > 0 && !JsonFields.Bool(parameters, "allow_drc_delta", false))
@@ -399,7 +407,9 @@ internal static class PcbInteractiveRouteActions
                 operation,
                 dispatch,
                 change,
+                removed_only = removedOnly,
                 adopted,
+                split_indices = splitIndices,
                 drc_delta = new { before = Count(drcBefore), after = Count(drcAfter), added = delta.Added, removed = delta.Removed },
                 fanout = fanout?.Receipt,
                 fanout_dialog = fanoutDialog,

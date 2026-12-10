@@ -3024,7 +3024,12 @@ earlier call, `Track=True`). It also takes `path`, `expected_sha256`, `managed_p
 governed candidate path. New tracks, arcs and vias become `<id>/<n>` in the topology ownership band of
 `managed_prefix`. Copper of other nets, or owned copper of another prefix, that the command changed fails the call
 unless `allow_other_copper_changes` is true. For gloss and retrace the result reports how many owned items are still
-present. The board is then saved, closed and reopened, the adopted copper is read back, and a batch DRC runs before
+present. A command that changes no copper fails with `ROUTER_NO_EFFECT` (422). A gloss or retrace that only removes
+copper (a retrace drops a sliver an earlier gloss left) is applied with nothing created (`removed_only: true`) when
+every removed item is owned by `managed_prefix` and on the selected nets; any other removal without new copper stays
+`ROUTER_CREATED_NO_COPPER`. `split_indices` maps each earlier-owned ownership index that now has more than one piece
+to its piece count (read back after reopen). etch does not merge the pieces; re-plan with `route plan/apply
+--replace` when it matters. The board is then saved, closed and reopened, the adopted copper is read back, and a batch DRC runs before
 and after: added violations fail the call unless `allow_drc_delta` is true. Any failure restores the original file
 (`PCB_ROUTING_PROCESS_ROLLED_BACK`). Whole-board commands (Situs, route all, fanout all) cannot be reached.
 
@@ -3512,6 +3517,13 @@ and returns `removed_violation_count` and `remaining_violation_count` (re-read a
 violations only in memory; a violation object that was saved with the file (or copied with a board) stays and is
 drawn in every view: the part goes solid green and the measured distance floats beside the board. Run it last,
 before the final DRC and the renders.
+
+`pcb.maintenance.run` operation `gloss-selected` selects by `selected_unique_ids`. Copper that etch placed has no
+UniqueId, so such a selection fails (`SELECTION_REQUIRED` or `PCB_PRIMITIVE_NOT_FOUND`) with a `hint`. For that copper
+send `managed_prefix`, `nets` (1 to 8) and `id` instead of `selected_unique_ids`: the call then runs the governed
+gloss of `pcb.routing.process.apply` (candidate path, ownership and DRC checks, save/reopen, rollback) and returns its
+result. `managed_prefix`/`nets`/`id` with another operation or together with `selected_unique_ids` fail with
+`PCB_MAINTENANCE_OWNED_SCOPE_INVALID`.
 
 `pcb.silkscreen.apply` `placements` puts designators at explicit positions:
 `[{"designator": "R4", "centre_nm": [x, y], "rotation_udeg": 0, "text_height_nm": 1000000, "stroke_width_nm": 150000}]`
