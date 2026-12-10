@@ -1901,7 +1901,7 @@
       },
       {
         "action": "pcb.rules.apply",
-        "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags.",
+        "description": "Create, replace or remove typed scalar design rules; save/reopen readback and rollback; Component Clearance mode named component-body with horizontal gap and boundary/missing-body flags; scopes take unit-suffixed lengths stored as bare board-unit numbers (rounding_nm echoed) and are checked before any change (RULE_SCOPE_INVALID, RULE_SCOPE_UNIT_REQUIRED, RULE_SCOPE_LENGTH_SYNTAX, RULE_SCOPE_UNIT_UNKNOWN, RULE_SCOPE_BOARD_UNIT_UNKNOWN).",
         "family": "pcb",
         "maturity": "available",
         "mutating": true
@@ -3118,7 +3118,7 @@
         "mutating": false
       }
     ],
-    "content_hash": "sha256:5716a463fad7d165c7447b08e8956742db0e5a05e738ad05cb2aec2a4bde8b9a",
+    "content_hash": "sha256:a902ff51e470f9dfc2b4438d15026b4f435ee6efc6e1400fba2587a340cbf06b",
     "host_sha256": "sha256:1609405a60da6024d1695d5c08135d6aa8ad6435afb804119261fedb1f5fe1e5",
     "native_modules": [
       {
@@ -3177,12 +3177,12 @@
         "sha256": "sha256:539586e5740c9ec146c335a75e04295836f1f05fa25cb4201f7a088cd4d1acfa"
       }
     ],
-    "provider_data_sha256": "sha256:6d490824a2b7ebd5cce1c00d68a1e5f7c46ffb655fddcee4dcbd67ff4caedb3c",
+    "provider_data_sha256": "sha256:b00b49c5e1847ed52f52f25bd7ee5b6aa477c7fe131b62c9ec2190406a2481e8",
     "schema": "org.etch.provider-surface-fingerprint",
     "version": "1.0.0",
-    "worker_sha256": "sha256:5d15a6983a3d7e503b78e86651efc6cdf63b05efd3681fd52d194e9ed83ccb83"
+    "worker_sha256": "sha256:57a92e7e9e8299600aa60fe820bb7caf26c8acd8721b34f26dc679a1ba0d1622"
   },
-  "provider_fingerprint": "sha256:5716a463fad7d165c7447b08e8956742db0e5a05e738ad05cb2aec2a4bde8b9a",
+  "provider_fingerprint": "sha256:a902ff51e470f9dfc2b4438d15026b4f435ee6efc6e1400fba2587a340cbf06b",
   "schema": "org.etch.upgrade-gate-baseline",
   "version": "1.0.0"
 }
