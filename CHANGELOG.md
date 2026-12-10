@@ -59,6 +59,12 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `schematic.apply` harness connectors now place their type label (the harness type text) instead of
+  leaving it at the sheet origin (0,0): an explicit `type_label_at_internal` wins; an `update` keeps the
+  placed label's offset from the connector (and the connector location when it names none); otherwise the
+  label sits 10 mil above the connector's top-left corner with native autoposition on. A label stranded at
+  the origin by older applies is re-placed by the next update. The readback reports
+  `type_label: {location, autoposition}`.
 - Per-layer rule values (`pcb.rules.create`/`update` Width `layers`, per-layer constraint fields) and their readback
   now take only signal layers (top, bottom, MidLayer1-30) by native layer id; planes no longer pass as signal
   layers through an interface type test that every Altium layer object answers with yes.
