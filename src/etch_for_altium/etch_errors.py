@@ -58,6 +58,11 @@ CODES: dict[str, Entry] = {
                                  "and re-run plan-copper"),
     # TENT-1: copper IR via tenting
     "COPPER_VIA_TENT_INVALID": (False, None, "tent_top/tent_bottom are booleans on via members only; fix the IR"),
+    # COPPER-MAP2 (B28): plan-copper inputs named, never a traceback
+    "COPPER_INPUT_NOT_FOUND": (False, None, "no file at the resolved path (relative paths resolve against the working "
+                               "directory); pass an absolute path"),
+    "COPPER_INPUT_INVALID": (False, None, "not copper resources; pass {resources}, the pull-copper reply as written "
+                             "or a resource list"),
     "COPPER_RESTORE_RECEIPT_INVALID": (False, None, "the receipt is unreadable or names no backup; pass receipt_path "
                                        "of an apply that wrote the board"),
     "COPPER_RESTORE_BOARD_CHANGED": (False, None, "the board changed since that apply (hand edit or later apply); "
@@ -96,6 +101,12 @@ CODES: dict[str, Entry] = {
     "RULE_SCOPE_UNIT_UNKNOWN": (False, "describe", "A scope length has an unknown unit suffix; use mm, mil, um or in"),
     "RULE_SCOPE_BOARD_UNIT_UNKNOWN": (False, "describe", "The board display unit is neither mm nor mil; the scope cannot be "
                                       "normalized"),
+    # B22-GUARD: a warning in pcb.rules.apply replies (warnings[]), never raised as an error
+    "RULE_SCOPE_NOT_DRC_PROVEN": (False, None, "warning only: the scope is multi-term or uses InRegion; prove it with "
+                                  "a DRC count on a copy (SCOPE-DRC)"),
+    # B19: a .RUL rule kind missing from the one kind table; details.kinds lists the kinds
+    "RULES_FILE_KIND_UNQUALIFIED": (False, None, _INSPECT),
+    "RULES_EXPORT_KIND_UNQUALIFIED": (False, None, _INSPECT),
     "PCB_QUERY_ALTIUM_ERROR": (False, "describe", "AD26 rejected the PCB query expression with its Error box; fix the "
                                "expression"),
     # dblib.inspect (gap LB1): local .DbLib files only, read-only

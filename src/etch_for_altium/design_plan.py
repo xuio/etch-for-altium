@@ -448,6 +448,14 @@ def _normalize_rule_scope(scope: str, board_unit: str) -> str | None:
                 if factor is None:
                     return None
                 whole, _, frac = number.partition(".")
+                if suffix.lower() == "mil" and len(frac) <= 4:
+                    # B24: at most 4 decimals of mil is an exact Altium coordinate (1/10000 mil), never refused.
+                    coord = int((whole + frac) or "0") * 10 ** (4 - len(frac))
+                    if coord * 254 > etch_lengths.MAX_NM * 100:
+                        return None
+                    out.append(_scope_decimal(coord, 4))
+                    index = suffix_end
+                    continue
                 numerator = int((whole + frac) or "0") * factor
                 denominator = 10 ** len(frac)
                 if numerator % denominator:

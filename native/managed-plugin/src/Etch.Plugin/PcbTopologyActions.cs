@@ -1539,7 +1539,11 @@ internal static class PcbTopologyActions
                     {
                         double[]? bounds = primitive.TryGetProperty("bounds_mm", out var box) && box.ValueKind == JsonValueKind.Array && box.GetArrayLength() == 4
                             ? box.EnumerateArray().Select(v => v.GetDouble()).ToArray() : null;
-                        objects.Add(new(DrcObjectKind(Text(primitive, "family"), Text(primitive, "object_kind")), Text(primitive, "net"), bounds));
+                        // B26: the component the object is (family eComponentObject: its designator) or belongs to (owner_component).
+                        var owner = primitive.TryGetProperty("owner_component", out var ownerValue) ? Text(ownerValue, "designator") : null;
+                        var component = !string.IsNullOrEmpty(owner) ? owner : Text(primitive, "family") == "eComponentObject" ? Text(primitive, "designator") : null;
+                        objects.Add(new(DrcObjectKind(Text(primitive, "family"), Text(primitive, "object_kind")), Text(primitive, "net"), bounds,
+                            string.IsNullOrEmpty(component) ? null : component));
                     }
                 rows.Add(new(rule, Text(violation, "short_descriptor") ?? Text(violation, "description"), objects));
             }

@@ -327,7 +327,7 @@ def test_plan_copper_mcp_twin_is_the_cli_reply_on_all_three_surfaces(tmp_path, c
     # bad input = product refusal on MCP, the same code on the CLI
     for bad, code_ in (({"resolve": ["no-equals-sign"]}, "RESOLUTION_INVALID"),
                        ({"resolve": [address("A") + "=keep"]}, "RESOLUTION_INVALID"),
-                       ({"actual": str(tmp_path / "missing.json")}, "PATH_NOT_FOUND")):
+                       ({"actual": str(tmp_path / "missing.json")}, "COPPER_INPUT_NOT_FOUND")):
         refused = call(server, "etch_plan_copper", {**files, **bad})
         assert refused.get("isError") and refused["value"]["error"]["code"] == code_, bad
     assert etch_cli.main(["plan-copper", *base, "--resolve", "no-equals-sign"]) == 2

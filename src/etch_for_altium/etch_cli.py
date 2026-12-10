@@ -1937,7 +1937,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
 
     pull = sub.add_parser("pull", help="Export exact library or schematic native state (a local library is staged and its bundle + assets downloaded)")
     pull.add_argument("path")
-    pull.add_argument("--bundle", help="Bundle path (default for a local library: <stem>.observed.json beside it)")
+    pull.add_argument("--bundle", help="Bundle path (required for a host path; default for a local library: <stem>.observed.json beside it)")
     pull.add_argument("--overwrite-host", action="store_true", help="Replace a host working copy that changed since the last sync")
     pull.add_argument("--options", default="{}")
     pull.add_argument("--options-file", type=Path)
@@ -2984,6 +2984,13 @@ def _main(argv: list[str] | None = None, *, parser_only: bool = False) -> Any:
             _print(result)
             return 0
 
+        if args.command == "pull" and not args.bundle and not etch_daily.is_local_file(args.path):
+            # B28: a host-path pull needs a host bundle path; refuse before the bridge is made, naming the fix.
+            from pathlib import PureWindowsPath
+            host = PureWindowsPath(args.path)
+            ux.emit_error({"error": {"code": "BUNDLE_REQUIRED", "message": "etch pull of a host path needs --bundle "
+                                     f"<host bundle path>, e.g. --bundle \"{host.parent / '.etch-pull' / host.stem}\""}})
+            return 2
         bridge = _bridge(args)
         if args.command == "apply-copper":
             from . import copper_apply
