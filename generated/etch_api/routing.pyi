@@ -127,6 +127,7 @@ def pcb_routing_corridors(
 # pcb.routing.fanout.apply  effect=write-design
 def pcb_routing_fanout_apply(
     *,
+    components: list[Any],
     expected_sha256: str,
     id: str,
     managed_prefix: str,
@@ -134,7 +135,6 @@ def pcb_routing_fanout_apply(
     allow_drc_delta: bool = False,
     allow_other_copper_changes: bool = False,
     bga_direction: Any = ...,
-    components: list[Any] = ...,
     diff_pairs_first: Any = ...,
     direction: str = ...,
     escape_routes: Any = ...,
@@ -151,9 +151,9 @@ def pcb_routing_fanout_apply(
 # pcb.routing.fanout.plan  effect=read
 def pcb_routing_fanout_plan(
     *,
+    components: list[Any],
     path: str,
     bga_direction: Any = ...,
-    components: list[Any] = ...,
     diff_pairs_first: Any = ...,
     direction: str = ...,
     escape_routes: Any = ...,
