@@ -79,3 +79,55 @@ def test_docs_and_changelog_describe_the_pre_save_clear():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     start = changelog.index("\n## Unreleased")
     assert "cleared_violation_count" in changelog[start:changelog.index("\n## ", start + 1)]
+
+
+# MARKERS-FIX: live (MARKERS-LIVE2 A1/A2) the reply said cleared 155/143 but the saved PcbDoc still held the violations.
+# RemovePCBObject alone does not take them off the board that DoSafeFileSave writes; the working
+# pcb.maintenance.run reset-error-markers path follows it with the native PCB:ResetAllErrorMarkers (+ DoEvents) and
+# re-counts. Clear uses that same sequence and counts what is really gone.
+def _clear_body():
+    text = HELPER.read_text(encoding="utf-8")
+    start = text.index("internal static int Clear(")
+    return text[start:text.index("internal static object Annotate(", start)]
+
+
+def test_pre_save_clear_uses_the_working_reset_error_markers_sequence():
+    body = _clear_body()
+    count = body.index("ObjectsOfKind(")
+    remove = body.index("PcbActions.ClearTransientViolations(")
+    reset = body.index("PcbActions.ResetErrorMarkers(")
+    assert count < remove < reset
+    # the count after the native reset is read from a fresh board handle (the instance the save writes)
+    after = body[reset:]
+    assert "GetPCBBoardByPath(" in after and "ObjectsOfKind(" in after
+
+
+def test_pre_save_clear_leaves_boards_without_violations_alone():
+    body = _clear_body()
+    remove = body.index("PcbActions.ClearTransientViolations(")
+    assert re.search(r"if \(before == 0\)", body[:remove]), "no violations: no removal, no native command"
+
+
+def test_pre_save_clear_counts_removed_objects_and_warns_on_remaining():
+    body = _clear_body()
+    assert "before - remaining" in body
+    helper = HELPER.read_text(encoding="utf-8")
+    assert '"pre_save_remaining_violation_count"' in helper
+    assert '"pre_save_warnings"' in helper
+    annotate = helper[helper.index("internal static object Annotate("):]
+    assert "remaining" in annotate and "Reset()" in helper
+
+
+def test_maintenance_reset_error_markers_keeps_its_sequence():
+    text = (PLUGIN / "PcbAdvancedActions.cs").read_text(encoding="utf-8")
+    start = text.index('else if (operation == "reset-error-markers")')
+    block = text[start:text.index("else", start + 40)]
+    assert block.index("ClearTransientViolations(") < block.index("ResetErrorMarkers(")
+
+
+def test_docs_and_changelog_describe_the_remaining_warning():
+    api = (ROOT / "docs/MANAGED-API.md").read_text(encoding="utf-8")
+    assert "pre_save_remaining_violation_count" in api
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    start = changelog.index("\n## Unreleased")
+    assert "pre_save_remaining_violation_count" in changelog[start:changelog.index("\n## ", start + 1)]

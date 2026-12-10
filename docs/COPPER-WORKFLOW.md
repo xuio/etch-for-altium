@@ -190,7 +190,10 @@ the via-sites reply for vias). A context saved as an `etch job` envelope (`insta
 `--pad-pairs` adds pad-to-pad clearance (placement, off by default); pad/pad mask slivers are always checked. Context
 obstacle rows are bounding boxes: an obstacle pad takes the row's `shape`, else the shape of a same-size pad of the same
 footprint, else round for a square no-net drilled pad (an NPTH hole); two obstacle rows with one name (`X1.NP`) become
-`X1.NP#1`/`X1.NP#2`. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
+`X1.NP#1`/`X1.NP#2`. A box is the pad's copper only for a single-layer pad whose shape is known (the row's `shape` or a
+same-size sibling); a Multi-Layer box (through-hole pad, NPTH hole) spans all layers and is larger than the copper. Such
+box-only pads give no Clearance rows; the reply's `notes` names them (`Clearance: N pads known only as obstacle bounding
+boxes ... not judged: X3.7, X3.NP#1, ...`). Pull them into the pads block (`component`) to judge them. A context may carry `"rule_enabled": {"ViasUnderSMD": false}` (class names): rows of a disabled
 class are dropped and the reply lists them under `disabled_classes`; without it every class is checked.
 
 Board rules (DRC-1, owner H183): `--rules FILE.RUL` (a `pcb.rules.export` file) judges with the board's own rules

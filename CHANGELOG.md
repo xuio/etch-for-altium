@@ -59,10 +59,18 @@ which always share one version number.
   `PATCH_FIELD_NOT_WRITABLE`, `SELECT_DESIGNATOR_AMBIGUOUS`).
 
 ### Fixed
+- `etch copper check`: pads known only as context obstacle rows (not in the pads block) are no longer judged for
+  Clearance by their bounding box when that box is not their copper (Multi-Layer pads, NPTH holes, single-layer pads of
+  unknown shape); `notes` names them. Single-layer obstacle pads of known shape are still judged. On a 4-layer test
+  board this removes 4 false Clearance rows (ETH_LED tracks vs X3.7/X3.NP), no native row lost.
 - Saving a PcbDoc no longer writes DRC violation objects into the file (B29, DRC-MARKERS-SAVE): every etch document
   save runs one pre-save step (`PcbPreSave.Clear`) that removes the in-memory violation objects of a PcbDoc right
   before the native save; the reply of a job that saved a PcbDoc states `cleared_violation_count`. `pcb.drc` still
   leaves its markers in memory for `design.show`.
+- The pre-save clear of a PcbDoc now really removes the violation objects (MARKERS-FIX): live, the reply claimed
+  `cleared_violation_count` 155 while the reopened file still held 155. It now runs the `reset-error-markers` sequence
+  (RemovePCBObject plus native `PCB:ResetAllErrorMarkers`), counts removed = before - after, and adds
+  `pre_save_remaining_violation_count` plus `pre_save_warnings` when any remain. Boards without violations are untouched.
 - `render.document` on a SchDoc (whole-sheet render, `focus: document`) no longer leaves the sheet modified in memory, which made a later `workspace.close_project` refuse with UNSAVED_DOCUMENT_CHANGES. Every SchDoc render now runs the read-only guard (from before the show when the sheet is already loaded): a flag-only mark is cleared when the file bytes and the in-memory fingerprint are unchanged, any real change fails RENDER_MUTATED_FILE. Guarded replies state `documents_modified_after` (empty unless the sheet was modified before the render).
 - `workspace.close_documents` with `force_modified: true` closes a modified document without saving instead of failing ALTIUM_OPERATION_FAILED E_UNEXPECTED: the plain close raised Altium's save prompt, which the worker fails closed. The forced close now clears the modified flag first, then closes (decision `discard`); the reply lists `discarded_modified`, and a flag that does not clear fails DOCUMENT_DISCARD_FAILED with the document left open.
 - `schematic.apply` component `update` keeps the designator/comment text justification (KEEPLOC-JUST): a

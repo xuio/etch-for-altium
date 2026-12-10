@@ -257,6 +257,32 @@ def test_obstacle_pads_keep_shape_and_duplicate_refs(tmp_path):
     assert copper_check._context([ctx])["pads"]["U1.2"]["core"][0] == "rect"  # the row's own shape wins
 
 
+def _box_board(tmp_path):
+    """Net A on Top (track edge at y=0.1) and pads that are only obstacle rows (not in the pads block), each 0.05-0.1
+    from the track: X3.7 and X3.NP (Multi-Layer: the bounding box is not the copper), R9.1 (SMD, no same-size sibling:
+    shape unknown) and U1.2 (SMD, sibling U1.1 has the same size: round, a real shape)."""
+    cp, xp = write(tmp_path, {"A": [tr((0, 0), (5, 0))]},
+                   [pad("A1", "A", 0, 0), pad("A2", "A", 5, 0), ["U1.1", None, 10, 5, TOP, 0.8, 0.2, 0, "round"]])
+    _ctx_extra(xp, obstacles={"columns": ["kind", "net", "layer", "l", "b", "r", "t", "ref"], "rows": [
+        ["pad", None, "Multi-Layer", 2, 0.15, 3, 1.15, "X3.7"], ["pad", None, "Multi-Layer", 3.5, -1.15, 4.5, -0.15, "X3.NP"],
+        ["pad", None, TOP, 3.5, 0.2, 4.0, 0.9, "R9.1"], ["pad", None, TOP, 0.6, 0.2, 1.4, 0.4, "U1.2"]]})
+    return copper_check.check_files([cp], [xp], top=20)
+
+
+def test_obstacle_box_pads_give_no_clearance_rows(tmp_path):
+    v = _box_board(tmp_path)
+    boxed = {o for r in v["top"] if r["class"] == "Clearance" for o in r["objects"]} & {"X3.7", "X3.NP", "R9.1"}
+    assert boxed == set()  # bounding boxes are not copper: no rows from them
+    note = [n for n in v.get("notes", []) if n.startswith("Clearance:")]
+    assert len(note) == 1 and all(ref in note[0] for ref in ("X3.7", "X3.NP", "R9.1")) and "U1.2" not in note[0]
+
+
+def test_obstacle_pad_with_a_known_shape_is_judged(tmp_path):
+    rows = [r for r in _box_board(tmp_path)["top"] if r["class"] == "Clearance"]
+    assert len(rows) == 1 and "U1.2" in rows[0]["objects"] and rows[0]["nets"] == ["A"]
+    assert rows[0]["measured_mm"] == pytest.approx(0.1) and rows[0]["required_mm"] == 0.15
+
+
 def test_mask_sliver_pad_pairs_on_by_default(tmp_path):
     pads = CLEAN_PADS + [pad("C1", "C", 0, 4), pad("D1", "D", 0.7, 4)]  # 0.1 mm apart: sliver 0.06 at 0.02 exp
     nets = clean_nets() | {"C": [tr((0, 4), (0, 5))], "D": [tr((0.7, 4), (0.7, 5))]}
