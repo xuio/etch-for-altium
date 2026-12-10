@@ -1639,6 +1639,7 @@ def _build_parser_parts() -> tuple[ux.EtchParser, argparse._SubParsersAction]:
     upgrade_p.add_argument("--all", action="store_true", help="qualify: every family of this Altium build")
     upgrade_p.add_argument("--reason", help="qualify --manual: why you trust this Altium build (required)")
     upgrade_p.add_argument("--revoke", action="store_true", help="qualify: remove your own manual records for this Altium build whose families are all named by --family (or every one with --all); a dry run without --yes")
+    upgrade_p.add_argument("--record", action="append", default=[], help="qualify --revoke: remove only this record (id or recorded-at from the dry run; repeatable); an unknown id is refused")
     upgrade_p.add_argument("--yes", action="store_true", help="qualify --revoke: remove the listed records (without it, only list them)")
     upgrade_p.add_argument("--json", action="store_true", help="check: print the full summary as JSON")
     update_p = sub.add_parser("update", help="Updates of the Windows installer install: check, install (verified), "

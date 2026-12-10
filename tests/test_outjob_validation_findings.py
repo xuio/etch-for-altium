@@ -96,8 +96,12 @@ CASES = [
     ("C-erc-compiler-error-of-other-project", run_result("Electrical Rules Check", "ERC"), [COMPILER_OTHER], {}, "error_not_from_validation_output"),
     ("C-erc-compiler-fatal-error", run_result("Electrical Rules Check", "ERC"), [COMPILER_FATAL], {}, "fatal_error_row"),
     ("C-erc-compiler-row-without-document", run_result("Electrical Rules Check", "ERC"), [dict(COMPILER_OWN, document="")], {}, "error_not_from_validation_output"),
-    ("D-generator-failure-without-report", run_result("Design Rules Check", "DRC", files=[STATUS]), [DRC_FAIL], {}, "no_fresh_report"),
-    ("D-empty-report-is-not-fresh", run_result("Design Rules Check", "DRC", files=[dict(HTML, bytes=0), STATUS]), [DRC_FAIL], {}, "no_fresh_report"),
+    # A fatal row wins over a missing report (main ruling 02:13): it is the more specific cause.
+    ("D-generator-failure-without-report", run_result("Design Rules Check", "DRC", files=[STATUS]), [DRC_FAIL], {}, "fatal_error_row"),
+    ("D-empty-report-is-not-fresh", run_result("Design Rules Check", "DRC", files=[dict(HTML, bytes=0), STATUS]), [DRC_FAIL], {}, "fatal_error_row"),
+    ("D-footprint-fatal-without-report", run_result("Footprint Comparison Report", "FootprintComparison", files=[STATUS]), [FOOTPRINT], {}, "fatal_error_row"),
+    ("D-error-row-without-report", run_result("Design Rules Check", "DRC", files=[STATUS]), [DRC_ERROR], {}, "no_fresh_report"),
+    ("D-empty-error-report-is-not-fresh", run_result("Design Rules Check", "DRC", files=[dict(HTML, bytes=0), STATUS]), [DRC_ERROR], {}, "no_fresh_report"),
     ("truncated-delta", run_result("Design Rules Check", "DRC"), [DRC_ERROR], {"truncated": True}, "messages_incomplete"),
     # The row sample is capped, so more new errors than rows means rows were not captured; the decision fails it even
     # when the truncated flag was not set.

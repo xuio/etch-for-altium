@@ -492,7 +492,11 @@ widen what a request may do.
   central save-hook suppression lease; exact file-hash notes are published only
   after message-error policy still considers the action successful.
 - `workspace.inspect` / `project.inspect`: typed project, document, variant,
-  hierarchy and harness-count inspection.
+  hierarchy and harness-count inspection. A document of an open harness
+  project (`.PrjHar`) reports `primary_implementation` and
+  `harness_connector_count` as null in `workspace.inspect` (Altium's harness
+  document adapter does not implement them); the rest of the inventory is
+  unchanged.
 - `workspace.close_documents`: closes explicit paths plus optionally focused and
   loaded project documents through the native client. With `paths`, only those
   paths close unless `include_loaded_project_documents` / `include_focused_document`
@@ -2487,8 +2491,14 @@ widen what a request may do.
     document (Free Documents); in a `.PrjPcb` or other project they stay
     unconnected. The apply therefore refuses, before any write, a WirDoc that
     an open non-`.PrjHar` project holds: 422 `HARNESS_WIRING_PROJECT_UNSUPPORTED`
-    (`details.project_path`, `details.supported`). A WirDoc in no open project
-    is opened as a free document.
+    (`details.project_path`, `details.supported`). Reason: Altium builds the
+    harness model a wire end connects through only for a document loaded in a
+    `.PrjHar` or in Free Documents (Har.Core `HarnessChangesWatcher`), so a
+    `.PrjPcb` has no native route. A WirDoc that an open `.PrjHar` owns is the
+    normal case and is supported: open the project with
+    `workspace.open_project`, then plan, apply and read back (live
+    HARNESS-PRJ1: connected ends survive close and reopen of the project). A
+    WirDoc in no open project is opened as a free document.
   - `etch_for_altium.harness_wiring.plan_from_harnesses` builds the
     `harness.wiring.apply` parameters for two boards from `harness.inspect`
     definitions or from the sheets' harness connectors (`schematic.inspect`

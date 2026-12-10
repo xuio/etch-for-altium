@@ -1359,8 +1359,8 @@ ACTIONS: dict[str, dict] = {
 
 
 #: Client verbs reachable through etch_exec, keyed by verb (argparse dests).
-_UPGRADE_FLAGS = {"all": "value", "family": "value", "manual": "value", "reason": "value", "revoke": "value",
-                  "yes": "value"}
+_UPGRADE_FLAGS = {"all": "value", "family": "value", "manual": "value", "reason": "value", "record": "value",
+                  "revoke": "value", "yes": "value"}
 
 VERBS: dict[str, dict] = {
     'status': _d('read', {"cached_only": "value", "input": {"role": "embedded-paths", "pointers": [["/resources/*/native_path", "cwd"], ["/resources/*/mirror_path", "cwd"], ["/resources/*/freshness_path", "cwd"], ["/resources/*/plan_path", "cwd"], ["/resources/*/last_apply_path", "cwd"], ["/resources/*/last_approval_path", "cwd"], ["/sync/*/artifact_path", "cwd"], ["/caches/*/status_path", "cwd"], ["/calibrations/*/status_path", "cwd"]]}, "output": "output-path"}),

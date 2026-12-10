@@ -12,6 +12,7 @@ namespace Etch.ProviderData;
 /// (no truncated counts or rows; every new error row captured);</item>
 /// <item>the run ran exactly one output, accepted, and it is a validation output (one validation output per container,
 /// enforced at plan time, so its report cannot be overwritten by a sibling);</item>
+/// <item>no new row is a <c>[Fatal Error]</c> (fatal_error_row; checked before the report, as the more specific cause);</item>
 /// <item>the run wrote a fresh, non-empty report file (the <c>files</c> list holds only files this run wrote; Altium's
 /// <c>Status Report.Txt</c> does not count), so a generator that failed to produce its report is not a finding;</item>
 /// <item>every new row's Messages class is exactly <c>[Error]</c> or <c>[Warning]</c> (trimmed); the severity is never
@@ -66,10 +67,15 @@ public static class ValidationFindingsCore
         var reports = (run["files"] as JsonArray)?.OfType<JsonObject>().Where(file =>
             !FileName(file["path"]?.GetValue<string>()).Equals("Status Report.Txt", StringComparison.OrdinalIgnoreCase)
             && (file["bytes"]?.GetValue<long>() ?? 0) > 0).ToArray() ?? [];
-        if (reports.Length == 0)
-            return (null, "no_fresh_report");
         var sources = new HashSet<string>(new[] { member.Generator, member.View }.Concat(member.Aliases ?? []), StringComparer.OrdinalIgnoreCase);
         var documents = new HashSet<string>(projectDocuments, StringComparer.OrdinalIgnoreCase);
+        // A fatal row is the more specific cause, so it wins over a missing report (a generator that fails
+        // often writes no report); no_fresh_report stays for runs with neither a report nor a fatal row.
+        if (capture.NewErrors.Any(error => error.MessageClass.Contains("Fatal", StringComparison.OrdinalIgnoreCase)
+                && !BomViolationRow(member, sources.Contains(error.Source.Trim()), error.MessageClass.Trim(), error, OutputFolderCore.FullPath(null, error.Document), documents)))
+            return (null, "fatal_error_row");
+        if (reports.Length == 0)
+            return (null, "no_fresh_report");
         var findings = new JsonArray();
         foreach (var error in capture.NewErrors)
         {
