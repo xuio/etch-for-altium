@@ -456,6 +456,8 @@ Case("cmplib_create_readback_compare_rules", () =>
         && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "Value", "1k"))) is not null
         && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "", ""), ("B", "", ""))) is not null
         && CmpLibCreateCore.Difference(requested, CmpSpecs(("A", "Value", "1k"), ("C", "", ""))) is not null;
+});
+
 // CSTRSCH28 (ruling main 06:10): a project close/reopen reopens exactly the operator's open project documents.
 Case("reopen_keeps_operator_project_documents_in_order", () =>
     ProjectReopenSet.DocumentsToReopen(

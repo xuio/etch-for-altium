@@ -240,10 +240,6 @@
       "count": 1,
       "category": "single-kind-source"
     },
-    "Etch.Plugin/PadViaLibraryActions.cs|is|PCB.IPCB_PadViaLibraryDocument": {
-      "count": 1,
-      "category": "single-kind-source"
-    },
     "Etch.Plugin/PcbActions.cs|as|PCB.IPCB_BoardEx2": {
       "count": 1,
       "category": "single-kind-source"
