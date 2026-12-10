@@ -468,7 +468,7 @@ def pcb_primitives_inspect(
 
 # pcb.query  effect=read
 def pcb_query(*, expression: str, path: str, limit: int = 200) -> dict[str, Any]:
-    """Run Altium's PCB query language on a PcbDoc: non-modal native validation (PCB_QUERY_INVALID with line/char)..."""
+    """Run Altium's PCB query language on a PcbDoc: lexical pre-check (PCB_QUERY_EXPRESSION_INVALID), non-modal native..."""
 
 
 # pcb.reannotate.apply  effect=write-design
